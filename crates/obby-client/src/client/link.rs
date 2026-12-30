@@ -254,6 +254,7 @@ impl Client {
 
 #[cfg(test)]
 mod tests {
+    use super::super::testing::{events, sent};
     use super::*;
     use crate::{Credentials, Registration};
 
@@ -262,18 +263,6 @@ mod tests {
             monotonic_ms: ms,
             unix_ms: 1_700_000_000_000 + ms,
         }
-    }
-
-    fn sent(client: &mut Client) -> String {
-        let mut out = String::new();
-        while let Some(bytes) = client.poll_transmit() {
-            out.push_str(&String::from_utf8_lossy(&bytes));
-        }
-        out
-    }
-
-    fn events(client: &mut Client) -> Vec<Event> {
-        core::iter::from_fn(|| client.poll_event()).collect()
     }
 
     fn delays(client: &mut Client) -> Vec<u64> {
