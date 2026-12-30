@@ -366,13 +366,17 @@ fn join(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     let folded = ctx.fold(&name);
     let is_me = ctx.is_me(&who);
 
+    let mut recounted = None;
     if is_me {
         if ctx.model.channels().len() >= MAX_CHANNELS {
             ctx.model.channel(&folded)?;
         }
         let joined_ms = ctx.stamp(line);
         let channel = ctx.model.channel_or_insert(folded.clone(), &name);
-        channel.log.starts(joined_ms);
+        let mut chat = Chat::from(channel);
+        if chat.starts(joined_ms) {
+            recounted = Some(read_marker_moved(name.clone(), &chat));
+        }
     }
 
     let account = line.param(1).filter(|a| *a != "*").map(ToString::to_string);
@@ -391,7 +395,8 @@ fn join(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
         channel.member_or_insert(key.clone());
     }
     if is_me {
-        return Some(alloc::vec![Change::ChannelJoined { channel: name }]);
+        let joined = Change::ChannelJoined { channel: name };
+        return Some([joined].into_iter().chain(recounted).collect());
     }
     let mut changes: Vec<Change> = ctx.member_changed(&folded, &key).into_iter().collect();
     changes.extend(messages::channel_row(ctx, &folded, line));

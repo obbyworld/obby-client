@@ -487,3 +487,72 @@ fn a_restart_changes_no_count_in_a_channel_we_never_read() {
     client.restore(vec![saved]);
     assert_eq!(counts(&client, "#obby"), before);
 }
+
+#[test]
+fn a_message_that_moves_when_we_came_counts_what_history_has_since_then() {
+    let mut client = registered(CAPS);
+    let events = hear(
+        &mut client,
+        &[
+            "@time=2026-01-01T12:01:00.000Z :me!u@h JOIN #obby",
+            ":s BATCH +h chathistory #obby",
+            "@batch=h;time=2026-01-01T12:00:10.000Z;msgid=b :bob!u@h PRIVMSG #obby :before, me",
+            ":s BATCH -h",
+            "@time=2026-01-01T12:00:05.000Z;msgid=a :bob!u@h PRIVMSG #obby :live",
+        ],
+    );
+    let told = events.iter().rev().find_map(|event| match event {
+        Event::ModelChanged {
+            change: Change::MessageAdded {
+                unread, mentions, ..
+            },
+        } => Some((*unread, *mentions)),
+        _ => None,
+    });
+    assert_eq!(told, Some((2, 1)));
+    assert_eq!(counts(&client, "#obby"), (2, 1));
+}
+
+#[test]
+fn a_reconnect_tells_the_host_what_history_has_since_we_met_somebody() {
+    let mut client = registered(CAPS);
+    hear(
+        &mut client,
+        &[
+            "@time=2026-01-01T12:01:00.000Z;msgid=a :bob!u@h PRIVMSG me :live",
+            ":s BATCH +h chathistory bob",
+            "@batch=h;time=2026-01-01T12:02:00.000Z;msgid=b :bob!u@h PRIVMSG me :later",
+            ":s BATCH -h",
+        ],
+    );
+    client.handle_disconnected();
+    client.handle_connected(true, NOW);
+    let ls = format!(":s CAP * LS :{CAPS}");
+    let ack = format!(":s CAP * ACK :{CAPS}");
+    let events = hear(&mut client, &[&ls, &ack, ":s 001 me :hi"]);
+    assert_eq!(moved(&events), [(2, 0)]);
+    assert_eq!(counts(&client, "bob"), (2, 0));
+}
+
+#[test]
+fn a_join_tells_the_host_what_history_has_since_then() {
+    let mut client = registered(CAPS);
+    client.restore(vec![SavedTarget {
+        name: "#obby".into(),
+        is_channel: true,
+        ..SavedTarget::default()
+    }]);
+    hear(
+        &mut client,
+        &[
+            "@time=1970-01-01T00:00:00.000Z :bob!u@h PRIVMSG #obby :live",
+            ":s BATCH +h chathistory #obby",
+            "@batch=h;time=2026-01-01T12:02:00.000Z :bob!u@h PRIVMSG #obby :later",
+            ":s BATCH -h",
+        ],
+    );
+    assert_eq!(counts(&client, "#obby"), (1, 0));
+    let join = "@time=2026-01-01T12:01:00.000Z :me!u@h JOIN #obby";
+    assert_eq!(moved(&hear(&mut client, &[join])), [(2, 0)]);
+    assert_eq!(counts(&client, "#obby"), (2, 0));
+}

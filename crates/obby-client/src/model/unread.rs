@@ -63,9 +63,13 @@ impl Chat<'_> {
     pub(crate) fn insert(&mut self, message: ChatMessage) -> bool {
         let is_unread = self.is_unread(&message);
         let mentions_us = message.mentions_me;
-        let Some(dropped) = self.log.push(message) else {
+        let (dropped, is_counted) = self.change_log(|log| log.push(message));
+        let Some(dropped) = dropped else {
             return false;
         };
+        if is_counted {
+            return true;
+        }
         if is_unread {
             *self.unread = self.unread.saturating_add(1);
             *self.mentions = self.mentions.saturating_add(u32::from(mentions_us));
@@ -77,6 +81,33 @@ impl Chat<'_> {
             }
         }
         true
+    }
+
+    /// Say when we came here, when we do not know yet, returning whether that changed the counts.
+    pub(crate) fn starts(&mut self, at_ms: u64) -> bool {
+        let held = self.unread();
+        self.change_log(|log| log.starts(at_ms));
+        self.unread() != held
+    }
+
+    /// When we last heard from this chat, remembering that we may have missed what came after, and
+    /// whether that changed the counts.
+    pub(crate) fn missed_from(&mut self, horizon_ms: u64) -> (Option<u64>, bool) {
+        let held = self.unread();
+        let (after_ms, _) = self.change_log(|log| log.missed_from(horizon_ms));
+        (after_ms, self.unread() != held)
+    }
+
+    /// Change the log, and count again when that moves the moment we came here, since it decides
+    /// which messages of the history are news. Returns whether we counted.
+    fn change_log<R>(&mut self, change: impl FnOnce(&mut MessageLog) -> R) -> (R, bool) {
+        let start_ms = self.log.start_ms;
+        let result = change(self.log);
+        let is_moved = self.log.start_ms != start_ms;
+        if is_moved {
+            self.recount();
+        }
+        (result, is_moved)
     }
 
     /// Take in another chat that turned out to be this one.

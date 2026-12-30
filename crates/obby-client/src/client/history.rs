@@ -18,6 +18,7 @@ use super::sending::refusal;
 use super::{Client, Event, Phase, SendFailure, checks};
 use crate::batch::ClosedBatch;
 use crate::command::{At, HistoryRange};
+use crate::model::Chat;
 use crate::session::{self, Page};
 use crate::wall_clock::CLOCK_SKEW_MS;
 
@@ -309,13 +310,26 @@ impl Client {
     pub(super) fn catch_up(&mut self) {
         let horizon_ms = self.wall_clock.horizon_ms();
         let mut channels = Vec::new();
+        let mut recounted = Vec::new();
         for (_, channel) in self.model.channels_mut() {
-            let missed_from = channel.log.missed_from(horizon_ms);
-            channels.extend(missed_from.map(|heard_ms| (channel.name.clone(), heard_ms)));
+            let name = channel.name.clone();
+            let mut chat = Chat::from(channel);
+            let (missed_from, is_recounted) = chat.missed_from(horizon_ms);
+            if is_recounted {
+                recounted.push(session::read_marker_moved(name.clone(), &chat));
+            }
+            channels.extend(missed_from.map(|heard_ms| (name, heard_ms)));
         }
         for (_, query) in self.model.conversations_mut() {
-            query.log.missed_from(horizon_ms);
+            let name = query.nick.clone();
+            let mut chat = Chat::from(query);
+            if chat.missed_from(horizon_ms).1 {
+                recounted.push(session::read_marker_moved(name, &chat));
+            }
         }
+        let recounted = recounted.into_iter();
+        self.events
+            .extend(recounted.map(|change| Event::ModelChanged { change }));
         if !self.caps.has("draft/chathistory") {
             return;
         }
@@ -457,7 +471,7 @@ impl Client {
         if is_latest && !page.messages.is_empty() && !self.isupport.is_channel(target) {
             let query = self.model.conversation_or_insert(key.clone(), target);
             if let Some(request) = request.as_ref().filter(|request| request.id.is_none()) {
-                query.log.starts(request.ask.after_ms);
+                Chat::from(query).starts(request.ask.after_ms);
             }
             self.ask_marker(target);
         }

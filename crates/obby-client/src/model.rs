@@ -475,7 +475,7 @@ impl MessageLog {
     }
 
     /// Say when we came here, when we do not know yet.
-    pub(crate) fn starts(&mut self, at_ms: u64) {
+    fn starts(&mut self, at_ms: u64) {
         if self.start_ms == 0 {
             self.start_ms = at_ms;
         }
@@ -491,7 +491,7 @@ impl MessageLog {
     /// When an earlier drop left something missing we still start from there, because what we heard
     /// after it does not fill the hole. A message from after `horizon_ms` has a time that cannot be
     /// true, so we go by the others.
-    pub(crate) fn missed_from(&mut self, horizon_ms: u64) -> Option<u64> {
+    fn missed_from(&mut self, horizon_ms: u64) -> Option<u64> {
         if self.is_empty() {
             return None;
         }
@@ -538,7 +538,7 @@ impl MessageLog {
 
     /// Insert a message the way [`MessageLog::insert`] does, returning the ones that had to go for
     /// it, or `None` when we already had it.
-    pub(crate) fn push(&mut self, message: ChatMessage) -> Option<Vec<ChatMessage>> {
+    fn push(&mut self, message: ChatMessage) -> Option<Vec<ChatMessage>> {
         let may_be_replay = message.msgid.is_some() || message.historical && !message.is_opened();
         if may_be_replay && self.held(&message).is_some() {
             return None;
