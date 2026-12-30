@@ -16,8 +16,8 @@ pub(super) struct Markers {
     asked: BTreeSet<CaseFolded>,
     /// The server refused one, and it would refuse the rest for the same reason.
     is_refused: bool,
-    /// How far we read each chat while there was no server to tell.
-    unsent: BTreeMap<String, u64>,
+    /// How far we read each chat that the server has not confirmed.
+    unconfirmed: BTreeMap<String, u64>,
 }
 
 impl Markers {
@@ -36,19 +36,42 @@ impl Client {
             && !self.markers.is_refused
     }
 
+    /// Move our marker at once, and tell the server until it confirms that.
     pub(super) fn set_marker(&mut self, target: &str, time_ms: u64) {
-        if self.server_keeps_markers() {
-            let time = alloc::format!("timestamp={}", obby_proto::format_server_time(time_ms));
-            self.send_line_labeled(&Message::new("MARKREAD", [target.to_string(), time]));
-            return;
-        }
         let marker = ReadMarker::At { time_ms };
         let moved = session::move_marker(&mut self.context(None), target, marker);
+        if moved.as_ref().is_some_and(Vec::is_empty) {
+            return;
+        }
         for change in moved.unwrap_or_default() {
             self.events.push_back(Event::ModelChanged { change });
-            if self.phase != Phase::Registered {
-                self.markers.unsent.insert(target.to_string(), time_ms);
-            }
+        }
+        let is_kept = self.server_keeps_markers();
+        if is_kept || self.phase != Phase::Registered {
+            let unconfirmed = &mut self.markers.unconfirmed;
+            unconfirmed.insert(target.to_string(), time_ms);
+        }
+        if is_kept {
+            self.tell_marker(target, time_ms);
+        }
+    }
+
+    fn tell_marker(&mut self, target: &str, time_ms: u64) {
+        let time = alloc::format!("timestamp={}", obby_proto::format_server_time(time_ms));
+        self.send_line_labeled(&Message::new("MARKREAD", [target.to_string(), time]));
+    }
+
+    /// The server says how far we read a chat.
+    pub(super) fn confirm_marker(&mut self, message: &Message) {
+        let time = message
+            .param(1)
+            .and_then(|at| at.strip_prefix("timestamp="));
+        let time_ms = time.and_then(obby_proto::parse_server_time);
+        if let (Some(target), Some(at_ms)) = (message.param(0), time_ms) {
+            let key = self.isupport.fold(target);
+            self.markers
+                .unconfirmed
+                .retain(|name, time_ms| *time_ms > at_ms || self.isupport.fold(name) != key);
         }
     }
 
@@ -71,8 +94,8 @@ impl Client {
         if !self.server_keeps_markers() {
             return;
         }
-        for (target, time_ms) in core::mem::take(&mut self.markers.unsent) {
-            self.set_marker(&target, time_ms);
+        for (target, time_ms) in self.markers.unconfirmed.clone() {
+            self.tell_marker(&target, time_ms);
         }
         let nicks: Vec<String> = self
             .model

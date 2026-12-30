@@ -433,7 +433,10 @@ impl Client {
             }
         }
         if is_latest && !page.messages.is_empty() && !self.isupport.is_channel(target) {
-            self.model.conversation_or_insert(key.clone(), target);
+            let query = self.model.conversation_or_insert(key.clone(), target);
+            if let Some(request) = request.as_ref().filter(|request| request.id.is_none()) {
+                query.log.starts(request.ask.after_ms);
+            }
             self.ask_marker(target);
         }
         let name = session::name_of(&self.context(None), target);

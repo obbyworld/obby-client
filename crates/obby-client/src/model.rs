@@ -375,6 +375,9 @@ pub struct MessageLog {
     /// back has the time of our own clock, so it does not count.
     #[cfg_attr(feature = "serde", serde(skip))]
     heard_ms: u64,
+    /// When we came here, or 0 while we cannot tell. What was said before that was never news to us.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    start_ms: u64,
     /// Set while we may have missed messages here.
     #[cfg_attr(feature = "serde", serde(skip))]
     pub(crate) missed: Option<Missed>,
@@ -430,8 +433,21 @@ impl MessageLog {
             by_msgid: BTreeMap::new(),
             retention: retention.max(1),
             heard_ms: 0,
+            start_ms: 0,
             missed: None,
         }
+    }
+
+    /// Say when we came here, when we do not know yet.
+    pub(crate) fn starts(&mut self, at_ms: u64) {
+        if self.start_ms == 0 {
+            self.start_ms = at_ms;
+        }
+    }
+
+    /// True for what somebody said after we came here. We may have missed it, so it is news.
+    fn is_since_we_came(&self, message: &ChatMessage) -> bool {
+        self.start_ms > 0 && message.key.time_ms > self.start_ms
     }
 
     /// When we last heard from this chat, remembering that we may have missed what came after.
@@ -447,6 +463,7 @@ impl MessageLog {
             after_ms,
             is_told: false,
         });
+        self.starts(came_at(self.iter()));
         Some(after_ms)
     }
 
@@ -484,6 +501,10 @@ impl MessageLog {
         if message.is_heard() {
             self.heard_ms = self.heard_ms.max(message.key.time_ms);
         }
+        if !message.own && !message.historical {
+            // `start_ms` can come from our own clock, which may be ahead of the server's
+            self.start_ms = self.start_ms.min(message.key.time_ms.saturating_sub(1));
+        }
         if let Some(msgid) = &message.msgid {
             self.by_msgid.insert(msgid.clone(), message.key);
         }
@@ -511,6 +532,7 @@ impl MessageLog {
         // our own clock may have given a message of ours its time, whatever id it got since
         let heard = messages.iter().filter(|message| !message.own);
         let heard_ms = heard.map(|message| message.key.time_ms).max();
+        self.starts(came_at(messages.iter()));
         for message in messages {
             self.push(message);
         }
@@ -524,6 +546,7 @@ impl MessageLog {
             self.push(message);
         }
         self.heard_ms = heard_ms;
+        self.starts(other.start_ms);
         self.missed = [self.missed, other.missed].into_iter().flatten().min();
     }
 
@@ -632,6 +655,16 @@ impl MessageLog {
     pub fn is_empty(&self) -> bool {
         self.messages.is_empty()
     }
+}
+
+/// When we came to a chat with these messages. We were there for the first one that did not come
+/// from history, and else we come behind the last one.
+fn came_at<'a>(messages: impl Iterator<Item = &'a ChatMessage> + Clone) -> u64 {
+    let live = messages.clone().filter(|message| !message.historical);
+    let first_live_ms = live.map(|message| message.key.time_ms).min();
+    let newest_ms = messages.map(|message| message.key.time_ms).max();
+    let before_live_ms = first_live_ms.map(|at_ms| at_ms.saturating_sub(1));
+    before_live_ms.or(newest_ms).unwrap_or(0)
 }
 
 impl<'a> IntoIterator for &'a MessageLog {
@@ -816,9 +849,6 @@ pub struct Channel {
     pub metadata: BTreeMap<String, String>,
     /// How far we have read.
     pub read_marker: ReadMarker,
-    /// When we first joined it on this client, or 0 when we cannot tell.
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
-    pub joined_ms: u64,
     /// Who is composing a message here right now.
     pub typing: alloc::collections::BTreeSet<CaseFolded>,
     /// Modes by their name rather than their letter, from `draft/named-modes`.

@@ -366,9 +366,7 @@ fn join(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     if is_me {
         let joined_ms = ctx.stamp(line);
         let channel = ctx.model.channel_or_insert(folded.clone(), &name);
-        if channel.joined_ms == 0 {
-            channel.joined_ms = joined_ms;
-        }
+        channel.log.starts(joined_ms);
     }
 
     let account = line.param(1).filter(|a| *a != "*").map(ToString::to_string);
@@ -705,8 +703,7 @@ fn change_person(
 
 /// Record how far the server says we have read.
 ///
-/// The marker is server-authoritative: we set it by sending `MARKREAD` and only believe it when the
-/// server says so, which is what keeps two clients on one account agreeing.
+/// Another client of ours may have read further, and the server tells us so here.
 fn mark_read(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     let (target, marker) = (line.param(0)?, line.param(1)?);
     let marker = if marker == "*" {

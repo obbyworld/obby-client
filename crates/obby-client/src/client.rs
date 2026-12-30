@@ -1414,6 +1414,9 @@ impl Client {
         if self.handle_login_reply(message) {
             return;
         }
+        if message.is("MARKREAD") {
+            self.confirm_marker(message);
+        }
         #[cfg(feature = "e2ee")]
         let Some(message) = &self.open_private(message, None) else {
             return;

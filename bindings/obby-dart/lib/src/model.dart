@@ -594,7 +594,6 @@ class Channel {
     required this.mentions,
     required this.metadata,
     required this.readMarker,
-    required this.joinedMs,
     required this.typing,
     required this.namedModes,
   });
@@ -611,7 +610,6 @@ class Channel {
     mentions: json['mentions'] as int,
     metadata: (json['metadata'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
     readMarker: ReadMarker.fromJson(json['read_marker'] as Map<String, dynamic>),
-    joinedMs: json['joined_ms'] as int,
     typing: (json['typing'] as List? ?? const []).map((e) => e as CaseFolded).toList(),
     namedModes: (json['named_modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
   );
@@ -628,7 +626,6 @@ class Channel {
     'mentions': mentions,
     'metadata': metadata.map((k, v) => MapEntry(k, v)),
     'read_marker': readMarker.toJson(),
-    'joined_ms': joinedMs,
     'typing': typing.map((e) => e).toList(),
     'named_modes': namedModes.map((k, v) => MapEntry(k, v)),
   };
@@ -667,9 +664,6 @@ class Channel {
 
   /// How far we have read.
   final ReadMarker readMarker;
-
-  /// When we first joined it on this client, or 0 when we cannot tell.
-  final int joinedMs;
 
   /// Who is composing a message here right now.
   final List<CaseFolded> typing;

@@ -199,7 +199,6 @@ class Channel(TypedDict):
     mentions: int
     metadata: dict[str, str]
     read_marker: ReadMarker
-    joined_ms: int
     typing: list[CaseFolded]
     named_modes: dict[str, str | None]
 

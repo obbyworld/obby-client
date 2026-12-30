@@ -31,8 +31,7 @@ pub(crate) struct Chat<'a> {
     unread: &'a mut u32,
     mentions: &'a mut u32,
     marker: &'a mut ReadMarker,
-    /// When we joined, for a channel. Nothing said before it was ever news to us.
-    joined_ms: Option<u64>,
+    is_channel: bool,
 }
 
 impl<'a> From<&'a mut Channel> for Chat<'a> {
@@ -42,7 +41,7 @@ impl<'a> From<&'a mut Channel> for Chat<'a> {
             unread: &mut channel.unread,
             mentions: &mut channel.mentions,
             marker: &mut channel.read_marker,
-            joined_ms: Some(channel.joined_ms),
+            is_channel: true,
         }
     }
 }
@@ -54,7 +53,7 @@ impl<'a> From<&'a mut Conversation> for Chat<'a> {
             unread: &mut query.unread,
             mentions: &mut query.mentions,
             marker: &mut query.read_marker,
-            joined_ms: None,
+            is_channel: false,
         }
     }
 }
@@ -94,14 +93,10 @@ impl Chat<'_> {
         if !message.is_said() || message.own || message.redacted.is_some() {
             return false;
         }
-        match (*self.marker, self.joined_ms) {
-            (ReadMarker::At { time_ms }, _) => message.key.time_ms > time_ms,
-            // what we missed while we were away is news, and what was said before we came is not
-            (_, Some(joined_ms)) => {
-                !message.historical || (joined_ms > 0 && message.key.time_ms > joined_ms)
-            }
-            (ReadMarker::NeverRead, None) => true,
-            (ReadMarker::NotTold, None) => !message.historical,
+        match *self.marker {
+            ReadMarker::At { time_ms } => message.key.time_ms > time_ms,
+            ReadMarker::NeverRead if !self.is_channel => true,
+            _ => !message.historical || self.log.is_since_we_came(message),
         }
     }
 

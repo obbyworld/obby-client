@@ -61,7 +61,6 @@ impl Client {
                 }
                 let channel = self.model.channel_or_insert(key, &target.name);
                 channel.topic = target.topic;
-                channel.joined_ms = newest_ms;
                 channel.into()
             } else {
                 self.model.conversation_or_insert(key, &target.name).into()

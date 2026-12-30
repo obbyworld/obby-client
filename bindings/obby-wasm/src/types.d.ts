@@ -217,10 +217,6 @@ metadata: { [key in string]?: string },
  */
 read_marker: ReadMarker, 
 /**
- * When we first joined it on this client, or 0 when we cannot tell.
- */
-joined_ms: number, 
-/**
  * Who is composing a message here right now.
  */
 typing: Array<CaseFolded>, 

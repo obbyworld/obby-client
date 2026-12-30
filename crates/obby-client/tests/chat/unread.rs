@@ -180,6 +180,7 @@ fn what_we_read_while_offline_reaches_the_server_on_the_next_link() {
     let sent = "MARKREAD #obby timestamp=2026-01-01T12:05:00.000Z";
     let lines = written(&mut client);
     assert_eq!(lines.iter().filter(|line| **line == sent).count(), 1);
+    hear(&mut client, &[&format!(":s {sent}")]);
     client.handle_disconnected();
     register(&mut client, CAPS);
     log_in(&mut client, "me");
@@ -346,12 +347,83 @@ fn without_a_marker_on_the_server_we_keep_our_own() {
 }
 
 #[test]
-fn a_marker_we_set_moves_once_the_server_confirms_it() {
+fn a_marker_we_set_moves_at_once_and_is_told_until_the_server_confirms_it() {
     let mut client = connected(CAPS, Some("me"));
-    client.mark_read("#obby", noon_and(1) + 7);
-    assert_eq!(
-        written(&mut client),
-        ["MARKREAD #obby timestamp=2026-01-01T12:01:00.007Z"]
+    let time_ms = noon_and(1) + 7;
+    client.mark_read("#obby", time_ms);
+    client.mark_read("#obby", time_ms);
+    let line = "MARKREAD #obby timestamp=2026-01-01T12:01:00.007Z";
+    assert_eq!(written(&mut client), [line]);
+    assert_eq!(moved(&hear(&mut client, &[])), [(0, 0)]);
+    let read_marker = summary(&client, "#obby").read_marker;
+    assert_eq!(read_marker, ReadMarker::At { time_ms });
+
+    let earlier = ":s MARKREAD #obby timestamp=2026-01-01T12:01:00.006Z";
+    let confirmed = ":s MARKREAD #OBBY timestamp=2026-01-01T12:01:00.007Z";
+    for (answer, tells_again) in [(earlier, true), (confirmed, false)] {
+        assert_eq!(moved(&hear(&mut client, &[answer])), []);
+        client.handle_disconnected();
+        register(&mut client, CAPS);
+        log_in(&mut client, "me");
+        let lines = written(&mut client);
+        let is_told = lines.iter().any(|sent| sent == line);
+        assert_eq!(is_told, tells_again, "after {answer}: {lines:?}");
+    }
+}
+
+#[test]
+fn what_we_missed_in_a_conversation_is_unread_without_markers_on_the_server() {
+    let caps = "server-time batch draft/chathistory";
+    let mut client = connected(caps, None);
+    let live = "@time=2026-01-01T12:01:00.000Z;msgid=a :bob!u@h PRIVMSG me :one";
+    let nobody = [":s BATCH +t draft/chathistory-targets", ":s BATCH -t", live];
+    hear(&mut client, &nobody);
+    client.handle_disconnected();
+    register(&mut client, caps);
+    hear(
+        &mut client,
+        &[
+            ":s BATCH +t draft/chathistory-targets",
+            "@batch=t :s CHATHISTORY TARGETS bob 2026-01-01T12:02:00.000Z",
+            "@batch=t :s CHATHISTORY TARGETS amy 2026-01-01T12:02:00.000Z",
+            ":s BATCH -t",
+            ":s BATCH +h chathistory bob",
+            "@batch=h;time=2026-01-01T12:01:00.000Z;msgid=a :bob!u@h PRIVMSG me :one",
+            "@batch=h;time=2026-01-01T12:02:00.000Z;msgid=b :bob!u@h PRIVMSG me :two",
+            ":s BATCH -h",
+            ":s BATCH +h chathistory amy",
+            "@batch=h;time=2026-01-01T12:02:00.000Z;msgid=c :amy!u@h PRIVMSG me :hi",
+            ":s BATCH -h",
+        ],
     );
-    assert_eq!(summary(&client, "#obby").read_marker, ReadMarker::NotTold);
+    assert_eq!(counts(&client, "bob"), (2, 0));
+    assert_eq!(counts(&client, "amy"), (1, 0));
+}
+
+#[test]
+fn a_restart_changes_no_count_in_a_channel_we_never_read() {
+    let mut client = connected(CAPS, Some("me"));
+    let events = hear(
+        &mut client,
+        &[
+            ":s MARKREAD #obby *",
+            ":s BATCH +h chathistory #obby",
+            "@batch=h;time=2025-12-31T12:00:00.000Z;msgid=a :bob!u@h PRIVMSG #obby :before we came",
+            ":s BATCH -h",
+            "@time=2026-01-01T12:01:00.000Z;msgid=b :bob!u@h PRIVMSG #obby :live",
+        ],
+    );
+    assert_eq!(moved(&events), [(0, 0)]);
+    let before = counts(&client, "#obby");
+    let messages = client.messages("#obby", None, 9);
+    let saved = SavedTarget {
+        name: "#obby".into(),
+        is_channel: true,
+        read_marker: ReadMarker::NeverRead,
+        messages: messages.into_iter().cloned().collect(),
+        ..SavedTarget::default()
+    };
+    let mut client = Client::new(Config::new("me"));
+    client.restore(vec![saved]);
+    assert_eq!(counts(&client, "#obby"), before);
 }
