@@ -11,6 +11,7 @@ mod limits;
 mod messages;
 mod moderation;
 mod sending;
+mod typing;
 mod unread;
 mod watching;
 

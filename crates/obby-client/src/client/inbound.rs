@@ -190,6 +190,9 @@ impl Client {
     pub(super) fn fold(&mut self, message: &Message, sent: Option<u64>) {
         #[cfg(feature = "voice")]
         self.watch_call(message);
+        for name in renamed_chat(message).into_iter().flatten() {
+            self.stop_typing(&self.isupport.fold(name));
+        }
         let is_private = self.is_reading_private();
         let Some(mut changes) = session::apply(&mut self.context(None), message) else {
             if !is_private {
@@ -291,6 +294,23 @@ impl Client {
             });
         }
         true
+    }
+
+    /// Show nobody as typing in a chat that gets another name, since their deadlines go by this one.
+    pub(super) fn stop_typing(&mut self, chat: &CaseFolded) {
+        let Some((name, typing)) = self.model.take_typing(chat) else {
+            return;
+        };
+        for who in typing {
+            let nick = who.into_string();
+            self.timers
+                .clear(&Deadline::Typing(chat.as_str().to_string(), nick.clone()));
+            self.events.push_back(Event::TypingChanged {
+                target: name.clone(),
+                nick,
+                active: false,
+            });
+        }
     }
 
     /// Stop showing someone as typing once their indicator has gone stale.
@@ -508,6 +528,17 @@ impl PendingJoins {
     pub(super) fn clear(&mut self) {
         self.0.clear();
     }
+}
+
+/// The old and the new name of a chat, when this line gives one another name.
+fn renamed_chat(message: &Message) -> Option<[&str; 2]> {
+    if message.is("NICK") {
+        return Some([message.source.as_ref()?.name.as_str(), message.param(0)?]);
+    }
+    let is_rename = message.is("RENAME");
+    is_rename
+        .then(|| message.param(0).zip(message.param(1)))?
+        .map(Into::into)
 }
 
 /// What a server says when we joined too many channels in a short time.

@@ -1137,6 +1137,18 @@ impl Model {
         }
     }
 
+    /// Everyone composing a message in this chat, who no longer is from now on, and its name.
+    pub(crate) fn take_typing(
+        &mut self,
+        chat: &CaseFolded,
+    ) -> Option<(String, alloc::collections::BTreeSet<CaseFolded>)> {
+        if let Some(channel) = self.channels.get_mut(chat) {
+            return Some((channel.name.clone(), core::mem::take(&mut channel.typing)));
+        }
+        let query = self.conversations.get_mut(chat)?;
+        Some((query.nick.clone(), core::mem::take(&mut query.typing)))
+    }
+
     /// What was said in a channel or a private conversation.
     pub fn log(&self, key: &CaseFolded) -> Option<&MessageLog> {
         match self.channels.get(key) {
