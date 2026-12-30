@@ -179,6 +179,27 @@ fn a_page_is_one_event_and_only_the_newest_page_joins_the_tail_we_hold() {
 }
 
 #[test]
+fn a_page_as_long_as_the_server_allows_is_full_even_when_it_says_so_after_we_asked() {
+    let mut client = Client::new(Config::new("me"));
+    client.restore(vec![SavedTarget {
+        name: "#obby".into(),
+        is_channel: true,
+        messages: stored(&[("a", "12:00")]),
+        ..SavedTarget::default()
+    }]);
+    register(&mut client, CAPS);
+    assert!(
+        written(&mut client)
+            .iter()
+            .any(|line| line.ends_with(" 100"))
+    );
+    let limit = ":s 005 me CHATHISTORY=50 :are supported";
+    hear(&mut client, &[limit, ":me!u@h JOIN #obby"]);
+    let events = hear_page(&mut client, "#obby", 0, 50);
+    assert_eq!(gaps(&events), [("#obby", time("12:00"), time("13:00"))]);
+}
+
+#[test]
 fn a_message_we_hold_keeps_its_place_when_a_page_repeats_it() {
     let mut client = connected(CAPS);
     let key = client.messages("#obby", None, 1)[0].key;

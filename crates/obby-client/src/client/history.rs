@@ -118,6 +118,15 @@ impl Client {
             .push_back(Event::HistoryFailed { id, target, reason });
     }
 
+    /// How much of what we ask for the server serves at once.
+    fn page_limit(&self, asked: u16) -> u16 {
+        match self.isupport.number("CHATHISTORY") {
+            // 0 means the server has no limit
+            Some(most) if most > 0 => asked.min(u16::try_from(most).unwrap_or(u16::MAX)),
+            _ => asked,
+        }
+    }
+
     fn ask_history(
         &mut self,
         id: Option<u64>,
@@ -126,12 +135,7 @@ impl Client {
         points: Vec<String>,
         limit: u16,
     ) {
-        // a server states the most it serves at once, where 0 means no limit
-        let limit = match self.isupport.number("CHATHISTORY") {
-            Some(most) if most > 0 => limit.min(u16::try_from(most).unwrap_or(u16::MAX)),
-            _ => limit,
-        }
-        .max(1);
+        let limit = self.page_limit(limit).max(1);
         let mut params = alloc::vec![selector.to_string()];
         params.extend(target.clone());
         params.extend(points);
@@ -248,10 +252,11 @@ impl Client {
             .take_labelled(label)
             .or_else(|| self.history.take_for(target, &self.isupport));
         let is_latest = request.as_ref().is_none_or(|request| request.is_latest);
+        // on a new connection we ask before the server states its limit, so we apply it here again
         let is_full = !is_end
             && request
                 .as_ref()
-                .is_some_and(|request| lines.len() >= usize::from(request.limit));
+                .is_some_and(|request| lines.len() >= self.page_limit(request.limit).into());
 
         let key = self.isupport.fold(target);
         let mut page = Page::new(target, key.clone());
