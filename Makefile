@@ -62,13 +62,13 @@ portability: ## the core has to build for the browser and for a target without s
 	cargo check -p obby-proto -p obby-client -p obby-wasm --all-features --target wasm32-unknown-unknown
 	cargo check -p obby-proto -p obby-client --no-default-features --target riscv32imac-unknown-none-elf
 
-features: ## every feature combination has to build, which --all-features hides
-	cargo check -p obby-client --no-default-features
+features: ## every feature combination has to pass clippy, which --all-features hides
+	cargo clippy -p obby-client --no-default-features -- -D warnings
 	for f in std std,serde std,obby std,obby,voice std,obby,e2ee std,serde,obby,voice,e2ee; do \
-		cargo check -p obby-client --no-default-features --features "$$f" || exit 1; \
+		cargo clippy -p obby-client --no-default-features --features "$$f" --all-targets -- -D warnings || exit 1; \
 	done
-	cargo check -p obby-proto --no-default-features
-	cargo check -p obby-proto --no-default-features --features serde
+	cargo clippy -p obby-proto --no-default-features -- -D warnings
+	cargo clippy -p obby-proto --no-default-features --features serde -- -D warnings
 
 msrv: ## the crate must build on the rust-version in Cargo.toml
 	cargo +1.90 check --workspace --all-features

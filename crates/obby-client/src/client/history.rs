@@ -470,7 +470,10 @@ impl Client {
             let Some(line) = &self.open_replayed(target, line, later) else {
                 continue;
             };
+            #[cfg(feature = "e2ee")]
             let is_private = self.is_reading_private();
+            #[cfg(not(feature = "e2ee"))]
+            let is_private = false;
             let Some(changes) = session::apply(&mut self.context(Some(&mut page)), line) else {
                 if !is_private {
                     self.surface_unmodelled(line, Some(&mut page));

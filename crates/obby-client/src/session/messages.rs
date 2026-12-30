@@ -423,10 +423,15 @@ fn edit_message(
     msgid: String,
     edit: MessageEdit,
 ) -> Option<Vec<ModelChange>> {
-    let chat = match edit {
-        // people react to what they can see, which is in the chat they react in
-        MessageEdit::React { .. } | MessageEdit::Unreact { .. } => chat_of(ctx, line)?,
-        _ => edited_chat(ctx, line, &msgid)?,
+    // people react to what they can see, which is in the chat they react in
+    let is_reaction = matches!(
+        edit,
+        MessageEdit::React { .. } | MessageEdit::Unreact { .. }
+    );
+    let chat = if is_reaction {
+        chat_of(ctx, line)?
+    } else {
+        edited_chat(ctx, line, &msgid)?
     };
     let casemapping = ctx.casemapping();
     let is_new = ctx

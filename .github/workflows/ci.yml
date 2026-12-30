@@ -43,6 +43,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: make fmt-check
       - run: make check
+      - run: make features
       - run: make doc
 
   portability:
@@ -56,7 +57,6 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: make portability
-      - run: make features
 
   msrv:
     runs-on: ubuntu-latest
