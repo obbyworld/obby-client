@@ -60,1516 +60,2886 @@ from typing import Literal, TypedDict, Union
 from typing_extensions import NotRequired
 
 class Abilities(TypedDict):
+    """What we can do with messages on this server, so a host offers only what works.
+
+    The server decides with its capabilities and `CLIENTTAGDENY`, so read it again after
+    `ObbyEventCapabilitiesAcknowledged` and
+    `ObbyEventIsupportToken`. Everything is false while we are
+    disconnected. A typing notice needs no check, since the command does nothing where the server
+    drops it. A reply, a reaction and a deletion also need the `msgid` of their message.
+    """
     reply: bool
+    """Say which message ours answers."""
     react: bool
+    """React to a message."""
     unreact: bool
+    """Take a reaction back."""
     delete: bool
+    """Delete a message."""
 
 
 class AccountUpdateRegistered(TypedDict):
+    """The account exists.
+
+    The host keeps the password. It calls `update_config` with the login of this
+    account and without `register`, so the next connection logs in.
+    """
     type: Literal["registered"]
     account: str
+    """Its name."""
 
 class AccountUpdateVerificationRequired(TypedDict):
+    """The account waits for the code the server sent. Answer with `CommandVerify`."""
     type: Literal["verification_required"]
     account: str
+    """Its name."""
 
 class AccountUpdateVerified(TypedDict):
+    """The code was right, so the account exists. The host does the same as after
+    `AccountUpdateRegistered`.
+    """
     type: Literal["verified"]
     account: str
+    """The account's name."""
 
 class AccountUpdateRecoveryCodeSent(TypedDict):
+    """A recovery code is on its way. Answer with `CommandConfirmRecovery`."""
     type: Literal["recovery_code_sent"]
     account: str
+    """The account's name."""
 
 class AccountUpdateRecoveryVerified(TypedDict):
+    """The recovery code was right, so `CommandSetPassword` works now."""
     type: Literal["recovery_verified"]
     account: str
+    """The account's name."""
 
 class AccountUpdatePasswordChanged(TypedDict):
+    """The account has the new password. The host calls `update_config` with it, so the
+    next connection logs in.
+    """
     type: Literal["password_changed"]
 
+# A step the server confirmed.
 AccountUpdate = Union[AccountUpdateRegistered, AccountUpdateVerificationRequired, AccountUpdateVerified, AccountUpdateRecoveryCodeSent, AccountUpdateRecoveryVerified, AccountUpdatePasswordChanged]
 
 
 class Bot(TypedDict):
+    """What the server knows about a bot in a channel."""
     nick: str
+    """The bot's nick."""
     id: str | None
+    """The identifier the server gave it, for a bot in the server's own directory."""
     network: bool
+    """True when it serves the whole network, and false when it serves its channels."""
     from_config: bool
+    """True when an operator configured this bot, rather than it registering itself."""
     prefix: str | None
+    """What people type before its commands in clients that know nothing of bots, such as `!`."""
     commands: list[BotCommand]
+    """The commands it offers, without the ones in `PRIVILEGED_COMMANDS`."""
 
 
 class BotCommand(TypedDict):
+    """One command a bot offers."""
     name: str
+    """What to type, without its leading slash."""
     description: str | None
+    """What it does."""
     public: bool
+    """True when it runs in a channel, where everybody sees it."""
     private: bool
+    """True when it runs in a channel, between us and the bot."""
     pm: bool
+    """True when it runs in a private chat with the bot."""
     options: list[BotOption]
+    """What it asks for, in the order to ask for it."""
 
 
 class BotInvocation(TypedDict):
+    """The bot command a message answers, as whoever sent the message tells it.
+
+    Nobody verifies it. The server passes it on unread, so a bot can name a person who never ran
+    the command. Say so where you show it.
+    """
     nick: str
+    """Who ran the command, by the word of the sender alone."""
     command: str
+    """The command, without its leading slash."""
     options: dict[str, str]
+    """What they gave with it, by the name of each option. A number and a yes or no are text here.
+    We leave out what the bot told us is a password.
+    """
 
 
 class BotOption(TypedDict):
+    """One thing a bot command asks for."""
     name: str
+    """Its name."""
     description: str | None
+    """What it is."""
     kind: BotOptionKind
+    """What it holds."""
     required: bool
+    """True when the command does not run without it."""
     choices: list[str]
+    """The only values it takes, or empty when it takes any."""
 
 
+# What an option of a bot command holds.
+# - "text": Any text, also for a kind we do not know.
+# - "integer": A whole number.
+# - "number": A number.
+# - "boolean": Yes or no, as `true`, `1`, `yes` or `on`, or `false`, `0`, `no` or `off`.
+# - "user": The nick of a person.
+# - "channel": The name of a channel.
+# - "password": A password. Hide it while the user types, and keep it out of what you store.
 BotOptionKind = Literal["text", "integer", "number", "boolean", "user", "channel", "password"]
 
 
+# What is wrong with an option of a bot command.
+# - "missing": The command needs it.
+# - "unknown": The command has no such option.
+# - "not_integer": It has to be a whole number.
+# - "not_number": It has to be a number.
+# - "not_boolean": It has to be yes or no.
+# - "not_a_choice": It has to be one of the choices.
 BotOptionProblem = Literal["missing", "unknown", "not_integer", "not_number", "not_boolean", "not_a_choice"]
 
 
 class BouncerNetwork(TypedDict):
+    """A network the bouncer connects to."""
     id: str
+    """Its id, which `bouncer_network` in the config takes to connect to it."""
     attributes: dict[str, str]
+    """Everything the bouncer told us about it, such as `name`, `host`, `nickname`, and a `state` of
+    `connected`, `connecting` or `disconnected`.
+    """
 
 
 class BouncerRequestList(TypedDict):
+    """Ask for all of them."""
     type: Literal["list"]
 
 class BouncerRequestAdd(TypedDict):
+    """Add one."""
     type: Literal["add"]
     attributes: dict[str, Secret]
+    """At least its `host`."""
 
 class BouncerRequestChange(TypedDict):
+    """Change one."""
     type: Literal["change"]
     id: str
+    """Which one."""
     attributes: dict[str, Secret]
+    """The attributes to set. An empty value removes one."""
 
 class BouncerRequestDelete(TypedDict):
+    """Remove one, with everything the bouncer keeps for it."""
     type: Literal["delete"]
     id: str
+    """Which one."""
 
+# Something to do with the bouncer's networks.
 BouncerRequest = Union[BouncerRequestList, BouncerRequestAdd, BouncerRequestChange, BouncerRequestDelete]
 
 
 class CallEndLeft(TypedDict):
+    """We left it, or started another one."""
     type: Literal["left"]
 
 class CallEndParted(TypedDict):
+    """We left the channel."""
     type: Literal["parted"]
 
 class CallEndKicked(TypedDict):
+    """Someone removed us from the channel."""
     type: Literal["kicked"]
     by: str | None
+    """Who did."""
     reason: str | None
+    """What they gave as the reason."""
 
 class CallEndQuit(TypedDict):
+    """We left the network."""
     type: Literal["quit"]
 
 class CallEndDisconnected(TypedDict):
+    """The connection to the server dropped, which is also how a server removes us."""
     type: Literal["disconnected"]
 
 class CallEndChannelRenamed(TypedDict):
+    """The channel got another name, and the media server knows the call by the old one."""
     type: Literal["channel_renamed"]
     to: str
+    """The new name, to join the call again under."""
 
 class CallEndNickChanged(TypedDict):
+    """Our nick changed, and the media server knows us by the old one."""
     type: Literal["nick_changed"]
 
 class CallEndRefused(TypedDict):
+    """The server turned our request to join down."""
     type: Literal["refused"]
     error: str | None
+    """What the server said."""
 
 class CallEndRemoved(TypedDict):
+    """The media server took us out of the call."""
     type: Literal["removed"]
 
 class CallEndUnanswered(TypedDict):
+    """The media server did not answer in time."""
     type: Literal["unanswered"]
 
 class CallEndNotInChannel(TypedDict):
+    """We are not in the channel."""
     type: Literal["not_in_channel"]
 
 class CallEndUnsupported(TypedDict):
+    """The server has no calls, or the channel is not one that holds them."""
     type: Literal["unsupported"]
 
 class CallEndTakenOver(TypedDict):
+    """Another session of ours joined the same call."""
     type: Literal["taken_over"]
 
+# Why a call ended, or never started.
 CallEnd = Union[CallEndLeft, CallEndParted, CallEndKicked, CallEndQuit, CallEndDisconnected, CallEndChannelRenamed, CallEndNickChanged, CallEndRefused, CallEndRemoved, CallEndUnanswered, CallEndNotInChannel, CallEndUnsupported, CallEndTakenOver]
 
 
 class Capability(TypedDict):
+    """One capability the server advertised, with the value it carried if any."""
     name: str
+    """The capability name, without any `=value` suffix."""
     value: str | None
+    """The value, for capabilities like `sasl=PLAIN,EXTERNAL` that carry one."""
 
 
+# A nick or channel name folded under a server's casemapping.
+#
+# Every map keyed by a nick or a channel is keyed by this type, so that a raw `String` can never be
+# used as an identity by accident.
+#
+# The mapping that produced it is not stored. Two `CaseFolded` values are only comparable when they
+# came from the same connection, which is the only place they are ever used together.
 CaseFolded = str
 
 
 class ChatMessage(TypedDict):
+    """One message, as the model holds it.
+
+    A host may store one as JSON for years, so a field that joins this struct needs a default for
+    the messages that were stored without it.
+    """
     key: MessageKey
+    """Where it sits in the log."""
     msgid: str | None
+    """The network-unique id, when the server assigned one."""
     sender: str
+    """Who sent it, as they spell their own nick."""
     kind: MessageKind
+    """What kind of event it is."""
     text: str
+    """The body, empty for events that have none."""
     account: str | None
+    """The account the sender was logged in as, from `account-tag`."""
     host: str | None
+    """The host the sender connected from, when the line carried one."""
     context: str | None
+    """The channel a private message was sent in, when it is a whisper there rather than part of a
+    conversation.
+    """
     recipient: str | None
+    """Who saw it, when that is not everybody in the chat: the nick a whisper was sent to, or
+    `@#channel` for the operators of a channel.
+    """
     mentions_me: bool
+    """True when it names us or replies to something we said. Never true of our own messages."""
     tags: dict[str, str]
+    """The tags it carried that have no field of their own, bounded in number and size."""
     historical: bool
+    """True when this arrived inside a history batch rather than live."""
     own: bool
+    """True when this is our own message coming back through `echo-message`."""
     reply_to: str | None
+    """The message this one replies to, from the `+reply` tag.
+
+    The server is inconsistent about the spelling and sends `+reply` from one module and
+    `+draft/reply` from another, so both are accepted on the way in.
+    """
     reactions: dict[str, list[str]]
+    """Reactions, keyed by the emoji, holding who reacted."""
     invoked_by: BotInvocation | None
+    """The bot command this message says it answers. Nobody verifies who invoked it."""
     link_preview: LinkPreview | None
+    """A preview of the first link in this message, when the server built one."""
     encryption: MessageEncryption | None
+    """What encryption had to do with it, or nothing in a chat that is not encrypted."""
     redacted: Redaction | None
+    """Who deleted the message and why, once someone did. The original is kept, because throwing it
+    away leaves no way to show who deleted what.
+    """
 
 
 class ClientState(TypedDict):
+    """The connection itself, without the chats: how far it got, who we are, and what the server can do."""
     phase: ConnectionPhase
+    """How far registration has got."""
     me: LocalUser
+    """Who we are: nick, account, modes, metadata and away message."""
     caps: list[Capability]
+    """The capabilities we hold."""
     can: Abilities
+    """What we can do with messages here."""
     isupport: dict[str, str | None]
+    """What the server said about itself, by token name."""
     commands: list[str]
+    """The commands the server says we may use."""
     bots: list[Bot]
+    """The bots we know, with the commands they offer. When several offer the same one, the first
+    that is in the chat runs it, so show that one.
+    """
     services: Services
+    """Where the services of this server are, such as the hosts that take files."""
     login_step: LoginStep | None
+    """What the login waits for you to answer with
+    `CommandAnswerLogin`.
+    """
     persistence: PersistenceStatus | None
+    """Whether the server keeps us online while no client is connected, once it said so."""
     bouncer_networks: list[BouncerNetwork]
+    """The networks the bouncer connects to."""
     offered_modes: list[NamedMode]
+    """The channel modes this server has by name."""
     watched: list[Watched]
+    """Who we watch."""
     call: VoiceRoom | None
+    """The call we are in, or have asked to join.
+
+    Signalling and who is there only. Every track, codec and peer connection is the host's, and
+    nothing here knows they exist.
+    """
 
 
 class CommandJoin(TypedDict):
+    """Join a channel."""
     type: Literal["join"]
     channel: str
+    """The channel to join."""
     key: NotRequired[Secret | None]
+    """Its key, when it has one."""
 
 class CommandPart(TypedDict):
+    """Leave a channel."""
     type: Literal["part"]
     channel: str
+    """The channel to leave."""
     reason: NotRequired[str | None]
+    """Why, shown to the others in it."""
 
 class CommandSend(TypedDict):
+    """Say something, and hear how it ended under the id given here.
+
+    It ends in exactly one `ObbyEventSendConfirmed` or
+    `ObbyEventSendFailed`. Text of any length and any number of lines
+    goes out as one message where the server allows that, and as several where it does not.
+    """
     type: Literal["send"]
     id: int
+    """The host's own id for this message."""
     target: str
+    """The channel or person to say it to."""
     text: Secret
+    """What to say."""
     kind: NotRequired[SendKind | None]
+    """How it reads."""
     reply_to: NotRequired[str | None]
+    """The id of the message it answers."""
     context: NotRequired[str | None]
+    """The channel a private message belongs to, which makes it a whisper there."""
     tags: NotRequired[dict[str, str] | None]
+    """Client tags to send with it. Every name starts with `+`."""
     file: NotRequired[EncryptedFile | None]
+    """A file to somebody we encrypt with, after the host uploaded it. The text is its caption, and
+    may be empty.
+    """
 
 class CommandSetNick(TypedDict):
+    """Change our nick."""
     type: Literal["set_nick"]
     nick: str
+    """The nick to take."""
 
 class CommandSetTopic(TypedDict):
+    """Set or clear a channel topic."""
     type: Literal["set_topic"]
     channel: str
+    """The channel."""
     topic: NotRequired[str | None]
+    """The new topic, or nothing to clear it."""
 
 class CommandSetAway(TypedDict):
+    """Mark ourselves away, or come back."""
     type: Literal["set_away"]
     message: NotRequired[str | None]
+    """The away message, or nothing to come back."""
 
 class CommandSetTyping(TypedDict):
+    """Say we are typing, so others can show it."""
     type: Literal["set_typing"]
     target: str
+    """Who we are typing to."""
     state: TypingState
+    """How far along we are."""
 
 class CommandAddReaction(TypedDict):
+    """React to a message with an emoji."""
     type: Literal["add_reaction"]
     target: str
+    """The channel or person the message is in."""
     msgid: str
+    """The message reacted to."""
     emoji: str
+    """The emoji."""
 
 class CommandRemoveReaction(TypedDict):
+    """Take a reaction back."""
     type: Literal["remove_reaction"]
     target: str
+    """The channel or person the message is in."""
     msgid: str
+    """The message."""
     emoji: str
+    """The emoji to remove."""
 
 class CommandRedactMessage(TypedDict):
+    """Ask the server to delete a message."""
     type: Literal["redact_message"]
     target: str
+    """Where the message is."""
     msgid: str
+    """The message to delete."""
     reason: NotRequired[str | None]
+    """Why, when the server wants a reason."""
 
 class CommandMarkRead(TypedDict):
+    """Tell the server how far we have read."""
     type: Literal["mark_read"]
     target: str
+    """The channel or person."""
     at_ms: int
+    """The last message read, in milliseconds since the Unix epoch. The engine writes the
+    `server-time` the wire wants.
+    """
 
 class CommandHistory(TypedDict):
+    """Ask for a page of history.
+
+    It ends in exactly one `ObbyEventHistoryPage` or
+    `ObbyEventHistoryFailed` with the id given here.
+    """
     type: Literal["history"]
     id: int
+    """The host's own id for this request."""
     target: str
+    """The channel or person."""
     range: HistoryRange
+    """Which messages."""
     limit: int
+    """How many to ask for. A server may state a lower limit, and then we ask for that many."""
 
 class CommandKick(TypedDict):
+    """Remove someone from a channel."""
     type: Literal["kick"]
     channel: str
+    """The channel."""
     nick: str
+    """Who."""
     reason: NotRequired[str | None]
+    """Why, shown to everyone in it."""
 
 class CommandSetMode(TypedDict):
+    """Change the modes of a channel, or our own."""
     type: Literal["set_mode"]
     target: str
+    """The channel, or our nick."""
     modes: str
+    """The letters with their signs, such as `+o` or `+b-l`."""
     args: list[str]
+    """What the letters take, in the same order."""
 
 class CommandSetNamedMode(TypedDict):
+    """Change one mode of a channel by its name, as an
+    `ObbyEventNamedModesOffered` spells it.
+    """
     type: Literal["set_named_mode"]
     channel: str
+    """The channel."""
     name: str
+    """The name, such as `obsidianirc/nocolor`."""
     set: bool
+    """True to set it, false to unset it."""
     value: NotRequired[str | None]
+    """What it takes, if anything."""
 
 class CommandRequestModes(TypedDict):
+    """Ask which modes a channel has. The answer is a
+    `ModelChangeChannelModesChanged`.
+    """
     type: Literal["request_modes"]
     channel: str
+    """The channel."""
 
 class CommandListMasks(TypedDict):
+    """Ask who is banned from a channel, or excepted from a ban or from needing an invitation.
+
+    The answer is one `ObbyEventMasksListed`.
+    """
     type: Literal["list_masks"]
     channel: str
+    """The channel."""
     mode: str
+    """Which list: `b` for bans, `e` for exceptions, `I` for standing invitations."""
 
 class CommandListChannels(TypedDict):
+    """Ask for the channels of the network.
+
+    The answer is one `ObbyEventChannelsListed`. Wait for it before
+    asking again, because a second request makes some servers cut the first one short.
+    """
     type: Literal["list_channels"]
     filters: list[str]
+    """Which ones, in the forms the `ELIST` token offers, such as `>10` or `*obby*`. Empty for
+    all of them.
+    """
 
 class CommandInvite(TypedDict):
+    """Invite someone to a channel."""
     type: Literal["invite"]
     nick: str
+    """Who."""
     channel: str
+    """The channel."""
 
 class CommandSetRealname(TypedDict):
+    """Change our real name."""
     type: Literal["set_realname"]
     realname: str
+    """The new one."""
 
 class CommandFetchMetadata(TypedDict):
+    """Ask for everything these people and channels say about themselves.
+
+    We ask as fast as the server lets us, so a host asks for the ones it shows. Each answer is a
+    `ModelChangeMetadataChanged`.
+    """
     type: Literal["fetch_metadata"]
     targets: list[str]
+    """The nicks and channels."""
 
 class CommandSetMetadata(TypedDict):
+    """Set one metadata key of ours or of a channel, or clear it."""
     type: Literal["set_metadata"]
     target: NotRequired[str | None]
+    """The channel, or nothing for ourselves."""
     key: str
+    """The key, such as `display-name`, `color` or `avatar`."""
     value: NotRequired[str | None]
+    """The value, or nothing to clear the key."""
 
 class CommandSubscribeMetadata(TypedDict):
+    """Ask to be told when these metadata keys change on anyone we can see."""
     type: Literal["subscribe_metadata"]
     keys: list[str]
+    """The keys to watch."""
 
 class CommandWhois(TypedDict):
+    """Ask the server everything it will say about someone.
+
+    The record lands in the model under the folded nick and arrives as one
+    `ModelChangeWhoisReceived` when the reply finishes.
+    """
     type: Literal["whois"]
     nick: str
+    """Who to ask about."""
 
 class CommandRenameChannel(TypedDict):
+    """Rename a channel, keeping everyone in it and everything said in it."""
     type: Literal["rename_channel"]
     channel: str
+    """The channel as it is called now."""
     new_name: str
+    """What to call it."""
     reason: NotRequired[str | None]
+    """Why, shown to the others in it."""
 
 class CommandCreateInviteLink(TypedDict):
+    """Make an invitation link to a channel, or to the network when no channel is named."""
     type: Literal["create_invite_link"]
     channel: NotRequired[str | None]
+    """The channel it joins, or nothing to invite to the network."""
     description: NotRequired[str | None]
+    """What it is for."""
 
 class CommandListInviteLinks(TypedDict):
+    """Ask for the invitation links we have made."""
     type: Literal["list_invite_links"]
 
 class CommandDeleteInviteLink(TypedDict):
+    """Withdraw an invitation link."""
     type: Literal["delete_invite_link"]
     share_id: str
+    """Which one, from `CommandListInviteLinks`."""
 
 class CommandRedeemInviteCode(TypedDict):
+    """Redeem an invitation code. Only before registering, which is the point of it."""
     type: Literal["redeem_invite_code"]
     code: str
+    """The code, which is the share id of the link that carried it."""
 
 class CommandRunBotCommand(TypedDict):
+    """Run a command that a bot in this chat offers.
+
+    The bot answers with a message, which says what it answers in
+    `ChatMessage.invoked_by`.
+    """
     type: Literal["run_bot_command"]
     target: str
+    """The channel, or the bot in a private chat with it."""
     bot: NotRequired[str | None]
+    """Which bot. Without one, the first of `ClientState.bots` that is in the
+    chat and offers the command runs it, unless the server has a command by that name.
+    """
     name: str
+    """The command, without its leading slash."""
     options: dict[str, Secret]
+    """What the user typed for each option, by its name."""
     private: bool
+    """Keep it between us and the bot in a channel. A command with a password always is, and so
+    is one that the bot takes in private only.
+    """
 
 class CommandGenerateToken(TypedDict):
+    """Mint a bearer token for one of the network's services, such as its file host. The answer is an
+    `ObbyEventAuthToken`.
+    """
     type: Literal["generate_token"]
     service: str
+    """Which service the token is for, such as `FILEHOST`."""
 
 class CommandRegisterPush(TypedDict):
+    """Ask the server to push to this address what we miss. The answer is an
+    `ObbyEventPushRegistered`, or an
+    `ObbyEventServerReply` about `WEBPUSH`.
+    """
     type: Literal["register_push"]
     endpoint: str
+    """Where to push to, as the platform gave it."""
     p256dh: str
+    """The public key of the subscription, in base64url."""
     auth: Secret
+    """The shared key of the subscription, in base64url."""
 
 class CommandUnregisterPush(TypedDict):
+    """Ask the server to push nothing more to this address. The answer is an
+    `ObbyEventPushUnregistered`.
+    """
     type: Literal["unregister_push"]
     endpoint: str
+    """The address it was registered with."""
 
 class CommandWatchNicks(TypedDict):
+    """Watch these nicks, so the server says when they come and go."""
     type: Literal["watch_nicks"]
     nicks: list[str]
+    """The nicks to watch."""
 
 class CommandUnwatchNicks(TypedDict):
+    """Stop watching these nicks."""
     type: Literal["unwatch_nicks"]
     nicks: list[str]
+    """The nicks to stop watching."""
 
 class CommandSendVoiceSignal(TypedDict):
+    """Send a voice signalling frame. `VoiceSignalJoin` starts a call and
+    `VoiceSignalLeave` ends it.
+
+    Wait for `ModelChangeChannelJoined` before joining the call in a
+    channel, after a reconnect too: the model lists the channels we had while the server still
+    has to let us back in.
+
+    We drop a frame for a call we are not in, because the call may have ended before the host
+    heard about it.
+
+    We keep one offer in flight at a time and settle it when both sides offer at once. The host
+    owns the peer connection, and has to:
+
+    - Handle the events of a call one at a time, finishing the work of each before the next.
+    - Build a new peer connection on `VoiceSignalJoined`, with the TURN
+      servers it carries. Which of them to trust is the host's decision, since every relay it
+      connects to learns the user's address: compare each with the domain of the IRC server, and
+      ask the person about any other.
+    - On `ObbyEventCallOfferNeeded` and on
+      `VoiceSignalOffer`, first roll back a local offer that has no answer.
+      A `VoiceSignalError` alone says nothing about the offer, since any
+      request can cause one.
+    - Create and send an offer when `ObbyEventCallOfferNeeded`
+      arrives, and at no other time. The first one arrives with the call, and
+      `CommandRequestCallOffer` asks for another.
+    - On `VoiceSignalOffer`, apply it, create an answer and send that.
+    - Send `VoiceSignalLeave` when it cannot create an offer or an answer,
+      because the call waits for one.
+    - Close the peer connection on `ObbyEventCallEnded`.
+    """
     type: Literal["send_voice_signal"]
     channel: str
+    """The channel to signal in."""
     signal: VoiceSignal
+    """The frame. The engine encodes it as the JSON that travels in the tag, in as many lines
+    as it takes.
+    """
 
 class CommandRequestCallOffer(TypedDict):
+    """Ask for a new offer once the call can take one, because our tracks changed.
+    `ObbyEventCallOfferNeeded` says when to make it.
+    """
     type: Literal["request_call_offer"]
     channel: str
+    """The channel the call is in."""
 
 class CommandAnswerLogin(TypedDict):
+    """Answer what a login asked for, such as a one-time code."""
     type: Literal["answer_login"]
     answer: LoginAnswer
+    """The answer."""
 
 class CommandRegister(TypedDict):
+    """Register an account.
+
+    The answer is an `ObbyEventAccount`, or an
+    `ObbyEventServerReply` that says what is wrong with a value. With
+    `Config.register` the same happens before the server lets us in.
+    """
     type: Literal["register"]
     registration: Registration
+    """The new account."""
 
 class CommandVerify(TypedDict):
+    """Give the server the code it sent for a new account.
+
+    It needs a connection. When the link went down while the person read their mail, call
+    `reconnect_now` first and send this once
+    `AccountUpdateVerificationRequired` or
+    `ObbyEventRegistered` arrives.
+    """
     type: Literal["verify"]
     account: str
+    """The account."""
     code: Secret
+    """The code."""
 
 class CommandRequestRecovery(TypedDict):
+    """Ask the server to send a recovery code to the account's address."""
     type: Literal["request_recovery"]
     account: str
+    """The account."""
 
 class CommandConfirmRecovery(TypedDict):
+    """Give the server the recovery code, after which `CommandSetPassword` works."""
     type: Literal["confirm_recovery"]
     account: str
+    """The account."""
     code: Secret
+    """The code."""
 
 class CommandSetPassword(TypedDict):
+    """Change the password of the account we are logged in to, or have just recovered."""
     type: Literal["set_password"]
     password: Secret
+    """The new password."""
 
 class CommandManageTwoFactor(TypedDict):
+    """Look at or change the account's second factors. The answers are
+    `ObbyEventTwoFactor`.
+    """
     type: Literal["manage_two_factor"]
     request: TwoFactorRequest
+    """What to do."""
 
 class CommandSetPersistence(TypedDict):
+    """Choose whether the server keeps us online while no client is connected. The answer is an
+    `ObbyEventPersistenceChanged`, which also comes after each
+    login.
+    """
     type: Literal["set_persistence"]
     setting: Persistence
+    """The choice."""
 
 class CommandManageBouncer(TypedDict):
+    """Look at or change the networks of a bouncer.
+
+    Each one arrives as an `ObbyEventBouncerNetworkChanged`,
+    after connecting too when the bouncer tells us about changes.
+    """
     type: Literal["manage_bouncer"]
     request: BouncerRequest
+    """What to do."""
 
 class CommandQuit(TypedDict):
+    """Leave the network."""
     type: Literal["quit"]
     reason: NotRequired[str | None]
+    """Why."""
 
 class CommandEncryption(TypedDict):
+    """Carry out what the user decided about encrypting a private chat."""
     type: Literal["encryption"]
     nick: str
+    """The other person."""
     action: EncryptionAction
+    """What the user decided."""
 
 class CommandResetEncryptionIdentity(TypedDict):
+    """Make a new encryption identity, after the user agreed. Everyone we know sees a changed key.
+
+    After `ObbyEventKeysRejected` the engine no longer knows who the
+    user encrypted with, so from here on every chat it does not know is unencrypted and takes
+    plain text. Tell the user before you send this.
+    """
     type: Literal["reset_encryption_identity"]
 
 class CommandSendRawLine(TypedDict):
+    """Send a line we do not model. The escape hatch, so a host is never stuck waiting for us.
+
+    A line that holds a line break or no command is refused with
+    `ObbyEventLineRefused`. Text for somebody whose chat is encrypted
+    goes out encrypted, or comes back in a
+    `ObbyEventMessageWithheld` event.
+    """
     type: Literal["send_raw_line"]
     line: Secret
+    """The line, without its terminator."""
 
+# Something to do on this connection.
 Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandHistory, CommandKick, CommandSetMode, CommandSetNamedMode, CommandRequestModes, CommandListMasks, CommandListChannels, CommandInvite, CommandSetRealname, CommandFetchMetadata, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandRunBotCommand, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandEncryption, CommandResetEncryptionIdentity, CommandSendRawLine]
 
 
 class Config(TypedDict):
+    """What a host needs to give the engine before it can connect.
+
+    Every field but the nick has a default, so a host deserialising one only has to supply what it
+    actually cares about. An empty username or realname is filled in from the nick.
+    """
     nick: str
+    """The nick to register with."""
     username: NotRequired[str | None]
+    """The username sent in `USER`. Defaults to the nick."""
     realname: NotRequired[str | None]
+    """The realname sent in `USER`. Defaults to the nick."""
     password: NotRequired[Secret | None]
+    """The server password, sent as `PASS` before anything else."""
     sasl: NotRequired[SaslCredentials | None]
+    """What to log in with. With this set the connection has an account or it stops."""
     register: NotRequired[Registration | None]
+    """An account to register on the way in. While this is set, `sasl` waits.
+
+    Once `AccountUpdateRegistered` says that the account exists, the host clears this and
+    sets the login.
+    """
     bouncer_network: NotRequired[str | None]
+    """The bouncer's network this connection is for, from `BouncerNetwork.id`. The bouncer keeps
+    its channels, so a reconnect joins none.
+    """
     allow_insecure_login: NotRequired[bool | None]
+    """Send passwords and tokens over a link that is not encrypted, for a server the person said
+    they trust that way.
+    """
     retention: NotRequired[int | None]
+    """How many messages each channel and conversation keeps."""
     alt_nicks: NotRequired[list[str] | None]
+    """Nicks to fall back through when the server says ours is taken during registration.
+
+    After this list we try the wanted nick with underscores, then with a number. We ask for the
+    wanted nick again every minute, and at once when we see its owner leave it.
+    """
 
 
+# How far the connection has got.
+# - "disconnected": No transport yet. Nothing has been written.
+# - "negotiating": The transport is up and capability negotiation is running.
+# - "registering": Capabilities are settled, `CAP END` and the registration lines are sent, waiting for `001`.
+# - "registered": `001` arrived. The connection is usable.
 ConnectionPhase = Literal["disconnected", "negotiating", "registering", "registered"]
 
 
 class EncryptedFile(TypedDict):
+    """An encrypted file as a message carries it: where it is, what opens it, what it claims to be.
+
+    Printing one shows its size alone.
+    """
     url: str
+    """Where the sealed bytes are."""
     key: Secret
+    """The key, as base64."""
     nonce: str
+    """The nonce, as base64."""
     mime: str
+    """The content type the sender gave it. A host renders only the types it trusts."""
     name: str
+    """The file name, with path separators and invisible characters taken out."""
     size: int
+    """The size the sender gave it, in bytes."""
 
 
 class EncryptionActionStart(TypedDict):
+    """Offer to encrypt, or offer again after a session stopped. While an offer of theirs waits
+    this shows it again, because only `EncryptionActionAccept` names the key it takes.
+    """
     type: Literal["start"]
 
 class EncryptionActionAccept(TypedDict):
+    """Take up the offer they made."""
     type: Literal["accept"]
     safety_number: str
+    """The number shown with the offer."""
 
 class EncryptionActionReject(TypedDict):
+    """Turn down the offer they made, or keep the key we already trust."""
     type: Literal["reject"]
 
 class EncryptionActionEnd(TypedDict):
+    """Stop encrypting. This is the only way back to plain text."""
     type: Literal["end"]
 
 class EncryptionActionTrustNewKey(TypedDict):
+    """Trust the key they changed to."""
     type: Literal["trust_new_key"]
     safety_number: str
+    """The number shown for the new key."""
 
 class EncryptionActionMarkVerified(TypedDict):
+    """Record that the user compared the safety number with them."""
     type: Literal["mark_verified"]
     safety_number: str
+    """The number they compared."""
 
+# What the user decided about encrypting a chat.
+#
+# A decision about a key carries the safety number the user was looking at. When another key took
+# its place in the meantime the decision does nothing, and the host already has the event that
+# shows the new one.
 EncryptionAction = Union[EncryptionActionStart, EncryptionActionAccept, EncryptionActionReject, EncryptionActionEnd, EncryptionActionTrustNewKey, EncryptionActionMarkVerified]
 
 
+# Why a chat the user wants encrypted has no session.
+# - "session_lost": The session went with the connection or the last run. The next message offers a new one.
+# - "no_response": They did not answer in time.
+# - "rejected": They turned the offer down.
+# - "unsupported_version": Their client speaks another version of the protocol.
+# - "unsupported_server": The server does not carry client tags.
+# - "not_seeded": The host has not called `seed_random`.
+# - "keys_unavailable": The host has not loaded the saved keys, or they could not be read.
 EncryptionProblem = Literal["session_lost", "no_response", "rejected", "unsupported_version", "unsupported_server", "not_seeded", "keys_unavailable"]
 
 
 class EncryptionStateNone(TypedDict):
+    """The chat is not encrypted and the user has not asked for it."""
     type: Literal["none"]
 
 class EncryptionStateNegotiating(TypedDict):
+    """One side offered and the other has not finished answering. Nothing can be sent yet."""
     type: Literal["negotiating"]
 
 class EncryptionStateOfferReceived(TypedDict):
+    """They offered to encrypt, and the user has not decided."""
     type: Literal["offer_received"]
 
 class EncryptionStateEstablished(TypedDict):
+    """Messages are encrypted."""
     type: Literal["established"]
     verified: bool
+    """True when the user compared the safety number with them."""
     peer_closed: bool
+    """True when they said they closed the session and nothing has proved otherwise since.
+
+    Nobody signs that claim, so the session still reads. We send nothing into it, and the
+    next message offers a new one.
+    """
 
 class EncryptionStateKeyChanged(TypedDict):
+    """They use another key than the one we know. Nothing is sent until the user reviews it."""
     type: Literal["key_changed"]
     previous_safety_number: str | None
+    """The number of the key we know. The event carries the number of the new one."""
 
 class EncryptionStateStopped(TypedDict):
+    """The user wants this chat encrypted and it is not. Nothing is sent until it is, or until the
+    user ends encryption.
+    """
     type: Literal["stopped"]
     reason: EncryptionProblem
+    """Why there is no session."""
 
+# How far a chat has got towards being encrypted.
+#
+# Plain text leaves in `EncryptionStateNone` and `EncryptionStateOfferReceived` only.
+#
+# Encryption covers texts, captions and files. The server still sees who writes to whom and when,
+# how long a message is, what we reply to or redact, how far we have read, and every reaction. In
+# a chat the user encrypts we tell it neither that the user is typing nor why they redact.
+#
+# What it cannot promise, for a host to word its own promises by:
+# - A nick proves nothing. The safety number says whose key it is, and until the two people
+#   compared it the first key we saw may be anybody's, the server's included.
+# - A server can swallow a message. Without `echo-message` nobody finds out.
+# - Text the user sends to a services bot, such as `PRIVMSG MemoServ :SEND bob hi`, goes to the
+#   bot, and the engine cannot tell that it is meant for somebody else. It catches `MEMO SEND`.
 EncryptionState = Union[EncryptionStateNone, EncryptionStateNegotiating, EncryptionStateOfferReceived, EncryptionStateEstablished, EncryptionStateKeyChanged, EncryptionStateStopped]
 
 
 class HistoryEdit(TypedDict):
+    """Something a page of history says happened to a message that is not in the page."""
     msgid: str
+    """The message it happened to."""
     edit: MessageEdit
+    """What happened."""
 
 
 class HistoryPoint(TypedDict):
+    """A place in the history of a chat: one message, or a moment."""
     msgid: NotRequired[str | None]
+    """The id of the message, when it has one. Many servers give none."""
     time_ms: int
+    """The time of the message, or the moment, in milliseconds since the Unix epoch. We ask the
+    server by this when there is no id.
+    """
 
 
 class HistoryRangeLatest(TypedDict):
+    """The newest ones."""
     type: Literal["latest"]
 
 class HistoryRangeBefore(TypedDict):
+    """The ones right before this place."""
     type: Literal["before"]
     at: HistoryPoint
+    """The place."""
 
 class HistoryRangeAfter(TypedDict):
+    """The ones right after this place."""
     type: Literal["after"]
     at: HistoryPoint
+    """The place."""
 
 class HistoryRangeAround(TypedDict):
+    """The ones on both sides of this place."""
     type: Literal["around"]
     at: HistoryPoint
+    """The place."""
 
+# The ones between two places, starting at the first.
 HistoryRangeBetween = TypedDict("HistoryRangeBetween", {"type": Literal["between"], "from": HistoryPoint, "to": HistoryPoint})
 
+# Which messages of a chat to ask for.
 HistoryRange = Union[HistoryRangeLatest, HistoryRangeBefore, HistoryRangeAfter, HistoryRangeAround, HistoryRangeBetween]
 
 
 class Invitation(TypedDict):
+    """An invitation link to the network or to one channel."""
     share_id: str
+    """The identifier used to delete it."""
     channel: str | None
+    """The channel it joins, or nothing when it invites to the network."""
     url: str
+    """The link itself."""
     created_ms: int | None
+    """When it was made, in milliseconds since the Unix epoch."""
     redeemed: int
+    """How many people have used it."""
     description: str | None
+    """What it is for."""
 
 
+# Why saved keys could not be used.
+# - "unsupported_version": A newer engine wrote them.
+# - "malformed": A key in them is not a key.
+# - "identity_missing": They remember people and not who we are, so the identity was lost.
 KeysProblem = Literal["unsupported_version", "malformed", "identity_missing"]
 
 
 class LinkPreview(TypedDict):
+    """A preview of a link someone posted, built by the server and attached to the message.
+
+    The server fetches the page; a client never does. There is no capability to negotiate, and the
+    server refuses these tags from any sender but itself, so a peer cannot forge one.
+    """
     title: str
+    """The page title. Always present when a preview exists at all."""
     snippet: str | None
+    """A description of the page, when the page offered one."""
     image: str | None
+    """An image, already re-hosted by the server when it has a filehost configured."""
 
 
 class ListedChannel(TypedDict):
+    """A channel in the list of the network."""
     name: str
+    """Its name."""
     users: int
+    """How many people are in it."""
     topic: str | None
+    """Its topic. Some servers write its modes in front."""
 
 
 class ListedMask(TypedDict):
+    """One entry of a ban, exception or invite list."""
     mask: str
+    """Who it matches, such as `*!*@spam.example`."""
     by: str | None
+    """Who set it, when the server says."""
     set_ms: int | None
+    """When, in milliseconds since the Unix epoch."""
 
 
 class LocalUser(TypedDict):
+    """Who we are on this connection."""
     nick: str
+    """Our current nick."""
     account: str | None
+    """The account we authenticated as."""
     modes: str
+    """Our user modes."""
     metadata: dict[str, str]
+    """Metadata the server holds, such as `display-name`, `color`, `avatar` and `bot`.
+
+    These are plain `draft/metadata-2` keys with no vendor prefix, despite everything else Obby
+    adds being namespaced.
+    """
     away: str | None
+    """Our away message, when we are away."""
 
 
 class LoginAnswerCode(TypedDict):
+    """The code an authenticator app shows."""
     type: Literal["code"]
     code: Secret
+    """The code."""
 
 class LoginAnswerPasskey(TypedDict):
+    """What the passkey signed."""
     type: Literal["passkey"]
     response: str
+    """JSON with `credentialId`, `authenticatorData`, `clientDataJSON` and `signature`."""
 
 class LoginAnswerBearer(TypedDict):
+    """A token from the provider linked to the account."""
     type: Literal["bearer"]
     token: Secret
+    """The token."""
     kind: TokenKind
+    """What the token is."""
     provider: NotRequired[str | None]
+    """The provider's name on this server."""
 
 class LoginAnswerCancel(TypedDict):
+    """Give up on this login."""
     type: Literal["cancel"]
 
+# What a host answers a `LoginStep` with.
 LoginAnswer = Union[LoginAnswerCode, LoginAnswerPasskey, LoginAnswerBearer, LoginAnswerCancel]
 
 
 class LoginStepTotp(TypedDict):
+    """The password was right and the account has a second factor. Answer with a
+    `LoginAnswerCode`, or with a `LoginAnswerBearer` when the factor is a linked login.
+    """
     type: Literal["totp"]
 
 class LoginStepPasskey(TypedDict):
+    """Sign this with the passkey and answer with a `LoginAnswerPasskey`."""
     type: Literal["passkey"]
     challenge: str
+    """The server's challenge, as the JSON a `WebAuthn` API takes."""
 
+# Something only the person or their device can give, which the login waits for.
 LoginStep = Union[LoginStepTotp, LoginStepPasskey]
 
 
 class Member(TypedDict):
+    """One person in one channel: who they are, and what they hold there."""
     person: Person
+    """Who they are."""
     prefixes: str
+    """The prefix characters they hold here, highest rank first."""
 
 
 class MessageEditReact(TypedDict):
+    """Someone reacted to it."""
     type: Literal["react"]
     by: str
+    """Who, as they spell their nick."""
     emoji: str
+    """The emoji."""
 
 class MessageEditUnreact(TypedDict):
+    """Someone took their reaction back."""
     type: Literal["unreact"]
     by: str
+    """Who, as they spell their nick."""
     emoji: str
+    """The emoji."""
 
 class MessageEditRedact(TypedDict):
+    """Someone deleted it."""
     type: Literal["redact"]
     by: str
+    """Who, as they spell their nick."""
     reason: str | None
+    """Why, when they said."""
 
 class MessageEditPreview(TypedDict):
+    """The server built a preview of the first link in it."""
     type: Literal["preview"]
     preview: LinkPreview
+    """The preview."""
 
+# Something that happened to a message after it was sent.
 MessageEdit = Union[MessageEditReact, MessageEditUnreact, MessageEditRedact, MessageEditPreview]
 
 
 class MessageEncryptionEncrypted(TypedDict):
+    """It travelled encrypted, and this is the text it held."""
     type: Literal["encrypted"]
 
 class MessageEncryptionFile(TypedDict):
+    """It travelled encrypted and carries a file. The text is the caption."""
     type: Literal["file"]
     file: EncryptedFile
+    """Where the file is and what opens it."""
 
 class MessageEncryptionUnreadable(TypedDict):
+    """It is encrypted and we hold no key that opens it, so the text is empty."""
     type: Literal["unreadable"]
 
 class MessageEncryptionUnprotected(TypedDict):
+    """It arrived as plain text in a chat the user encrypts, or beside a frame that says it is
+    encrypted.
+    """
     type: Literal["unprotected"]
 
+# What encryption has to do with a message in a private chat.
 MessageEncryption = Union[MessageEncryptionEncrypted, MessageEncryptionFile, MessageEncryptionUnreadable, MessageEncryptionUnprotected]
 
 
 class MessageKey(TypedDict):
+    """Where a message is ordered and how it is found again.
+
+    Ordering is by the server's timestamp, with a monotonic sequence number breaking ties. A tie
+    broken by arrival order alone is what the reference client relies on, and it only holds there
+    because of an incidental property of the sort it uses.
+    """
     time_ms: int
+    """Milliseconds since the epoch, from `server-time` when the server sent one."""
     seq: int
+    """Assigned in arrival order, unique for the life of the connection."""
 
 
 class MessageKindPrivmsg(TypedDict):
+    """An ordinary message."""
     type: Literal["privmsg"]
 
 class MessageKindNotice(TypedDict):
+    """A notice, which by convention a client must not auto-reply to."""
     type: Literal["notice"]
 
 class MessageKindCtcp(TypedDict):
+    """A CTCP, carrying the command that was requested."""
     type: Literal["ctcp"]
     command: str
+    """The CTCP command, uppercased, such as `ACTION`."""
 
 class MessageKindJoin(TypedDict):
+    """Someone joined."""
     type: Literal["join"]
     netjoin: bool
+    """True when they came back because two servers found each other again."""
 
 class MessageKindPart(TypedDict):
+    """Someone left the channel."""
     type: Literal["part"]
 
 class MessageKindQuit(TypedDict):
+    """Someone left the network."""
     type: Literal["quit"]
     netsplit: bool
+    """True when two servers lost each other, which takes everybody on the other side away at
+    once.
+    """
 
 class MessageKindKick(TypedDict):
+    """Someone was removed by an operator."""
     type: Literal["kick"]
     target: str
+    """Who was removed."""
 
 class MessageKindNick(TypedDict):
+    """Someone changed nick."""
     type: Literal["nick"]
     new_nick: str
+    """What they changed it to."""
 
 class MessageKindTopic(TypedDict):
+    """The topic changed."""
     type: Literal["topic"]
 
 class MessageKindMode(TypedDict):
+    """Modes changed."""
     type: Literal["mode"]
 
+# What kind of thing happened.
 MessageKind = Union[MessageKindPrivmsg, MessageKindNotice, MessageKindCtcp, MessageKindJoin, MessageKindPart, MessageKindQuit, MessageKindKick, MessageKindNick, MessageKindTopic, MessageKindMode]
 
 
 class MessageSource(TypedDict):
+    """Where a message came from, as sent in the `:`-prefixed source.
+
+    A server sends its own name; a client's message arrives as `nick!user@host`, though a server may
+    send only the nick.
+    """
     name: str
+    """The nick, or the server name when there is no `!` or `@`."""
     user: str | None
+    """The user part, when the source is a full hostmask."""
     host: str | None
+    """The host part, when present."""
 
 
 class MessageTag(TypedDict):
+    """One message tag. A tag with an empty value is the same as a tag with no value, so both parse to
+    `value: None`.
+    """
     key: str
+    """The tag name, including a leading `+` on a client-only tag and any vendor prefix."""
     value: str | None
+    """The unescaped value."""
 
 
+# The tag section of a message, in the order it arrived.
+#
+# Order is kept rather than folded into a map because a round trip has to reproduce the line, and
+# because a server may legally send the same key twice.
 MessageTags = list[MessageTag]
 
 
 class ModelChangeMessageAdded(TypedDict):
+    """A message landed in a channel or a conversation.
+
+    The engine keeps the newest messages of a chat only, so it says this again when a server
+    repeats one it no longer keeps. A host with its own store knows it by its `msgid`.
+    """
     type: Literal["message_added"]
     target: str
+    """The channel or nick it belongs to, as the server spells it."""
     message: ChatMessage
+    """The message."""
     send_id: int | None
+    """The host's id for the `CommandSend` this came from, when it is
+    ours and we sent it on this connection.
+    """
     unread: int
+    """How many messages there are unread now."""
     mentions: int
+    """How many of those mention us."""
 
 class ModelChangeMessageEdited(TypedDict):
+    """A message gained or lost a reaction, was deleted, or got its link preview.
+
+    We send this for messages the model does not hold too, because the host may keep them.
+    """
     type: Literal["message_edited"]
     target: str
+    """Where the message is."""
     msgid: str
+    """The message it happened to."""
     edit: MessageEdit
+    """What happened."""
 
 class ModelChangeChannelJoined(TypedDict):
+    """We joined a channel."""
     type: Literal["channel_joined"]
     channel: str
+    """The channel."""
 
 class ModelChangeChannelParted(TypedDict):
+    """We are not in a channel, or no longer."""
     type: Literal["channel_parted"]
     channel: str
+    """The channel."""
     why: Parted
+    """Why."""
 
 class ModelChangeMemberChanged(TypedDict):
+    """Someone joined a channel we are in, or something we know about them changed."""
     type: Literal["member_changed"]
     channel: str
+    """The channel."""
     member: Member
+    """Who they are and what they hold there."""
 
 class ModelChangeMemberLeft(TypedDict):
+    """Someone is no longer in a channel we are in."""
     type: Literal["member_left"]
     channel: str
+    """The channel."""
     nick: str
+    """Who left."""
 
 class ModelChangeMembersReset(TypedDict):
+    """The server finished listing who is in a channel. Read the whole list again."""
     type: Literal["members_reset"]
     channel: str
+    """The channel."""
 
 class ModelChangePersonChanged(TypedDict):
+    """Something we know about ourselves or a person we have a private conversation with changed."""
     type: Literal["person_changed"]
     person: Person
+    """Who they are now."""
 
 class ModelChangeChannelTopicChanged(TypedDict):
+    """A channel's topic changed."""
     type: Literal["channel_topic_changed"]
     channel: str
+    """The channel."""
     topic: str | None
+    """The topic now, or nothing when it was cleared."""
     by: str | None
+    """Who set it, when the server said."""
     at_ms: int | None
+    """When, in milliseconds since the Unix epoch, when the server said."""
 
+# Someone changed nick, possibly us. When we hold a conversation under both nicks, they are
+# one from now on.
 ModelChangeNickChanged = TypedDict("ModelChangeNickChanged", {"type": Literal["nick_changed"], "from": str, "to": str})
 
 class ModelChangeChannelModesChanged(TypedDict):
+    """A channel's modes changed."""
     type: Literal["channel_modes_changed"]
     channel: str
+    """The channel."""
     modes: dict[str, str | None]
+    """Every mode it has now, by letter, with its argument."""
     named_modes: dict[str, str | None]
+    """Every mode it has now, by name, with its argument."""
 
 class ModelChangeReadMarkerMoved(TypedDict):
+    """How far we have read a chat changed, and the counts with it."""
     type: Literal["read_marker_moved"]
     target: str
+    """The channel or person."""
     read_marker: ReadMarker
+    """How far we have read now."""
     unread: int
+    """Messages after the marker."""
     mentions: int
+    """How many of those mention us."""
 
 class ModelChangeMetadataChanged(TypedDict):
+    """A metadata key changed on a person, a channel, or us."""
     type: Literal["metadata_changed"]
     target: str
+    """Whose metadata changed."""
     key: str
+    """The key that changed."""
     value: str | None
+    """Its value now, or nothing when it was cleared."""
 
 class ModelChangeWhoisReceived(TypedDict):
+    """A `WHOIS` reply finished."""
     type: Literal["whois_received"]
     nick: str
+    """Who it describes."""
     whois: Whois
+    """Everything the server said about them."""
 
+# A channel changed its name and is the same channel, with the same people and messages.
 ModelChangeChannelRenamed = TypedDict("ModelChangeChannelRenamed", {"type": Literal["channel_renamed"], "from": str, "to": str})
 
+# What changed, for a host that wants to react without diffing the whole model.
+#
+# Every change carries the new value, so a host applies it to its own copy without reading the
+# model back.
 ModelChange = Union[ModelChangeMessageAdded, ModelChangeMessageEdited, ModelChangeChannelJoined, ModelChangeChannelParted, ModelChangeMemberChanged, ModelChangeMemberLeft, ModelChangeMembersReset, ModelChangePersonChanged, ModelChangeChannelTopicChanged, ModelChangeNickChanged, ModelChangeChannelModesChanged, ModelChangeReadMarkerMoved, ModelChangeMetadataChanged, ModelChangeWhoisReceived, ModelChangeChannelRenamed]
 
 
 class NamedMode(TypedDict):
+    """A channel mode this server has, by name."""
     name: str
+    """Its name, such as `limit` or `obsidianirc/nocolor`."""
     kind: NamedModeKind
+    """What it takes."""
     letter: str | None
+    """Its letter. A channel lists a mode that has one in `modes`, and any other in `named_modes`."""
 
 
+# What a mode takes.
+# - "list": A mask that goes on a list, such as a ban.
+# - "parameter": A value, both to set it and to unset it.
+# - "parameter_when_set": A value, only to set it.
+# - "flag": Nothing.
+# - "membership": A member, who gets a prefix.
 NamedModeKind = Literal["list", "parameter", "parameter_when_set", "flag", "membership"]
 
 
 class ObbyEventCapabilitiesAcknowledged(TypedDict):
+    """A capability was acknowledged, and whatever it enables is now live."""
     type: Literal["capabilities_acknowledged"]
     names: list[str]
+    """The capability names, as acknowledged."""
 
 class ObbyEventRegistered(TypedDict):
+    """Registration finished. `001` arrived and the nick is settled."""
     type: Literal["registered"]
     nick: str
+    """The nick the server actually gave us, which may differ from the one we asked for."""
 
 class ObbyEventIsupportToken(TypedDict):
+    """An ISUPPORT token arrived. Emitted per token so a host can react to one without diffing."""
     type: Literal["isupport_token"]
     token: str
+    """The token name, such as `CHANMODES`."""
     value: str | None
+    """Its value, absent for a boolean token, present and empty for `TOKEN=`."""
 
 class ObbyEventLoggedIn(TypedDict):
+    """Authentication succeeded."""
     type: Literal["logged_in"]
     account: str
+    """The account the server logged us in as."""
 
 class ObbyEventLoggedOut(TypedDict):
+    """The server logged us out of the account."""
     type: Literal["logged_out"]
 
 class ObbyEventLoginStep(TypedDict):
+    """The login needs something from the person or their device. Answer with
+    `CommandAnswerLogin`.
+    """
     type: Literal["login_step"]
     step: LoginStep
+    """What it needs."""
 
 class ObbyEventSaslFailed(TypedDict):
+    """We could not log in, so we joined nothing and stopped using this connection.
+
+    `ObbyEventLinkDead` follows, and no reconnect does. The host fixes the cause, with
+    `update_config` when it is in the settings, and calls `reconnect_now`.
+    Only after `"not_offered"` we try again on our own.
+    """
     type: Literal["sasl_failed"]
     reason: SaslFailure
+    """Why it ended."""
 
 class ObbyEventAccount(TypedDict):
+    """The server confirmed a step in the life of an account.
+
+    What it refuses arrives as an `ObbyEventServerReply`, and the same request with better values
+    may follow.
+    """
     type: Literal["account"]
     update: AccountUpdate
+    """The step."""
 
 class ObbyEventTwoFactor(TypedDict):
+    """The server told us about the account's second factors."""
     type: Literal["two_factor"]
     update: TwoFactorUpdate
+    """What it said."""
 
 class ObbyEventPersistenceChanged(TypedDict):
+    """The server said whether it keeps us online while no client is connected."""
     type: Literal["persistence_changed"]
     status: PersistenceStatus
+    """What it said."""
 
 class ObbyEventBouncerNetworkChanged(TypedDict):
+    """The bouncer told us about one of its networks. The list starts empty on each connection."""
     type: Literal["bouncer_network_changed"]
     network: BouncerNetwork
+    """All we know of it by now."""
 
 class ObbyEventBouncerNetworkRemoved(TypedDict):
+    """The bouncer no longer has a network."""
     type: Literal["bouncer_network_removed"]
     id: str
+    """Which one."""
 
 class ObbyEventStsPolicy(TypedDict):
+    """The server says which links it accepts, through `sts`.
+
+    With a `port`, the host connects there over TLS from now on. While we are not registered yet,
+    `ObbyEventLinkDead` follows and then `ObbyEventReconnectAfter`, as after any loss. With a `duration_s`, the host connects to this server over TLS only, for that
+    long from now on, and forgets an earlier policy when it is 0.
+    """
     type: Literal["sts_policy"]
     port: int | None
+    """The port to connect to over TLS."""
     duration_s: int | None
+    """For how many seconds this holds."""
 
 class ObbyEventNickInUse(TypedDict):
+    """The server refused a nick and the engine is trying another."""
     type: Literal["nick_in_use"]
     refused: str
+    """The nick that was refused."""
     trying: str
+    """What is being tried instead."""
 
 class ObbyEventModelChanged(TypedDict):
+    """The model changed."""
     type: Literal["model_changed"]
     change: ModelChange
+    """What changed."""
 
 class ObbyEventLinkDead(TypedDict):
+    """This link is of no more use, most often because it went quiet for too long. The host closes
+    its socket, calls `handle_disconnected` and waits for `ObbyEventReconnectAfter`.
+    """
     type: Literal["link_dead"]
 
 class ObbyEventReconnectAfter(TypedDict):
+    """Time to open a new connection. The host dials and calls `handle_connected`."""
     type: Literal["reconnect_after"]
     after_ms: int
+    """How long the host should wait first."""
 
 class ObbyEventAllowedCommandsChanged(TypedDict):
+    """The set of commands the server allows us changed."""
     type: Literal["allowed_commands_changed"]
 
 class ObbyEventBotsChanged(TypedDict):
+    """What we know about a bot changed. Read it back from `bots`."""
     type: Literal["bots_changed"]
     nick: str
+    """The bot."""
 
 class ObbyEventAuthToken(TypedDict):
+    """The server minted a bearer token for one of its services."""
     type: Literal["auth_token"]
     service: str
+    """The service it is for, as the server spells it."""
     endpoint: str | None
+    """Where to present it, set only for an https URL or an http one on this machine, because
+    we hand the token to whatever this points at.
+    """
     token: Secret
+    """The token itself."""
 
 class ObbyEventServicesChanged(TypedDict):
+    """The server said where one of its services is, or took that back. Read
+    `ClientState.services` for all of them.
+    """
     type: Literal["services_changed"]
 
 class ObbyEventPushRegistered(TypedDict):
+    """The server pushes to this address from now on."""
     type: Literal["push_registered"]
     endpoint: str
+    """The address."""
 
 class ObbyEventPushUnregistered(TypedDict):
+    """The server pushes nothing more to this address."""
     type: Literal["push_unregistered"]
     endpoint: str
+    """The address."""
 
 class ObbyEventVoice(TypedDict):
+    """The server signalled the call we are in, and `ClientState.call` already shows it.
+
+    The host handles the media plane: this carries the session descriptions and candidates it
+    needs, and nothing that touches a track.
+    """
     type: Literal["voice"]
     channel: str
+    """The channel the call is in."""
     signal: VoiceSignal
+    """The frame."""
 
 class ObbyEventCallOfferNeeded(TypedDict):
+    """The call needs a new offer from us: create one, and send it with
+    `CommandSendVoiceSignal`.
+    """
     type: Literal["call_offer_needed"]
     channel: str
+    """The channel the call is in."""
 
 class ObbyEventCallEnded(TypedDict):
+    """The call is over, or could not start. Close its peer connection."""
     type: Literal["call_ended"]
     channel: str
+    """The channel the call was in."""
     reason: CallEnd
+    """Why."""
 
 class ObbyEventEncryptionChanged(TypedDict):
+    """How far a private chat has got towards being encrypted."""
     type: Literal["encryption_changed"]
     nick: str
+    """The other person."""
     state: EncryptionState
+    """Where it stands now."""
     safety_number: str | None
+    """The number of the key they use, for the user to compare with them."""
 
 class ObbyEventKeysChanged(TypedDict):
+    """The keys to store have changed. The host replaces what it stored for this network."""
     type: Literal["keys_changed"]
     saved: SavedKeys
+    """Everything to store, private keys included."""
 
 class ObbyEventKeysRejected(TypedDict):
+    """The stored keys cannot be used, so nothing private is sent until the user decides."""
     type: Literal["keys_rejected"]
     reason: KeysProblem
+    """What is wrong with them."""
 
 class ObbyEventMessageWithheld(TypedDict):
+    """A raw line for a person whose chat is encrypted was not sent, and nothing shows it as sent.
+    A message with an id ends in `ObbyEventSendFailed` and never here.
+
+    No event is no proof that it arrived. A server can swallow a text and return its echo, and
+    without `echo-message` a line counts as sent once the host has written it.
+
+    With `"unconfirmed"` it did leave, encrypted, and may have
+    arrived, so a host that offers to send it again says so.
+    """
     type: Literal["message_withheld"]
     nick: str
+    """Who it was for."""
     text: Secret
+    """What it said, so the host can keep it as a draft."""
     reason: WithheldReason
+    """Why."""
 
 class ObbyEventTypingChanged(TypedDict):
+    """Someone started or stopped composing a message."""
     type: Literal["typing_changed"]
     target: str
+    """The channel or conversation they are composing in."""
     nick: str
+    """Who."""
     active: bool
+    """True when they are composing now."""
 
 class ObbyEventPresenceChanged(TypedDict):
+    """Someone we watch came online or went offline."""
     type: Literal["presence_changed"]
     nick: str
+    """Who."""
     online: bool
+    """True when they are here now."""
 
 class ObbyEventServerReply(TypedDict):
+    """The server reported the outcome of something, through `standard-replies`."""
     type: Literal["server_reply"]
     severity: Severity
+    """How serious it is."""
     command: str
+    """The command it concerns, or `*` when the server did not say."""
     code: str
+    """The machine-readable code, such as `ACCOUNT_REQUIRED_TO_CONNECT`."""
     context: list[str]
+    """Any further parameters the server gave, before the description."""
     text: str
+    """The human-readable description."""
 
 class ObbyEventSendConfirmed(TypedDict):
+    """A message sent with `CommandSend` arrived. Each row it left in its chat came before this
+    as a `ModelChangeMessageAdded` with the same id.
+    """
     type: Literal["send_confirmed"]
     id: int
+    """The host's id for it."""
 
 class ObbyEventSendFailed(TypedDict):
+    """A message sent with `CommandSend` did not arrive, or not all of it. The parts that did
+    came before this as a `ModelChangeMessageAdded` with the same id.
+    """
     type: Literal["send_failed"]
     id: int
+    """The host's id for it."""
     reason: SendFailure
+    """Why."""
 
 class ObbyEventHistoryPage(TypedDict):
+    """A page of history arrived, all at once.
+
+    A page newer than the oldest message we hold joins the messages of the model. Any other is
+    for the host's own store.
+    """
     type: Literal["history_page"]
     id: int | None
+    """The host's id for the request, or nothing for messages we missed while we were away and
+    for those a server sends unasked.
+    """
     target: str
+    """The channel or person."""
     messages: list[ChatMessage]
+    """The messages, oldest first, with every edit the page holds for them applied."""
     edits: list[HistoryEdit]
+    """What the page says happened to messages that are not in it."""
     is_empty: bool
+    """True when the server had nothing at all, which is the end of history on that side. A
+    page can hold no message and still not be the end.
+    """
     after_ms: int
+    """The page holds everything the server has after this moment, in milliseconds since the
+    Unix epoch, and before `before_ms`. That closes what a gap says about this stretch.
+    """
     before_ms: int
+    """Where that stretch ends."""
 
 class ObbyEventHistoryFailed(TypedDict):
+    """A page asked for with `CommandHistory` will not come."""
     type: Literal["history_failed"]
     id: int
+    """The host's id for the request."""
     target: str
+    """The channel or person."""
     reason: SendFailure
+    """Why."""
 
 class ObbyEventHistoryGap(TypedDict):
+    """We may have missed messages between these two moments, at the moments themselves too: a
+    missing message can have the same time as the one next to it. It comes right before the first
+    message behind the gap, and an `ObbyEventHistoryPage` of the same stretch closes it.
+
+    Ask for them with `HistoryRangeBetween`, from one millisecond before to one after,
+    because the server leaves out both ends of what we ask for.
+    """
     type: Literal["history_gap"]
     target: str
+    """The channel or person."""
     after_ms: int
+    """The time of the last message before the gap, in milliseconds since the Unix epoch."""
     before_ms: int
+    """The time of the first message after it."""
 
 class ObbyEventMasksListed(TypedDict):
+    """The answer to `CommandListMasks`, once it is complete."""
     type: Literal["masks_listed"]
     channel: str
+    """The channel."""
     mode: str
+    """Which list: `b`, `e` or `I`."""
     masks: list[ListedMask]
+    """What is on it."""
 
 class ObbyEventChannelsListed(TypedDict):
+    """The answer to `CommandListChannels`, once it is complete."""
     type: Literal["channels_listed"]
     channels: list[ListedChannel]
+    """The channels."""
 
 class ObbyEventInviteLinks(TypedDict):
+    """Every invitation link we have made. It comes for `CommandListInviteLinks`, and again
+    after we make or delete one.
+    """
     type: Literal["invite_links"]
     links: list[Invitation]
+    """The links, in the order of the server."""
 
 class ObbyEventNamedModesOffered(TypedDict):
+    """The channel modes this server has, by name. It comes while we connect."""
     type: Literal["named_modes_offered"]
     modes: list[NamedMode]
+    """The modes."""
 
 class ObbyEventInvited(TypedDict):
+    """Someone was invited to a channel: we were, or a channel we run tells us about it."""
     type: Literal["invited"]
     channel: str
+    """The channel."""
     nick: str
+    """Who is invited."""
     by: str
+    """Who invited them."""
 
 class ObbyEventCommandRefused(TypedDict):
+    """We did not send a command."""
     type: Literal["command_refused"]
     command: str
+    """The `type` of the `Command`, such as `redact_message`, or `bouncer_network` for that
+    part of the settings.
+    """
     reason: Refusal
+    """Why."""
 
 class ObbyEventLineRefused(TypedDict):
+    """A line we were about to send held a CR, LF or NUL, or no command, so we did not send it."""
     type: Literal["line_refused"]
     command: str
+    """The IRC command it started with. The rest may hold a secret."""
 
 class ObbyEventRawLine(TypedDict):
+    """A line arrived that the engine has no dedicated handling for yet. Everything is surfaced, so
+    a host is never blind to traffic the engine does not model.
+    """
     type: Literal["raw_line"]
     message: RawMessage
+    """The parsed line."""
 
 class ObbyEventTagMessage(TypedDict):
+    """Someone sent a bodiless message whose tags the engine does not know, for a host that does."""
     type: Literal["tag_message"]
     target: str
+    """The channel or conversation it was sent in."""
     sender: str
+    """Who sent it."""
     tags: dict[str, str]
+    """The tags it carried, bounded in number and size."""
     historical: bool
+    """True when it arrived inside history rather than live."""
 
 class ObbyEventEventsLost(TypedDict):
+    """The host fell too far behind, so we dropped events from here on: changes of the model,
+    typing, presence, tokens, raw lines and tag messages. Everything else still arrived.
+
+    The host has to read its chats again. Where the oldest message we hold is newer than the
+    newest one the host has, it may miss some in between.
+    """
     type: Literal["events_lost"]
     count: int
+    """How many."""
 
+# Something the host needs to know about.
+#
+# Events are drained with `poll_event` rather than delivered through a callback, because
+# a callback needs a different lifetime, threading and re-entrancy contract in every language this
+# engine is bound into.
 ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventPersistenceChanged, ObbyEventBouncerNetworkChanged, ObbyEventBouncerNetworkRemoved, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventServicesChanged, ObbyEventPushRegistered, ObbyEventPushUnregistered, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventEncryptionChanged, ObbyEventKeysChanged, ObbyEventKeysRejected, ObbyEventMessageWithheld, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventHistoryPage, ObbyEventHistoryFailed, ObbyEventHistoryGap, ObbyEventMasksListed, ObbyEventChannelsListed, ObbyEventInviteLinks, ObbyEventNamedModesOffered, ObbyEventInvited, ObbyEventCommandRefused, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage, ObbyEventEventsLost]
 
 
+# The two states an intent frame like `mic` or `hand` toggles between.
+# - "on": The feature is enabled.
+# - "off": The feature is disabled.
 OnOff = Literal["on", "off"]
 
 
 class PartedLeft(TypedDict):
+    """We left it."""
     type: Literal["left"]
 
 class PartedKicked(TypedDict):
+    """Someone removed us from it."""
     type: Literal["kicked"]
     by: str
+    """Who."""
     reason: str | None
+    """Why, when they said."""
 
 class PartedRefused(TypedDict):
+    """The server did not let us in.
+
+    We keep a channel we already held, with its messages, and join it again on the next
+    connection. Leave it with `CommandPart`.
+    """
     type: Literal["refused"]
     code: str
+    """The numeric or the code the server answered with, such as `475` for a missing key."""
     text: str
+    """What it says to a person."""
 
+# Why we are not in a channel.
 Parted = Union[PartedLeft, PartedKicked, PartedRefused]
 
 
+# What the account asks of the server for the time nobody is connected.
+# - "on": Keep us online.
+# - "off": Take us offline with the last connection.
+# - "server_default": Do what this server does for everyone.
 Persistence = Literal["on", "off", "server_default"]
 
 
 class PersistenceStatus(TypedDict):
+    """Whether the server keeps us online while no client is connected."""
     setting: Persistence
+    """What the account asks for."""
     active: bool
+    """True when the server does keep us online."""
 
 
 class Person(TypedDict):
+    """Someone we know about, held once however many channels we share."""
     nick: str
+    """Their nick, as they spell it."""
     account: str | None
+    """The account they are logged in as."""
     away: str | None
+    """Their away message, when they are away."""
     bot: bool
+    """True when the server marks them as a bot."""
     username: str | None
+    """Their username, from WHO or a hostmask."""
     host: str | None
+    """Their host, from WHO or a hostmask."""
     realname: str | None
+    """Their realname, from WHO."""
     operator: bool
+    """True when the server marks them as an operator."""
     metadata: dict[str, str]
+    """Metadata the server holds, such as `display-name`, `color` and `avatar`.
+
+    These are plain `draft/metadata-2` keys with no vendor prefix, despite everything else Obby
+    adds being namespaced.
+    """
 
 
 class RawMessage(TypedDict):
+    """A parsed protocol line.
+
+    The types are owned rather than borrowed from the input. A borrowed `Message<'a>` would parse
+    faster, but every consumer of this crate reaches it across a language boundary that cannot carry
+    a Rust lifetime, so the copy has to happen somewhere and here is the only place it happens once.
+    """
     tags: MessageTags
+    """The tag section, empty when the line carried no `@`."""
     source: MessageSource | None
+    """The source, when the line carried one."""
     command: str
+    """The command or three-digit numeric, as it arrived. Commands are case-insensitive on the wire,
+    so compare with `RawMessage.is` rather than `==`.
+    """
     params: list[str]
+    """The parameters, with the trailing parameter last and its `:` removed."""
 
 
 class ReadMarkerNotTold(TypedDict):
+    """The server has not said. Ask again before treating the chat as read or unread."""
     type: Literal["not_told"]
 
 class ReadMarkerNeverRead(TypedDict):
+    """The server keeps a marker for us here and we never set it."""
     type: Literal["never_read"]
 
 class ReadMarkerAt(TypedDict):
+    """We read everything up to this moment."""
     type: Literal["at"]
     time_ms: int
+    """Milliseconds since the Unix epoch."""
 
+# How far we have read a chat.
 ReadMarker = Union[ReadMarkerNotTold, ReadMarkerNeverRead, ReadMarkerAt]
 
 
 class Redaction(TypedDict):
+    """How a message was deleted."""
     by: str
+    """Who deleted it."""
     reason: str | None
+    """Why, when they said."""
 
 
 class RefusalDisconnected(TypedDict):
+    """We are not connected, and it means nothing to the next connection."""
     type: Literal["disconnected"]
 
 class RefusalNotOffered(TypedDict):
+    """This server does not offer it."""
     type: Literal["not_offered"]
     capability: str
+    """The capability it needs, or the client tag that the server drops, such as
+    `+draft/unreact`.
+    """
 
 class RefusalInsecureLink(TypedDict):
+    """It carries a password, a token or a code, or asks for one, and the link is not encrypted."""
     type: Literal["insecure_link"]
 
 class RefusalInvalid(TypedDict):
+    """An argument holds something no server takes."""
     type: Literal["invalid"]
     argument: str
+    """Which argument."""
 
 class RefusalTooLong(TypedDict):
+    """It does not fit in one line, and half a password or half an address is a wrong one."""
     type: Literal["too_long"]
 
 class RefusalUnknownBotCommand(TypedDict):
+    """No bot in this chat offers a command by this name."""
     type: Literal["unknown_bot_command"]
 
 class RefusalBotOption(TypedDict):
+    """An option of a bot command is not what the bot asks for."""
     type: Literal["bot_option"]
     option: str
+    """The name of the option."""
     problem: BotOptionProblem
+    """What is wrong with it."""
 
 class RefusalKeysUnavailable(TypedDict):
+    """The stored encryption keys could not be read, so the user has to load others or make a new
+    identity first.
+    """
     type: Literal["keys_unavailable"]
 
+# Why we did not send a command.
 Refusal = Union[RefusalDisconnected, RefusalNotOffered, RefusalInsecureLink, RefusalInvalid, RefusalTooLong, RefusalUnknownBotCommand, RefusalBotOption, RefusalKeysUnavailable]
 
 
 class Registration(TypedDict):
+    """An account to register before the server lets us in."""
     account: NotRequired[str | None]
+    """The account's name, or nothing for the nick."""
     email: NotRequired[str | None]
+    """Where the server sends codes, which some servers ask for."""
     password: Secret
+    """The new account's password."""
 
 
 class SaslCredentialsPassword(TypedDict):
+    """A username and password, by SCRAM when the server offers it.
+
+    Without SCRAM, or for an account the server has no SCRAM keys for, the password itself goes
+    out by PLAIN, over an encrypted link.
+    """
     type: Literal["password"]
     username: str
+    """The account to log in as."""
     password: Secret
+    """Its password."""
 
 class SaslCredentialsExternal(TypedDict):
+    """Authenticate with the TLS client certificate the host already presented."""
     type: Literal["external"]
 
 class SaslCredentialsScram(TypedDict):
+    """Prove we know the password without sending it, per RFC 7677.
+
+    The password never crosses the wire, a recording of the exchange cannot be replayed, and the
+    server has to prove it knows the password too. The nonce comes from
+    `seed_random`.
+    """
     type: Literal["scram"]
     username: str
+    """The account to log in as."""
     password: Secret
+    """Its password."""
 
 class SaslCredentialsBearer(TypedDict):
+    """A token from an identity provider, by `IRCV3BEARER` or `OAUTHBEARER`."""
     type: Literal["bearer"]
     token: Secret
+    """The token."""
     kind: TokenKind
+    """What the token is."""
     provider: NotRequired[str | None]
+    """The provider's name on this server, which an opaque token needs."""
 
 class SaslCredentialsPasskey(TypedDict):
+    """A passkey. The server's challenge reaches the host as `LoginStepPasskey`."""
     type: Literal["passkey"]
     username: str
+    """The account to log in as."""
 
 class SaslCredentialsAnonymous(TypedDict):
+    """Log in as nobody in particular, on a server that has guests."""
     type: Literal["anonymous"]
 
+# What to authenticate with.
 SaslCredentials = Union[SaslCredentialsPassword, SaslCredentialsExternal, SaslCredentialsScram, SaslCredentialsBearer, SaslCredentialsPasskey, SaslCredentialsAnonymous]
 
 
+# Why a login ended without succeeding.
+# - "rejected": The server refused the account or its password, token or certificate.
+# - "code_rejected": The server refused the second factor.
+# - "too_long": 905: the response was longer than the server accepts.
+# - "aborted": The exchange was aborted before it finished, by the server or by the host.
+# - "already_authenticated": 907: this connection already authenticated.
+# - "not_offered": The server offers no login right now, or none before connecting. This passes when its
+#   account services come back, so `ObbyEventReconnectAfter` follows as after any loss.
+# - "no_shared_mechanism": The server offers no mechanism we can speak.
+# - "server_not_verified": The server could not prove it knows the password, so it is not the server it claims.
+# - "insecure_link": The link is not encrypted, so whoever is on the way could read the password.
+# - "account_required": The server lets nobody in without an account, and we have no login.
+# - "server_password_rejected": The server wants another server password.
+# - "unfinished": The server let us in before the login finished.
+# - "no_randomness": The host never called `seed_random`, which this mechanism needs.
 SaslFailure = Literal["rejected", "code_rejected", "too_long", "aborted", "already_authenticated", "not_offered", "no_shared_mechanism", "server_not_verified", "insecure_link", "account_required", "server_password_rejected", "unfinished", "no_randomness"]
 
 
 class SavedIdentity(TypedDict):
+    """The two private keys that make up our identity, as base64."""
     agreement_key: Secret
+    """The X25519 private key."""
     signing_key: Secret
+    """The Ed25519 private key."""
 
 
 class SavedKeys(TypedDict):
+    """Our identity and everyone's pinned key, as the host stores them for one network.
+
+    The host keeps this in the platform's protected store. The default value means that this is the
+    first run and there is nothing to lose, so an empty store that should not be empty is for the
+    host to notice before it passes one.
+    """
     version: int
+    """The version of this shape, which is 1 when this engine wrote it."""
     identity: SavedIdentity | None
+    """Who we are, absent until the first encrypted chat."""
     peers: list[SavedPeer]
+    """Everyone we have encrypted with or tried to."""
 
 
 class SavedPeer(TypedDict):
+    """What we remember about one person."""
     nick: str
+    """Their nick."""
     safety_number: str | None
+    """The key we saw them use, as the number people compare."""
     verified: bool
+    """True when the user compared the number with them."""
     encrypted: bool
+    """True while the chat is one the user encrypts. Plain text to them is refused."""
 
 
 class SavedTarget(TypedDict):
+    """A chat a host stored and hands back to a new client."""
     name: str
+    """The channel name or the nick."""
     is_channel: bool
+    """True for a channel, false for a private conversation."""
     key: NotRequired[Secret | None]
+    """The key that lets us into the channel, when it has one."""
     topic: NotRequired[str | None]
+    """The channel's topic."""
     read_marker: ReadMarker
+    """How far we read."""
     messages: list[ChatMessage]
+    """The newest messages the host holds. We keep as many as the retention allows."""
 
 
+# A password, a token, a one-time code, a key, or a message nobody else may read.
+#
+# It travels as plain text in JSON, prints as `<redacted>`, and is wiped when dropped.
 Secret = str
 
 
 class SendFailureRefused(TypedDict):
+    """The server said no."""
     type: Literal["refused"]
     code: str
+    """Its code, a numeric such as `404` or a word such as `MULTILINE_MAX_LINES`."""
     text: str
+    """Its explanation."""
 
 class SendFailureMissingCapability(TypedDict):
+    """The server cannot do this."""
     type: Literal["missing_capability"]
     capability: str
+    """The capability it would need, or the client tag that the server drops, such as
+    `+draft/reply`.
+    """
 
 class SendFailureInvalid(TypedDict):
+    """Part of what we were asked to send is something no server takes."""
     type: Literal["invalid"]
     argument: str
+    """Which argument."""
 
 class SendFailureUnanswered(TypedDict):
+    """We wrote it and never heard what became of it. A message may have arrived, so ask before
+    you send it again.
+    """
     type: Literal["unanswered"]
 
 class SendFailureDisconnected(TypedDict):
+    """The connection is down. A message never left, so it is safe to send again."""
     type: Literal["disconnected"]
 
 class SendFailureWithheld(TypedDict):
+    """The chat is encrypted and this could not be, so none of it left as plain text."""
     type: Literal["withheld"]
     reason: WithheldReason
+    """Why."""
 
+# Why a message did not arrive, or a page of history did not come.
 SendFailure = Union[SendFailureRefused, SendFailureMissingCapability, SendFailureInvalid, SendFailureUnanswered, SendFailureDisconnected, SendFailureWithheld]
 
 
+# How a message reads to the people who get it.
+# - "message": Something said.
+# - "notice": A notice, which by convention must never be auto-replied to.
+# - "action": The third-person form, `CTCP ACTION`.
 SendKind = Literal["message", "notice", "action"]
 
 
 class Services(TypedDict):
+    """Where the services of this server are.
+
+    Every address is https with no user name in it, or http on this machine. We leave out any other.
+    """
     file_host: str | None
+    """Where to upload files with a token from `CommandGenerateToken`."""
     open_file_hosts: list[str]
+    """Where to upload files with no login at all."""
     token_services: dict[str, str]
+    """The services the server makes tokens for: the address of each, by its name."""
     push_key: str | None
+    """The key to subscribe to web push with."""
 
 
+# How serious a `standard-replies` message is.
+# - "fail": The command did not happen.
+# - "warn": The command happened, with a caveat.
+# - "note": Something worth saying, with nothing gone wrong.
 Severity = Literal["fail", "warn", "note"]
 
 
 class TargetSummary(TypedDict):
+    """One channel or private conversation, without its members and messages."""
     name: str
+    """The channel name or the nick, as the server spells it."""
     is_channel: bool
+    """True for a channel, false for a private conversation."""
     call_kind: VoiceRoomKind | None
+    """The kind of call people hold here, or nothing where there are no calls."""
     topic: str | None
+    """The topic, when one is set."""
     topic_by: str | None
+    """Who set the topic."""
     topic_at_ms: int | None
+    """When, in milliseconds since the Unix epoch."""
     modes: dict[str, str | None]
+    """Channel modes currently set, by letter, with their arguments."""
     named_modes: dict[str, str | None]
+    """Channel modes currently set, by name, with their arguments."""
     may_write: bool
+    """Whether we may write here, as far as we know: in a channel with the mode `moderated` only
+    somebody with a rank may. A server can still refuse a message, for example because of a ban.
+    """
     channel_metadata: dict[str, str]
+    """Metadata the server holds about the channel. What it holds about a person is in `person`."""
     person: Person | None
+    """Who a private chat is with, with their metadata, as far as we know them."""
     online: bool | None
+    """Whether the person of a private chat is here, or nothing when we cannot know. Watch their
+    nick to know it, on a server that offers `MONITOR`.
+    """
     member_count: int
+    """How many people are in the channel."""
     unread: int
+    """Messages from others after the read marker, among the ones we hold. It stops at
+    `Config.retention`.
+    """
     mentions: int
+    """Unread messages that mention us."""
     read_marker: ReadMarker
+    """How far we have read."""
     typing: list[str]
+    """Who is composing a message here right now."""
     newest: MessageKey | None
+    """Where the newest message we hold sits."""
     encryption: EncryptionState
+    """How far a private chat has got towards being encrypted. A channel is never encrypted."""
     safety_number: str | None
+    """The number of the key they use, for the user to compare with them."""
 
 
+# What a bearer token is, in the words `IRCV3BEARER` uses.
+# - "jwt": A signed token the server checks on its own.
+# - "oauth2": An OAuth 2.0 access token.
+# - "opaque": A token only its provider can read, so the server asks the provider about it.
 TokenKind = Literal["jwt", "oauth2", "opaque"]
 
 
 class TurnCredentials(TypedDict):
+    """TURN/STUN credentials the SFU hands us on `joined`.
+
+    These are short-lived, and nothing in the `joined` handshake or anywhere else in the
+    signalling plane ever refreshes them mid-call. A call that outlives them loses its relay path
+    with no warning;
+    whoever integrates this signalling plane needs to leave and rejoin (or otherwise trigger a
+    fresh `joined`) before that happens, since nothing here does it automatically.
+    """
     urls: list[str]
+    """The `turn:`, `turns:` and `stun:` addresses to try, in order.
+
+    We check only that each is well formed. Whether to connect to one is the host's decision,
+    because it learns the user's address, and may be on the user's own network.
+    """
     username: str
+    """The short-lived TURN username."""
     password: Secret
+    """The short-lived TURN password."""
 
 
+# A kind of second factor.
+# - "totp": A code from an authenticator app.
+# - "passkey": A passkey or a security key.
+# - "provider": A login at another provider.
+# - "certificate": A TLS client certificate.
 TwoFactorKind = Literal["totp", "passkey", "provider", "certificate"]
 
 
 class TwoFactorRequestStatus(TypedDict):
+    """Ask whether a login needs a second factor."""
     type: Literal["status"]
 
 class TwoFactorRequestList(TypedDict):
+    """Ask for the second factors the account has."""
     type: Literal["list"]
 
 class TwoFactorRequestEnrolTotp(TypedDict):
+    """Start adding an authenticator app. The secret comes in a `TwoFactorUpdateChallenge`."""
     type: Literal["enrol_totp"]
 
 class TwoFactorRequestConfirmTotp(TypedDict):
+    """Finish adding an authenticator app."""
     type: Literal["confirm_totp"]
     name: str
+    """A name for it, without spaces."""
     code: Secret
+    """The code it shows."""
 
 class TwoFactorRequestEnrolPasskey(TypedDict):
+    """Start adding a passkey. What to sign comes in a `TwoFactorUpdateChallenge`."""
     type: Literal["enrol_passkey"]
 
 class TwoFactorRequestConfirmPasskey(TypedDict):
+    """Finish adding a passkey."""
     type: Literal["confirm_passkey"]
     name: str
+    """A name for it, without spaces."""
     response: str
+    """JSON with `clientDataJSON` and `attestationObject`."""
 
 class TwoFactorRequestLinkProvider(TypedDict):
+    """Add a login at another provider."""
     type: Literal["link_provider"]
     provider: str
+    """The provider's name on this server."""
     name: str
+    """A name for it, without spaces."""
     token: Secret
+    """A token from the provider."""
 
 class TwoFactorRequestAddCertificate(TypedDict):
+    """Add a TLS client certificate."""
     type: Literal["add_certificate"]
     name: str
+    """A name for it, without spaces."""
     fingerprint: str
+    """Its SHA-256 fingerprint, in hexadecimal."""
 
 class TwoFactorRequestRemove(TypedDict):
+    """Remove a second factor."""
     type: Literal["remove"]
     id: str
+    """Which one, from `TwoFactorUpdateCredential`."""
 
 class TwoFactorRequestEnable(TypedDict):
+    """Ask for a second factor at every login from now on."""
     type: Literal["enable"]
 
 class TwoFactorRequestDisable(TypedDict):
+    """Stop asking for a second factor."""
     type: Literal["disable"]
     kind: TwoFactorKind
+    """The kind of factor the proof is from."""
     proof: Secret
+    """A code, or a certificate's fingerprint."""
 
+# Something to do with the account's second factors.
 TwoFactorRequest = Union[TwoFactorRequestStatus, TwoFactorRequestList, TwoFactorRequestEnrolTotp, TwoFactorRequestConfirmTotp, TwoFactorRequestEnrolPasskey, TwoFactorRequestConfirmPasskey, TwoFactorRequestLinkProvider, TwoFactorRequestAddCertificate, TwoFactorRequestRemove, TwoFactorRequestEnable, TwoFactorRequestDisable]
 
 
 class TwoFactorUpdateStatus(TypedDict):
+    """Whether a login needs a second factor."""
     type: Literal["status"]
     enabled: bool
+    """True when it does."""
 
 class TwoFactorUpdateCredential(TypedDict):
+    """One second factor the account has."""
     type: Literal["credential"]
     id: str
+    """What to remove it by."""
     kind: TwoFactorKind
+    """What it is."""
     name: str
+    """The name the person gave it."""
     added: str
+    """When it was added, as the server wrote it."""
 
 class TwoFactorUpdateNoCredentials(TypedDict):
+    """The account has no second factor."""
     type: Literal["no_credentials"]
 
 class TwoFactorUpdateChallenge(TypedDict):
+    """What a new factor starts from."""
     type: Literal["challenge"]
     kind: TwoFactorKind
+    """What is being added."""
     data: Secret
+    """JSON. For an authenticator app it holds the `secret` and the `uri` to show as a code to
+    scan, for a passkey the options its API takes.
+    """
 
 class TwoFactorUpdateAdded(TypedDict):
+    """The account has a new second factor."""
     type: Literal["added"]
     id: str
+    """What to remove it by."""
     kind: TwoFactorKind
+    """What it is."""
 
 class TwoFactorUpdateAlreadyLinked(TypedDict):
+    """This login at another provider was linked before."""
     type: Literal["already_linked"]
     provider: str
+    """The provider's name."""
 
 class TwoFactorUpdateRemoved(TypedDict):
+    """A second factor is gone."""
     type: Literal["removed"]
     id: str
+    """Which one."""
 
+# What the server said about the account's second factors.
 TwoFactorUpdate = Union[TwoFactorUpdateStatus, TwoFactorUpdateCredential, TwoFactorUpdateNoCredentials, TwoFactorUpdateChallenge, TwoFactorUpdateAdded, TwoFactorUpdateAlreadyLinked, TwoFactorUpdateRemoved]
 
 
+# Whether we are still composing a message.
+# - "active": Typing right now.
+# - "paused": Stopped, with text still in the box.
+# - "done": Stopped, with the box empty.
 TypingState = Literal["active", "paused", "done"]
 
 
 class VoiceParticipant(TypedDict):
+    """One participant's state within a `VoiceRoom`.
+
+    A toggle is unset for someone who was in the call before us, until they use it: the media
+    server announces each change and never says how things stood when we joined.
+    """
     nick: str
+    """Their nick as the server spells it, since the map that holds them is keyed by a fold that
+    throws that spelling away.
+    """
     role: VoiceRole
+    """Whether they may publish. A viewer in a `$` channel only listens."""
     mic: OnOff | None
+    """Microphone on."""
     video: OnOff | None
+    """Camera on."""
     screen: OnOff | None
+    """Screen share active."""
     hand: OnOff | None
+    """Hand raised."""
     deaf: OnOff | None
+    """Not receiving room audio."""
     speaking: OnOff
+    """Talking now, as their own voice detector last reported it."""
 
 
+# The `state` a `presence` notification carries.
+#
+# One wire `type: "presence"` carries three shapes: a membership change (`Joined`/`Left`), a toggle
+# (`On`/`Off`, read together with `VoiceSignalPresence`'s `kind`), or an activity flag
+# (`Speaking`/`Silent`).
+# - "joined": `member` joined the room.
+# - "left": `member` left the room.
+# - "on": The toggle named by `kind` turned on.
+# - "off": The toggle named by `kind` turned off.
+# - "speaking": `member` started talking, as detected by their own voice-activity detector.
+# - "silent": `member` stopped talking.
+# - "unknown": A state newer than this engine. `member` is in the call all the same.
 VoicePresence = Literal["joined", "left", "on", "off", "speaking", "silent", "unknown"]
 
 
+# Whether a room participant may publish audio and video, or only receive it.
+# - "publisher": May publish: everyone in a `^` room, and the streamer plus their promotions in a `$` room.
+# - "viewer": Receives only: never true in a `^` room; anyone not promoted in a `$` room.
 VoiceRole = Literal["publisher", "viewer"]
 
 
 class VoiceRoom(TypedDict):
+    """The call we are in: its channel, everyone in it, and what the media server gave us for it."""
     channel: str
+    """The channel the call is in, as the server spells it."""
     kind: VoiceRoomKind
+    """Whether every member publishes, or only the streamer and whoever they promote."""
     joined: bool
+    """False while we wait for the media server to let us in."""
     participants: dict[CaseFolded, VoiceParticipant]
+    """Everyone in the call and ourselves, keyed by their folded nick."""
     tracks: list[VoiceTrackHint]
+    """Whose media each incoming track is, as the last offer or answer named them."""
     turn: TurnCredentials | None
+    """The TURN credentials for this call, when the server sent any we may use."""
 
 
+# Who may publish in a voice room, decided by the channel's sigil.
+# - "publish": A `^` channel: every member publishes their own microphone for free.
+# - "stream": A `$` channel: a streamer and whoever they promote publish; everyone else watches.
 VoiceRoomKind = Literal["publish", "stream"]
 
 
 class VoiceSignalJoin(TypedDict):
+    """Join the call in the channel. Client to server."""
     type: Literal["join"]
 
 class VoiceSignalLeave(TypedDict):
+    """Leave the call in the channel. Client to server."""
     type: Literal["leave"]
 
 class VoiceSignalJoined(TypedDict):
+    """The server admitted us to the room. Server to client."""
     type: Literal["joined"]
     members: list[str]
+    """The nick of everyone who was in the call before us."""
     mode: VoiceRoomKind | None
+    """Who may publish. The server always says."""
     role: VoiceRole | None
+    """The role granted to us. The server always says."""
     streamers: list[str] | None
+    """Who may publish now. The server always says."""
     turn: TurnCredentials | None
+    """The TURN credentials for this call."""
     tracks: list[VoiceTrackHint] | None
+    """Hints mapping media lines to the members they belong to."""
 
 class VoiceSignalOffer(TypedDict):
+    """An SDP offer, from either side: ours to the SFU, or the SFU renegotiating with us."""
     type: Literal["offer"]
     sdp: str
+    """The whole offer SDP, whatever its size."""
     tracks: NotRequired[list[VoiceTrackHint] | None]
+    """Whose media each track is. Only the server sends these."""
 
 class VoiceSignalAnswer(TypedDict):
+    """An SDP answer, from either side."""
     type: Literal["answer"]
     sdp: str
+    """The whole answer SDP, whatever its size."""
     tracks: NotRequired[list[VoiceTrackHint] | None]
+    """Whose media each track is. Only the server sends these."""
 
 class VoiceSignalIce(TypedDict):
+    """One ICE candidate, from either side."""
     type: Literal["ice"]
     cand: str
+    """The candidate string."""
     mid: NotRequired[str | None]
+    """The media line it applies to."""
     mlineidx: NotRequired[int | None]
+    """The media line's index, when `mid` is absent."""
 
 class VoiceSignalPresence(TypedDict):
+    """A room or participant state change. Server to client only."""
     type: Literal["presence"]
     member: str
+    """Who this is about."""
     state: VoicePresence
+    """What changed."""
     kind: VoiceToggle | None
+    """Which toggle, when `state` is `"on"` or `"off"`."""
     role: VoiceRole | None
+    """The role granted, when `state` is `"joined"`."""
 
 class VoiceSignalMic(TypedDict):
+    """Our microphone toggled. Client to server; the server rebroadcasts it as `presence`."""
     type: Literal["mic"]
     state: OnOff
+    """The new state."""
 
 class VoiceSignalVideo(TypedDict):
+    """Our camera toggled."""
     type: Literal["video"]
     state: OnOff
+    """The new state."""
 
 class VoiceSignalScreen(TypedDict):
+    """Our screen share toggled."""
     type: Literal["screen"]
     state: OnOff
+    """The new state."""
 
 class VoiceSignalHand(TypedDict):
+    """Our raised hand toggled."""
     type: Literal["hand"]
     state: OnOff
+    """The new state."""
 
 class VoiceSignalDeaf(TypedDict):
+    """Our deafen toggled."""
     type: Literal["deaf"]
     state: OnOff
+    """The new state."""
 
 class VoiceSignalSpeaking(TypedDict):
+    """Our own voice-activity detector says we started talking."""
     type: Literal["speaking"]
 
 class VoiceSignalSilent(TypedDict):
+    """Our own voice-activity detector says we stopped talking."""
     type: Literal["silent"]
 
 class VoiceSignalReact(TypedDict):
+    """React with an emoji. Outbound carries no `member` (the sender is implicit); the server's
+    rebroadcast adds it.
+    """
     type: Literal["react"]
     member: NotRequired[str | None]
+    """Who reacted, present only on the inbound broadcast."""
     emoji: str
+    """The emoji."""
 
 class VoiceSignalPromote(TypedDict):
+    """Ask to promote `target` to publisher, in a `$` room. Client to server.
+
+    Only the room's first streamer may do this, and self-demotion is always allowed, but that
+    rule is enforced only by the server: nothing stops a client from sending this frame
+    regardless.
+    """
     type: Literal["promote"]
     target: str
+    """The member to promote."""
 
 class VoiceSignalDemote(TypedDict):
+    """Ask to demote `target` back to viewer, in a `$` room. Client to server."""
     type: Literal["demote"]
     target: str
+    """The member to demote."""
 
 class VoiceSignalRole(TypedDict):
+    """The server's authoritative answer to a `promote` or `demote`. Server to client."""
     type: Literal["role"]
     member: str
+    """Whose role changed."""
     role: VoiceRole
+    """Their new role."""
 
 class VoiceSignalError(TypedDict):
+    """The server rejected the last request."""
     type: Literal["error"]
     error: str | None
+    """A human-readable reason, when the server gave one."""
 
+# One `obsidianirc/rtc` signalling frame.
+#
+# Every variant is one JSON object's `type`. What we ask for and what the server announces are
+# distinct frames on the wire, so they are distinct here: `mic`, `video`, `screen`, `hand`, `deaf`,
+# `speaking` and `silent` come back as `presence`, and `promote` and `demote` as `role`.
 VoiceSignal = Union[VoiceSignalJoin, VoiceSignalLeave, VoiceSignalJoined, VoiceSignalOffer, VoiceSignalAnswer, VoiceSignalIce, VoiceSignalPresence, VoiceSignalMic, VoiceSignalVideo, VoiceSignalScreen, VoiceSignalHand, VoiceSignalDeaf, VoiceSignalSpeaking, VoiceSignalSilent, VoiceSignalReact, VoiceSignalPromote, VoiceSignalDemote, VoiceSignalRole, VoiceSignalError]
 
 
+# Which per-participant toggle a `presence` notification reports, for its toggle sub-shape.
+# - "mic": Microphone.
+# - "video": Camera.
+# - "screen": Screen share.
+# - "hand": Raised hand.
+# - "deaf": Not receiving room audio.
 VoiceToggle = Literal["mic", "video", "screen", "hand", "deaf"]
 
 
 class VoiceTrackHint(TypedDict):
+    """Whose media one incoming track is.
+
+    The media server sends the whole list each time it changes, because the `msid` in a session
+    description does not name the member on every platform.
+    """
     track_id: str
+    """The track's id, as the media stack reports it."""
     member: str
+    """The member whose media it is."""
     kind: str
+    """`audio` or `video`. The media server calls a shared screen `video` too."""
     mid: str | None
+    """The media line that carries it, once the media server has given it one."""
 
 
 class Watched(TypedDict):
+    """Someone we watch, and whether they are here."""
     nick: str
+    """Their nick, folded the way the server folds it."""
     online: bool
+    """True when the server says they are online."""
 
 
 class Whois(TypedDict):
+    """What a `WHOIS` said about someone.
+
+    A reply is nine numerics that arrive one at a time, so they are collected here and reported once,
+    when the closing `318` lands. A host that reacted to each numeric would redraw a profile card
+    nine times and show eight incomplete ones.
+    """
     nick: str
+    """Their nick, as the server spells it."""
     username: str | None
+    """Their username, from `311`."""
     host: str | None
+    """Their host, from `311`."""
     realname: str | None
+    """Their realname, from `311`."""
     server: str | None
+    """The server they are on, from `312`."""
     server_info: str | None
+    """What that server calls itself, from `312`."""
     operator: str | None
+    """How the server describes their operator privileges, from `313`, when they have any."""
     channels: list[str]
+    """The channels they are in, keeping the prefix each one carries, from `319`."""
     account: str | None
+    """The account they are logged in as, from `330`."""
     away: str | None
+    """Their away message, from `301`, when they are away."""
     modes: str | None
+    """Their user modes, from `379`."""
     security_groups: list[str]
+    """The security groups they are in, one `320` each in a batch."""
     notes: list[str]
+    """What else the server says, line by line, from `307`, `320` and `335`."""
     sessions: list[WhoisSession]
+    """Each connection we may see. A server that does not tell them apart gives one."""
     complete: bool
+    """True once the closing `318` arrived and there is nothing more to come."""
 
 
 class WhoisSession(TypedDict):
+    """One connection of someone a `WHOIS` is about."""
     host: str | None
+    """The host it really comes from, often with a username, from `338` or `378`."""
     ip: str | None
+    """Its address, from `338` or `378`."""
     secure: str | None
+    """How it is encrypted, as the server words it, from `671`. Nothing when it is not."""
     certificate: str | None
+    """The fingerprint of its certificate, from `276`."""
     idle_s: int | None
+    """How long it has been idle, from `317`."""
     signon_ms: int | None
+    """When it connected, in milliseconds since the Unix epoch, from `317`."""
     country_code: str | None
+    """The two letters of its country, from `344`."""
     country: str | None
+    """The name of its country, from `344`."""
     network: str | None
+    """The network it comes from, such as `AS15169 [Google LLC]`, from `569`."""
 
 
+# Why a message was not sent.
+# - "not_ready": The chat is encrypted and has no working session. We offered a new one.
+# - "key_changed": They use another key, and the user has to review it first.
+# - "keys_unavailable": The saved keys could not be read, so we do not know which chats are encrypted.
+# - "too_long": It is too long to encrypt as one message.
+# - "not_encryptable": It has no encrypted form, such as a notice or one line to several people.
+# - "unconfirmed": It went out encrypted and the server did not return it before the connection dropped, or
+#   before many others. It may have arrived.
 WithheldReason = Literal["not_ready", "key_changed", "keys_unavailable", "too_long", "not_encryptable", "unconfirmed"]
 
 # --- generated model types: end ---

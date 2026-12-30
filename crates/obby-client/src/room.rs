@@ -14,7 +14,7 @@ const MAX_PARTICIPANTS: usize = 1_000;
 
 /// One participant's state within a [`Room`].
 ///
-/// A toggle is `None` for someone who was in the call before us, until they use it: the media
+/// A toggle is unset for someone who was in the call before us, until they use it: the media
 /// server announces each change and never says how things stood when we joined.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

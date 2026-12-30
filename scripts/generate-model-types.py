@@ -5,6 +5,9 @@ Reads the ts-rs output at bindings/obby-wasm/src/types.d.ts, the only generated 
 for the wire shapes, and emits the same shapes into bindings/obby-python/obby_client.pyi and
 bindings/obby-dart/lib/src/model.dart. Run through `make types`, never by hand.
 
+ts-rs leaves out the docs of enum variants and copies Rust links as they are. So we read those docs
+from the Rust sources, and spell every link the way each language names the thing.
+
 The parser only understands the subset of TypeScript ts-rs actually emits for this project: object
 types, unions of object types discriminated by a "type" field, unions of string
 literals, Array<T>, index-signature records, T | null, optional fields, and the primitives string,
@@ -22,12 +25,75 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 TYPES_DTS = REPO_ROOT / "bindings/obby-wasm/src/types.d.ts"
 PYI_PATH = REPO_ROOT / "bindings/obby-python/obby_client.pyi"
 DART_MODEL_PATH = REPO_ROOT / "bindings/obby-dart/lib/src/model.dart"
+RUST_SOURCES = [REPO_ROOT / "crates/obby-client/src", REPO_ROOT / "crates/obby-proto/src"]
 
 PRIMITIVES = {"string", "number", "boolean", "bigint"}
 
 
 class GeneratorError(Exception):
     pass
+
+
+# --- docs from the Rust sources --------------------------------------------------------------
+
+
+RUST_RENAME = re.compile(
+    r'ts\(rename = "(\w+)"\)\)\]\n(?:(?!pub |\n).*\n)*pub (?:enum|struct) (\w+)'
+)
+RUST_ENUM = re.compile(r"^pub enum (\w+) \{\n(.*?)^\}", re.M | re.S)
+RUST_VARIANT = re.compile(r"((?:^    ///.*\n)+)(?:^    #\[.*\]\n)*^    (\w+)", re.M)
+RUST_PATH = re.compile(r"\[`([^`]+)`\](?:\([^)]*\))?|`([A-Z]\w*::\w+)`")
+TS_UNION = re.compile(r'^export type (\w+) = ((?:"|\{ "type": ).*?;)$', re.M | re.S)
+TS_VARIANT = re.compile(r'((?:\{ "type": |(?<=[=|] )|^)"(\w+)")')
+
+
+def rust_names_and_docs() -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+    """The exported name of each type that has another one in Rust, and by the exported name of each
+    enum the docs of its variants."""
+    sources = [p.read_text() for root in RUST_SOURCES for p in sorted(root.rglob("*.rs"))]
+    names = {rust: exported for text in sources for exported, rust in RUST_RENAME.findall(text)}
+    docs = {}
+    for text in sources:
+        for name, body in RUST_ENUM.findall(text):
+            variants = docs.setdefault(names.get(name, name), {})
+            for doc, variant in RUST_VARIANT.findall(body):
+                lines = [line.strip().removeprefix("///") for line in doc.splitlines()]
+                variants[snake(variant)] = "\n".join(line.removeprefix(" ") for line in lines)
+    return names, docs
+
+
+def spell_rust(text: str, names: dict[str, str], variant, method) -> str:
+    """Write every Rust path in the docs the way another language names the thing.
+
+    `variant` takes the enum and the tag, and `method` a name in snake case."""
+
+    def spell(match: re.Match) -> str:
+        path = (match[1] or match[2]).removesuffix("()").split("::")
+        name = names.get(path[-1], path[-1])
+        owner = path[-2] if len(path) > 1 and path[-2][0].isupper() else "Self"
+        if name[0].isupper() and owner != "Self":
+            name = variant(names.get(owner, owner), snake(path[-1]))
+        elif owner == "Client":
+            name = method(name)
+        elif owner != "Self":
+            name = f"{names.get(owner, owner)}.{name}"
+        return f"`{name}`"
+
+    return RUST_PATH.sub(spell, text)
+
+
+def add_variant_docs(text: str, docs: dict[str, dict[str, str]]) -> str:
+    """Put the docs of each variant in front of it."""
+
+    def document(decl: re.Match) -> str:
+        def variant(alternative: re.Match) -> str:
+            doc = docs.get(decl[1], {}).get(alternative[2], "")
+            lines = "".join(f" * {line}".rstrip() + "\n" for line in doc.splitlines())
+            return f"\n/**\n{lines} */\n{alternative[1]}"
+
+        return decl[0][: decl.start(2) - decl.start()] + TS_VARIANT.sub(variant, decl[2])
+
+    return TS_UNION.sub(document, text)
 
 
 # --- tokenizer -----------------------------------------------------------------------------
@@ -53,8 +119,8 @@ def tokenize(text: str) -> list[Token]:
         if text.startswith("/**", i):
             end = text.index("*/", i + 3)
             raw = text[i + 3 : end]
-            lines = [line.strip().lstrip("*").strip() for line in raw.splitlines()]
-            doc = "\n".join(line for line in lines if line)
+            lines = [line.strip().removeprefix("*").removeprefix(" ") for line in raw.splitlines()]
+            doc = "\n".join(lines).strip("\n")
             tokens.append(Token("doc", doc))
             i = end + 2
             continue
@@ -148,7 +214,7 @@ class AliasDecl:
 class StringUnionDecl:
     name: str
     doc: str | None
-    variants: list[str]
+    variants: list["_StringLiteralNode"]
 
 
 @dataclass
@@ -174,6 +240,7 @@ class _NullNode:
 @dataclass
 class _StringLiteralNode:
     value: str
+    doc: str | None = None
 
 
 @dataclass
@@ -256,11 +323,18 @@ class Parser:
         return self._build_decl(name, doc, alts)
 
     def parse_alt_list(self) -> list:
-        nodes = [self.parse_primary_node()]
+        nodes = [self.parse_alternative()]
         while self.peek_punct("|"):
             self.next()
-            nodes.append(self.parse_primary_node())
+            nodes.append(self.parse_alternative())
         return nodes
+
+    def parse_alternative(self):
+        doc = self.take_doc()
+        node = self.parse_primary_node()
+        if doc is not None:
+            node.doc = doc
+        return node
 
     def parse_primary_node(self):
         if self.peek_punct("{"):
@@ -363,7 +437,9 @@ class Parser:
             return AliasDecl(name, doc, self._resolve_primary(node))
 
         if all(isinstance(a, _StringLiteralNode) for a in alts):
-            return StringUnionDecl(name, doc, [a.value for a in alts])
+            if not all(a.doc for a in alts):
+                raise GeneratorError(f"{name} has a variant without docs")
+            return StringUnionDecl(name, doc, alts)
 
         if all(isinstance(a, _ObjectNode) for a in alts):
             return self._build_union(name, doc, alts)
@@ -375,6 +451,8 @@ class Parser:
         for node in alts:
             if not node.members or not isinstance(node.members[0], NamedField):
                 raise GeneratorError(f"{name} has a variant with no discriminant field")
+            if not node.doc:
+                raise GeneratorError(f"{name} has a variant without docs")
             head = node.members[0]
             if head.name != "type":
                 raise GeneratorError(f"{name} variant discriminant must be 'type', got {head.name!r}")
@@ -392,6 +470,10 @@ def parse_types(text: str) -> list:
 
 
 # --- naming --------------------------------------------------------------------------------
+
+
+def snake(name: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
 
 
 def pascal(snake: str) -> str:
@@ -431,19 +513,38 @@ def py_field_type(field: NamedField) -> str:
     return f"NotRequired[{py_type(field.type)}]" if field.optional else py_type(field.type)
 
 
+def py_doc(doc: str | None, indent: str = "    ") -> list[str]:
+    if not doc:
+        return []
+    first, *rest = doc.replace("\\", "\\\\").splitlines()
+    if not rest:
+        return [f'{indent}"""{first}"""']
+    return [f'{indent}"""{first}', *(f"{indent}{line}".rstrip() for line in rest), f'{indent}"""']
+
+
+def py_comment(doc: str | None) -> list[str]:
+    return [f"# {line}".rstrip() for line in (doc or "").splitlines()]
+
+
 def py_object_decl(decl: ObjectDecl) -> list[str]:
     if any(keyword.iskeyword(field.name) for field in decl.fields):
         # a field like ModelChange's `from` is a Python keyword, so it cannot be a class-body
         # attribute name; TypedDict's functional form takes it as a plain string key instead
         items = ", ".join(f'"{field.name}": {py_field_type(field)}' for field in decl.fields)
-        return [f'{decl.name} = TypedDict("{decl.name}", {{{items}}})']
-    fields = [f"    {field.name}: {py_field_type(field)}" for field in decl.fields]
-    return [f"class {decl.name}(TypedDict):", *(fields or ["    pass"])]
+        return [*py_comment(decl.doc), f'{decl.name} = TypedDict("{decl.name}", {{{items}}})']
+    lines = py_doc(decl.doc)
+    for field in decl.fields:
+        lines += [f"    {field.name}: {py_field_type(field)}", *py_doc(field.doc)]
+    return [f"class {decl.name}(TypedDict):", *(lines or ["    pass"])]
 
 
 def py_string_union_decl(decl: StringUnionDecl) -> list[str]:
-    literal = ", ".join(f'"{v}"' for v in decl.variants)
-    return [f"{decl.name} = Literal[{literal}]"]
+    lines = py_comment(decl.doc)
+    for variant in decl.variants:
+        first, *rest = variant.doc.splitlines()
+        lines += [f'# - "{variant.value}": {first}', *(f"#   {line}" for line in rest)]
+    literal = ", ".join(f'"{variant.value}"' for variant in decl.variants)
+    return [*lines, f"{decl.name} = Literal[{literal}]"]
 
 
 def py_union_decl(decl: UnionDecl) -> list[str]:
@@ -453,14 +554,15 @@ def py_union_decl(decl: UnionDecl) -> list[str]:
         cls = variant_class_name(decl.name, variant.tag)
         variant_names.append(cls)
         discriminant_field = NamedField("type", False, LiteralType(variant.tag), None)
-        lines += py_object_decl(ObjectDecl(cls, None, [discriminant_field, *variant.fields]))
+        lines += py_object_decl(ObjectDecl(cls, variant.doc, [discriminant_field, *variant.fields]))
         lines.append("")
+    lines += py_comment(decl.doc)
     lines.append(f"{decl.name} = Union[{', '.join(variant_names)}]")
     return lines
 
 
 def py_alias_decl(decl: AliasDecl) -> list[str]:
-    return [f"{decl.name} = {py_type(decl.target)}"]
+    return [*py_comment(decl.doc), f"{decl.name} = {py_type(decl.target)}"]
 
 
 PYI_SECTION_START = "# --- generated model types: start ---"
@@ -506,7 +608,7 @@ def update_pyi(decls: list) -> None:
         pattern = re.compile(
             re.escape(PYI_SECTION_START) + r".*?" + re.escape(PYI_SECTION_END), re.DOTALL
         )
-        updated = pattern.sub(section, original)
+        updated = pattern.sub(lambda _: section, original)
     else:
         updated = original.rstrip("\n") + "\n\n" + section + "\n"
     PYI_PATH.write_text(updated)
@@ -616,7 +718,7 @@ def _required(field: NamedField) -> str:
 def dart_doc(doc: str | None, indent: str = "") -> list[str]:
     if not doc:
         return []
-    return [f"{indent}/// {line}" for line in doc.splitlines()]
+    return [f"{indent}/// {line}".rstrip() for line in doc.splitlines()]
 
 
 def _encoded_entry(field: NamedField) -> str:
@@ -661,7 +763,8 @@ def dart_string_union_decl(decl: StringUnionDecl) -> list[str]:
     # comma, so the last value's terminator differs from the rest
     for i, variant in enumerate(decl.variants):
         terminator = ";" if i == len(decl.variants) - 1 else ","
-        lines.append(f"  {camel(variant)}('{variant}'){terminator}")
+        lines += dart_doc(variant.doc, "  ")
+        lines.append(f"  {camel(variant.value)}('{variant.value}'){terminator}")
     lines.append("")
     lines.append(f"  const {decl.name}(this.wire);")
     lines.append("")
@@ -795,15 +898,29 @@ def render_dart_model(decls: list) -> str:
 
 
 def main() -> int:
-    text = TYPES_DTS.read_text()
+    names, docs = rust_names_and_docs()
+    text = add_variant_docs(TYPES_DTS.read_text(), docs)
+    words = set(re.findall(r'^export type (\w+) = \s*(?:/\*\*[^/]*\*/\s*)?"', text, re.M))
+
+    def python_variant(owner: str, tag: str) -> str:
+        return f'"{tag}"' if owner in words else variant_class_name(owner, tag)
+
+    def dart_variant(owner: str, tag: str) -> str:
+        return f"{owner}.{camel(tag)}" if owner in words else variant_class_name(owner, tag)
+
+    typescript = spell_rust(text, names, lambda _, tag: f'"{tag}"', camel)
+    python = spell_rust(text, names, python_variant, str)
+    dart = spell_rust(text, names, dart_variant, camel)
     try:
-        decls = parse_types(text)
+        decls = parse_types(python)
+        dart_decls = parse_types(dart)
     except GeneratorError as err:
         print(f"generate-model-types: {err}", file=sys.stderr)
         return 1
 
+    TYPES_DTS.write_text(typescript)
     update_pyi(decls)
-    DART_MODEL_PATH.write_text(render_dart_model(decls))
+    DART_MODEL_PATH.write_text(render_dart_model(dart_decls))
     print(f"generated {len(decls)} types into {PYI_PATH} and {DART_MODEL_PATH}")
     return 0
 

@@ -4,8 +4,8 @@
  * What we can do with messages on this server, so a host offers only what works.
  *
  * The server decides with its capabilities and `CLIENTTAGDENY`, so read it again after
- * [`Event::CapabilitiesAcknowledged`](super::Event::CapabilitiesAcknowledged) and
- * [`Event::IsupportToken`](super::Event::IsupportToken). Everything is false while we are
+ * `"capabilities_acknowledged"` and
+ * `"isupport_token"`. Everything is false while we are
  * disconnected. A typing notice needs no check, since the command does nothing where the server
  * drops it. A reply, a reaction and a deletion also need the `msgid` of their message.
  */
@@ -30,27 +30,56 @@ delete: boolean, };
 /**
  * A step the server confirmed.
  */
-export type AccountUpdate = { "type": "registered", 
+export type AccountUpdate = 
+/**
+ * The account exists.
+ *
+ * The host keeps the password. It calls `updateConfig` with the login of this
+ * account and without `register`, so the next connection logs in.
+ */
+{ "type": "registered", 
 /**
  * Its name.
  */
-account: string, } | { "type": "verification_required", 
+account: string, } | 
+/**
+ * The account waits for the code the server sent. Answer with `"verify"`.
+ */
+{ "type": "verification_required", 
 /**
  * Its name.
  */
-account: string, } | { "type": "verified", 
+account: string, } | 
+/**
+ * The code was right, so the account exists. The host does the same as after
+ * `"registered"`.
+ */
+{ "type": "verified", 
 /**
  * The account's name.
  */
-account: string, } | { "type": "recovery_code_sent", 
+account: string, } | 
+/**
+ * A recovery code is on its way. Answer with `"confirm_recovery"`.
+ */
+{ "type": "recovery_code_sent", 
 /**
  * The account's name.
  */
-account: string, } | { "type": "recovery_verified", 
+account: string, } | 
+/**
+ * The recovery code was right, so `"set_password"` works now.
+ */
+{ "type": "recovery_verified", 
 /**
  * The account's name.
  */
-account: string, } | { "type": "password_changed" };
+account: string, } | 
+/**
+ * The account has the new password. The host calls `updateConfig` with it, so the
+ * next connection logs in.
+ */
+{ "type": "password_changed" };
 
 /**
  * What the server knows about a bot in a channel.
@@ -77,7 +106,7 @@ from_config: boolean,
  */
 prefix: string | null, 
 /**
- * The commands it offers, without the ones in [`PRIVILEGED_COMMANDS`].
+ * The commands it offers, without the ones in `PRIVILEGED_COMMANDS`.
  */
 commands: Array<BotCommand>, };
 
@@ -159,12 +188,64 @@ choices: Array<string>, };
 /**
  * What an option of a bot command holds.
  */
-export type BotOptionKind = "text" | "integer" | "number" | "boolean" | "user" | "channel" | "password";
+export type BotOptionKind = 
+/**
+ * Any text, also for a kind we do not know.
+ */
+"text" | 
+/**
+ * A whole number.
+ */
+"integer" | 
+/**
+ * A number.
+ */
+"number" | 
+/**
+ * Yes or no, as `true`, `1`, `yes` or `on`, or `false`, `0`, `no` or `off`.
+ */
+"boolean" | 
+/**
+ * The nick of a person.
+ */
+"user" | 
+/**
+ * The name of a channel.
+ */
+"channel" | 
+/**
+ * A password. Hide it while the user types, and keep it out of what you store.
+ */
+"password";
 
 /**
  * What is wrong with an option of a bot command.
  */
-export type BotOptionProblem = "missing" | "unknown" | "not_integer" | "not_number" | "not_boolean" | "not_a_choice";
+export type BotOptionProblem = 
+/**
+ * The command needs it.
+ */
+"missing" | 
+/**
+ * The command has no such option.
+ */
+"unknown" | 
+/**
+ * It has to be a whole number.
+ */
+"not_integer" | 
+/**
+ * It has to be a number.
+ */
+"not_number" | 
+/**
+ * It has to be yes or no.
+ */
+"not_boolean" | 
+/**
+ * It has to be one of the choices.
+ */
+"not_a_choice";
 
 /**
  * A network the bouncer connects to.
@@ -183,11 +264,23 @@ attributes: { [key in string]: string }, };
 /**
  * Something to do with the bouncer's networks.
  */
-export type BouncerRequest = { "type": "list" } | { "type": "add", 
+export type BouncerRequest = 
+/**
+ * Ask for all of them.
+ */
+{ "type": "list" } | 
+/**
+ * Add one.
+ */
+{ "type": "add", 
 /**
  * At least its `host`.
  */
-attributes: { [key in string]: Secret }, } | { "type": "change", 
+attributes: { [key in string]: Secret }, } | 
+/**
+ * Change one.
+ */
+{ "type": "change", 
 /**
  * Which one.
  */
@@ -195,7 +288,11 @@ id: string,
 /**
  * The attributes to set. An empty value removes one.
  */
-attributes: { [key in string]: Secret }, } | { "type": "delete", 
+attributes: { [key in string]: Secret }, } | 
+/**
+ * Remove one, with everything the bouncer keeps for it.
+ */
+{ "type": "delete", 
 /**
  * Which one.
  */
@@ -204,7 +301,19 @@ id: string, };
 /**
  * Why a call ended, or never started.
  */
-export type CallEnd = { "type": "left" } | { "type": "parted" } | { "type": "kicked", 
+export type CallEnd = 
+/**
+ * We left it, or started another one.
+ */
+{ "type": "left" } | 
+/**
+ * We left the channel.
+ */
+{ "type": "parted" } | 
+/**
+ * Someone removed us from the channel.
+ */
+{ "type": "kicked", 
 /**
  * Who did.
  */
@@ -212,15 +321,55 @@ by: string | null,
 /**
  * What they gave as the reason.
  */
-reason: string | null, } | { "type": "quit" } | { "type": "disconnected" } | { "type": "channel_renamed", 
+reason: string | null, } | 
+/**
+ * We left the network.
+ */
+{ "type": "quit" } | 
+/**
+ * The connection to the server dropped, which is also how a server removes us.
+ */
+{ "type": "disconnected" } | 
+/**
+ * The channel got another name, and the media server knows the call by the old one.
+ */
+{ "type": "channel_renamed", 
 /**
  * The new name, to join the call again under.
  */
-to: string, } | { "type": "nick_changed" } | { "type": "refused", 
+to: string, } | 
+/**
+ * Our nick changed, and the media server knows us by the old one.
+ */
+{ "type": "nick_changed" } | 
+/**
+ * The server turned our request to join down.
+ */
+{ "type": "refused", 
 /**
  * What the server said.
  */
-error: string | null, } | { "type": "removed" } | { "type": "unanswered" } | { "type": "not_in_channel" } | { "type": "unsupported" } | { "type": "taken_over" };
+error: string | null, } | 
+/**
+ * The media server took us out of the call.
+ */
+{ "type": "removed" } | 
+/**
+ * The media server did not answer in time.
+ */
+{ "type": "unanswered" } | 
+/**
+ * We are not in the channel.
+ */
+{ "type": "not_in_channel" } | 
+/**
+ * The server has no calls, or the channel is not one that holds them.
+ */
+{ "type": "unsupported" } | 
+/**
+ * Another session of ours joined the same call.
+ */
+{ "type": "taken_over" };
 
 /**
  * One capability the server advertised, with the value it carried if any.
@@ -327,7 +476,7 @@ invoked_by: BotInvocation | null,
  */
 link_preview: LinkPreview | null, 
 /**
- * What encryption had to do with it, or `None` in a chat that is not encrypted.
+ * What encryption had to do with it, or nothing in a chat that is not encrypted.
  */
 encryption: MessageEncryption | null, 
 /**
@@ -375,7 +524,7 @@ bots: Array<Bot>,
 services: Services, 
 /**
  * What the login waits for you to answer with
- * [`Command::AnswerLogin`](crate::Command::AnswerLogin).
+ * `"answer_login"`.
  */
 login_step: LoginStep | null, 
 /**
@@ -405,7 +554,11 @@ call: VoiceRoom | null, };
 /**
  * Something to do on this connection.
  */
-export type Command = { "type": "join", 
+export type Command = 
+/**
+ * Join a channel.
+ */
+{ "type": "join", 
 /**
  * The channel to join.
  */
@@ -413,7 +566,11 @@ channel: string,
 /**
  * Its key, when it has one.
  */
-key?: Secret | null, } | { "type": "part", 
+key?: Secret | null, } | 
+/**
+ * Leave a channel.
+ */
+{ "type": "part", 
 /**
  * The channel to leave.
  */
@@ -421,7 +578,15 @@ channel: string,
 /**
  * Why, shown to the others in it.
  */
-reason?: string | null, } | { "type": "send", 
+reason?: string | null, } | 
+/**
+ * Say something, and hear how it ended under the id given here.
+ *
+ * It ends in exactly one `"send_confirmed"` or
+ * `"send_failed"`. Text of any length and any number of lines
+ * goes out as one message where the server allows that, and as several where it does not.
+ */
+{ "type": "send", 
 /**
  * The host's own id for this message.
  */
@@ -454,11 +619,19 @@ tags?: { [key in string]: string } | null,
  * A file to somebody we encrypt with, after the host uploaded it. The text is its caption, and
  * may be empty.
  */
-file?: EncryptedFile | null, } | { "type": "set_nick", 
+file?: EncryptedFile | null, } | 
+/**
+ * Change our nick.
+ */
+{ "type": "set_nick", 
 /**
  * The nick to take.
  */
-nick: string, } | { "type": "set_topic", 
+nick: string, } | 
+/**
+ * Set or clear a channel topic.
+ */
+{ "type": "set_topic", 
 /**
  * The channel.
  */
@@ -466,11 +639,19 @@ channel: string,
 /**
  * The new topic, or nothing to clear it.
  */
-topic?: string | null, } | { "type": "set_away", 
+topic?: string | null, } | 
+/**
+ * Mark ourselves away, or come back.
+ */
+{ "type": "set_away", 
 /**
  * The away message, or nothing to come back.
  */
-message?: string | null, } | { "type": "set_typing", 
+message?: string | null, } | 
+/**
+ * Say we are typing, so others can show it.
+ */
+{ "type": "set_typing", 
 /**
  * Who we are typing to.
  */
@@ -478,7 +659,11 @@ target: string,
 /**
  * How far along we are.
  */
-state: TypingState, } | { "type": "add_reaction", 
+state: TypingState, } | 
+/**
+ * React to a message with an emoji.
+ */
+{ "type": "add_reaction", 
 /**
  * The channel or person the message is in.
  */
@@ -490,7 +675,11 @@ msgid: string,
 /**
  * The emoji.
  */
-emoji: string, } | { "type": "remove_reaction", 
+emoji: string, } | 
+/**
+ * Take a reaction back.
+ */
+{ "type": "remove_reaction", 
 /**
  * The channel or person the message is in.
  */
@@ -502,7 +691,11 @@ msgid: string,
 /**
  * The emoji to remove.
  */
-emoji: string, } | { "type": "redact_message", 
+emoji: string, } | 
+/**
+ * Ask the server to delete a message.
+ */
+{ "type": "redact_message", 
 /**
  * Where the message is.
  */
@@ -514,7 +707,11 @@ msgid: string,
 /**
  * Why, when the server wants a reason.
  */
-reason?: string | null, } | { "type": "mark_read", 
+reason?: string | null, } | 
+/**
+ * Tell the server how far we have read.
+ */
+{ "type": "mark_read", 
 /**
  * The channel or person.
  */
@@ -523,7 +720,14 @@ target: string,
  * The last message read, in milliseconds since the Unix epoch. The engine writes the
  * `server-time` the wire wants.
  */
-at_ms: number, } | { "type": "history", 
+at_ms: number, } | 
+/**
+ * Ask for a page of history.
+ *
+ * It ends in exactly one `"history_page"` or
+ * `"history_failed"` with the id given here.
+ */
+{ "type": "history", 
 /**
  * The host's own id for this request.
  */
@@ -539,7 +743,11 @@ range: HistoryRange,
 /**
  * How many to ask for. A server may state a lower limit, and then we ask for that many.
  */
-limit: number, } | { "type": "kick", 
+limit: number, } | 
+/**
+ * Remove someone from a channel.
+ */
+{ "type": "kick", 
 /**
  * The channel.
  */
@@ -551,7 +759,11 @@ nick: string,
 /**
  * Why, shown to everyone in it.
  */
-reason?: string | null, } | { "type": "set_mode", 
+reason?: string | null, } | 
+/**
+ * Change the modes of a channel, or our own.
+ */
+{ "type": "set_mode", 
 /**
  * The channel, or our nick.
  */
@@ -563,7 +775,12 @@ modes: string,
 /**
  * What the letters take, in the same order.
  */
-args: Array<string>, } | { "type": "set_named_mode", 
+args: Array<string>, } | 
+/**
+ * Change one mode of a channel by its name, as an
+ * `"named_modes_offered"` spells it.
+ */
+{ "type": "set_named_mode", 
 /**
  * The channel.
  */
@@ -579,11 +796,22 @@ set: boolean,
 /**
  * What it takes, if anything.
  */
-value?: string | null, } | { "type": "request_modes", 
+value?: string | null, } | 
+/**
+ * Ask which modes a channel has. The answer is a
+ * `"channel_modes_changed"`.
+ */
+{ "type": "request_modes", 
 /**
  * The channel.
  */
-channel: string, } | { "type": "list_masks", 
+channel: string, } | 
+/**
+ * Ask who is banned from a channel, or excepted from a ban or from needing an invitation.
+ *
+ * The answer is one `"masks_listed"`.
+ */
+{ "type": "list_masks", 
 /**
  * The channel.
  */
@@ -591,12 +819,23 @@ channel: string,
 /**
  * Which list: `b` for bans, `e` for exceptions, `I` for standing invitations.
  */
-mode: string, } | { "type": "list_channels", 
+mode: string, } | 
+/**
+ * Ask for the channels of the network.
+ *
+ * The answer is one `"channels_listed"`. Wait for it before
+ * asking again, because a second request makes some servers cut the first one short.
+ */
+{ "type": "list_channels", 
 /**
  * Which ones, in the forms the `ELIST` token offers, such as `>10` or `*obby*`. Empty for
  * all of them.
  */
-filters: Array<string>, } | { "type": "invite", 
+filters: Array<string>, } | 
+/**
+ * Invite someone to a channel.
+ */
+{ "type": "invite", 
 /**
  * Who.
  */
@@ -604,15 +843,30 @@ nick: string,
 /**
  * The channel.
  */
-channel: string, } | { "type": "set_realname", 
+channel: string, } | 
+/**
+ * Change our real name.
+ */
+{ "type": "set_realname", 
 /**
  * The new one.
  */
-realname: string, } | { "type": "fetch_metadata", 
+realname: string, } | 
+/**
+ * Ask for everything these people and channels say about themselves.
+ *
+ * We ask as fast as the server lets us, so a host asks for the ones it shows. Each answer is a
+ * `"metadata_changed"`.
+ */
+{ "type": "fetch_metadata", 
 /**
  * The nicks and channels.
  */
-targets: Array<string>, } | { "type": "set_metadata", 
+targets: Array<string>, } | 
+/**
+ * Set one metadata key of ours or of a channel, or clear it.
+ */
+{ "type": "set_metadata", 
 /**
  * The channel, or nothing for ourselves.
  */
@@ -624,15 +878,30 @@ key: string,
 /**
  * The value, or nothing to clear the key.
  */
-value?: string | null, } | { "type": "subscribe_metadata", 
+value?: string | null, } | 
+/**
+ * Ask to be told when these metadata keys change on anyone we can see.
+ */
+{ "type": "subscribe_metadata", 
 /**
  * The keys to watch.
  */
-keys: Array<string>, } | { "type": "whois", 
+keys: Array<string>, } | 
+/**
+ * Ask the server everything it will say about someone.
+ *
+ * The record lands in the model under the folded nick and arrives as one
+ * `"whois_received"` when the reply finishes.
+ */
+{ "type": "whois", 
 /**
  * Who to ask about.
  */
-nick: string, } | { "type": "rename_channel", 
+nick: string, } | 
+/**
+ * Rename a channel, keeping everyone in it and everything said in it.
+ */
+{ "type": "rename_channel", 
 /**
  * The channel as it is called now.
  */
@@ -644,7 +913,11 @@ new_name: string,
 /**
  * Why, shown to the others in it.
  */
-reason?: string | null, } | { "type": "create_invite_link", 
+reason?: string | null, } | 
+/**
+ * Make an invitation link to a channel, or to the network when no channel is named.
+ */
+{ "type": "create_invite_link", 
 /**
  * The channel it joins, or nothing to invite to the network.
  */
@@ -652,21 +925,40 @@ channel?: string | null,
 /**
  * What it is for.
  */
-description?: string | null, } | { "type": "list_invite_links" } | { "type": "delete_invite_link", 
+description?: string | null, } | 
 /**
- * Which one, from [`Command::ListInviteLinks`].
+ * Ask for the invitation links we have made.
  */
-share_id: string, } | { "type": "redeem_invite_code", 
+{ "type": "list_invite_links" } | 
+/**
+ * Withdraw an invitation link.
+ */
+{ "type": "delete_invite_link", 
+/**
+ * Which one, from `"list_invite_links"`.
+ */
+share_id: string, } | 
+/**
+ * Redeem an invitation code. Only before registering, which is the point of it.
+ */
+{ "type": "redeem_invite_code", 
 /**
  * The code, which is the share id of the link that carried it.
  */
-code: string, } | { "type": "run_bot_command", 
+code: string, } | 
+/**
+ * Run a command that a bot in this chat offers.
+ *
+ * The bot answers with a message, which says what it answers in
+ * `ChatMessage.invoked_by`.
+ */
+{ "type": "run_bot_command", 
 /**
  * The channel, or the bot in a private chat with it.
  */
 target: string, 
 /**
- * Which bot. Without one, the first of [`State::bots`](crate::State::bots) that is in the
+ * Which bot. Without one, the first of `ClientState.bots` that is in the
  * chat and offers the command runs it, unless the server has a command by that name.
  */
 bot?: string | null, 
@@ -682,11 +974,22 @@ options: { [key in string]: Secret },
  * Keep it between us and the bot in a channel. A command with a password always is, and so
  * is one that the bot takes in private only.
  */
-private: boolean, } | { "type": "generate_token", 
+private: boolean, } | 
+/**
+ * Mint a bearer token for one of the network's services, such as its file host. The answer is an
+ * `"auth_token"`.
+ */
+{ "type": "generate_token", 
 /**
  * Which service the token is for, such as `FILEHOST`.
  */
-service: string, } | { "type": "register_push", 
+service: string, } | 
+/**
+ * Ask the server to push to this address what we miss. The answer is an
+ * `"push_registered"`, or an
+ * `"server_reply"` about `WEBPUSH`.
+ */
+{ "type": "register_push", 
 /**
  * Where to push to, as the platform gave it.
  */
@@ -698,19 +1001,64 @@ p256dh: string,
 /**
  * The shared key of the subscription, in base64url.
  */
-auth: Secret, } | { "type": "unregister_push", 
+auth: Secret, } | 
+/**
+ * Ask the server to push nothing more to this address. The answer is an
+ * `"push_unregistered"`.
+ */
+{ "type": "unregister_push", 
 /**
  * The address it was registered with.
  */
-endpoint: string, } | { "type": "watch_nicks", 
+endpoint: string, } | 
+/**
+ * Watch these nicks, so the server says when they come and go.
+ */
+{ "type": "watch_nicks", 
 /**
  * The nicks to watch.
  */
-nicks: Array<string>, } | { "type": "unwatch_nicks", 
+nicks: Array<string>, } | 
+/**
+ * Stop watching these nicks.
+ */
+{ "type": "unwatch_nicks", 
 /**
  * The nicks to stop watching.
  */
-nicks: Array<string>, } | { "type": "send_voice_signal", 
+nicks: Array<string>, } | 
+/**
+ * Send a voice signalling frame. `"join"` starts a call and
+ * `"leave"` ends it.
+ *
+ * Wait for `"channel_joined"` before joining the call in a
+ * channel, after a reconnect too: the model lists the channels we had while the server still
+ * has to let us back in.
+ *
+ * We drop a frame for a call we are not in, because the call may have ended before the host
+ * heard about it.
+ *
+ * We keep one offer in flight at a time and settle it when both sides offer at once. The host
+ * owns the peer connection, and has to:
+ *
+ * - Handle the events of a call one at a time, finishing the work of each before the next.
+ * - Build a new peer connection on `"joined"`, with the TURN
+ *   servers it carries. Which of them to trust is the host's decision, since every relay it
+ *   connects to learns the user's address: compare each with the domain of the IRC server, and
+ *   ask the person about any other.
+ * - On `"call_offer_needed"` and on
+ *   `"offer"`, first roll back a local offer that has no answer.
+ *   A `"error"` alone says nothing about the offer, since any
+ *   request can cause one.
+ * - Create and send an offer when `"call_offer_needed"`
+ *   arrives, and at no other time. The first one arrives with the call, and
+ *   `"request_call_offer"` asks for another.
+ * - On `"offer"`, apply it, create an answer and send that.
+ * - Send `"leave"` when it cannot create an offer or an answer,
+ *   because the call waits for one.
+ * - Close the peer connection on `"call_ended"`.
+ */
+{ "type": "send_voice_signal", 
 /**
  * The channel to signal in.
  */
@@ -719,19 +1067,45 @@ channel: string,
  * The frame. The engine encodes it as the JSON that travels in the tag, in as many lines
  * as it takes.
  */
-signal: VoiceSignal, } | { "type": "request_call_offer", 
+signal: VoiceSignal, } | 
+/**
+ * Ask for a new offer once the call can take one, because our tracks changed.
+ * `"call_offer_needed"` says when to make it.
+ */
+{ "type": "request_call_offer", 
 /**
  * The channel the call is in.
  */
-channel: string, } | { "type": "answer_login", 
+channel: string, } | 
+/**
+ * Answer what a login asked for, such as a one-time code.
+ */
+{ "type": "answer_login", 
 /**
  * The answer.
  */
-answer: LoginAnswer, } | { "type": "register", 
+answer: LoginAnswer, } | 
+/**
+ * Register an account.
+ *
+ * The answer is an `"account"`, or an
+ * `"server_reply"` that says what is wrong with a value. With
+ * `Config.register` the same happens before the server lets us in.
+ */
+{ "type": "register", 
 /**
  * The new account.
  */
-registration: Registration, } | { "type": "verify", 
+registration: Registration, } | 
+/**
+ * Give the server the code it sent for a new account.
+ *
+ * It needs a connection. When the link went down while the person read their mail, call
+ * `reconnectNow` first and send this once
+ * `"verification_required"` or
+ * `"registered"` arrives.
+ */
+{ "type": "verify", 
 /**
  * The account.
  */
@@ -739,11 +1113,19 @@ account: string,
 /**
  * The code.
  */
-code: Secret, } | { "type": "request_recovery", 
+code: Secret, } | 
+/**
+ * Ask the server to send a recovery code to the account's address.
+ */
+{ "type": "request_recovery", 
 /**
  * The account.
  */
-account: string, } | { "type": "confirm_recovery", 
+account: string, } | 
+/**
+ * Give the server the recovery code, after which `"set_password"` works.
+ */
+{ "type": "confirm_recovery", 
 /**
  * The account.
  */
@@ -751,27 +1133,57 @@ account: string,
 /**
  * The code.
  */
-code: Secret, } | { "type": "set_password", 
+code: Secret, } | 
+/**
+ * Change the password of the account we are logged in to, or have just recovered.
+ */
+{ "type": "set_password", 
 /**
  * The new password.
  */
-password: Secret, } | { "type": "manage_two_factor", 
+password: Secret, } | 
+/**
+ * Look at or change the account's second factors. The answers are
+ * `"two_factor"`.
+ */
+{ "type": "manage_two_factor", 
 /**
  * What to do.
  */
-request: TwoFactorRequest, } | { "type": "set_persistence", 
+request: TwoFactorRequest, } | 
+/**
+ * Choose whether the server keeps us online while no client is connected. The answer is an
+ * `"persistence_changed"`, which also comes after each
+ * login.
+ */
+{ "type": "set_persistence", 
 /**
  * The choice.
  */
-setting: Persistence, } | { "type": "manage_bouncer", 
+setting: Persistence, } | 
+/**
+ * Look at or change the networks of a bouncer.
+ *
+ * Each one arrives as an `"bouncer_network_changed"`,
+ * after connecting too when the bouncer tells us about changes.
+ */
+{ "type": "manage_bouncer", 
 /**
  * What to do.
  */
-request: BouncerRequest, } | { "type": "quit", 
+request: BouncerRequest, } | 
+/**
+ * Leave the network.
+ */
+{ "type": "quit", 
 /**
  * Why.
  */
-reason?: string | null, } | { "type": "encryption", 
+reason?: string | null, } | 
+/**
+ * Carry out what the user decided about encrypting a private chat.
+ */
+{ "type": "encryption", 
 /**
  * The other person.
  */
@@ -779,7 +1191,24 @@ nick: string,
 /**
  * What the user decided.
  */
-action: EncryptionAction, } | { "type": "reset_encryption_identity" } | { "type": "send_raw_line", 
+action: EncryptionAction, } | 
+/**
+ * Make a new encryption identity, after the user agreed. Everyone we know sees a changed key.
+ *
+ * After `"keys_rejected"` the engine no longer knows who the
+ * user encrypted with, so from here on every chat it does not know is unencrypted and takes
+ * plain text. Tell the user before you send this.
+ */
+{ "type": "reset_encryption_identity" } | 
+/**
+ * Send a line we do not model. The escape hatch, so a host is never stuck waiting for us.
+ *
+ * A line that holds a line break or no command is refused with
+ * `"line_refused"`. Text for somebody whose chat is encrypted
+ * goes out encrypted, or comes back in a
+ * `"message_withheld"` event.
+ */
+{ "type": "send_raw_line", 
 /**
  * The line, without its terminator.
  */
@@ -813,14 +1242,14 @@ password?: Secret | null,
  */
 sasl?: SaslCredentials | null, 
 /**
- * An account to register on the way in. While this is set, [`Self::sasl`] waits.
+ * An account to register on the way in. While this is set, `sasl` waits.
  *
- * Once [`AccountUpdate::Registered`] says that the account exists, the host clears this and
+ * Once `"registered"` says that the account exists, the host clears this and
  * sets the login.
  */
 register?: Registration | null, 
 /**
- * The bouncer's network this connection is for, from [`BouncerNetwork::id`]. The bouncer keeps
+ * The bouncer's network this connection is for, from `BouncerNetwork.id`. The bouncer keeps
  * its channels, so a reconnect joins none.
  */
 bouncer_network?: string | null, 
@@ -844,7 +1273,23 @@ alt_nicks?: Array<string> | null, };
 /**
  * How far the connection has got.
  */
-export type ConnectionPhase = "disconnected" | "negotiating" | "registering" | "registered";
+export type ConnectionPhase = 
+/**
+ * No transport yet. Nothing has been written.
+ */
+"disconnected" | 
+/**
+ * The transport is up and capability negotiation is running.
+ */
+"negotiating" | 
+/**
+ * Capabilities are settled, `CAP END` and the registration lines are sent, waiting for `001`.
+ */
+"registering" | 
+/**
+ * `001` arrived. The connection is usable.
+ */
+"registered";
 
 /**
  * An encrypted file as a message carries it: where it is, what opens it, what it claims to be.
@@ -884,15 +1329,40 @@ size: number, };
  * its place in the meantime the decision does nothing, and the host already has the event that
  * shows the new one.
  */
-export type EncryptionAction = { "type": "start" } | { "type": "accept", 
+export type EncryptionAction = 
+/**
+ * Offer to encrypt, or offer again after a session stopped. While an offer of theirs waits
+ * this shows it again, because only `"accept"` names the key it takes.
+ */
+{ "type": "start" } | 
+/**
+ * Take up the offer they made.
+ */
+{ "type": "accept", 
 /**
  * The number shown with the offer.
  */
-safety_number: string, } | { "type": "reject" } | { "type": "end" } | { "type": "trust_new_key", 
+safety_number: string, } | 
+/**
+ * Turn down the offer they made, or keep the key we already trust.
+ */
+{ "type": "reject" } | 
+/**
+ * Stop encrypting. This is the only way back to plain text.
+ */
+{ "type": "end" } | 
+/**
+ * Trust the key they changed to.
+ */
+{ "type": "trust_new_key", 
 /**
  * The number shown for the new key.
  */
-safety_number: string, } | { "type": "mark_verified", 
+safety_number: string, } | 
+/**
+ * Record that the user compared the safety number with them.
+ */
+{ "type": "mark_verified", 
 /**
  * The number they compared.
  */
@@ -901,12 +1371,40 @@ safety_number: string, };
 /**
  * Why a chat the user wants encrypted has no session.
  */
-export type EncryptionProblem = "session_lost" | "no_response" | "rejected" | "unsupported_version" | "unsupported_server" | "not_seeded" | "keys_unavailable";
+export type EncryptionProblem = 
+/**
+ * The session went with the connection or the last run. The next message offers a new one.
+ */
+"session_lost" | 
+/**
+ * They did not answer in time.
+ */
+"no_response" | 
+/**
+ * They turned the offer down.
+ */
+"rejected" | 
+/**
+ * Their client speaks another version of the protocol.
+ */
+"unsupported_version" | 
+/**
+ * The server does not carry client tags.
+ */
+"unsupported_server" | 
+/**
+ * The host has not called `seedRandom`.
+ */
+"not_seeded" | 
+/**
+ * The host has not loaded the saved keys, or they could not be read.
+ */
+"keys_unavailable";
 
 /**
  * How far a chat has got towards being encrypted.
  *
- * Plain text leaves in [`EncryptionState::None`] and [`EncryptionState::OfferReceived`] only.
+ * Plain text leaves in `"none"` and `"offer_received"` only.
  *
  * Encryption covers texts, captions and files. The server still sees who writes to whom and when,
  * how long a message is, what we reply to or redact, how far we have read, and every reaction. In
@@ -919,7 +1417,23 @@ export type EncryptionProblem = "session_lost" | "no_response" | "rejected" | "u
  * - Text the user sends to a services bot, such as `PRIVMSG MemoServ :SEND bob hi`, goes to the
  *   bot, and the engine cannot tell that it is meant for somebody else. It catches `MEMO SEND`.
  */
-export type EncryptionState = { "type": "none" } | { "type": "negotiating" } | { "type": "offer_received" } | { "type": "established", 
+export type EncryptionState = 
+/**
+ * The chat is not encrypted and the user has not asked for it.
+ */
+{ "type": "none" } | 
+/**
+ * One side offered and the other has not finished answering. Nothing can be sent yet.
+ */
+{ "type": "negotiating" } | 
+/**
+ * They offered to encrypt, and the user has not decided.
+ */
+{ "type": "offer_received" } | 
+/**
+ * Messages are encrypted.
+ */
+{ "type": "established", 
 /**
  * True when the user compared the safety number with them.
  */
@@ -930,11 +1444,20 @@ verified: boolean,
  * Nobody signs that claim, so the session still reads. We send nothing into it, and the
  * next message offers a new one.
  */
-peer_closed: boolean, } | { "type": "key_changed", 
+peer_closed: boolean, } | 
+/**
+ * They use another key than the one we know. Nothing is sent until the user reviews it.
+ */
+{ "type": "key_changed", 
 /**
  * The number of the key we know. The event carries the number of the new one.
  */
-previous_safety_number: string | null, } | { "type": "stopped", 
+previous_safety_number: string | null, } | 
+/**
+ * The user wants this chat encrypted and it is not. Nothing is sent until it is, or until the
+ * user ends encryption.
+ */
+{ "type": "stopped", 
 /**
  * Why there is no session.
  */
@@ -970,19 +1493,39 @@ time_ms: number, };
 /**
  * Which messages of a chat to ask for.
  */
-export type HistoryRange = { "type": "latest" } | { "type": "before", 
+export type HistoryRange = 
+/**
+ * The newest ones.
+ */
+{ "type": "latest" } | 
+/**
+ * The ones right before this place.
+ */
+{ "type": "before", 
 /**
  * The place.
  */
-at: HistoryPoint, } | { "type": "after", 
+at: HistoryPoint, } | 
+/**
+ * The ones right after this place.
+ */
+{ "type": "after", 
 /**
  * The place.
  */
-at: HistoryPoint, } | { "type": "around", 
+at: HistoryPoint, } | 
+/**
+ * The ones on both sides of this place.
+ */
+{ "type": "around", 
 /**
  * The place.
  */
-at: HistoryPoint, } | { "type": "between", 
+at: HistoryPoint, } | 
+/**
+ * The ones between two places, starting at the first.
+ */
+{ "type": "between", 
 /**
  * Where to start.
  */
@@ -1024,7 +1567,19 @@ description: string | null, };
 /**
  * Why saved keys could not be used.
  */
-export type KeysProblem = "unsupported_version" | "malformed" | "identity_missing";
+export type KeysProblem = 
+/**
+ * A newer engine wrote them.
+ */
+"unsupported_version" | 
+/**
+ * A key in them is not a key.
+ */
+"malformed" | 
+/**
+ * They remember people and not who we are, so the identity was lost.
+ */
+"identity_missing";
 
 /**
  * A preview of a link someone posted, built by the server and attached to the message.
@@ -1109,17 +1664,29 @@ metadata: { [key in string]: string },
 away: string | null, };
 
 /**
- * What a host answers a [`LoginStep`] with.
+ * What a host answers a `LoginStep` with.
  */
-export type LoginAnswer = { "type": "code", 
+export type LoginAnswer = 
+/**
+ * The code an authenticator app shows.
+ */
+{ "type": "code", 
 /**
  * The code.
  */
-code: Secret, } | { "type": "passkey", 
+code: Secret, } | 
+/**
+ * What the passkey signed.
+ */
+{ "type": "passkey", 
 /**
  * JSON with `credentialId`, `authenticatorData`, `clientDataJSON` and `signature`.
  */
-response: string, } | { "type": "bearer", 
+response: string, } | 
+/**
+ * A token from the provider linked to the account.
+ */
+{ "type": "bearer", 
 /**
  * The token.
  */
@@ -1131,12 +1698,25 @@ kind: TokenKind,
 /**
  * The provider's name on this server.
  */
-provider?: string | null, } | { "type": "cancel" };
+provider?: string | null, } | 
+/**
+ * Give up on this login.
+ */
+{ "type": "cancel" };
 
 /**
  * Something only the person or their device can give, which the login waits for.
  */
-export type LoginStep = { "type": "totp" } | { "type": "passkey", 
+export type LoginStep = 
+/**
+ * The password was right and the account has a second factor. Answer with a
+ * `"code"`, or with a `"bearer"` when the factor is a linked login.
+ */
+{ "type": "totp" } | 
+/**
+ * Sign this with the passkey and answer with a `"passkey"`.
+ */
+{ "type": "passkey", 
 /**
  * The server's challenge, as the JSON a `WebAuthn` API takes.
  */
@@ -1158,7 +1738,11 @@ prefixes: string, };
 /**
  * Something that happened to a message after it was sent.
  */
-export type MessageEdit = { "type": "react", 
+export type MessageEdit = 
+/**
+ * Someone reacted to it.
+ */
+{ "type": "react", 
 /**
  * Who, as they spell their nick.
  */
@@ -1166,7 +1750,11 @@ by: string,
 /**
  * The emoji.
  */
-emoji: string, } | { "type": "unreact", 
+emoji: string, } | 
+/**
+ * Someone took their reaction back.
+ */
+{ "type": "unreact", 
 /**
  * Who, as they spell their nick.
  */
@@ -1174,7 +1762,11 @@ by: string,
 /**
  * The emoji.
  */
-emoji: string, } | { "type": "redact", 
+emoji: string, } | 
+/**
+ * Someone deleted it.
+ */
+{ "type": "redact", 
 /**
  * Who, as they spell their nick.
  */
@@ -1182,7 +1774,11 @@ by: string,
 /**
  * Why, when they said.
  */
-reason: string | null, } | { "type": "preview", 
+reason: string | null, } | 
+/**
+ * The server built a preview of the first link in it.
+ */
+{ "type": "preview", 
 /**
  * The preview.
  */
@@ -1191,11 +1787,28 @@ preview: LinkPreview, };
 /**
  * What encryption has to do with a message in a private chat.
  */
-export type MessageEncryption = { "type": "encrypted" } | { "type": "file", 
+export type MessageEncryption = 
+/**
+ * It travelled encrypted, and this is the text it held.
+ */
+{ "type": "encrypted" } | 
+/**
+ * It travelled encrypted and carries a file. The text is the caption.
+ */
+{ "type": "file", 
 /**
  * Where the file is and what opens it.
  */
-file: EncryptedFile, } | { "type": "unreadable" } | { "type": "unprotected" };
+file: EncryptedFile, } | 
+/**
+ * It is encrypted and we hold no key that opens it, so the text is empty.
+ */
+{ "type": "unreadable" } | 
+/**
+ * It arrived as plain text in a chat the user encrypts, or beside a frame that says it is
+ * encrypted.
+ */
+{ "type": "unprotected" };
 
 /**
  * Where a message is ordered and how it is found again.
@@ -1217,28 +1830,68 @@ seq: number, };
 /**
  * What kind of thing happened.
  */
-export type MessageKind = { "type": "privmsg" } | { "type": "notice" } | { "type": "ctcp", 
+export type MessageKind = 
+/**
+ * An ordinary message.
+ */
+{ "type": "privmsg" } | 
+/**
+ * A notice, which by convention a client must not auto-reply to.
+ */
+{ "type": "notice" } | 
+/**
+ * A CTCP, carrying the command that was requested.
+ */
+{ "type": "ctcp", 
 /**
  * The CTCP command, uppercased, such as `ACTION`.
  */
-command: string, } | { "type": "join", 
+command: string, } | 
+/**
+ * Someone joined.
+ */
+{ "type": "join", 
 /**
  * True when they came back because two servers found each other again.
  */
-netjoin: boolean, } | { "type": "part" } | { "type": "quit", 
+netjoin: boolean, } | 
+/**
+ * Someone left the channel.
+ */
+{ "type": "part" } | 
+/**
+ * Someone left the network.
+ */
+{ "type": "quit", 
 /**
  * True when two servers lost each other, which takes everybody on the other side away at
  * once.
  */
-netsplit: boolean, } | { "type": "kick", 
+netsplit: boolean, } | 
+/**
+ * Someone was removed by an operator.
+ */
+{ "type": "kick", 
 /**
  * Who was removed.
  */
-target: string, } | { "type": "nick", 
+target: string, } | 
+/**
+ * Someone changed nick.
+ */
+{ "type": "nick", 
 /**
  * What they changed it to.
  */
-new_nick: string, } | { "type": "topic" } | { "type": "mode" };
+new_nick: string, } | 
+/**
+ * The topic changed.
+ */
+{ "type": "topic" } | 
+/**
+ * Modes changed.
+ */
+{ "type": "mode" };
 
 /**
  * Where a message came from, as sent in the `:`-prefixed source.
@@ -1288,7 +1941,14 @@ export type MessageTags = Array<MessageTag>;
  * Every change carries the new value, so a host applies it to its own copy without reading the
  * model back.
  */
-export type ModelChange = { "type": "message_added", 
+export type ModelChange = 
+/**
+ * A message landed in a channel or a conversation.
+ *
+ * The engine keeps the newest messages of a chat only, so it says this again when a server
+ * repeats one it no longer keeps. A host with its own store knows it by its `msgid`.
+ */
+{ "type": "message_added", 
 /**
  * The channel or nick it belongs to, as the server spells it.
  */
@@ -1298,7 +1958,7 @@ target: string,
  */
 message: ChatMessage, 
 /**
- * The host's id for the [`Command::Send`](crate::Command::Send) this came from, when it is
+ * The host's id for the `"send"` this came from, when it is
  * ours and we sent it on this connection.
  */
 send_id: number | null, 
@@ -1309,7 +1969,13 @@ unread: number,
 /**
  * How many of those mention us.
  */
-mentions: number, } | { "type": "message_edited", 
+mentions: number, } | 
+/**
+ * A message gained or lost a reaction, was deleted, or got its link preview.
+ *
+ * We send this for messages the model does not hold too, because the host may keep them.
+ */
+{ "type": "message_edited", 
 /**
  * Where the message is.
  */
@@ -1321,11 +1987,19 @@ msgid: string,
 /**
  * What happened.
  */
-edit: MessageEdit, } | { "type": "channel_joined", 
+edit: MessageEdit, } | 
+/**
+ * We joined a channel.
+ */
+{ "type": "channel_joined", 
 /**
  * The channel.
  */
-channel: string, } | { "type": "channel_parted", 
+channel: string, } | 
+/**
+ * We are not in a channel, or no longer.
+ */
+{ "type": "channel_parted", 
 /**
  * The channel.
  */
@@ -1333,7 +2007,11 @@ channel: string,
 /**
  * Why.
  */
-why: Parted, } | { "type": "member_changed", 
+why: Parted, } | 
+/**
+ * Someone joined a channel we are in, or something we know about them changed.
+ */
+{ "type": "member_changed", 
 /**
  * The channel.
  */
@@ -1341,7 +2019,11 @@ channel: string,
 /**
  * Who they are and what they hold there.
  */
-member: Member, } | { "type": "member_left", 
+member: Member, } | 
+/**
+ * Someone is no longer in a channel we are in.
+ */
+{ "type": "member_left", 
 /**
  * The channel.
  */
@@ -1349,15 +2031,27 @@ channel: string,
 /**
  * Who left.
  */
-nick: string, } | { "type": "members_reset", 
+nick: string, } | 
+/**
+ * The server finished listing who is in a channel. Read the whole list again.
+ */
+{ "type": "members_reset", 
 /**
  * The channel.
  */
-channel: string, } | { "type": "person_changed", 
+channel: string, } | 
+/**
+ * Something we know about ourselves or a person we have a private conversation with changed.
+ */
+{ "type": "person_changed", 
 /**
  * Who they are now.
  */
-person: Person, } | { "type": "channel_topic_changed", 
+person: Person, } | 
+/**
+ * A channel's topic changed.
+ */
+{ "type": "channel_topic_changed", 
 /**
  * The channel.
  */
@@ -1373,7 +2067,12 @@ by: string | null,
 /**
  * When, in milliseconds since the Unix epoch, when the server said.
  */
-at_ms: number | null, } | { "type": "nick_changed", 
+at_ms: number | null, } | 
+/**
+ * Someone changed nick, possibly us. When we hold a conversation under both nicks, they are
+ * one from now on.
+ */
+{ "type": "nick_changed", 
 /**
  * What they were called.
  */
@@ -1381,7 +2080,11 @@ from: string,
 /**
  * What they are called now.
  */
-to: string, } | { "type": "channel_modes_changed", 
+to: string, } | 
+/**
+ * A channel's modes changed.
+ */
+{ "type": "channel_modes_changed", 
 /**
  * The channel.
  */
@@ -1393,7 +2096,11 @@ modes: { [key in string]: string | null },
 /**
  * Every mode it has now, by name, with its argument.
  */
-named_modes: { [key in string]: string | null }, } | { "type": "read_marker_moved", 
+named_modes: { [key in string]: string | null }, } | 
+/**
+ * How far we have read a chat changed, and the counts with it.
+ */
+{ "type": "read_marker_moved", 
 /**
  * The channel or person.
  */
@@ -1409,7 +2116,11 @@ unread: number,
 /**
  * How many of those mention us.
  */
-mentions: number, } | { "type": "metadata_changed", 
+mentions: number, } | 
+/**
+ * A metadata key changed on a person, a channel, or us.
+ */
+{ "type": "metadata_changed", 
 /**
  * Whose metadata changed.
  */
@@ -1421,7 +2132,11 @@ key: string,
 /**
  * Its value now, or nothing when it was cleared.
  */
-value: string | null, } | { "type": "whois_received", 
+value: string | null, } | 
+/**
+ * A `WHOIS` reply finished.
+ */
+{ "type": "whois_received", 
 /**
  * Who it describes.
  */
@@ -1429,7 +2144,11 @@ nick: string,
 /**
  * Everything the server said about them.
  */
-whois: Whois, } | { "type": "channel_renamed", 
+whois: Whois, } | 
+/**
+ * A channel changed its name and is the same channel, with the same people and messages.
+ */
+{ "type": "channel_renamed", 
 /**
  * What it was called.
  */
@@ -1459,24 +2178,56 @@ letter: string | null, };
 /**
  * What a mode takes.
  */
-export type NamedModeKind = "list" | "parameter" | "parameter_when_set" | "flag" | "membership";
+export type NamedModeKind = 
+/**
+ * A mask that goes on a list, such as a ban.
+ */
+"list" | 
+/**
+ * A value, both to set it and to unset it.
+ */
+"parameter" | 
+/**
+ * A value, only to set it.
+ */
+"parameter_when_set" | 
+/**
+ * Nothing.
+ */
+"flag" | 
+/**
+ * A member, who gets a prefix.
+ */
+"membership";
 
 /**
  * Something the host needs to know about.
  *
- * Events are drained with [`Client::poll_event`] rather than delivered through a callback, because
+ * Events are drained with `pollEvent` rather than delivered through a callback, because
  * a callback needs a different lifetime, threading and re-entrancy contract in every language this
  * engine is bound into.
  */
-export type ObbyEvent = { "type": "capabilities_acknowledged", 
+export type ObbyEvent = 
+/**
+ * A capability was acknowledged, and whatever it enables is now live.
+ */
+{ "type": "capabilities_acknowledged", 
 /**
  * The capability names, as acknowledged.
  */
-names: Array<string>, } | { "type": "registered", 
+names: Array<string>, } | 
+/**
+ * Registration finished. `001` arrived and the nick is settled.
+ */
+{ "type": "registered", 
 /**
  * The nick the server actually gave us, which may differ from the one we asked for.
  */
-nick: string, } | { "type": "isupport_token", 
+nick: string, } | 
+/**
+ * An ISUPPORT token arrived. Emitted per token so a host can react to one without diffing.
+ */
+{ "type": "isupport_token", 
 /**
  * The token name, such as `CHANMODES`.
  */
@@ -1484,39 +2235,91 @@ token: string,
 /**
  * Its value, absent for a boolean token, present and empty for `TOKEN=`.
  */
-value: string | null, } | { "type": "logged_in", 
+value: string | null, } | 
+/**
+ * Authentication succeeded.
+ */
+{ "type": "logged_in", 
 /**
  * The account the server logged us in as.
  */
-account: string, } | { "type": "logged_out" } | { "type": "login_step", 
+account: string, } | 
+/**
+ * The server logged us out of the account.
+ */
+{ "type": "logged_out" } | 
+/**
+ * The login needs something from the person or their device. Answer with
+ * `"answer_login"`.
+ */
+{ "type": "login_step", 
 /**
  * What it needs.
  */
-step: LoginStep, } | { "type": "sasl_failed", 
+step: LoginStep, } | 
+/**
+ * We could not log in, so we joined nothing and stopped using this connection.
+ *
+ * `"link_dead"` follows, and no reconnect does. The host fixes the cause, with
+ * `updateConfig` when it is in the settings, and calls `reconnectNow`.
+ * Only after `"not_offered"` we try again on our own.
+ */
+{ "type": "sasl_failed", 
 /**
  * Why it ended.
  */
-reason: SaslFailure, } | { "type": "account", 
+reason: SaslFailure, } | 
+/**
+ * The server confirmed a step in the life of an account.
+ *
+ * What it refuses arrives as an `"server_reply"`, and the same request with better values
+ * may follow.
+ */
+{ "type": "account", 
 /**
  * The step.
  */
-update: AccountUpdate, } | { "type": "two_factor", 
+update: AccountUpdate, } | 
+/**
+ * The server told us about the account's second factors.
+ */
+{ "type": "two_factor", 
 /**
  * What it said.
  */
-update: TwoFactorUpdate, } | { "type": "persistence_changed", 
+update: TwoFactorUpdate, } | 
+/**
+ * The server said whether it keeps us online while no client is connected.
+ */
+{ "type": "persistence_changed", 
 /**
  * What it said.
  */
-status: PersistenceStatus, } | { "type": "bouncer_network_changed", 
+status: PersistenceStatus, } | 
+/**
+ * The bouncer told us about one of its networks. The list starts empty on each connection.
+ */
+{ "type": "bouncer_network_changed", 
 /**
  * All we know of it by now.
  */
-network: BouncerNetwork, } | { "type": "bouncer_network_removed", 
+network: BouncerNetwork, } | 
+/**
+ * The bouncer no longer has a network.
+ */
+{ "type": "bouncer_network_removed", 
 /**
  * Which one.
  */
-id: string, } | { "type": "sts_policy", 
+id: string, } | 
+/**
+ * The server says which links it accepts, through `sts`.
+ *
+ * With a `port`, the host connects there over TLS from now on. While we are not registered yet,
+ * `"link_dead"` follows and then `"reconnect_after"`, as after any loss. With a `duration_s`, the host connects to this server over TLS only, for that
+ * long from now on, and forgets an earlier policy when it is 0.
+ */
+{ "type": "sts_policy", 
 /**
  * The port to connect to over TLS.
  */
@@ -1524,7 +2327,11 @@ port: number | null,
 /**
  * For how many seconds this holds.
  */
-duration_s: number | null, } | { "type": "nick_in_use", 
+duration_s: number | null, } | 
+/**
+ * The server refused a nick and the engine is trying another.
+ */
+{ "type": "nick_in_use", 
 /**
  * The nick that was refused.
  */
@@ -1532,19 +2339,44 @@ refused: string,
 /**
  * What is being tried instead.
  */
-trying: string, } | { "type": "model_changed", 
+trying: string, } | 
+/**
+ * The model changed.
+ */
+{ "type": "model_changed", 
 /**
  * What changed.
  */
-change: ModelChange, } | { "type": "link_dead" } | { "type": "reconnect_after", 
+change: ModelChange, } | 
+/**
+ * This link is of no more use, most often because it went quiet for too long. The host closes
+ * its socket, calls `handleDisconnected` and waits for `"reconnect_after"`.
+ */
+{ "type": "link_dead" } | 
+/**
+ * Time to open a new connection. The host dials and calls `handleConnected`.
+ */
+{ "type": "reconnect_after", 
 /**
  * How long the host should wait first.
  */
-after_ms: number, } | { "type": "allowed_commands_changed" } | { "type": "bots_changed", 
+after_ms: number, } | 
+/**
+ * The set of commands the server allows us changed.
+ */
+{ "type": "allowed_commands_changed" } | 
+/**
+ * What we know about a bot changed. Read it back from `bots`.
+ */
+{ "type": "bots_changed", 
 /**
  * The bot.
  */
-nick: string, } | { "type": "auth_token", 
+nick: string, } | 
+/**
+ * The server minted a bearer token for one of its services.
+ */
+{ "type": "auth_token", 
 /**
  * The service it is for, as the server spells it.
  */
@@ -1557,15 +2389,35 @@ endpoint: string | null,
 /**
  * The token itself.
  */
-token: Secret, } | { "type": "services_changed" } | { "type": "push_registered", 
+token: Secret, } | 
+/**
+ * The server said where one of its services is, or took that back. Read
+ * `ClientState.services` for all of them.
+ */
+{ "type": "services_changed" } | 
+/**
+ * The server pushes to this address from now on.
+ */
+{ "type": "push_registered", 
 /**
  * The address.
  */
-endpoint: string, } | { "type": "push_unregistered", 
+endpoint: string, } | 
+/**
+ * The server pushes nothing more to this address.
+ */
+{ "type": "push_unregistered", 
 /**
  * The address.
  */
-endpoint: string, } | { "type": "voice", 
+endpoint: string, } | 
+/**
+ * The server signalled the call we are in, and `ClientState.call` already shows it.
+ *
+ * The host handles the media plane: this carries the session descriptions and candidates it
+ * needs, and nothing that touches a track.
+ */
+{ "type": "voice", 
 /**
  * The channel the call is in.
  */
@@ -1573,11 +2425,20 @@ channel: string,
 /**
  * The frame.
  */
-signal: VoiceSignal, } | { "type": "call_offer_needed", 
+signal: VoiceSignal, } | 
+/**
+ * The call needs a new offer from us: create one, and send it with
+ * `"send_voice_signal"`.
+ */
+{ "type": "call_offer_needed", 
 /**
  * The channel the call is in.
  */
-channel: string, } | { "type": "call_ended", 
+channel: string, } | 
+/**
+ * The call is over, or could not start. Close its peer connection.
+ */
+{ "type": "call_ended", 
 /**
  * The channel the call was in.
  */
@@ -1585,7 +2446,11 @@ channel: string,
 /**
  * Why.
  */
-reason: CallEnd, } | { "type": "encryption_changed", 
+reason: CallEnd, } | 
+/**
+ * How far a private chat has got towards being encrypted.
+ */
+{ "type": "encryption_changed", 
 /**
  * The other person.
  */
@@ -1597,15 +2462,34 @@ state: EncryptionState,
 /**
  * The number of the key they use, for the user to compare with them.
  */
-safety_number: string | null, } | { "type": "keys_changed", 
+safety_number: string | null, } | 
+/**
+ * The keys to store have changed. The host replaces what it stored for this network.
+ */
+{ "type": "keys_changed", 
 /**
  * Everything to store, private keys included.
  */
-saved: SavedKeys, } | { "type": "keys_rejected", 
+saved: SavedKeys, } | 
+/**
+ * The stored keys cannot be used, so nothing private is sent until the user decides.
+ */
+{ "type": "keys_rejected", 
 /**
  * What is wrong with them.
  */
-reason: KeysProblem, } | { "type": "message_withheld", 
+reason: KeysProblem, } | 
+/**
+ * A raw line for a person whose chat is encrypted was not sent, and nothing shows it as sent.
+ * A message with an id ends in `"send_failed"` and never here.
+ *
+ * No event is no proof that it arrived. A server can swallow a text and return its echo, and
+ * without `echo-message` a line counts as sent once the host has written it.
+ *
+ * With `"unconfirmed"` it did leave, encrypted, and may have
+ * arrived, so a host that offers to send it again says so.
+ */
+{ "type": "message_withheld", 
 /**
  * Who it was for.
  */
@@ -1617,7 +2501,11 @@ text: Secret,
 /**
  * Why.
  */
-reason: WithheldReason, } | { "type": "typing_changed", 
+reason: WithheldReason, } | 
+/**
+ * Someone started or stopped composing a message.
+ */
+{ "type": "typing_changed", 
 /**
  * The channel or conversation they are composing in.
  */
@@ -1629,7 +2517,11 @@ nick: string,
 /**
  * True when they are composing now.
  */
-active: boolean, } | { "type": "presence_changed", 
+active: boolean, } | 
+/**
+ * Someone we watch came online or went offline.
+ */
+{ "type": "presence_changed", 
 /**
  * Who.
  */
@@ -1637,7 +2529,11 @@ nick: string,
 /**
  * True when they are here now.
  */
-online: boolean, } | { "type": "server_reply", 
+online: boolean, } | 
+/**
+ * The server reported the outcome of something, through `standard-replies`.
+ */
+{ "type": "server_reply", 
 /**
  * How serious it is.
  */
@@ -1657,11 +2553,21 @@ context: Array<string>,
 /**
  * The human-readable description.
  */
-text: string, } | { "type": "send_confirmed", 
+text: string, } | 
+/**
+ * A message sent with `"send"` arrived. Each row it left in its chat came before this
+ * as a `"message_added"` with the same id.
+ */
+{ "type": "send_confirmed", 
 /**
  * The host's id for it.
  */
-id: number, } | { "type": "send_failed", 
+id: number, } | 
+/**
+ * A message sent with `"send"` did not arrive, or not all of it. The parts that did
+ * came before this as a `"message_added"` with the same id.
+ */
+{ "type": "send_failed", 
 /**
  * The host's id for it.
  */
@@ -1669,7 +2575,14 @@ id: number,
 /**
  * Why.
  */
-reason: SendFailure, } | { "type": "history_page", 
+reason: SendFailure, } | 
+/**
+ * A page of history arrived, all at once.
+ *
+ * A page newer than the oldest message we hold joins the messages of the model. Any other is
+ * for the host's own store.
+ */
+{ "type": "history_page", 
 /**
  * The host's id for the request, or nothing for messages we missed while we were away and
  * for those a server sends unasked.
@@ -1700,7 +2613,11 @@ after_ms: number,
 /**
  * Where that stretch ends.
  */
-before_ms: number, } | { "type": "history_failed", 
+before_ms: number, } | 
+/**
+ * A page asked for with `"history"` will not come.
+ */
+{ "type": "history_failed", 
 /**
  * The host's id for the request.
  */
@@ -1712,7 +2629,16 @@ target: string,
 /**
  * Why.
  */
-reason: SendFailure, } | { "type": "history_gap", 
+reason: SendFailure, } | 
+/**
+ * We may have missed messages between these two moments, at the moments themselves too: a
+ * missing message can have the same time as the one next to it. It comes right before the first
+ * message behind the gap, and an `"history_page"` of the same stretch closes it.
+ *
+ * Ask for them with `"between"`, from one millisecond before to one after,
+ * because the server leaves out both ends of what we ask for.
+ */
+{ "type": "history_gap", 
 /**
  * The channel or person.
  */
@@ -1724,7 +2650,11 @@ after_ms: number,
 /**
  * The time of the first message after it.
  */
-before_ms: number, } | { "type": "masks_listed", 
+before_ms: number, } | 
+/**
+ * The answer to `"list_masks"`, once it is complete.
+ */
+{ "type": "masks_listed", 
 /**
  * The channel.
  */
@@ -1736,19 +2666,36 @@ mode: string,
 /**
  * What is on it.
  */
-masks: Array<ListedMask>, } | { "type": "channels_listed", 
+masks: Array<ListedMask>, } | 
+/**
+ * The answer to `"list_channels"`, once it is complete.
+ */
+{ "type": "channels_listed", 
 /**
  * The channels.
  */
-channels: Array<ListedChannel>, } | { "type": "invite_links", 
+channels: Array<ListedChannel>, } | 
+/**
+ * Every invitation link we have made. It comes for `"list_invite_links"`, and again
+ * after we make or delete one.
+ */
+{ "type": "invite_links", 
 /**
  * The links, in the order of the server.
  */
-links: Array<Invitation>, } | { "type": "named_modes_offered", 
+links: Array<Invitation>, } | 
+/**
+ * The channel modes this server has, by name. It comes while we connect.
+ */
+{ "type": "named_modes_offered", 
 /**
  * The modes.
  */
-modes: Array<NamedMode>, } | { "type": "invited", 
+modes: Array<NamedMode>, } | 
+/**
+ * Someone was invited to a channel: we were, or a channel we run tells us about it.
+ */
+{ "type": "invited", 
 /**
  * The channel.
  */
@@ -1760,24 +2707,41 @@ nick: string,
 /**
  * Who invited them.
  */
-by: string, } | { "type": "command_refused", 
+by: string, } | 
 /**
- * The `type` of the [`Command`], such as `redact_message`, or `bouncer_network` for that
+ * We did not send a command.
+ */
+{ "type": "command_refused", 
+/**
+ * The `type` of the `Command`, such as `redact_message`, or `bouncer_network` for that
  * part of the settings.
  */
 command: string, 
 /**
  * Why.
  */
-reason: Refusal, } | { "type": "line_refused", 
+reason: Refusal, } | 
+/**
+ * A line we were about to send held a CR, LF or NUL, or no command, so we did not send it.
+ */
+{ "type": "line_refused", 
 /**
  * The IRC command it started with. The rest may hold a secret.
  */
-command: string, } | { "type": "raw_line", 
+command: string, } | 
+/**
+ * A line arrived that the engine has no dedicated handling for yet. Everything is surfaced, so
+ * a host is never blind to traffic the engine does not model.
+ */
+{ "type": "raw_line", 
 /**
  * The parsed line.
  */
-message: RawMessage, } | { "type": "tag_message", 
+message: RawMessage, } | 
+/**
+ * Someone sent a bodiless message whose tags the engine does not know, for a host that does.
+ */
+{ "type": "tag_message", 
 /**
  * The channel or conversation it was sent in.
  */
@@ -1793,7 +2757,15 @@ tags: { [key in string]: string },
 /**
  * True when it arrived inside history rather than live.
  */
-historical: boolean, } | { "type": "events_lost", 
+historical: boolean, } | 
+/**
+ * The host fell too far behind, so we dropped events from here on: changes of the model,
+ * typing, presence, tokens, raw lines and tag messages. Everything else still arrived.
+ *
+ * The host has to read its chats again. Where the oldest message we hold is newer than the
+ * newest one the host has, it may miss some in between.
+ */
+{ "type": "events_lost", 
 /**
  * How many.
  */
@@ -1802,12 +2774,28 @@ count: number, };
 /**
  * The two states an intent frame like `mic` or `hand` toggles between.
  */
-export type OnOff = "on" | "off";
+export type OnOff = 
+/**
+ * The feature is enabled.
+ */
+"on" | 
+/**
+ * The feature is disabled.
+ */
+"off";
 
 /**
  * Why we are not in a channel.
  */
-export type Parted = { "type": "left" } | { "type": "kicked", 
+export type Parted = 
+/**
+ * We left it.
+ */
+{ "type": "left" } | 
+/**
+ * Someone removed us from it.
+ */
+{ "type": "kicked", 
 /**
  * Who.
  */
@@ -1815,7 +2803,14 @@ by: string,
 /**
  * Why, when they said.
  */
-reason: string | null, } | { "type": "refused", 
+reason: string | null, } | 
+/**
+ * The server did not let us in.
+ *
+ * We keep a channel we already held, with its messages, and join it again on the next
+ * connection. Leave it with `"part"`.
+ */
+{ "type": "refused", 
 /**
  * The numeric or the code the server answered with, such as `475` for a missing key.
  */
@@ -1828,7 +2823,19 @@ text: string, };
 /**
  * What the account asks of the server for the time nobody is connected.
  */
-export type Persistence = "on" | "off" | "server_default";
+export type Persistence = 
+/**
+ * Keep us online.
+ */
+"on" | 
+/**
+ * Take us offline with the last connection.
+ */
+"off" | 
+/**
+ * Do what this server does for everyone.
+ */
+"server_default";
 
 /**
  * Whether the server keeps us online while no client is connected.
@@ -1905,7 +2912,7 @@ tags: MessageTags,
 source: MessageSource | null, 
 /**
  * The command or three-digit numeric, as it arrived. Commands are case-insensitive on the wire,
- * so compare with [`Message::is`] rather than `==`.
+ * so compare with `RawMessage.is` rather than `==`.
  */
 command: string, 
 /**
@@ -1916,7 +2923,19 @@ params: Array<string>, };
 /**
  * How far we have read a chat.
  */
-export type ReadMarker = { "type": "not_told" } | { "type": "never_read" } | { "type": "at", 
+export type ReadMarker = 
+/**
+ * The server has not said. Ask again before treating the chat as read or unread.
+ */
+{ "type": "not_told" } | 
+/**
+ * The server keeps a marker for us here and we never set it.
+ */
+{ "type": "never_read" } | 
+/**
+ * We read everything up to this moment.
+ */
+{ "type": "at", 
 /**
  * Milliseconds since the Unix epoch.
  */
@@ -1938,16 +2957,44 @@ reason: string | null, };
 /**
  * Why we did not send a command.
  */
-export type Refusal = { "type": "disconnected" } | { "type": "not_offered", 
+export type Refusal = 
+/**
+ * We are not connected, and it means nothing to the next connection.
+ */
+{ "type": "disconnected" } | 
+/**
+ * This server does not offer it.
+ */
+{ "type": "not_offered", 
 /**
  * The capability it needs, or the client tag that the server drops, such as
  * `+draft/unreact`.
  */
-capability: string, } | { "type": "insecure_link" } | { "type": "invalid", 
+capability: string, } | 
+/**
+ * It carries a password, a token or a code, or asks for one, and the link is not encrypted.
+ */
+{ "type": "insecure_link" } | 
+/**
+ * An argument holds something no server takes.
+ */
+{ "type": "invalid", 
 /**
  * Which argument.
  */
-argument: string, } | { "type": "too_long" } | { "type": "unknown_bot_command" } | { "type": "bot_option", 
+argument: string, } | 
+/**
+ * It does not fit in one line, and half a password or half an address is a wrong one.
+ */
+{ "type": "too_long" } | 
+/**
+ * No bot in this chat offers a command by this name.
+ */
+{ "type": "unknown_bot_command" } | 
+/**
+ * An option of a bot command is not what the bot asks for.
+ */
+{ "type": "bot_option", 
 /**
  * The name of the option.
  */
@@ -1955,7 +3002,12 @@ option: string,
 /**
  * What is wrong with it.
  */
-problem: BotOptionProblem, } | { "type": "keys_unavailable" };
+problem: BotOptionProblem, } | 
+/**
+ * The stored encryption keys could not be read, so the user has to load others or make a new
+ * identity first.
+ */
+{ "type": "keys_unavailable" };
 
 /**
  * An account to register before the server lets us in.
@@ -1977,7 +3029,14 @@ password: Secret, };
 /**
  * What to authenticate with.
  */
-export type SaslCredentials = { "type": "password", 
+export type SaslCredentials = 
+/**
+ * A username and password, by SCRAM when the server offers it.
+ *
+ * Without SCRAM, or for an account the server has no SCRAM keys for, the password itself goes
+ * out by PLAIN, over an encrypted link.
+ */
+{ "type": "password", 
 /**
  * The account to log in as.
  */
@@ -1985,7 +3044,19 @@ username: string,
 /**
  * Its password.
  */
-password: Secret, } | { "type": "external" } | { "type": "scram", 
+password: Secret, } | 
+/**
+ * Authenticate with the TLS client certificate the host already presented.
+ */
+{ "type": "external" } | 
+/**
+ * Prove we know the password without sending it, per RFC 7677.
+ *
+ * The password never crosses the wire, a recording of the exchange cannot be replayed, and the
+ * server has to prove it knows the password too. The nonce comes from
+ * `seedRandom`.
+ */
+{ "type": "scram", 
 /**
  * The account to log in as.
  */
@@ -1993,7 +3064,11 @@ username: string,
 /**
  * Its password.
  */
-password: Secret, } | { "type": "bearer", 
+password: Secret, } | 
+/**
+ * A token from an identity provider, by `IRCV3BEARER` or `OAUTHBEARER`.
+ */
+{ "type": "bearer", 
 /**
  * The token.
  */
@@ -2005,16 +3080,77 @@ kind: TokenKind,
 /**
  * The provider's name on this server, which an opaque token needs.
  */
-provider?: string | null, } | { "type": "passkey", 
+provider?: string | null, } | 
+/**
+ * A passkey. The server's challenge reaches the host as `"passkey"`.
+ */
+{ "type": "passkey", 
 /**
  * The account to log in as.
  */
-username: string, } | { "type": "anonymous" };
+username: string, } | 
+/**
+ * Log in as nobody in particular, on a server that has guests.
+ */
+{ "type": "anonymous" };
 
 /**
  * Why a login ended without succeeding.
  */
-export type SaslFailure = "rejected" | "code_rejected" | "too_long" | "aborted" | "already_authenticated" | "not_offered" | "no_shared_mechanism" | "server_not_verified" | "insecure_link" | "account_required" | "server_password_rejected" | "unfinished" | "no_randomness";
+export type SaslFailure = 
+/**
+ * The server refused the account or its password, token or certificate.
+ */
+"rejected" | 
+/**
+ * The server refused the second factor.
+ */
+"code_rejected" | 
+/**
+ * 905: the response was longer than the server accepts.
+ */
+"too_long" | 
+/**
+ * The exchange was aborted before it finished, by the server or by the host.
+ */
+"aborted" | 
+/**
+ * 907: this connection already authenticated.
+ */
+"already_authenticated" | 
+/**
+ * The server offers no login right now, or none before connecting. This passes when its
+ * account services come back, so `"reconnect_after"` follows as after any loss.
+ */
+"not_offered" | 
+/**
+ * The server offers no mechanism we can speak.
+ */
+"no_shared_mechanism" | 
+/**
+ * The server could not prove it knows the password, so it is not the server it claims.
+ */
+"server_not_verified" | 
+/**
+ * The link is not encrypted, so whoever is on the way could read the password.
+ */
+"insecure_link" | 
+/**
+ * The server lets nobody in without an account, and we have no login.
+ */
+"account_required" | 
+/**
+ * The server wants another server password.
+ */
+"server_password_rejected" | 
+/**
+ * The server let us in before the login finished.
+ */
+"unfinished" | 
+/**
+ * The host never called `seedRandom`, which this mechanism needs.
+ */
+"no_randomness";
 
 /**
  * The two private keys that make up our identity, as base64.
@@ -2110,7 +3246,11 @@ export type Secret = string;
 /**
  * Why a message did not arrive, or a page of history did not come.
  */
-export type SendFailure = { "type": "refused", 
+export type SendFailure = 
+/**
+ * The server said no.
+ */
+{ "type": "refused", 
 /**
  * Its code, a numeric such as `404` or a word such as `MULTILINE_MAX_LINES`.
  */
@@ -2118,16 +3258,37 @@ code: string,
 /**
  * Its explanation.
  */
-text: string, } | { "type": "missing_capability", 
+text: string, } | 
+/**
+ * The server cannot do this.
+ */
+{ "type": "missing_capability", 
 /**
  * The capability it would need, or the client tag that the server drops, such as
  * `+draft/reply`.
  */
-capability: string, } | { "type": "invalid", 
+capability: string, } | 
+/**
+ * Part of what we were asked to send is something no server takes.
+ */
+{ "type": "invalid", 
 /**
  * Which argument.
  */
-argument: string, } | { "type": "unanswered" } | { "type": "disconnected" } | { "type": "withheld", 
+argument: string, } | 
+/**
+ * We wrote it and never heard what became of it. A message may have arrived, so ask before
+ * you send it again.
+ */
+{ "type": "unanswered" } | 
+/**
+ * The connection is down. A message never left, so it is safe to send again.
+ */
+{ "type": "disconnected" } | 
+/**
+ * The chat is encrypted and this could not be, so none of it left as plain text.
+ */
+{ "type": "withheld", 
 /**
  * Why.
  */
@@ -2136,7 +3297,19 @@ reason: WithheldReason, };
 /**
  * How a message reads to the people who get it.
  */
-export type SendKind = "message" | "notice" | "action";
+export type SendKind = 
+/**
+ * Something said.
+ */
+"message" | 
+/**
+ * A notice, which by convention must never be auto-replied to.
+ */
+"notice" | 
+/**
+ * The third-person form, `CTCP ACTION`.
+ */
+"action";
 
 /**
  * Where the services of this server are.
@@ -2145,7 +3318,7 @@ export type SendKind = "message" | "notice" | "action";
  */
 export type Services = { 
 /**
- * Where to upload files with a token from [`Command::GenerateToken`].
+ * Where to upload files with a token from `"generate_token"`.
  */
 file_host: string | null, 
 /**
@@ -2164,7 +3337,19 @@ push_key: string | null, };
 /**
  * How serious a `standard-replies` message is.
  */
-export type Severity = "fail" | "warn" | "note";
+export type Severity = 
+/**
+ * The command did not happen.
+ */
+"fail" | 
+/**
+ * The command happened, with a caveat.
+ */
+"warn" | 
+/**
+ * Something worth saying, with nothing gone wrong.
+ */
+"note";
 
 /**
  * One channel or private conversation, without its members and messages.
@@ -2179,7 +3364,7 @@ name: string,
  */
 is_channel: boolean, 
 /**
- * The kind of call people hold here, or `None` where there are no calls.
+ * The kind of call people hold here, or nothing where there are no calls.
  */
 call_kind: VoiceRoomKind | null, 
 /**
@@ -2216,7 +3401,7 @@ channel_metadata: { [key in string]: string },
  */
 person: Person | null, 
 /**
- * Whether the person of a private chat is here, or `None` when we cannot know. Watch their
+ * Whether the person of a private chat is here, or nothing when we cannot know. Watch their
  * nick to know it, on a server that offers `MONITOR`.
  */
 online: boolean | null, 
@@ -2226,7 +3411,7 @@ online: boolean | null,
 member_count: number, 
 /**
  * Messages from others after the read marker, among the ones we hold. It stops at
- * [`Config::retention`](crate::Config::retention).
+ * `Config.retention`.
  */
 unread: number, 
 /**
@@ -2257,7 +3442,19 @@ safety_number: string | null, };
 /**
  * What a bearer token is, in the words `IRCV3BEARER` uses.
  */
-export type TokenKind = "jwt" | "oauth2" | "opaque";
+export type TokenKind = 
+/**
+ * A signed token the server checks on its own.
+ */
+"jwt" | 
+/**
+ * An OAuth 2.0 access token.
+ */
+"oauth2" | 
+/**
+ * A token only its provider can read, so the server asks the provider about it.
+ */
+"opaque";
 
 /**
  * TURN/STUN credentials the SFU hands us on `joined`.
@@ -2288,12 +3485,44 @@ password: Secret, };
 /**
  * A kind of second factor.
  */
-export type TwoFactorKind = "totp" | "passkey" | "provider" | "certificate";
+export type TwoFactorKind = 
+/**
+ * A code from an authenticator app.
+ */
+"totp" | 
+/**
+ * A passkey or a security key.
+ */
+"passkey" | 
+/**
+ * A login at another provider.
+ */
+"provider" | 
+/**
+ * A TLS client certificate.
+ */
+"certificate";
 
 /**
  * Something to do with the account's second factors.
  */
-export type TwoFactorRequest = { "type": "status" } | { "type": "list" } | { "type": "enrol_totp" } | { "type": "confirm_totp", 
+export type TwoFactorRequest = 
+/**
+ * Ask whether a login needs a second factor.
+ */
+{ "type": "status" } | 
+/**
+ * Ask for the second factors the account has.
+ */
+{ "type": "list" } | 
+/**
+ * Start adding an authenticator app. The secret comes in a `"challenge"`.
+ */
+{ "type": "enrol_totp" } | 
+/**
+ * Finish adding an authenticator app.
+ */
+{ "type": "confirm_totp", 
 /**
  * A name for it, without spaces.
  */
@@ -2301,7 +3530,15 @@ name: string,
 /**
  * The code it shows.
  */
-code: Secret, } | { "type": "enrol_passkey" } | { "type": "confirm_passkey", 
+code: Secret, } | 
+/**
+ * Start adding a passkey. What to sign comes in a `"challenge"`.
+ */
+{ "type": "enrol_passkey" } | 
+/**
+ * Finish adding a passkey.
+ */
+{ "type": "confirm_passkey", 
 /**
  * A name for it, without spaces.
  */
@@ -2309,7 +3546,11 @@ name: string,
 /**
  * JSON with `clientDataJSON` and `attestationObject`.
  */
-response: string, } | { "type": "link_provider", 
+response: string, } | 
+/**
+ * Add a login at another provider.
+ */
+{ "type": "link_provider", 
 /**
  * The provider's name on this server.
  */
@@ -2321,7 +3562,11 @@ name: string,
 /**
  * A token from the provider.
  */
-token: Secret, } | { "type": "add_certificate", 
+token: Secret, } | 
+/**
+ * Add a TLS client certificate.
+ */
+{ "type": "add_certificate", 
 /**
  * A name for it, without spaces.
  */
@@ -2329,11 +3574,23 @@ name: string,
 /**
  * Its SHA-256 fingerprint, in hexadecimal.
  */
-fingerprint: string, } | { "type": "remove", 
+fingerprint: string, } | 
 /**
- * Which one, from [`TwoFactorUpdate::Credential`].
+ * Remove a second factor.
  */
-id: string, } | { "type": "enable" } | { "type": "disable", 
+{ "type": "remove", 
+/**
+ * Which one, from `"credential"`.
+ */
+id: string, } | 
+/**
+ * Ask for a second factor at every login from now on.
+ */
+{ "type": "enable" } | 
+/**
+ * Stop asking for a second factor.
+ */
+{ "type": "disable", 
 /**
  * The kind of factor the proof is from.
  */
@@ -2346,11 +3603,19 @@ proof: Secret, };
 /**
  * What the server said about the account's second factors.
  */
-export type TwoFactorUpdate = { "type": "status", 
+export type TwoFactorUpdate = 
+/**
+ * Whether a login needs a second factor.
+ */
+{ "type": "status", 
 /**
  * True when it does.
  */
-enabled: boolean, } | { "type": "credential", 
+enabled: boolean, } | 
+/**
+ * One second factor the account has.
+ */
+{ "type": "credential", 
 /**
  * What to remove it by.
  */
@@ -2366,7 +3631,15 @@ name: string,
 /**
  * When it was added, as the server wrote it.
  */
-added: string, } | { "type": "no_credentials" } | { "type": "challenge", 
+added: string, } | 
+/**
+ * The account has no second factor.
+ */
+{ "type": "no_credentials" } | 
+/**
+ * What a new factor starts from.
+ */
+{ "type": "challenge", 
 /**
  * What is being added.
  */
@@ -2375,7 +3648,11 @@ kind: TwoFactorKind,
  * JSON. For an authenticator app it holds the `secret` and the `uri` to show as a code to
  * scan, for a passkey the options its API takes.
  */
-data: Secret, } | { "type": "added", 
+data: Secret, } | 
+/**
+ * The account has a new second factor.
+ */
+{ "type": "added", 
 /**
  * What to remove it by.
  */
@@ -2383,11 +3660,19 @@ id: string,
 /**
  * What it is.
  */
-kind: TwoFactorKind, } | { "type": "already_linked", 
+kind: TwoFactorKind, } | 
+/**
+ * This login at another provider was linked before.
+ */
+{ "type": "already_linked", 
 /**
  * The provider's name.
  */
-provider: string, } | { "type": "removed", 
+provider: string, } | 
+/**
+ * A second factor is gone.
+ */
+{ "type": "removed", 
 /**
  * Which one.
  */
@@ -2396,12 +3681,24 @@ id: string, };
 /**
  * Whether we are still composing a message.
  */
-export type TypingState = "active" | "paused" | "done";
+export type TypingState = 
+/**
+ * Typing right now.
+ */
+"active" | 
+/**
+ * Stopped, with text still in the box.
+ */
+"paused" | 
+/**
+ * Stopped, with the box empty.
+ */
+"done";
 
 /**
- * One participant's state within a [`Room`].
+ * One participant's state within a `VoiceRoom`.
  *
- * A toggle is `None` for someone who was in the call before us, until they use it: the media
+ * A toggle is unset for someone who was in the call before us, until they use it: the media
  * server announces each change and never says how things stood when we joined.
  */
 export type VoiceParticipant = { 
@@ -2443,15 +3740,51 @@ speaking: OnOff, };
  * The `state` a `presence` notification carries.
  *
  * One wire `type: "presence"` carries three shapes: a membership change (`Joined`/`Left`), a toggle
- * (`On`/`Off`, read together with [`Signal::Presence`]'s `kind`), or an activity flag
+ * (`On`/`Off`, read together with `"presence"`'s `kind`), or an activity flag
  * (`Speaking`/`Silent`).
  */
-export type VoicePresence = "joined" | "left" | "on" | "off" | "speaking" | "silent" | "unknown";
+export type VoicePresence = 
+/**
+ * `member` joined the room.
+ */
+"joined" | 
+/**
+ * `member` left the room.
+ */
+"left" | 
+/**
+ * The toggle named by `kind` turned on.
+ */
+"on" | 
+/**
+ * The toggle named by `kind` turned off.
+ */
+"off" | 
+/**
+ * `member` started talking, as detected by their own voice-activity detector.
+ */
+"speaking" | 
+/**
+ * `member` stopped talking.
+ */
+"silent" | 
+/**
+ * A state newer than this engine. `member` is in the call all the same.
+ */
+"unknown";
 
 /**
  * Whether a room participant may publish audio and video, or only receive it.
  */
-export type VoiceRole = "publisher" | "viewer";
+export type VoiceRole = 
+/**
+ * May publish: everyone in a `^` room, and the streamer plus their promotions in a `$` room.
+ */
+"publisher" | 
+/**
+ * Receives only: never true in a `^` room; anyone not promoted in a `$` room.
+ */
+"viewer";
 
 /**
  * The call we are in: its channel, everyone in it, and what the media server gave us for it.
@@ -2485,7 +3818,15 @@ turn: TurnCredentials | null, };
 /**
  * Who may publish in a voice room, decided by the channel's sigil.
  */
-export type VoiceRoomKind = "publish" | "stream";
+export type VoiceRoomKind = 
+/**
+ * A `^` channel: every member publishes their own microphone for free.
+ */
+"publish" | 
+/**
+ * A `$` channel: a streamer and whoever they promote publish; everyone else watches.
+ */
+"stream";
 
 /**
  * One `obsidianirc/rtc` signalling frame.
@@ -2494,7 +3835,19 @@ export type VoiceRoomKind = "publish" | "stream";
  * distinct frames on the wire, so they are distinct here: `mic`, `video`, `screen`, `hand`, `deaf`,
  * `speaking` and `silent` come back as `presence`, and `promote` and `demote` as `role`.
  */
-export type VoiceSignal = { "type": "join" } | { "type": "leave" } | { "type": "joined", 
+export type VoiceSignal = 
+/**
+ * Join the call in the channel. Client to server.
+ */
+{ "type": "join" } | 
+/**
+ * Leave the call in the channel. Client to server.
+ */
+{ "type": "leave" } | 
+/**
+ * The server admitted us to the room. Server to client.
+ */
+{ "type": "joined", 
 /**
  * The nick of everyone who was in the call before us.
  */
@@ -2518,7 +3871,11 @@ turn: TurnCredentials | null,
 /**
  * Hints mapping media lines to the members they belong to.
  */
-tracks: Array<VoiceTrackHint> | null, } | { "type": "offer", 
+tracks: Array<VoiceTrackHint> | null, } | 
+/**
+ * An SDP offer, from either side: ours to the SFU, or the SFU renegotiating with us.
+ */
+{ "type": "offer", 
 /**
  * The whole offer SDP, whatever its size.
  */
@@ -2526,7 +3883,11 @@ sdp: string,
 /**
  * Whose media each track is. Only the server sends these.
  */
-tracks?: Array<VoiceTrackHint> | null, } | { "type": "answer", 
+tracks?: Array<VoiceTrackHint> | null, } | 
+/**
+ * An SDP answer, from either side.
+ */
+{ "type": "answer", 
 /**
  * The whole answer SDP, whatever its size.
  */
@@ -2534,7 +3895,11 @@ sdp: string,
 /**
  * Whose media each track is. Only the server sends these.
  */
-tracks?: Array<VoiceTrackHint> | null, } | { "type": "ice", 
+tracks?: Array<VoiceTrackHint> | null, } | 
+/**
+ * One ICE candidate, from either side.
+ */
+{ "type": "ice", 
 /**
  * The candidate string.
  */
@@ -2546,7 +3911,11 @@ mid?: string | null,
 /**
  * The media line's index, when `mid` is absent.
  */
-mlineidx?: number | null, } | { "type": "presence", 
+mlineidx?: number | null, } | 
+/**
+ * A room or participant state change. Server to client only.
+ */
+{ "type": "presence", 
 /**
  * Who this is about.
  */
@@ -2556,33 +3925,66 @@ member: string,
  */
 state: VoicePresence, 
 /**
- * Which toggle, when `state` is [`PresenceState::On`] or [`PresenceState::Off`].
+ * Which toggle, when `state` is `"on"` or `"off"`.
  */
 kind: VoiceToggle | null, 
 /**
- * The role granted, when `state` is [`PresenceState::Joined`].
+ * The role granted, when `state` is `"joined"`.
  */
-role: VoiceRole | null, } | { "type": "mic", 
+role: VoiceRole | null, } | 
+/**
+ * Our microphone toggled. Client to server; the server rebroadcasts it as `presence`.
+ */
+{ "type": "mic", 
 /**
  * The new state.
  */
-state: OnOff, } | { "type": "video", 
+state: OnOff, } | 
+/**
+ * Our camera toggled.
+ */
+{ "type": "video", 
 /**
  * The new state.
  */
-state: OnOff, } | { "type": "screen", 
+state: OnOff, } | 
+/**
+ * Our screen share toggled.
+ */
+{ "type": "screen", 
 /**
  * The new state.
  */
-state: OnOff, } | { "type": "hand", 
+state: OnOff, } | 
+/**
+ * Our raised hand toggled.
+ */
+{ "type": "hand", 
 /**
  * The new state.
  */
-state: OnOff, } | { "type": "deaf", 
+state: OnOff, } | 
+/**
+ * Our deafen toggled.
+ */
+{ "type": "deaf", 
 /**
  * The new state.
  */
-state: OnOff, } | { "type": "speaking" } | { "type": "silent" } | { "type": "react", 
+state: OnOff, } | 
+/**
+ * Our own voice-activity detector says we started talking.
+ */
+{ "type": "speaking" } | 
+/**
+ * Our own voice-activity detector says we stopped talking.
+ */
+{ "type": "silent" } | 
+/**
+ * React with an emoji. Outbound carries no `member` (the sender is implicit); the server's
+ * rebroadcast adds it.
+ */
+{ "type": "react", 
 /**
  * Who reacted, present only on the inbound broadcast.
  */
@@ -2590,15 +3992,31 @@ member?: string | null,
 /**
  * The emoji.
  */
-emoji: string, } | { "type": "promote", 
+emoji: string, } | 
+/**
+ * Ask to promote `target` to publisher, in a `$` room. Client to server.
+ *
+ * Only the room's first streamer may do this, and self-demotion is always allowed, but that
+ * rule is enforced only by the server: nothing stops a client from sending this frame
+ * regardless.
+ */
+{ "type": "promote", 
 /**
  * The member to promote.
  */
-target: string, } | { "type": "demote", 
+target: string, } | 
+/**
+ * Ask to demote `target` back to viewer, in a `$` room. Client to server.
+ */
+{ "type": "demote", 
 /**
  * The member to demote.
  */
-target: string, } | { "type": "role", 
+target: string, } | 
+/**
+ * The server's authoritative answer to a `promote` or `demote`. Server to client.
+ */
+{ "type": "role", 
 /**
  * Whose role changed.
  */
@@ -2606,7 +4024,11 @@ member: string,
 /**
  * Their new role.
  */
-role: VoiceRole, } | { "type": "error", 
+role: VoiceRole, } | 
+/**
+ * The server rejected the last request.
+ */
+{ "type": "error", 
 /**
  * A human-readable reason, when the server gave one.
  */
@@ -2615,7 +4037,27 @@ error: string | null, };
 /**
  * Which per-participant toggle a `presence` notification reports, for its toggle sub-shape.
  */
-export type VoiceToggle = "mic" | "video" | "screen" | "hand" | "deaf";
+export type VoiceToggle = 
+/**
+ * Microphone.
+ */
+"mic" | 
+/**
+ * Camera.
+ */
+"video" | 
+/**
+ * Screen share.
+ */
+"screen" | 
+/**
+ * Raised hand.
+ */
+"hand" | 
+/**
+ * Not receiving room audio.
+ */
+"deaf";
 
 /**
  * Whose media one incoming track is.
@@ -2767,4 +4209,29 @@ network: string | null, };
 /**
  * Why a message was not sent.
  */
-export type WithheldReason = "not_ready" | "key_changed" | "keys_unavailable" | "too_long" | "not_encryptable" | "unconfirmed";
+export type WithheldReason = 
+/**
+ * The chat is encrypted and has no working session. We offered a new one.
+ */
+"not_ready" | 
+/**
+ * They use another key, and the user has to review it first.
+ */
+"key_changed" | 
+/**
+ * The saved keys could not be read, so we do not know which chats are encrypted.
+ */
+"keys_unavailable" | 
+/**
+ * It is too long to encrypt as one message.
+ */
+"too_long" | 
+/**
+ * It has no encrypted form, such as a notice or one line to several people.
+ */
+"not_encryptable" | 
+/**
+ * It went out encrypted and the server did not return it before the connection dropped, or
+ * before many others. It may have arrived.
+ */
+"unconfirmed";

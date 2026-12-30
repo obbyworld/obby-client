@@ -234,7 +234,7 @@ pub struct ChatMessage {
     /// A preview of the first link in this message, when the server built one.
     #[cfg(feature = "obby")]
     pub link_preview: Option<crate::extensions::LinkPreview>,
-    /// What encryption had to do with it, or `None` in a chat that is not encrypted.
+    /// What encryption had to do with it, or nothing in a chat that is not encrypted.
     #[cfg(feature = "e2ee")]
     pub encryption: Option<MessageEncryption>,
     /// Who deleted the message and why, once someone did. The original is kept, because throwing it

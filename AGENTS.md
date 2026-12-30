@@ -22,6 +22,7 @@ crates/
   obby-client/         the engine
     src/client.rs      the connection: registration, PING, ISUPPORT, the poll loop
     src/client/checks.rs    what stops a command before it reaches the wire
+    src/client/bots.rs      what bots offer, and one invocation checked and sent
     src/client/commands.rs  each host command as the lines it becomes
     src/client/compose.rs   one text as the lines and batches a server takes
     src/client/events.rs    what the host has not read yet, up to a limit
@@ -46,6 +47,7 @@ crates/
     src/timer.rs       deadlines and reconnect backoff, no clock of its own
     src/command.rs     what a host asks the connection to do
     src/monitor.rs     watching who is online
+    src/input.rs       the JSON a host hands over, with errors that name the field
     src/json.rs        the JSON a wire tag carries, read without a JSON crate
     src/extensions.rs  the Obby extensions: link previews, command list, invitations, bots
     src/voice.rs       voice signalling frames and their JSON, never the media plane

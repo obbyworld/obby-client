@@ -420,7 +420,8 @@ pub enum Command {
         /// The nicks to stop watching.
         nicks: alloc::vec::Vec<String>,
     },
-    /// Send a voice signalling frame. `Join` starts a call and `Leave` ends it.
+    /// Send a voice signalling frame. [`Signal::Join`](crate::Signal::Join) starts a call and
+    /// [`Signal::Leave`](crate::Signal::Leave) ends it.
     ///
     /// Wait for [`Change::ChannelJoined`](crate::Change::ChannelJoined) before joining the call in a
     /// channel, after a reconnect too: the model lists the channels we had while the server still
@@ -433,17 +434,20 @@ pub enum Command {
     /// owns the peer connection, and has to:
     ///
     /// - Handle the events of a call one at a time, finishing the work of each before the next.
-    /// - Build a new peer connection on `Joined`, with the TURN servers it carries. Which of them to
-    ///   trust is the host's decision, since every relay it connects to learns the user's address:
-    ///   compare each with the domain of the IRC server, and ask the person about any other.
-    /// - On [`Event::CallOfferNeeded`](crate::Event::CallOfferNeeded) and on `Offer`, first roll back
-    ///   a local offer that has no answer. An `Error` alone says nothing about the offer, since any
+    /// - Build a new peer connection on [`Signal::Joined`](crate::Signal::Joined), with the TURN
+    ///   servers it carries. Which of them to trust is the host's decision, since every relay it
+    ///   connects to learns the user's address: compare each with the domain of the IRC server, and
+    ///   ask the person about any other.
+    /// - On [`Event::CallOfferNeeded`](crate::Event::CallOfferNeeded) and on
+    ///   [`Signal::Offer`](crate::Signal::Offer), first roll back a local offer that has no answer.
+    ///   A [`Signal::Error`](crate::Signal::Error) alone says nothing about the offer, since any
     ///   request can cause one.
     /// - Create and send an offer when [`Event::CallOfferNeeded`](crate::Event::CallOfferNeeded)
     ///   arrives, and at no other time. The first one arrives with the call, and
     ///   [`Command::RequestCallOffer`] asks for another.
-    /// - On `Offer`, apply it, create an answer and send that.
-    /// - Send `Leave` when it cannot create an offer or an answer, because the call waits for one.
+    /// - On [`Signal::Offer`](crate::Signal::Offer), apply it, create an answer and send that.
+    /// - Send [`Signal::Leave`](crate::Signal::Leave) when it cannot create an offer or an answer,
+    ///   because the call waits for one.
     /// - Close the peer connection on [`Event::CallEnded`](crate::Event::CallEnded).
     #[cfg(feature = "voice")]
     SendVoiceSignal {
@@ -539,16 +543,17 @@ pub enum Command {
     },
     /// Make a new encryption identity, after the user agreed. Everyone we know sees a changed key.
     ///
-    /// After [`KeysRejected`](crate::Event::KeysRejected) the engine no longer knows who the user
-    /// encrypted with, so from here on every chat it does not know is unencrypted and takes plain
-    /// text. Tell the user before you send this.
+    /// After [`Event::KeysRejected`](crate::Event::KeysRejected) the engine no longer knows who the
+    /// user encrypted with, so from here on every chat it does not know is unencrypted and takes
+    /// plain text. Tell the user before you send this.
     #[cfg(feature = "e2ee")]
     ResetEncryptionIdentity,
     /// Send a line we do not model. The escape hatch, so a host is never stuck waiting for us.
     ///
     /// A line that holds a line break or no command is refused with
     /// [`Event::LineRefused`](crate::Event::LineRefused). Text for somebody whose chat is encrypted
-    /// goes out encrypted, or comes back in a `MessageWithheld` event.
+    /// goes out encrypted, or comes back in a
+    /// [`Event::MessageWithheld`](crate::Event::MessageWithheld) event.
     SendRawLine {
         /// The line, without its terminator.
         line: Secret,

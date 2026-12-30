@@ -4,9 +4,10 @@
 library;
 
 /// What we can do with messages on this server, so a host offers only what works.
+///
 /// The server decides with its capabilities and `CLIENTTAGDENY`, so read it again after
-/// [`Event::CapabilitiesAcknowledged`](super::Event::CapabilitiesAcknowledged) and
-/// [`Event::IsupportToken`](super::Event::IsupportToken). Everything is false while we are
+/// `ObbyEventCapabilitiesAcknowledged` and
+/// `ObbyEventIsupportToken`. Everything is false while we are
 /// disconnected. A typing notice needs no check, since the command does nothing where the server
 /// drops it. A reply, a reaction and a deletion also need the `msgid` of their message.
 class Abilities {
@@ -64,6 +65,10 @@ sealed class AccountUpdate {
   }
 }
 
+/// The account exists.
+///
+/// The host keeps the password. It calls `updateConfig` with the login of this
+/// account and without `register`, so the next connection logs in.
 class AccountUpdateRegistered extends AccountUpdate {
   const AccountUpdateRegistered({
     required this.account,
@@ -83,6 +88,7 @@ class AccountUpdateRegistered extends AccountUpdate {
   final String account;
 }
 
+/// The account waits for the code the server sent. Answer with `CommandVerify`.
 class AccountUpdateVerificationRequired extends AccountUpdate {
   const AccountUpdateVerificationRequired({
     required this.account,
@@ -102,6 +108,8 @@ class AccountUpdateVerificationRequired extends AccountUpdate {
   final String account;
 }
 
+/// The code was right, so the account exists. The host does the same as after
+/// `AccountUpdateRegistered`.
 class AccountUpdateVerified extends AccountUpdate {
   const AccountUpdateVerified({
     required this.account,
@@ -121,6 +129,7 @@ class AccountUpdateVerified extends AccountUpdate {
   final String account;
 }
 
+/// A recovery code is on its way. Answer with `CommandConfirmRecovery`.
 class AccountUpdateRecoveryCodeSent extends AccountUpdate {
   const AccountUpdateRecoveryCodeSent({
     required this.account,
@@ -140,6 +149,7 @@ class AccountUpdateRecoveryCodeSent extends AccountUpdate {
   final String account;
 }
 
+/// The recovery code was right, so `CommandSetPassword` works now.
 class AccountUpdateRecoveryVerified extends AccountUpdate {
   const AccountUpdateRecoveryVerified({
     required this.account,
@@ -159,6 +169,8 @@ class AccountUpdateRecoveryVerified extends AccountUpdate {
   final String account;
 }
 
+/// The account has the new password. The host calls `updateConfig` with it, so the
+/// next connection logs in.
 class AccountUpdatePasswordChanged extends AccountUpdate {
   const AccountUpdatePasswordChanged();
 
@@ -212,7 +224,7 @@ class Bot {
   /// What people type before its commands in clients that know nothing of bots, such as `!`.
   final String? prefix;
 
-  /// The commands it offers, without the ones in [`PRIVILEGED_COMMANDS`].
+  /// The commands it offers, without the ones in `PRIVILEGED_COMMANDS`.
   final List<BotCommand> commands;
 }
 
@@ -265,6 +277,7 @@ class BotCommand {
 }
 
 /// The bot command a message answers, as whoever sent the message tells it.
+///
 /// Nobody verifies it. The server passes it on unread, so a bot can name a person who never ran
 /// the command. Say so where you show it.
 class BotInvocation {
@@ -341,12 +354,19 @@ class BotOption {
 
 /// What an option of a bot command holds.
 enum BotOptionKind {
+  /// Any text, also for a kind we do not know.
   text('text'),
+  /// A whole number.
   integer('integer'),
+  /// A number.
   number('number'),
+  /// Yes or no, as `true`, `1`, `yes` or `on`, or `false`, `0`, `no` or `off`.
   boolean('boolean'),
+  /// The nick of a person.
   user('user'),
+  /// The name of a channel.
   channel('channel'),
+  /// A password. Hide it while the user types, and keep it out of what you store.
   password('password');
 
   const BotOptionKind(this.wire);
@@ -359,11 +379,17 @@ enum BotOptionKind {
 
 /// What is wrong with an option of a bot command.
 enum BotOptionProblem {
+  /// The command needs it.
   missing('missing'),
+  /// The command has no such option.
   unknown('unknown'),
+  /// It has to be a whole number.
   notInteger('not_integer'),
+  /// It has to be a number.
   notNumber('not_number'),
+  /// It has to be yes or no.
   notBoolean('not_boolean'),
+  /// It has to be one of the choices.
   notAChoice('not_a_choice');
 
   const BotOptionProblem(this.wire);
@@ -417,6 +443,7 @@ sealed class BouncerRequest {
   }
 }
 
+/// Ask for all of them.
 class BouncerRequestList extends BouncerRequest {
   const BouncerRequestList();
 
@@ -426,6 +453,7 @@ class BouncerRequestList extends BouncerRequest {
   Map<String, dynamic> toJson() => {'type': 'list'};
 }
 
+/// Add one.
 class BouncerRequestAdd extends BouncerRequest {
   const BouncerRequestAdd({
     required this.attributes,
@@ -445,6 +473,7 @@ class BouncerRequestAdd extends BouncerRequest {
   final Map<String, Secret> attributes;
 }
 
+/// Change one.
 class BouncerRequestChange extends BouncerRequest {
   const BouncerRequestChange({
     required this.id,
@@ -470,6 +499,7 @@ class BouncerRequestChange extends BouncerRequest {
   final Map<String, Secret> attributes;
 }
 
+/// Remove one, with everything the bouncer keeps for it.
 class BouncerRequestDelete extends BouncerRequest {
   const BouncerRequestDelete({
     required this.id,
@@ -516,6 +546,7 @@ sealed class CallEnd {
   }
 }
 
+/// We left it, or started another one.
 class CallEndLeft extends CallEnd {
   const CallEndLeft();
 
@@ -525,6 +556,7 @@ class CallEndLeft extends CallEnd {
   Map<String, dynamic> toJson() => {'type': 'left'};
 }
 
+/// We left the channel.
 class CallEndParted extends CallEnd {
   const CallEndParted();
 
@@ -534,6 +566,7 @@ class CallEndParted extends CallEnd {
   Map<String, dynamic> toJson() => {'type': 'parted'};
 }
 
+/// Someone removed us from the channel.
 class CallEndKicked extends CallEnd {
   const CallEndKicked({
     this.by,
@@ -559,6 +592,7 @@ class CallEndKicked extends CallEnd {
   final String? reason;
 }
 
+/// We left the network.
 class CallEndQuit extends CallEnd {
   const CallEndQuit();
 
@@ -568,6 +602,7 @@ class CallEndQuit extends CallEnd {
   Map<String, dynamic> toJson() => {'type': 'quit'};
 }
 
+/// The connection to the server dropped, which is also how a server removes us.
 class CallEndDisconnected extends CallEnd {
   const CallEndDisconnected();
 
@@ -577,6 +612,7 @@ class CallEndDisconnected extends CallEnd {
   Map<String, dynamic> toJson() => {'type': 'disconnected'};
 }
 
+/// The channel got another name, and the media server knows the call by the old one.
 class CallEndChannelRenamed extends CallEnd {
   const CallEndChannelRenamed({
     required this.to,
@@ -596,6 +632,7 @@ class CallEndChannelRenamed extends CallEnd {
   final String to;
 }
 
+/// Our nick changed, and the media server knows us by the old one.
 class CallEndNickChanged extends CallEnd {
   const CallEndNickChanged();
 
@@ -605,6 +642,7 @@ class CallEndNickChanged extends CallEnd {
   Map<String, dynamic> toJson() => {'type': 'nick_changed'};
 }
 
+/// The server turned our request to join down.
 class CallEndRefused extends CallEnd {
   const CallEndRefused({
     this.error,
@@ -624,6 +662,7 @@ class CallEndRefused extends CallEnd {
   final String? error;
 }
 
+/// The media server took us out of the call.
 class CallEndRemoved extends CallEnd {
   const CallEndRemoved();
 
@@ -633,6 +672,7 @@ class CallEndRemoved extends CallEnd {
   Map<String, dynamic> toJson() => {'type': 'removed'};
 }
 
+/// The media server did not answer in time.
 class CallEndUnanswered extends CallEnd {
   const CallEndUnanswered();
 
@@ -642,6 +682,7 @@ class CallEndUnanswered extends CallEnd {
   Map<String, dynamic> toJson() => {'type': 'unanswered'};
 }
 
+/// We are not in the channel.
 class CallEndNotInChannel extends CallEnd {
   const CallEndNotInChannel();
 
@@ -651,6 +692,7 @@ class CallEndNotInChannel extends CallEnd {
   Map<String, dynamic> toJson() => {'type': 'not_in_channel'};
 }
 
+/// The server has no calls, or the channel is not one that holds them.
 class CallEndUnsupported extends CallEnd {
   const CallEndUnsupported();
 
@@ -660,6 +702,7 @@ class CallEndUnsupported extends CallEnd {
   Map<String, dynamic> toJson() => {'type': 'unsupported'};
 }
 
+/// Another session of ours joined the same call.
 class CallEndTakenOver extends CallEnd {
   const CallEndTakenOver();
 
@@ -694,13 +737,16 @@ class Capability {
 }
 
 /// A nick or channel name folded under a server's casemapping.
+///
 /// Every map keyed by a nick or a channel is keyed by this type, so that a raw `String` can never be
 /// used as an identity by accident.
+///
 /// The mapping that produced it is not stored. Two `CaseFolded` values are only comparable when they
 /// came from the same connection, which is the only place they are ever used together.
 typedef CaseFolded = String;
 
 /// One message, as the model holds it.
+///
 /// A host may store one as JSON for years, so a field that joins this struct needs a default for
 /// the messages that were stored without it.
 class ChatMessage {
@@ -812,6 +858,7 @@ class ChatMessage {
   final bool own;
 
   /// The message this one replies to, from the `+reply` tag.
+  ///
   /// The server is inconsistent about the spelling and sends `+reply` from one module and
   /// `+draft/reply` from another, so both are accepted on the way in.
   final String? replyTo;
@@ -825,7 +872,7 @@ class ChatMessage {
   /// A preview of the first link in this message, when the server built one.
   final LinkPreview? linkPreview;
 
-  /// What encryption had to do with it, or `None` in a chat that is not encrypted.
+  /// What encryption had to do with it, or nothing in a chat that is not encrypted.
   final MessageEncryption? encryption;
 
   /// Who deleted the message and why, once someone did. The original is kept, because throwing it
@@ -912,7 +959,7 @@ class ClientState {
   final Services services;
 
   /// What the login waits for you to answer with
-  /// [`Command::AnswerLogin`](crate::Command::AnswerLogin).
+  /// `CommandAnswerLogin`.
   final LoginStep? loginStep;
 
   /// Whether the server keeps us online while no client is connected, once it said so.
@@ -928,6 +975,7 @@ class ClientState {
   final List<Watched> watched;
 
   /// The call we are in, or have asked to join.
+  ///
   /// Signalling and who is there only. Every track, codec and peer connection is the host's, and
   /// nothing here knows they exist.
   final VoiceRoom? call;
@@ -997,6 +1045,7 @@ sealed class Command {
   }
 }
 
+/// Join a channel.
 class CommandJoin extends Command {
   const CommandJoin({
     required this.channel,
@@ -1022,6 +1071,7 @@ class CommandJoin extends Command {
   final Secret? key;
 }
 
+/// Leave a channel.
 class CommandPart extends Command {
   const CommandPart({
     required this.channel,
@@ -1047,6 +1097,11 @@ class CommandPart extends Command {
   final String? reason;
 }
 
+/// Say something, and hear how it ended under the id given here.
+///
+/// It ends in exactly one `ObbyEventSendConfirmed` or
+/// `ObbyEventSendFailed`. Text of any length and any number of lines
+/// goes out as one message where the server allows that, and as several where it does not.
 class CommandSend extends Command {
   const CommandSend({
     required this.id,
@@ -1109,6 +1164,7 @@ class CommandSend extends Command {
   final EncryptedFile? file;
 }
 
+/// Change our nick.
 class CommandSetNick extends Command {
   const CommandSetNick({
     required this.nick,
@@ -1128,6 +1184,7 @@ class CommandSetNick extends Command {
   final String nick;
 }
 
+/// Set or clear a channel topic.
 class CommandSetTopic extends Command {
   const CommandSetTopic({
     required this.channel,
@@ -1153,6 +1210,7 @@ class CommandSetTopic extends Command {
   final String? topic;
 }
 
+/// Mark ourselves away, or come back.
 class CommandSetAway extends Command {
   const CommandSetAway({
     this.message,
@@ -1172,6 +1230,7 @@ class CommandSetAway extends Command {
   final String? message;
 }
 
+/// Say we are typing, so others can show it.
 class CommandSetTyping extends Command {
   const CommandSetTyping({
     required this.target,
@@ -1197,6 +1256,7 @@ class CommandSetTyping extends Command {
   final TypingState state;
 }
 
+/// React to a message with an emoji.
 class CommandAddReaction extends Command {
   const CommandAddReaction({
     required this.target,
@@ -1228,6 +1288,7 @@ class CommandAddReaction extends Command {
   final String emoji;
 }
 
+/// Take a reaction back.
 class CommandRemoveReaction extends Command {
   const CommandRemoveReaction({
     required this.target,
@@ -1259,6 +1320,7 @@ class CommandRemoveReaction extends Command {
   final String emoji;
 }
 
+/// Ask the server to delete a message.
 class CommandRedactMessage extends Command {
   const CommandRedactMessage({
     required this.target,
@@ -1290,6 +1352,7 @@ class CommandRedactMessage extends Command {
   final String? reason;
 }
 
+/// Tell the server how far we have read.
 class CommandMarkRead extends Command {
   const CommandMarkRead({
     required this.target,
@@ -1316,6 +1379,10 @@ class CommandMarkRead extends Command {
   final int atMs;
 }
 
+/// Ask for a page of history.
+///
+/// It ends in exactly one `ObbyEventHistoryPage` or
+/// `ObbyEventHistoryFailed` with the id given here.
 class CommandHistory extends Command {
   const CommandHistory({
     required this.id,
@@ -1353,6 +1420,7 @@ class CommandHistory extends Command {
   final int limit;
 }
 
+/// Remove someone from a channel.
 class CommandKick extends Command {
   const CommandKick({
     required this.channel,
@@ -1384,6 +1452,7 @@ class CommandKick extends Command {
   final String? reason;
 }
 
+/// Change the modes of a channel, or our own.
 class CommandSetMode extends Command {
   const CommandSetMode({
     required this.target,
@@ -1415,6 +1484,8 @@ class CommandSetMode extends Command {
   final List<String> args;
 }
 
+/// Change one mode of a channel by its name, as an
+/// `ObbyEventNamedModesOffered` spells it.
 class CommandSetNamedMode extends Command {
   const CommandSetNamedMode({
     required this.channel,
@@ -1452,6 +1523,8 @@ class CommandSetNamedMode extends Command {
   final String? value;
 }
 
+/// Ask which modes a channel has. The answer is a
+/// `ModelChangeChannelModesChanged`.
 class CommandRequestModes extends Command {
   const CommandRequestModes({
     required this.channel,
@@ -1471,6 +1544,9 @@ class CommandRequestModes extends Command {
   final String channel;
 }
 
+/// Ask who is banned from a channel, or excepted from a ban or from needing an invitation.
+///
+/// The answer is one `ObbyEventMasksListed`.
 class CommandListMasks extends Command {
   const CommandListMasks({
     required this.channel,
@@ -1496,6 +1572,10 @@ class CommandListMasks extends Command {
   final String mode;
 }
 
+/// Ask for the channels of the network.
+///
+/// The answer is one `ObbyEventChannelsListed`. Wait for it before
+/// asking again, because a second request makes some servers cut the first one short.
 class CommandListChannels extends Command {
   const CommandListChannels({
     required this.filters,
@@ -1516,6 +1596,7 @@ class CommandListChannels extends Command {
   final List<String> filters;
 }
 
+/// Invite someone to a channel.
 class CommandInvite extends Command {
   const CommandInvite({
     required this.nick,
@@ -1541,6 +1622,7 @@ class CommandInvite extends Command {
   final String channel;
 }
 
+/// Change our real name.
 class CommandSetRealname extends Command {
   const CommandSetRealname({
     required this.realname,
@@ -1560,6 +1642,10 @@ class CommandSetRealname extends Command {
   final String realname;
 }
 
+/// Ask for everything these people and channels say about themselves.
+///
+/// We ask as fast as the server lets us, so a host asks for the ones it shows. Each answer is a
+/// `ModelChangeMetadataChanged`.
 class CommandFetchMetadata extends Command {
   const CommandFetchMetadata({
     required this.targets,
@@ -1579,6 +1665,7 @@ class CommandFetchMetadata extends Command {
   final List<String> targets;
 }
 
+/// Set one metadata key of ours or of a channel, or clear it.
 class CommandSetMetadata extends Command {
   const CommandSetMetadata({
     this.target,
@@ -1610,6 +1697,7 @@ class CommandSetMetadata extends Command {
   final String? value;
 }
 
+/// Ask to be told when these metadata keys change on anyone we can see.
 class CommandSubscribeMetadata extends Command {
   const CommandSubscribeMetadata({
     required this.keys,
@@ -1629,6 +1717,10 @@ class CommandSubscribeMetadata extends Command {
   final List<String> keys;
 }
 
+/// Ask the server everything it will say about someone.
+///
+/// The record lands in the model under the folded nick and arrives as one
+/// `ModelChangeWhoisReceived` when the reply finishes.
 class CommandWhois extends Command {
   const CommandWhois({
     required this.nick,
@@ -1648,6 +1740,7 @@ class CommandWhois extends Command {
   final String nick;
 }
 
+/// Rename a channel, keeping everyone in it and everything said in it.
 class CommandRenameChannel extends Command {
   const CommandRenameChannel({
     required this.channel,
@@ -1679,6 +1772,7 @@ class CommandRenameChannel extends Command {
   final String? reason;
 }
 
+/// Make an invitation link to a channel, or to the network when no channel is named.
 class CommandCreateInviteLink extends Command {
   const CommandCreateInviteLink({
     this.channel,
@@ -1704,6 +1798,7 @@ class CommandCreateInviteLink extends Command {
   final String? description;
 }
 
+/// Ask for the invitation links we have made.
 class CommandListInviteLinks extends Command {
   const CommandListInviteLinks();
 
@@ -1713,6 +1808,7 @@ class CommandListInviteLinks extends Command {
   Map<String, dynamic> toJson() => {'type': 'list_invite_links'};
 }
 
+/// Withdraw an invitation link.
 class CommandDeleteInviteLink extends Command {
   const CommandDeleteInviteLink({
     required this.shareId,
@@ -1728,10 +1824,11 @@ class CommandDeleteInviteLink extends Command {
     'share_id': shareId,
   };
 
-  /// Which one, from [`Command::ListInviteLinks`].
+  /// Which one, from `CommandListInviteLinks`.
   final String shareId;
 }
 
+/// Redeem an invitation code. Only before registering, which is the point of it.
 class CommandRedeemInviteCode extends Command {
   const CommandRedeemInviteCode({
     required this.code,
@@ -1751,6 +1848,10 @@ class CommandRedeemInviteCode extends Command {
   final String code;
 }
 
+/// Run a command that a bot in this chat offers.
+///
+/// The bot answers with a message, which says what it answers in
+/// `ChatMessage.invoked_by`.
 class CommandRunBotCommand extends Command {
   const CommandRunBotCommand({
     required this.target,
@@ -1781,7 +1882,7 @@ class CommandRunBotCommand extends Command {
   /// The channel, or the bot in a private chat with it.
   final String target;
 
-  /// Which bot. Without one, the first of [`State::bots`](crate::State::bots) that is in the
+  /// Which bot. Without one, the first of `ClientState.bots` that is in the
   /// chat and offers the command runs it, unless the server has a command by that name.
   final String? bot;
 
@@ -1796,6 +1897,8 @@ class CommandRunBotCommand extends Command {
   final bool private;
 }
 
+/// Mint a bearer token for one of the network's services, such as its file host. The answer is an
+/// `ObbyEventAuthToken`.
 class CommandGenerateToken extends Command {
   const CommandGenerateToken({
     required this.service,
@@ -1815,6 +1918,9 @@ class CommandGenerateToken extends Command {
   final String service;
 }
 
+/// Ask the server to push to this address what we miss. The answer is an
+/// `ObbyEventPushRegistered`, or an
+/// `ObbyEventServerReply` about `WEBPUSH`.
 class CommandRegisterPush extends Command {
   const CommandRegisterPush({
     required this.endpoint,
@@ -1846,6 +1952,8 @@ class CommandRegisterPush extends Command {
   final Secret auth;
 }
 
+/// Ask the server to push nothing more to this address. The answer is an
+/// `ObbyEventPushUnregistered`.
 class CommandUnregisterPush extends Command {
   const CommandUnregisterPush({
     required this.endpoint,
@@ -1865,6 +1973,7 @@ class CommandUnregisterPush extends Command {
   final String endpoint;
 }
 
+/// Watch these nicks, so the server says when they come and go.
 class CommandWatchNicks extends Command {
   const CommandWatchNicks({
     required this.nicks,
@@ -1884,6 +1993,7 @@ class CommandWatchNicks extends Command {
   final List<String> nicks;
 }
 
+/// Stop watching these nicks.
 class CommandUnwatchNicks extends Command {
   const CommandUnwatchNicks({
     required this.nicks,
@@ -1903,6 +2013,35 @@ class CommandUnwatchNicks extends Command {
   final List<String> nicks;
 }
 
+/// Send a voice signalling frame. `VoiceSignalJoin` starts a call and
+/// `VoiceSignalLeave` ends it.
+///
+/// Wait for `ModelChangeChannelJoined` before joining the call in a
+/// channel, after a reconnect too: the model lists the channels we had while the server still
+/// has to let us back in.
+///
+/// We drop a frame for a call we are not in, because the call may have ended before the host
+/// heard about it.
+///
+/// We keep one offer in flight at a time and settle it when both sides offer at once. The host
+/// owns the peer connection, and has to:
+///
+/// - Handle the events of a call one at a time, finishing the work of each before the next.
+/// - Build a new peer connection on `VoiceSignalJoined`, with the TURN
+///   servers it carries. Which of them to trust is the host's decision, since every relay it
+///   connects to learns the user's address: compare each with the domain of the IRC server, and
+///   ask the person about any other.
+/// - On `ObbyEventCallOfferNeeded` and on
+///   `VoiceSignalOffer`, first roll back a local offer that has no answer.
+///   A `VoiceSignalError` alone says nothing about the offer, since any
+///   request can cause one.
+/// - Create and send an offer when `ObbyEventCallOfferNeeded`
+///   arrives, and at no other time. The first one arrives with the call, and
+///   `CommandRequestCallOffer` asks for another.
+/// - On `VoiceSignalOffer`, apply it, create an answer and send that.
+/// - Send `VoiceSignalLeave` when it cannot create an offer or an answer,
+///   because the call waits for one.
+/// - Close the peer connection on `ObbyEventCallEnded`.
 class CommandSendVoiceSignal extends Command {
   const CommandSendVoiceSignal({
     required this.channel,
@@ -1929,6 +2068,8 @@ class CommandSendVoiceSignal extends Command {
   final VoiceSignal signal;
 }
 
+/// Ask for a new offer once the call can take one, because our tracks changed.
+/// `ObbyEventCallOfferNeeded` says when to make it.
 class CommandRequestCallOffer extends Command {
   const CommandRequestCallOffer({
     required this.channel,
@@ -1948,6 +2089,7 @@ class CommandRequestCallOffer extends Command {
   final String channel;
 }
 
+/// Answer what a login asked for, such as a one-time code.
 class CommandAnswerLogin extends Command {
   const CommandAnswerLogin({
     required this.answer,
@@ -1967,6 +2109,11 @@ class CommandAnswerLogin extends Command {
   final LoginAnswer answer;
 }
 
+/// Register an account.
+///
+/// The answer is an `ObbyEventAccount`, or an
+/// `ObbyEventServerReply` that says what is wrong with a value. With
+/// `Config.register` the same happens before the server lets us in.
 class CommandRegister extends Command {
   const CommandRegister({
     required this.registration,
@@ -1986,6 +2133,12 @@ class CommandRegister extends Command {
   final Registration registration;
 }
 
+/// Give the server the code it sent for a new account.
+///
+/// It needs a connection. When the link went down while the person read their mail, call
+/// `reconnectNow` first and send this once
+/// `AccountUpdateVerificationRequired` or
+/// `ObbyEventRegistered` arrives.
 class CommandVerify extends Command {
   const CommandVerify({
     required this.account,
@@ -2011,6 +2164,7 @@ class CommandVerify extends Command {
   final Secret code;
 }
 
+/// Ask the server to send a recovery code to the account's address.
 class CommandRequestRecovery extends Command {
   const CommandRequestRecovery({
     required this.account,
@@ -2030,6 +2184,7 @@ class CommandRequestRecovery extends Command {
   final String account;
 }
 
+/// Give the server the recovery code, after which `CommandSetPassword` works.
 class CommandConfirmRecovery extends Command {
   const CommandConfirmRecovery({
     required this.account,
@@ -2055,6 +2210,7 @@ class CommandConfirmRecovery extends Command {
   final Secret code;
 }
 
+/// Change the password of the account we are logged in to, or have just recovered.
 class CommandSetPassword extends Command {
   const CommandSetPassword({
     required this.password,
@@ -2074,6 +2230,8 @@ class CommandSetPassword extends Command {
   final Secret password;
 }
 
+/// Look at or change the account's second factors. The answers are
+/// `ObbyEventTwoFactor`.
 class CommandManageTwoFactor extends Command {
   const CommandManageTwoFactor({
     required this.request,
@@ -2093,6 +2251,9 @@ class CommandManageTwoFactor extends Command {
   final TwoFactorRequest request;
 }
 
+/// Choose whether the server keeps us online while no client is connected. The answer is an
+/// `ObbyEventPersistenceChanged`, which also comes after each
+/// login.
 class CommandSetPersistence extends Command {
   const CommandSetPersistence({
     required this.setting,
@@ -2112,6 +2273,10 @@ class CommandSetPersistence extends Command {
   final Persistence setting;
 }
 
+/// Look at or change the networks of a bouncer.
+///
+/// Each one arrives as an `ObbyEventBouncerNetworkChanged`,
+/// after connecting too when the bouncer tells us about changes.
 class CommandManageBouncer extends Command {
   const CommandManageBouncer({
     required this.request,
@@ -2131,6 +2296,7 @@ class CommandManageBouncer extends Command {
   final BouncerRequest request;
 }
 
+/// Leave the network.
 class CommandQuit extends Command {
   const CommandQuit({
     this.reason,
@@ -2150,6 +2316,7 @@ class CommandQuit extends Command {
   final String? reason;
 }
 
+/// Carry out what the user decided about encrypting a private chat.
 class CommandEncryption extends Command {
   const CommandEncryption({
     required this.nick,
@@ -2175,6 +2342,11 @@ class CommandEncryption extends Command {
   final EncryptionAction action;
 }
 
+/// Make a new encryption identity, after the user agreed. Everyone we know sees a changed key.
+///
+/// After `ObbyEventKeysRejected` the engine no longer knows who the
+/// user encrypted with, so from here on every chat it does not know is unencrypted and takes
+/// plain text. Tell the user before you send this.
 class CommandResetEncryptionIdentity extends Command {
   const CommandResetEncryptionIdentity();
 
@@ -2184,6 +2356,12 @@ class CommandResetEncryptionIdentity extends Command {
   Map<String, dynamic> toJson() => {'type': 'reset_encryption_identity'};
 }
 
+/// Send a line we do not model. The escape hatch, so a host is never stuck waiting for us.
+///
+/// A line that holds a line break or no command is refused with
+/// `ObbyEventLineRefused`. Text for somebody whose chat is encrypted
+/// goes out encrypted, or comes back in a
+/// `ObbyEventMessageWithheld` event.
 class CommandSendRawLine extends Command {
   const CommandSendRawLine({
     required this.line,
@@ -2204,6 +2382,7 @@ class CommandSendRawLine extends Command {
 }
 
 /// What a host needs to give the engine before it can connect.
+///
 /// Every field but the nick has a default, so a host deserialising one only has to supply what it
 /// actually cares about. An empty username or realname is filled in from the nick.
 class Config {
@@ -2261,12 +2440,13 @@ class Config {
   /// What to log in with. With this set the connection has an account or it stops.
   final SaslCredentials? sasl;
 
-  /// An account to register on the way in. While this is set, [`Self::sasl`] waits.
-  /// Once [`AccountUpdate::Registered`] says that the account exists, the host clears this and
+  /// An account to register on the way in. While this is set, `sasl` waits.
+  ///
+  /// Once `AccountUpdateRegistered` says that the account exists, the host clears this and
   /// sets the login.
   final Registration? register;
 
-  /// The bouncer's network this connection is for, from [`BouncerNetwork::id`]. The bouncer keeps
+  /// The bouncer's network this connection is for, from `BouncerNetwork.id`. The bouncer keeps
   /// its channels, so a reconnect joins none.
   final String? bouncerNetwork;
 
@@ -2278,6 +2458,7 @@ class Config {
   final int? retention;
 
   /// Nicks to fall back through when the server says ours is taken during registration.
+  ///
   /// After this list we try the wanted nick with underscores, then with a number. We ask for the
   /// wanted nick again every minute, and at once when we see its owner leave it.
   final List<String>? altNicks;
@@ -2285,9 +2466,13 @@ class Config {
 
 /// How far the connection has got.
 enum ConnectionPhase {
+  /// No transport yet. Nothing has been written.
   disconnected('disconnected'),
+  /// The transport is up and capability negotiation is running.
   negotiating('negotiating'),
+  /// Capabilities are settled, `CAP END` and the registration lines are sent, waiting for `001`.
   registering('registering'),
+  /// `001` arrived. The connection is usable.
   registered('registered');
 
   const ConnectionPhase(this.wire);
@@ -2299,6 +2484,7 @@ enum ConnectionPhase {
 }
 
 /// An encrypted file as a message carries it: where it is, what opens it, what it claims to be.
+///
 /// Printing one shows its size alone.
 class EncryptedFile {
   const EncryptedFile({
@@ -2348,6 +2534,7 @@ class EncryptedFile {
 }
 
 /// What the user decided about encrypting a chat.
+///
 /// A decision about a key carries the safety number the user was looking at. When another key took
 /// its place in the meantime the decision does nothing, and the host already has the event that
 /// shows the new one.
@@ -2370,6 +2557,8 @@ sealed class EncryptionAction {
   }
 }
 
+/// Offer to encrypt, or offer again after a session stopped. While an offer of theirs waits
+/// this shows it again, because only `EncryptionActionAccept` names the key it takes.
 class EncryptionActionStart extends EncryptionAction {
   const EncryptionActionStart();
 
@@ -2379,6 +2568,7 @@ class EncryptionActionStart extends EncryptionAction {
   Map<String, dynamic> toJson() => {'type': 'start'};
 }
 
+/// Take up the offer they made.
 class EncryptionActionAccept extends EncryptionAction {
   const EncryptionActionAccept({
     required this.safetyNumber,
@@ -2398,6 +2588,7 @@ class EncryptionActionAccept extends EncryptionAction {
   final String safetyNumber;
 }
 
+/// Turn down the offer they made, or keep the key we already trust.
 class EncryptionActionReject extends EncryptionAction {
   const EncryptionActionReject();
 
@@ -2407,6 +2598,7 @@ class EncryptionActionReject extends EncryptionAction {
   Map<String, dynamic> toJson() => {'type': 'reject'};
 }
 
+/// Stop encrypting. This is the only way back to plain text.
 class EncryptionActionEnd extends EncryptionAction {
   const EncryptionActionEnd();
 
@@ -2416,6 +2608,7 @@ class EncryptionActionEnd extends EncryptionAction {
   Map<String, dynamic> toJson() => {'type': 'end'};
 }
 
+/// Trust the key they changed to.
 class EncryptionActionTrustNewKey extends EncryptionAction {
   const EncryptionActionTrustNewKey({
     required this.safetyNumber,
@@ -2435,6 +2628,7 @@ class EncryptionActionTrustNewKey extends EncryptionAction {
   final String safetyNumber;
 }
 
+/// Record that the user compared the safety number with them.
 class EncryptionActionMarkVerified extends EncryptionAction {
   const EncryptionActionMarkVerified({
     required this.safetyNumber,
@@ -2456,12 +2650,19 @@ class EncryptionActionMarkVerified extends EncryptionAction {
 
 /// Why a chat the user wants encrypted has no session.
 enum EncryptionProblem {
+  /// The session went with the connection or the last run. The next message offers a new one.
   sessionLost('session_lost'),
+  /// They did not answer in time.
   noResponse('no_response'),
+  /// They turned the offer down.
   rejected('rejected'),
+  /// Their client speaks another version of the protocol.
   unsupportedVersion('unsupported_version'),
+  /// The server does not carry client tags.
   unsupportedServer('unsupported_server'),
+  /// The host has not called `seedRandom`.
   notSeeded('not_seeded'),
+  /// The host has not loaded the saved keys, or they could not be read.
   keysUnavailable('keys_unavailable');
 
   const EncryptionProblem(this.wire);
@@ -2473,16 +2674,19 @@ enum EncryptionProblem {
 }
 
 /// How far a chat has got towards being encrypted.
-/// Plain text leaves in [`EncryptionState::None`] and [`EncryptionState::OfferReceived`] only.
+///
+/// Plain text leaves in `EncryptionStateNone` and `EncryptionStateOfferReceived` only.
+///
 /// Encryption covers texts, captions and files. The server still sees who writes to whom and when,
 /// how long a message is, what we reply to or redact, how far we have read, and every reaction. In
 /// a chat the user encrypts we tell it neither that the user is typing nor why they redact.
+///
 /// What it cannot promise, for a host to word its own promises by:
 /// - A nick proves nothing. The safety number says whose key it is, and until the two people
-/// compared it the first key we saw may be anybody's, the server's included.
+///   compared it the first key we saw may be anybody's, the server's included.
 /// - A server can swallow a message. Without `echo-message` nobody finds out.
 /// - Text the user sends to a services bot, such as `PRIVMSG MemoServ :SEND bob hi`, goes to the
-/// bot, and the engine cannot tell that it is meant for somebody else. It catches `MEMO SEND`.
+///   bot, and the engine cannot tell that it is meant for somebody else. It catches `MEMO SEND`.
 sealed class EncryptionState {
   const EncryptionState();
 
@@ -2502,6 +2706,7 @@ sealed class EncryptionState {
   }
 }
 
+/// The chat is not encrypted and the user has not asked for it.
 class EncryptionStateNone extends EncryptionState {
   const EncryptionStateNone();
 
@@ -2511,6 +2716,7 @@ class EncryptionStateNone extends EncryptionState {
   Map<String, dynamic> toJson() => {'type': 'none'};
 }
 
+/// One side offered and the other has not finished answering. Nothing can be sent yet.
 class EncryptionStateNegotiating extends EncryptionState {
   const EncryptionStateNegotiating();
 
@@ -2520,6 +2726,7 @@ class EncryptionStateNegotiating extends EncryptionState {
   Map<String, dynamic> toJson() => {'type': 'negotiating'};
 }
 
+/// They offered to encrypt, and the user has not decided.
 class EncryptionStateOfferReceived extends EncryptionState {
   const EncryptionStateOfferReceived();
 
@@ -2529,6 +2736,7 @@ class EncryptionStateOfferReceived extends EncryptionState {
   Map<String, dynamic> toJson() => {'type': 'offer_received'};
 }
 
+/// Messages are encrypted.
 class EncryptionStateEstablished extends EncryptionState {
   const EncryptionStateEstablished({
     required this.verified,
@@ -2551,11 +2759,13 @@ class EncryptionStateEstablished extends EncryptionState {
   final bool verified;
 
   /// True when they said they closed the session and nothing has proved otherwise since.
+  ///
   /// Nobody signs that claim, so the session still reads. We send nothing into it, and the
   /// next message offers a new one.
   final bool peerClosed;
 }
 
+/// They use another key than the one we know. Nothing is sent until the user reviews it.
 class EncryptionStateKeyChanged extends EncryptionState {
   const EncryptionStateKeyChanged({
     this.previousSafetyNumber,
@@ -2575,6 +2785,8 @@ class EncryptionStateKeyChanged extends EncryptionState {
   final String? previousSafetyNumber;
 }
 
+/// The user wants this chat encrypted and it is not. Nothing is sent until it is, or until the
+/// user ends encryption.
 class EncryptionStateStopped extends EncryptionState {
   const EncryptionStateStopped({
     required this.reason,
@@ -2662,6 +2874,7 @@ sealed class HistoryRange {
   }
 }
 
+/// The newest ones.
 class HistoryRangeLatest extends HistoryRange {
   const HistoryRangeLatest();
 
@@ -2671,6 +2884,7 @@ class HistoryRangeLatest extends HistoryRange {
   Map<String, dynamic> toJson() => {'type': 'latest'};
 }
 
+/// The ones right before this place.
 class HistoryRangeBefore extends HistoryRange {
   const HistoryRangeBefore({
     required this.at,
@@ -2690,6 +2904,7 @@ class HistoryRangeBefore extends HistoryRange {
   final HistoryPoint at;
 }
 
+/// The ones right after this place.
 class HistoryRangeAfter extends HistoryRange {
   const HistoryRangeAfter({
     required this.at,
@@ -2709,6 +2924,7 @@ class HistoryRangeAfter extends HistoryRange {
   final HistoryPoint at;
 }
 
+/// The ones on both sides of this place.
 class HistoryRangeAround extends HistoryRange {
   const HistoryRangeAround({
     required this.at,
@@ -2728,6 +2944,7 @@ class HistoryRangeAround extends HistoryRange {
   final HistoryPoint at;
 }
 
+/// The ones between two places, starting at the first.
 class HistoryRangeBetween extends HistoryRange {
   const HistoryRangeBetween({
     required this.from,
@@ -2803,8 +3020,11 @@ class Invitation {
 
 /// Why saved keys could not be used.
 enum KeysProblem {
+  /// A newer engine wrote them.
   unsupportedVersion('unsupported_version'),
+  /// A key in them is not a key.
   malformed('malformed'),
+  /// They remember people and not who we are, so the identity was lost.
   identityMissing('identity_missing');
 
   const KeysProblem(this.wire);
@@ -2816,6 +3036,7 @@ enum KeysProblem {
 }
 
 /// A preview of a link someone posted, built by the server and attached to the message.
+///
 /// The server fetches the page; a client never does. There is no capability to negotiate, and the
 /// server refuses these tags from any sender but itself, so a peer cannot forge one.
 class LinkPreview {
@@ -2943,6 +3164,7 @@ class LocalUser {
   final String modes;
 
   /// Metadata the server holds, such as `display-name`, `color`, `avatar` and `bot`.
+  ///
   /// These are plain `draft/metadata-2` keys with no vendor prefix, despite everything else Obby
   /// adds being namespaced.
   final Map<String, String> metadata;
@@ -2951,7 +3173,7 @@ class LocalUser {
   final String? away;
 }
 
-/// What a host answers a [`LoginStep`] with.
+/// What a host answers a `LoginStep` with.
 sealed class LoginAnswer {
   const LoginAnswer();
 
@@ -2969,6 +3191,7 @@ sealed class LoginAnswer {
   }
 }
 
+/// The code an authenticator app shows.
 class LoginAnswerCode extends LoginAnswer {
   const LoginAnswerCode({
     required this.code,
@@ -2988,6 +3211,7 @@ class LoginAnswerCode extends LoginAnswer {
   final Secret code;
 }
 
+/// What the passkey signed.
 class LoginAnswerPasskey extends LoginAnswer {
   const LoginAnswerPasskey({
     required this.response,
@@ -3007,6 +3231,7 @@ class LoginAnswerPasskey extends LoginAnswer {
   final String response;
 }
 
+/// A token from the provider linked to the account.
 class LoginAnswerBearer extends LoginAnswer {
   const LoginAnswerBearer({
     required this.token,
@@ -3038,6 +3263,7 @@ class LoginAnswerBearer extends LoginAnswer {
   final String? provider;
 }
 
+/// Give up on this login.
 class LoginAnswerCancel extends LoginAnswer {
   const LoginAnswerCancel();
 
@@ -3063,6 +3289,8 @@ sealed class LoginStep {
   }
 }
 
+/// The password was right and the account has a second factor. Answer with a
+/// `LoginAnswerCode`, or with a `LoginAnswerBearer` when the factor is a linked login.
 class LoginStepTotp extends LoginStep {
   const LoginStepTotp();
 
@@ -3072,6 +3300,7 @@ class LoginStepTotp extends LoginStep {
   Map<String, dynamic> toJson() => {'type': 'totp'};
 }
 
+/// Sign this with the passkey and answer with a `LoginAnswerPasskey`.
 class LoginStepPasskey extends LoginStep {
   const LoginStepPasskey({
     required this.challenge,
@@ -3133,6 +3362,7 @@ sealed class MessageEdit {
   }
 }
 
+/// Someone reacted to it.
 class MessageEditReact extends MessageEdit {
   const MessageEditReact({
     required this.by,
@@ -3158,6 +3388,7 @@ class MessageEditReact extends MessageEdit {
   final String emoji;
 }
 
+/// Someone took their reaction back.
 class MessageEditUnreact extends MessageEdit {
   const MessageEditUnreact({
     required this.by,
@@ -3183,6 +3414,7 @@ class MessageEditUnreact extends MessageEdit {
   final String emoji;
 }
 
+/// Someone deleted it.
 class MessageEditRedact extends MessageEdit {
   const MessageEditRedact({
     required this.by,
@@ -3208,6 +3440,7 @@ class MessageEditRedact extends MessageEdit {
   final String? reason;
 }
 
+/// The server built a preview of the first link in it.
 class MessageEditPreview extends MessageEdit {
   const MessageEditPreview({
     required this.preview,
@@ -3245,6 +3478,7 @@ sealed class MessageEncryption {
   }
 }
 
+/// It travelled encrypted, and this is the text it held.
 class MessageEncryptionEncrypted extends MessageEncryption {
   const MessageEncryptionEncrypted();
 
@@ -3254,6 +3488,7 @@ class MessageEncryptionEncrypted extends MessageEncryption {
   Map<String, dynamic> toJson() => {'type': 'encrypted'};
 }
 
+/// It travelled encrypted and carries a file. The text is the caption.
 class MessageEncryptionFile extends MessageEncryption {
   const MessageEncryptionFile({
     required this.file,
@@ -3273,6 +3508,7 @@ class MessageEncryptionFile extends MessageEncryption {
   final EncryptedFile file;
 }
 
+/// It is encrypted and we hold no key that opens it, so the text is empty.
 class MessageEncryptionUnreadable extends MessageEncryption {
   const MessageEncryptionUnreadable();
 
@@ -3282,6 +3518,8 @@ class MessageEncryptionUnreadable extends MessageEncryption {
   Map<String, dynamic> toJson() => {'type': 'unreadable'};
 }
 
+/// It arrived as plain text in a chat the user encrypts, or beside a frame that says it is
+/// encrypted.
 class MessageEncryptionUnprotected extends MessageEncryption {
   const MessageEncryptionUnprotected();
 
@@ -3292,6 +3530,7 @@ class MessageEncryptionUnprotected extends MessageEncryption {
 }
 
 /// Where a message is ordered and how it is found again.
+///
 /// Ordering is by the server's timestamp, with a monotonic sequence number breaking ties. A tie
 /// broken by arrival order alone is what the reference client relies on, and it only holds there
 /// because of an incidental property of the sort it uses.
@@ -3342,6 +3581,7 @@ sealed class MessageKind {
   }
 }
 
+/// An ordinary message.
 class MessageKindPrivmsg extends MessageKind {
   const MessageKindPrivmsg();
 
@@ -3351,6 +3591,7 @@ class MessageKindPrivmsg extends MessageKind {
   Map<String, dynamic> toJson() => {'type': 'privmsg'};
 }
 
+/// A notice, which by convention a client must not auto-reply to.
 class MessageKindNotice extends MessageKind {
   const MessageKindNotice();
 
@@ -3360,6 +3601,7 @@ class MessageKindNotice extends MessageKind {
   Map<String, dynamic> toJson() => {'type': 'notice'};
 }
 
+/// A CTCP, carrying the command that was requested.
 class MessageKindCtcp extends MessageKind {
   const MessageKindCtcp({
     required this.command,
@@ -3379,6 +3621,7 @@ class MessageKindCtcp extends MessageKind {
   final String command;
 }
 
+/// Someone joined.
 class MessageKindJoin extends MessageKind {
   const MessageKindJoin({
     required this.netjoin,
@@ -3398,6 +3641,7 @@ class MessageKindJoin extends MessageKind {
   final bool netjoin;
 }
 
+/// Someone left the channel.
 class MessageKindPart extends MessageKind {
   const MessageKindPart();
 
@@ -3407,6 +3651,7 @@ class MessageKindPart extends MessageKind {
   Map<String, dynamic> toJson() => {'type': 'part'};
 }
 
+/// Someone left the network.
 class MessageKindQuit extends MessageKind {
   const MessageKindQuit({
     required this.netsplit,
@@ -3427,6 +3672,7 @@ class MessageKindQuit extends MessageKind {
   final bool netsplit;
 }
 
+/// Someone was removed by an operator.
 class MessageKindKick extends MessageKind {
   const MessageKindKick({
     required this.target,
@@ -3446,6 +3692,7 @@ class MessageKindKick extends MessageKind {
   final String target;
 }
 
+/// Someone changed nick.
 class MessageKindNick extends MessageKind {
   const MessageKindNick({
     required this.newNick,
@@ -3465,6 +3712,7 @@ class MessageKindNick extends MessageKind {
   final String newNick;
 }
 
+/// The topic changed.
 class MessageKindTopic extends MessageKind {
   const MessageKindTopic();
 
@@ -3474,6 +3722,7 @@ class MessageKindTopic extends MessageKind {
   Map<String, dynamic> toJson() => {'type': 'topic'};
 }
 
+/// Modes changed.
 class MessageKindMode extends MessageKind {
   const MessageKindMode();
 
@@ -3484,6 +3733,7 @@ class MessageKindMode extends MessageKind {
 }
 
 /// Where a message came from, as sent in the `:`-prefixed source.
+///
 /// A server sends its own name; a client's message arrives as `nick!user@host`, though a server may
 /// send only the nick.
 class MessageSource {
@@ -3541,11 +3791,13 @@ class MessageTag {
 }
 
 /// The tag section of a message, in the order it arrived.
+///
 /// Order is kept rather than folded into a map because a round trip has to reproduce the line, and
 /// because a server may legally send the same key twice.
 typedef MessageTags = List<MessageTag>;
 
 /// What changed, for a host that wants to react without diffing the whole model.
+///
 /// Every change carries the new value, so a host applies it to its own copy without reading the
 /// model back.
 sealed class ModelChange {
@@ -3576,6 +3828,10 @@ sealed class ModelChange {
   }
 }
 
+/// A message landed in a channel or a conversation.
+///
+/// The engine keeps the newest messages of a chat only, so it says this again when a server
+/// repeats one it no longer keeps. A host with its own store knows it by its `msgid`.
 class ModelChangeMessageAdded extends ModelChange {
   const ModelChangeMessageAdded({
     required this.target,
@@ -3609,7 +3865,7 @@ class ModelChangeMessageAdded extends ModelChange {
   /// The message.
   final ChatMessage message;
 
-  /// The host's id for the [`Command::Send`](crate::Command::Send) this came from, when it is
+  /// The host's id for the `CommandSend` this came from, when it is
   /// ours and we sent it on this connection.
   final int? sendId;
 
@@ -3620,6 +3876,9 @@ class ModelChangeMessageAdded extends ModelChange {
   final int mentions;
 }
 
+/// A message gained or lost a reaction, was deleted, or got its link preview.
+///
+/// We send this for messages the model does not hold too, because the host may keep them.
 class ModelChangeMessageEdited extends ModelChange {
   const ModelChangeMessageEdited({
     required this.target,
@@ -3651,6 +3910,7 @@ class ModelChangeMessageEdited extends ModelChange {
   final MessageEdit edit;
 }
 
+/// We joined a channel.
 class ModelChangeChannelJoined extends ModelChange {
   const ModelChangeChannelJoined({
     required this.channel,
@@ -3670,6 +3930,7 @@ class ModelChangeChannelJoined extends ModelChange {
   final String channel;
 }
 
+/// We are not in a channel, or no longer.
 class ModelChangeChannelParted extends ModelChange {
   const ModelChangeChannelParted({
     required this.channel,
@@ -3695,6 +3956,7 @@ class ModelChangeChannelParted extends ModelChange {
   final Parted why;
 }
 
+/// Someone joined a channel we are in, or something we know about them changed.
 class ModelChangeMemberChanged extends ModelChange {
   const ModelChangeMemberChanged({
     required this.channel,
@@ -3720,6 +3982,7 @@ class ModelChangeMemberChanged extends ModelChange {
   final Member member;
 }
 
+/// Someone is no longer in a channel we are in.
 class ModelChangeMemberLeft extends ModelChange {
   const ModelChangeMemberLeft({
     required this.channel,
@@ -3745,6 +4008,7 @@ class ModelChangeMemberLeft extends ModelChange {
   final String nick;
 }
 
+/// The server finished listing who is in a channel. Read the whole list again.
 class ModelChangeMembersReset extends ModelChange {
   const ModelChangeMembersReset({
     required this.channel,
@@ -3764,6 +4028,7 @@ class ModelChangeMembersReset extends ModelChange {
   final String channel;
 }
 
+/// Something we know about ourselves or a person we have a private conversation with changed.
 class ModelChangePersonChanged extends ModelChange {
   const ModelChangePersonChanged({
     required this.person,
@@ -3783,6 +4048,7 @@ class ModelChangePersonChanged extends ModelChange {
   final Person person;
 }
 
+/// A channel's topic changed.
 class ModelChangeChannelTopicChanged extends ModelChange {
   const ModelChangeChannelTopicChanged({
     required this.channel,
@@ -3820,6 +4086,8 @@ class ModelChangeChannelTopicChanged extends ModelChange {
   final int? atMs;
 }
 
+/// Someone changed nick, possibly us. When we hold a conversation under both nicks, they are
+/// one from now on.
 class ModelChangeNickChanged extends ModelChange {
   const ModelChangeNickChanged({
     required this.from,
@@ -3845,6 +4113,7 @@ class ModelChangeNickChanged extends ModelChange {
   final String to;
 }
 
+/// A channel's modes changed.
 class ModelChangeChannelModesChanged extends ModelChange {
   const ModelChangeChannelModesChanged({
     required this.channel,
@@ -3876,6 +4145,7 @@ class ModelChangeChannelModesChanged extends ModelChange {
   final Map<String, String?> namedModes;
 }
 
+/// How far we have read a chat changed, and the counts with it.
 class ModelChangeReadMarkerMoved extends ModelChange {
   const ModelChangeReadMarkerMoved({
     required this.target,
@@ -3913,6 +4183,7 @@ class ModelChangeReadMarkerMoved extends ModelChange {
   final int mentions;
 }
 
+/// A metadata key changed on a person, a channel, or us.
 class ModelChangeMetadataChanged extends ModelChange {
   const ModelChangeMetadataChanged({
     required this.target,
@@ -3944,6 +4215,7 @@ class ModelChangeMetadataChanged extends ModelChange {
   final String? value;
 }
 
+/// A `WHOIS` reply finished.
 class ModelChangeWhoisReceived extends ModelChange {
   const ModelChangeWhoisReceived({
     required this.nick,
@@ -3969,6 +4241,7 @@ class ModelChangeWhoisReceived extends ModelChange {
   final Whois whois;
 }
 
+/// A channel changed its name and is the same channel, with the same people and messages.
 class ModelChangeChannelRenamed extends ModelChange {
   const ModelChangeChannelRenamed({
     required this.from,
@@ -4026,10 +4299,15 @@ class NamedMode {
 
 /// What a mode takes.
 enum NamedModeKind {
+  /// A mask that goes on a list, such as a ban.
   list('list'),
+  /// A value, both to set it and to unset it.
   parameter('parameter'),
+  /// A value, only to set it.
   parameterWhenSet('parameter_when_set'),
+  /// Nothing.
   flag('flag'),
+  /// A member, who gets a prefix.
   membership('membership');
 
   const NamedModeKind(this.wire);
@@ -4041,7 +4319,8 @@ enum NamedModeKind {
 }
 
 /// Something the host needs to know about.
-/// Events are drained with [`Client::poll_event`] rather than delivered through a callback, because
+///
+/// Events are drained with `pollEvent` rather than delivered through a callback, because
 /// a callback needs a different lifetime, threading and re-entrancy contract in every language this
 /// engine is bound into.
 sealed class ObbyEvent {
@@ -4105,6 +4384,7 @@ sealed class ObbyEvent {
   }
 }
 
+/// A capability was acknowledged, and whatever it enables is now live.
 class ObbyEventCapabilitiesAcknowledged extends ObbyEvent {
   const ObbyEventCapabilitiesAcknowledged({
     required this.names,
@@ -4124,6 +4404,7 @@ class ObbyEventCapabilitiesAcknowledged extends ObbyEvent {
   final List<String> names;
 }
 
+/// Registration finished. `001` arrived and the nick is settled.
 class ObbyEventRegistered extends ObbyEvent {
   const ObbyEventRegistered({
     required this.nick,
@@ -4143,6 +4424,7 @@ class ObbyEventRegistered extends ObbyEvent {
   final String nick;
 }
 
+/// An ISUPPORT token arrived. Emitted per token so a host can react to one without diffing.
 class ObbyEventIsupportToken extends ObbyEvent {
   const ObbyEventIsupportToken({
     required this.token,
@@ -4168,6 +4450,7 @@ class ObbyEventIsupportToken extends ObbyEvent {
   final String? value;
 }
 
+/// Authentication succeeded.
 class ObbyEventLoggedIn extends ObbyEvent {
   const ObbyEventLoggedIn({
     required this.account,
@@ -4187,6 +4470,7 @@ class ObbyEventLoggedIn extends ObbyEvent {
   final String account;
 }
 
+/// The server logged us out of the account.
 class ObbyEventLoggedOut extends ObbyEvent {
   const ObbyEventLoggedOut();
 
@@ -4196,6 +4480,8 @@ class ObbyEventLoggedOut extends ObbyEvent {
   Map<String, dynamic> toJson() => {'type': 'logged_out'};
 }
 
+/// The login needs something from the person or their device. Answer with
+/// `CommandAnswerLogin`.
 class ObbyEventLoginStep extends ObbyEvent {
   const ObbyEventLoginStep({
     required this.step,
@@ -4215,6 +4501,11 @@ class ObbyEventLoginStep extends ObbyEvent {
   final LoginStep step;
 }
 
+/// We could not log in, so we joined nothing and stopped using this connection.
+///
+/// `ObbyEventLinkDead` follows, and no reconnect does. The host fixes the cause, with
+/// `updateConfig` when it is in the settings, and calls `reconnectNow`.
+/// Only after `SaslFailure.notOffered` we try again on our own.
 class ObbyEventSaslFailed extends ObbyEvent {
   const ObbyEventSaslFailed({
     required this.reason,
@@ -4234,6 +4525,10 @@ class ObbyEventSaslFailed extends ObbyEvent {
   final SaslFailure reason;
 }
 
+/// The server confirmed a step in the life of an account.
+///
+/// What it refuses arrives as an `ObbyEventServerReply`, and the same request with better values
+/// may follow.
 class ObbyEventAccount extends ObbyEvent {
   const ObbyEventAccount({
     required this.update,
@@ -4253,6 +4548,7 @@ class ObbyEventAccount extends ObbyEvent {
   final AccountUpdate update;
 }
 
+/// The server told us about the account's second factors.
 class ObbyEventTwoFactor extends ObbyEvent {
   const ObbyEventTwoFactor({
     required this.update,
@@ -4272,6 +4568,7 @@ class ObbyEventTwoFactor extends ObbyEvent {
   final TwoFactorUpdate update;
 }
 
+/// The server said whether it keeps us online while no client is connected.
 class ObbyEventPersistenceChanged extends ObbyEvent {
   const ObbyEventPersistenceChanged({
     required this.status,
@@ -4291,6 +4588,7 @@ class ObbyEventPersistenceChanged extends ObbyEvent {
   final PersistenceStatus status;
 }
 
+/// The bouncer told us about one of its networks. The list starts empty on each connection.
 class ObbyEventBouncerNetworkChanged extends ObbyEvent {
   const ObbyEventBouncerNetworkChanged({
     required this.network,
@@ -4310,6 +4608,7 @@ class ObbyEventBouncerNetworkChanged extends ObbyEvent {
   final BouncerNetwork network;
 }
 
+/// The bouncer no longer has a network.
 class ObbyEventBouncerNetworkRemoved extends ObbyEvent {
   const ObbyEventBouncerNetworkRemoved({
     required this.id,
@@ -4329,6 +4628,11 @@ class ObbyEventBouncerNetworkRemoved extends ObbyEvent {
   final String id;
 }
 
+/// The server says which links it accepts, through `sts`.
+///
+/// With a `port`, the host connects there over TLS from now on. While we are not registered yet,
+/// `ObbyEventLinkDead` follows and then `ObbyEventReconnectAfter`, as after any loss. With a `duration_s`, the host connects to this server over TLS only, for that
+/// long from now on, and forgets an earlier policy when it is 0.
 class ObbyEventStsPolicy extends ObbyEvent {
   const ObbyEventStsPolicy({
     this.port,
@@ -4354,6 +4658,7 @@ class ObbyEventStsPolicy extends ObbyEvent {
   final int? durationS;
 }
 
+/// The server refused a nick and the engine is trying another.
 class ObbyEventNickInUse extends ObbyEvent {
   const ObbyEventNickInUse({
     required this.refused,
@@ -4379,6 +4684,7 @@ class ObbyEventNickInUse extends ObbyEvent {
   final String trying;
 }
 
+/// The model changed.
 class ObbyEventModelChanged extends ObbyEvent {
   const ObbyEventModelChanged({
     required this.change,
@@ -4398,6 +4704,8 @@ class ObbyEventModelChanged extends ObbyEvent {
   final ModelChange change;
 }
 
+/// This link is of no more use, most often because it went quiet for too long. The host closes
+/// its socket, calls `handleDisconnected` and waits for `ObbyEventReconnectAfter`.
 class ObbyEventLinkDead extends ObbyEvent {
   const ObbyEventLinkDead();
 
@@ -4407,6 +4715,7 @@ class ObbyEventLinkDead extends ObbyEvent {
   Map<String, dynamic> toJson() => {'type': 'link_dead'};
 }
 
+/// Time to open a new connection. The host dials and calls `handleConnected`.
 class ObbyEventReconnectAfter extends ObbyEvent {
   const ObbyEventReconnectAfter({
     required this.afterMs,
@@ -4426,6 +4735,7 @@ class ObbyEventReconnectAfter extends ObbyEvent {
   final int afterMs;
 }
 
+/// The set of commands the server allows us changed.
 class ObbyEventAllowedCommandsChanged extends ObbyEvent {
   const ObbyEventAllowedCommandsChanged();
 
@@ -4435,6 +4745,7 @@ class ObbyEventAllowedCommandsChanged extends ObbyEvent {
   Map<String, dynamic> toJson() => {'type': 'allowed_commands_changed'};
 }
 
+/// What we know about a bot changed. Read it back from `bots`.
 class ObbyEventBotsChanged extends ObbyEvent {
   const ObbyEventBotsChanged({
     required this.nick,
@@ -4454,6 +4765,7 @@ class ObbyEventBotsChanged extends ObbyEvent {
   final String nick;
 }
 
+/// The server minted a bearer token for one of its services.
 class ObbyEventAuthToken extends ObbyEvent {
   const ObbyEventAuthToken({
     required this.service,
@@ -4486,6 +4798,8 @@ class ObbyEventAuthToken extends ObbyEvent {
   final Secret token;
 }
 
+/// The server said where one of its services is, or took that back. Read
+/// `ClientState.services` for all of them.
 class ObbyEventServicesChanged extends ObbyEvent {
   const ObbyEventServicesChanged();
 
@@ -4495,6 +4809,7 @@ class ObbyEventServicesChanged extends ObbyEvent {
   Map<String, dynamic> toJson() => {'type': 'services_changed'};
 }
 
+/// The server pushes to this address from now on.
 class ObbyEventPushRegistered extends ObbyEvent {
   const ObbyEventPushRegistered({
     required this.endpoint,
@@ -4514,6 +4829,7 @@ class ObbyEventPushRegistered extends ObbyEvent {
   final String endpoint;
 }
 
+/// The server pushes nothing more to this address.
 class ObbyEventPushUnregistered extends ObbyEvent {
   const ObbyEventPushUnregistered({
     required this.endpoint,
@@ -4533,6 +4849,10 @@ class ObbyEventPushUnregistered extends ObbyEvent {
   final String endpoint;
 }
 
+/// The server signalled the call we are in, and `ClientState.call` already shows it.
+///
+/// The host handles the media plane: this carries the session descriptions and candidates it
+/// needs, and nothing that touches a track.
 class ObbyEventVoice extends ObbyEvent {
   const ObbyEventVoice({
     required this.channel,
@@ -4558,6 +4878,8 @@ class ObbyEventVoice extends ObbyEvent {
   final VoiceSignal signal;
 }
 
+/// The call needs a new offer from us: create one, and send it with
+/// `CommandSendVoiceSignal`.
 class ObbyEventCallOfferNeeded extends ObbyEvent {
   const ObbyEventCallOfferNeeded({
     required this.channel,
@@ -4577,6 +4899,7 @@ class ObbyEventCallOfferNeeded extends ObbyEvent {
   final String channel;
 }
 
+/// The call is over, or could not start. Close its peer connection.
 class ObbyEventCallEnded extends ObbyEvent {
   const ObbyEventCallEnded({
     required this.channel,
@@ -4602,6 +4925,7 @@ class ObbyEventCallEnded extends ObbyEvent {
   final CallEnd reason;
 }
 
+/// How far a private chat has got towards being encrypted.
 class ObbyEventEncryptionChanged extends ObbyEvent {
   const ObbyEventEncryptionChanged({
     required this.nick,
@@ -4633,6 +4957,7 @@ class ObbyEventEncryptionChanged extends ObbyEvent {
   final String? safetyNumber;
 }
 
+/// The keys to store have changed. The host replaces what it stored for this network.
 class ObbyEventKeysChanged extends ObbyEvent {
   const ObbyEventKeysChanged({
     required this.saved,
@@ -4652,6 +4977,7 @@ class ObbyEventKeysChanged extends ObbyEvent {
   final SavedKeys saved;
 }
 
+/// The stored keys cannot be used, so nothing private is sent until the user decides.
 class ObbyEventKeysRejected extends ObbyEvent {
   const ObbyEventKeysRejected({
     required this.reason,
@@ -4671,6 +4997,14 @@ class ObbyEventKeysRejected extends ObbyEvent {
   final KeysProblem reason;
 }
 
+/// A raw line for a person whose chat is encrypted was not sent, and nothing shows it as sent.
+/// A message with an id ends in `ObbyEventSendFailed` and never here.
+///
+/// No event is no proof that it arrived. A server can swallow a text and return its echo, and
+/// without `echo-message` a line counts as sent once the host has written it.
+///
+/// With `WithheldReason.unconfirmed` it did leave, encrypted, and may have
+/// arrived, so a host that offers to send it again says so.
 class ObbyEventMessageWithheld extends ObbyEvent {
   const ObbyEventMessageWithheld({
     required this.nick,
@@ -4702,6 +5036,7 @@ class ObbyEventMessageWithheld extends ObbyEvent {
   final WithheldReason reason;
 }
 
+/// Someone started or stopped composing a message.
 class ObbyEventTypingChanged extends ObbyEvent {
   const ObbyEventTypingChanged({
     required this.target,
@@ -4733,6 +5068,7 @@ class ObbyEventTypingChanged extends ObbyEvent {
   final bool active;
 }
 
+/// Someone we watch came online or went offline.
 class ObbyEventPresenceChanged extends ObbyEvent {
   const ObbyEventPresenceChanged({
     required this.nick,
@@ -4758,6 +5094,7 @@ class ObbyEventPresenceChanged extends ObbyEvent {
   final bool online;
 }
 
+/// The server reported the outcome of something, through `standard-replies`.
 class ObbyEventServerReply extends ObbyEvent {
   const ObbyEventServerReply({
     required this.severity,
@@ -4801,6 +5138,8 @@ class ObbyEventServerReply extends ObbyEvent {
   final String text;
 }
 
+/// A message sent with `CommandSend` arrived. Each row it left in its chat came before this
+/// as a `ModelChangeMessageAdded` with the same id.
 class ObbyEventSendConfirmed extends ObbyEvent {
   const ObbyEventSendConfirmed({
     required this.id,
@@ -4820,6 +5159,8 @@ class ObbyEventSendConfirmed extends ObbyEvent {
   final int id;
 }
 
+/// A message sent with `CommandSend` did not arrive, or not all of it. The parts that did
+/// came before this as a `ModelChangeMessageAdded` with the same id.
 class ObbyEventSendFailed extends ObbyEvent {
   const ObbyEventSendFailed({
     required this.id,
@@ -4845,6 +5186,10 @@ class ObbyEventSendFailed extends ObbyEvent {
   final SendFailure reason;
 }
 
+/// A page of history arrived, all at once.
+///
+/// A page newer than the oldest message we hold joins the messages of the model. Any other is
+/// for the host's own store.
 class ObbyEventHistoryPage extends ObbyEvent {
   const ObbyEventHistoryPage({
     this.id,
@@ -4903,6 +5248,7 @@ class ObbyEventHistoryPage extends ObbyEvent {
   final int beforeMs;
 }
 
+/// A page asked for with `CommandHistory` will not come.
 class ObbyEventHistoryFailed extends ObbyEvent {
   const ObbyEventHistoryFailed({
     required this.id,
@@ -4934,6 +5280,12 @@ class ObbyEventHistoryFailed extends ObbyEvent {
   final SendFailure reason;
 }
 
+/// We may have missed messages between these two moments, at the moments themselves too: a
+/// missing message can have the same time as the one next to it. It comes right before the first
+/// message behind the gap, and an `ObbyEventHistoryPage` of the same stretch closes it.
+///
+/// Ask for them with `HistoryRangeBetween`, from one millisecond before to one after,
+/// because the server leaves out both ends of what we ask for.
 class ObbyEventHistoryGap extends ObbyEvent {
   const ObbyEventHistoryGap({
     required this.target,
@@ -4965,6 +5317,7 @@ class ObbyEventHistoryGap extends ObbyEvent {
   final int beforeMs;
 }
 
+/// The answer to `CommandListMasks`, once it is complete.
 class ObbyEventMasksListed extends ObbyEvent {
   const ObbyEventMasksListed({
     required this.channel,
@@ -4996,6 +5349,7 @@ class ObbyEventMasksListed extends ObbyEvent {
   final List<ListedMask> masks;
 }
 
+/// The answer to `CommandListChannels`, once it is complete.
 class ObbyEventChannelsListed extends ObbyEvent {
   const ObbyEventChannelsListed({
     required this.channels,
@@ -5015,6 +5369,8 @@ class ObbyEventChannelsListed extends ObbyEvent {
   final List<ListedChannel> channels;
 }
 
+/// Every invitation link we have made. It comes for `CommandListInviteLinks`, and again
+/// after we make or delete one.
 class ObbyEventInviteLinks extends ObbyEvent {
   const ObbyEventInviteLinks({
     required this.links,
@@ -5034,6 +5390,7 @@ class ObbyEventInviteLinks extends ObbyEvent {
   final List<Invitation> links;
 }
 
+/// The channel modes this server has, by name. It comes while we connect.
 class ObbyEventNamedModesOffered extends ObbyEvent {
   const ObbyEventNamedModesOffered({
     required this.modes,
@@ -5053,6 +5410,7 @@ class ObbyEventNamedModesOffered extends ObbyEvent {
   final List<NamedMode> modes;
 }
 
+/// Someone was invited to a channel: we were, or a channel we run tells us about it.
 class ObbyEventInvited extends ObbyEvent {
   const ObbyEventInvited({
     required this.channel,
@@ -5084,6 +5442,7 @@ class ObbyEventInvited extends ObbyEvent {
   final String by;
 }
 
+/// We did not send a command.
 class ObbyEventCommandRefused extends ObbyEvent {
   const ObbyEventCommandRefused({
     required this.command,
@@ -5102,7 +5461,7 @@ class ObbyEventCommandRefused extends ObbyEvent {
     'reason': reason.toJson(),
   };
 
-  /// The `type` of the [`Command`], such as `redact_message`, or `bouncer_network` for that
+  /// The `type` of the `Command`, such as `redact_message`, or `bouncer_network` for that
   /// part of the settings.
   final String command;
 
@@ -5110,6 +5469,7 @@ class ObbyEventCommandRefused extends ObbyEvent {
   final Refusal reason;
 }
 
+/// A line we were about to send held a CR, LF or NUL, or no command, so we did not send it.
 class ObbyEventLineRefused extends ObbyEvent {
   const ObbyEventLineRefused({
     required this.command,
@@ -5129,6 +5489,8 @@ class ObbyEventLineRefused extends ObbyEvent {
   final String command;
 }
 
+/// A line arrived that the engine has no dedicated handling for yet. Everything is surfaced, so
+/// a host is never blind to traffic the engine does not model.
 class ObbyEventRawLine extends ObbyEvent {
   const ObbyEventRawLine({
     required this.message,
@@ -5148,6 +5510,7 @@ class ObbyEventRawLine extends ObbyEvent {
   final RawMessage message;
 }
 
+/// Someone sent a bodiless message whose tags the engine does not know, for a host that does.
 class ObbyEventTagMessage extends ObbyEvent {
   const ObbyEventTagMessage({
     required this.target,
@@ -5185,6 +5548,11 @@ class ObbyEventTagMessage extends ObbyEvent {
   final bool historical;
 }
 
+/// The host fell too far behind, so we dropped events from here on: changes of the model,
+/// typing, presence, tokens, raw lines and tag messages. Everything else still arrived.
+///
+/// The host has to read its chats again. Where the oldest message we hold is newer than the
+/// newest one the host has, it may miss some in between.
 class ObbyEventEventsLost extends ObbyEvent {
   const ObbyEventEventsLost({
     required this.count,
@@ -5206,7 +5574,9 @@ class ObbyEventEventsLost extends ObbyEvent {
 
 /// The two states an intent frame like `mic` or `hand` toggles between.
 enum OnOff {
+  /// The feature is enabled.
   on('on'),
+  /// The feature is disabled.
   off('off');
 
   const OnOff(this.wire);
@@ -5234,6 +5604,7 @@ sealed class Parted {
   }
 }
 
+/// We left it.
 class PartedLeft extends Parted {
   const PartedLeft();
 
@@ -5243,6 +5614,7 @@ class PartedLeft extends Parted {
   Map<String, dynamic> toJson() => {'type': 'left'};
 }
 
+/// Someone removed us from it.
 class PartedKicked extends Parted {
   const PartedKicked({
     required this.by,
@@ -5268,6 +5640,10 @@ class PartedKicked extends Parted {
   final String? reason;
 }
 
+/// The server did not let us in.
+///
+/// We keep a channel we already held, with its messages, and join it again on the next
+/// connection. Leave it with `CommandPart`.
 class PartedRefused extends Parted {
   const PartedRefused({
     required this.code,
@@ -5295,8 +5671,11 @@ class PartedRefused extends Parted {
 
 /// What the account asks of the server for the time nobody is connected.
 enum Persistence {
+  /// Keep us online.
   on('on'),
+  /// Take us offline with the last connection.
   off('off'),
+  /// Do what this server does for everyone.
   serverDefault('server_default');
 
   const Persistence(this.wire);
@@ -5394,12 +5773,14 @@ class Person {
   final bool operator;
 
   /// Metadata the server holds, such as `display-name`, `color` and `avatar`.
+  ///
   /// These are plain `draft/metadata-2` keys with no vendor prefix, despite everything else Obby
   /// adds being namespaced.
   final Map<String, String> metadata;
 }
 
 /// A parsed protocol line.
+///
 /// The types are owned rather than borrowed from the input. A borrowed `Message<'a>` would parse
 /// faster, but every consumer of this crate reaches it across a language boundary that cannot carry
 /// a Rust lifetime, so the copy has to happen somewhere and here is the only place it happens once.
@@ -5432,7 +5813,7 @@ class RawMessage {
   final MessageSource? source;
 
   /// The command or three-digit numeric, as it arrived. Commands are case-insensitive on the wire,
-  /// so compare with [`Message::is`] rather than `==`.
+  /// so compare with `RawMessage.is` rather than `==`.
   final String command;
 
   /// The parameters, with the trailing parameter last and its `:` removed.
@@ -5456,6 +5837,7 @@ sealed class ReadMarker {
   }
 }
 
+/// The server has not said. Ask again before treating the chat as read or unread.
 class ReadMarkerNotTold extends ReadMarker {
   const ReadMarkerNotTold();
 
@@ -5465,6 +5847,7 @@ class ReadMarkerNotTold extends ReadMarker {
   Map<String, dynamic> toJson() => {'type': 'not_told'};
 }
 
+/// The server keeps a marker for us here and we never set it.
 class ReadMarkerNeverRead extends ReadMarker {
   const ReadMarkerNeverRead();
 
@@ -5474,6 +5857,7 @@ class ReadMarkerNeverRead extends ReadMarker {
   Map<String, dynamic> toJson() => {'type': 'never_read'};
 }
 
+/// We read everything up to this moment.
 class ReadMarkerAt extends ReadMarker {
   const ReadMarkerAt({
     required this.timeMs,
@@ -5539,6 +5923,7 @@ sealed class Refusal {
   }
 }
 
+/// We are not connected, and it means nothing to the next connection.
 class RefusalDisconnected extends Refusal {
   const RefusalDisconnected();
 
@@ -5548,6 +5933,7 @@ class RefusalDisconnected extends Refusal {
   Map<String, dynamic> toJson() => {'type': 'disconnected'};
 }
 
+/// This server does not offer it.
 class RefusalNotOffered extends Refusal {
   const RefusalNotOffered({
     required this.capability,
@@ -5568,6 +5954,7 @@ class RefusalNotOffered extends Refusal {
   final String capability;
 }
 
+/// It carries a password, a token or a code, or asks for one, and the link is not encrypted.
 class RefusalInsecureLink extends Refusal {
   const RefusalInsecureLink();
 
@@ -5577,6 +5964,7 @@ class RefusalInsecureLink extends Refusal {
   Map<String, dynamic> toJson() => {'type': 'insecure_link'};
 }
 
+/// An argument holds something no server takes.
 class RefusalInvalid extends Refusal {
   const RefusalInvalid({
     required this.argument,
@@ -5596,6 +5984,7 @@ class RefusalInvalid extends Refusal {
   final String argument;
 }
 
+/// It does not fit in one line, and half a password or half an address is a wrong one.
 class RefusalTooLong extends Refusal {
   const RefusalTooLong();
 
@@ -5605,6 +5994,7 @@ class RefusalTooLong extends Refusal {
   Map<String, dynamic> toJson() => {'type': 'too_long'};
 }
 
+/// No bot in this chat offers a command by this name.
 class RefusalUnknownBotCommand extends Refusal {
   const RefusalUnknownBotCommand();
 
@@ -5614,6 +6004,7 @@ class RefusalUnknownBotCommand extends Refusal {
   Map<String, dynamic> toJson() => {'type': 'unknown_bot_command'};
 }
 
+/// An option of a bot command is not what the bot asks for.
 class RefusalBotOption extends Refusal {
   const RefusalBotOption({
     required this.option,
@@ -5639,6 +6030,8 @@ class RefusalBotOption extends Refusal {
   final BotOptionProblem problem;
 }
 
+/// The stored encryption keys could not be read, so the user has to load others or make a new
+/// identity first.
 class RefusalKeysUnavailable extends Refusal {
   const RefusalKeysUnavailable();
 
@@ -5698,6 +6091,10 @@ sealed class SaslCredentials {
   }
 }
 
+/// A username and password, by SCRAM when the server offers it.
+///
+/// Without SCRAM, or for an account the server has no SCRAM keys for, the password itself goes
+/// out by PLAIN, over an encrypted link.
 class SaslCredentialsPassword extends SaslCredentials {
   const SaslCredentialsPassword({
     required this.username,
@@ -5723,6 +6120,7 @@ class SaslCredentialsPassword extends SaslCredentials {
   final Secret password;
 }
 
+/// Authenticate with the TLS client certificate the host already presented.
 class SaslCredentialsExternal extends SaslCredentials {
   const SaslCredentialsExternal();
 
@@ -5732,6 +6130,11 @@ class SaslCredentialsExternal extends SaslCredentials {
   Map<String, dynamic> toJson() => {'type': 'external'};
 }
 
+/// Prove we know the password without sending it, per RFC 7677.
+///
+/// The password never crosses the wire, a recording of the exchange cannot be replayed, and the
+/// server has to prove it knows the password too. The nonce comes from
+/// `seedRandom`.
 class SaslCredentialsScram extends SaslCredentials {
   const SaslCredentialsScram({
     required this.username,
@@ -5757,6 +6160,7 @@ class SaslCredentialsScram extends SaslCredentials {
   final Secret password;
 }
 
+/// A token from an identity provider, by `IRCV3BEARER` or `OAUTHBEARER`.
 class SaslCredentialsBearer extends SaslCredentials {
   const SaslCredentialsBearer({
     required this.token,
@@ -5788,6 +6192,7 @@ class SaslCredentialsBearer extends SaslCredentials {
   final String? provider;
 }
 
+/// A passkey. The server's challenge reaches the host as `LoginStepPasskey`.
 class SaslCredentialsPasskey extends SaslCredentials {
   const SaslCredentialsPasskey({
     required this.username,
@@ -5807,6 +6212,7 @@ class SaslCredentialsPasskey extends SaslCredentials {
   final String username;
 }
 
+/// Log in as nobody in particular, on a server that has guests.
 class SaslCredentialsAnonymous extends SaslCredentials {
   const SaslCredentialsAnonymous();
 
@@ -5818,18 +6224,32 @@ class SaslCredentialsAnonymous extends SaslCredentials {
 
 /// Why a login ended without succeeding.
 enum SaslFailure {
+  /// The server refused the account or its password, token or certificate.
   rejected('rejected'),
+  /// The server refused the second factor.
   codeRejected('code_rejected'),
+  /// 905: the response was longer than the server accepts.
   tooLong('too_long'),
+  /// The exchange was aborted before it finished, by the server or by the host.
   aborted('aborted'),
+  /// 907: this connection already authenticated.
   alreadyAuthenticated('already_authenticated'),
+  /// The server offers no login right now, or none before connecting. This passes when its
+  /// account services come back, so `ObbyEventReconnectAfter` follows as after any loss.
   notOffered('not_offered'),
+  /// The server offers no mechanism we can speak.
   noSharedMechanism('no_shared_mechanism'),
+  /// The server could not prove it knows the password, so it is not the server it claims.
   serverNotVerified('server_not_verified'),
+  /// The link is not encrypted, so whoever is on the way could read the password.
   insecureLink('insecure_link'),
+  /// The server lets nobody in without an account, and we have no login.
   accountRequired('account_required'),
+  /// The server wants another server password.
   serverPasswordRejected('server_password_rejected'),
+  /// The server let us in before the login finished.
   unfinished('unfinished'),
+  /// The host never called `seedRandom`, which this mechanism needs.
   noRandomness('no_randomness');
 
   const SaslFailure(this.wire);
@@ -5865,6 +6285,7 @@ class SavedIdentity {
 }
 
 /// Our identity and everyone's pinned key, as the host stores them for one network.
+///
 /// The host keeps this in the platform's protected store. The default value means that this is the
 /// first run and there is nothing to lose, so an empty store that should not be empty is for the
 /// host to notice before it passes one.
@@ -5982,6 +6403,7 @@ class SavedTarget {
 }
 
 /// A password, a token, a one-time code, a key, or a message nobody else may read.
+///
 /// It travels as plain text in JSON, prints as `<redacted>`, and is wiped when dropped.
 typedef Secret = String;
 
@@ -6005,6 +6427,7 @@ sealed class SendFailure {
   }
 }
 
+/// The server said no.
 class SendFailureRefused extends SendFailure {
   const SendFailureRefused({
     required this.code,
@@ -6030,6 +6453,7 @@ class SendFailureRefused extends SendFailure {
   final String text;
 }
 
+/// The server cannot do this.
 class SendFailureMissingCapability extends SendFailure {
   const SendFailureMissingCapability({
     required this.capability,
@@ -6050,6 +6474,7 @@ class SendFailureMissingCapability extends SendFailure {
   final String capability;
 }
 
+/// Part of what we were asked to send is something no server takes.
 class SendFailureInvalid extends SendFailure {
   const SendFailureInvalid({
     required this.argument,
@@ -6069,6 +6494,8 @@ class SendFailureInvalid extends SendFailure {
   final String argument;
 }
 
+/// We wrote it and never heard what became of it. A message may have arrived, so ask before
+/// you send it again.
 class SendFailureUnanswered extends SendFailure {
   const SendFailureUnanswered();
 
@@ -6078,6 +6505,7 @@ class SendFailureUnanswered extends SendFailure {
   Map<String, dynamic> toJson() => {'type': 'unanswered'};
 }
 
+/// The connection is down. A message never left, so it is safe to send again.
 class SendFailureDisconnected extends SendFailure {
   const SendFailureDisconnected();
 
@@ -6087,6 +6515,7 @@ class SendFailureDisconnected extends SendFailure {
   Map<String, dynamic> toJson() => {'type': 'disconnected'};
 }
 
+/// The chat is encrypted and this could not be, so none of it left as plain text.
 class SendFailureWithheld extends SendFailure {
   const SendFailureWithheld({
     required this.reason,
@@ -6108,8 +6537,11 @@ class SendFailureWithheld extends SendFailure {
 
 /// How a message reads to the people who get it.
 enum SendKind {
+  /// Something said.
   message('message'),
+  /// A notice, which by convention must never be auto-replied to.
   notice('notice'),
+  /// The third-person form, `CTCP ACTION`.
   action('action');
 
   const SendKind(this.wire);
@@ -6121,6 +6553,7 @@ enum SendKind {
 }
 
 /// Where the services of this server are.
+///
 /// Every address is https with no user name in it, or http on this machine. We leave out any other.
 class Services {
   const Services({
@@ -6144,7 +6577,7 @@ class Services {
     'push_key': pushKey,
   };
 
-  /// Where to upload files with a token from [`Command::GenerateToken`].
+  /// Where to upload files with a token from `CommandGenerateToken`.
   final String? fileHost;
 
   /// Where to upload files with no login at all.
@@ -6159,8 +6592,11 @@ class Services {
 
 /// How serious a `standard-replies` message is.
 enum Severity {
+  /// The command did not happen.
   fail('fail'),
+  /// The command happened, with a caveat.
   warn('warn'),
+  /// Something worth saying, with nothing gone wrong.
   note('note');
 
   const Severity(this.wire);
@@ -6248,7 +6684,7 @@ class TargetSummary {
   /// True for a channel, false for a private conversation.
   final bool isChannel;
 
-  /// The kind of call people hold here, or `None` where there are no calls.
+  /// The kind of call people hold here, or nothing where there are no calls.
   final VoiceRoomKind? callKind;
 
   /// The topic, when one is set.
@@ -6276,7 +6712,7 @@ class TargetSummary {
   /// Who a private chat is with, with their metadata, as far as we know them.
   final Person? person;
 
-  /// Whether the person of a private chat is here, or `None` when we cannot know. Watch their
+  /// Whether the person of a private chat is here, or nothing when we cannot know. Watch their
   /// nick to know it, on a server that offers `MONITOR`.
   final bool? online;
 
@@ -6284,7 +6720,7 @@ class TargetSummary {
   final int memberCount;
 
   /// Messages from others after the read marker, among the ones we hold. It stops at
-  /// [`Config::retention`](crate::Config::retention).
+  /// `Config.retention`.
   final int unread;
 
   /// Unread messages that mention us.
@@ -6308,8 +6744,11 @@ class TargetSummary {
 
 /// What a bearer token is, in the words `IRCV3BEARER` uses.
 enum TokenKind {
+  /// A signed token the server checks on its own.
   jwt('jwt'),
+  /// An OAuth 2.0 access token.
   oauth2('oauth2'),
+  /// A token only its provider can read, so the server asks the provider about it.
   opaque('opaque');
 
   const TokenKind(this.wire);
@@ -6321,6 +6760,7 @@ enum TokenKind {
 }
 
 /// TURN/STUN credentials the SFU hands us on `joined`.
+///
 /// These are short-lived, and nothing in the `joined` handshake or anywhere else in the
 /// signalling plane ever refreshes them mid-call. A call that outlives them loses its relay path
 /// with no warning;
@@ -6346,6 +6786,7 @@ class TurnCredentials {
   };
 
   /// The `turn:`, `turns:` and `stun:` addresses to try, in order.
+  ///
   /// We check only that each is well formed. Whether to connect to one is the host's decision,
   /// because it learns the user's address, and may be on the user's own network.
   final List<String> urls;
@@ -6359,9 +6800,13 @@ class TurnCredentials {
 
 /// A kind of second factor.
 enum TwoFactorKind {
+  /// A code from an authenticator app.
   totp('totp'),
+  /// A passkey or a security key.
   passkey('passkey'),
+  /// A login at another provider.
   provider('provider'),
+  /// A TLS client certificate.
   certificate('certificate');
 
   const TwoFactorKind(this.wire);
@@ -6397,6 +6842,7 @@ sealed class TwoFactorRequest {
   }
 }
 
+/// Ask whether a login needs a second factor.
 class TwoFactorRequestStatus extends TwoFactorRequest {
   const TwoFactorRequestStatus();
 
@@ -6406,6 +6852,7 @@ class TwoFactorRequestStatus extends TwoFactorRequest {
   Map<String, dynamic> toJson() => {'type': 'status'};
 }
 
+/// Ask for the second factors the account has.
 class TwoFactorRequestList extends TwoFactorRequest {
   const TwoFactorRequestList();
 
@@ -6415,6 +6862,7 @@ class TwoFactorRequestList extends TwoFactorRequest {
   Map<String, dynamic> toJson() => {'type': 'list'};
 }
 
+/// Start adding an authenticator app. The secret comes in a `TwoFactorUpdateChallenge`.
 class TwoFactorRequestEnrolTotp extends TwoFactorRequest {
   const TwoFactorRequestEnrolTotp();
 
@@ -6424,6 +6872,7 @@ class TwoFactorRequestEnrolTotp extends TwoFactorRequest {
   Map<String, dynamic> toJson() => {'type': 'enrol_totp'};
 }
 
+/// Finish adding an authenticator app.
 class TwoFactorRequestConfirmTotp extends TwoFactorRequest {
   const TwoFactorRequestConfirmTotp({
     required this.name,
@@ -6449,6 +6898,7 @@ class TwoFactorRequestConfirmTotp extends TwoFactorRequest {
   final Secret code;
 }
 
+/// Start adding a passkey. What to sign comes in a `TwoFactorUpdateChallenge`.
 class TwoFactorRequestEnrolPasskey extends TwoFactorRequest {
   const TwoFactorRequestEnrolPasskey();
 
@@ -6458,6 +6908,7 @@ class TwoFactorRequestEnrolPasskey extends TwoFactorRequest {
   Map<String, dynamic> toJson() => {'type': 'enrol_passkey'};
 }
 
+/// Finish adding a passkey.
 class TwoFactorRequestConfirmPasskey extends TwoFactorRequest {
   const TwoFactorRequestConfirmPasskey({
     required this.name,
@@ -6483,6 +6934,7 @@ class TwoFactorRequestConfirmPasskey extends TwoFactorRequest {
   final String response;
 }
 
+/// Add a login at another provider.
 class TwoFactorRequestLinkProvider extends TwoFactorRequest {
   const TwoFactorRequestLinkProvider({
     required this.provider,
@@ -6514,6 +6966,7 @@ class TwoFactorRequestLinkProvider extends TwoFactorRequest {
   final Secret token;
 }
 
+/// Add a TLS client certificate.
 class TwoFactorRequestAddCertificate extends TwoFactorRequest {
   const TwoFactorRequestAddCertificate({
     required this.name,
@@ -6539,6 +6992,7 @@ class TwoFactorRequestAddCertificate extends TwoFactorRequest {
   final String fingerprint;
 }
 
+/// Remove a second factor.
 class TwoFactorRequestRemove extends TwoFactorRequest {
   const TwoFactorRequestRemove({
     required this.id,
@@ -6554,10 +7008,11 @@ class TwoFactorRequestRemove extends TwoFactorRequest {
     'id': id,
   };
 
-  /// Which one, from [`TwoFactorUpdate::Credential`].
+  /// Which one, from `TwoFactorUpdateCredential`.
   final String id;
 }
 
+/// Ask for a second factor at every login from now on.
 class TwoFactorRequestEnable extends TwoFactorRequest {
   const TwoFactorRequestEnable();
 
@@ -6567,6 +7022,7 @@ class TwoFactorRequestEnable extends TwoFactorRequest {
   Map<String, dynamic> toJson() => {'type': 'enable'};
 }
 
+/// Stop asking for a second factor.
 class TwoFactorRequestDisable extends TwoFactorRequest {
   const TwoFactorRequestDisable({
     required this.kind,
@@ -6613,6 +7069,7 @@ sealed class TwoFactorUpdate {
   }
 }
 
+/// Whether a login needs a second factor.
 class TwoFactorUpdateStatus extends TwoFactorUpdate {
   const TwoFactorUpdateStatus({
     required this.enabled,
@@ -6632,6 +7089,7 @@ class TwoFactorUpdateStatus extends TwoFactorUpdate {
   final bool enabled;
 }
 
+/// One second factor the account has.
 class TwoFactorUpdateCredential extends TwoFactorUpdate {
   const TwoFactorUpdateCredential({
     required this.id,
@@ -6669,6 +7127,7 @@ class TwoFactorUpdateCredential extends TwoFactorUpdate {
   final String added;
 }
 
+/// The account has no second factor.
 class TwoFactorUpdateNoCredentials extends TwoFactorUpdate {
   const TwoFactorUpdateNoCredentials();
 
@@ -6678,6 +7137,7 @@ class TwoFactorUpdateNoCredentials extends TwoFactorUpdate {
   Map<String, dynamic> toJson() => {'type': 'no_credentials'};
 }
 
+/// What a new factor starts from.
 class TwoFactorUpdateChallenge extends TwoFactorUpdate {
   const TwoFactorUpdateChallenge({
     required this.kind,
@@ -6704,6 +7164,7 @@ class TwoFactorUpdateChallenge extends TwoFactorUpdate {
   final Secret data;
 }
 
+/// The account has a new second factor.
 class TwoFactorUpdateAdded extends TwoFactorUpdate {
   const TwoFactorUpdateAdded({
     required this.id,
@@ -6729,6 +7190,7 @@ class TwoFactorUpdateAdded extends TwoFactorUpdate {
   final TwoFactorKind kind;
 }
 
+/// This login at another provider was linked before.
 class TwoFactorUpdateAlreadyLinked extends TwoFactorUpdate {
   const TwoFactorUpdateAlreadyLinked({
     required this.provider,
@@ -6748,6 +7210,7 @@ class TwoFactorUpdateAlreadyLinked extends TwoFactorUpdate {
   final String provider;
 }
 
+/// A second factor is gone.
 class TwoFactorUpdateRemoved extends TwoFactorUpdate {
   const TwoFactorUpdateRemoved({
     required this.id,
@@ -6769,8 +7232,11 @@ class TwoFactorUpdateRemoved extends TwoFactorUpdate {
 
 /// Whether we are still composing a message.
 enum TypingState {
+  /// Typing right now.
   active('active'),
+  /// Stopped, with text still in the box.
   paused('paused'),
+  /// Stopped, with the box empty.
   done('done');
 
   const TypingState(this.wire);
@@ -6781,8 +7247,9 @@ enum TypingState {
   final String wire;
 }
 
-/// One participant's state within a [`Room`].
-/// A toggle is `None` for someone who was in the call before us, until they use it: the media
+/// One participant's state within a `VoiceRoom`.
+///
+/// A toggle is unset for someone who was in the call before us, until they use it: the media
 /// server announces each change and never says how things stood when we joined.
 class VoiceParticipant {
   const VoiceParticipant({
@@ -6845,16 +7312,24 @@ class VoiceParticipant {
 }
 
 /// The `state` a `presence` notification carries.
+///
 /// One wire `type: "presence"` carries three shapes: a membership change (`Joined`/`Left`), a toggle
-/// (`On`/`Off`, read together with [`Signal::Presence`]'s `kind`), or an activity flag
+/// (`On`/`Off`, read together with `VoiceSignalPresence`'s `kind`), or an activity flag
 /// (`Speaking`/`Silent`).
 enum VoicePresence {
+  /// `member` joined the room.
   joined('joined'),
+  /// `member` left the room.
   left('left'),
+  /// The toggle named by `kind` turned on.
   on('on'),
+  /// The toggle named by `kind` turned off.
   off('off'),
+  /// `member` started talking, as detected by their own voice-activity detector.
   speaking('speaking'),
+  /// `member` stopped talking.
   silent('silent'),
+  /// A state newer than this engine. `member` is in the call all the same.
   unknown('unknown');
 
   const VoicePresence(this.wire);
@@ -6867,7 +7342,9 @@ enum VoicePresence {
 
 /// Whether a room participant may publish audio and video, or only receive it.
 enum VoiceRole {
+  /// May publish: everyone in a `^` room, and the streamer plus their promotions in a `$` room.
   publisher('publisher'),
+  /// Receives only: never true in a `^` room; anyone not promoted in a `$` room.
   viewer('viewer');
 
   const VoiceRole(this.wire);
@@ -6928,7 +7405,9 @@ class VoiceRoom {
 
 /// Who may publish in a voice room, decided by the channel's sigil.
 enum VoiceRoomKind {
+  /// A `^` channel: every member publishes their own microphone for free.
   publish('publish'),
+  /// A `$` channel: a streamer and whoever they promote publish; everyone else watches.
   stream('stream');
 
   const VoiceRoomKind(this.wire);
@@ -6940,6 +7419,7 @@ enum VoiceRoomKind {
 }
 
 /// One `obsidianirc/rtc` signalling frame.
+///
 /// Every variant is one JSON object's `type`. What we ask for and what the server announces are
 /// distinct frames on the wire, so they are distinct here: `mic`, `video`, `screen`, `hand`, `deaf`,
 /// `speaking` and `silent` come back as `presence`, and `promote` and `demote` as `role`.
@@ -6975,6 +7455,7 @@ sealed class VoiceSignal {
   }
 }
 
+/// Join the call in the channel. Client to server.
 class VoiceSignalJoin extends VoiceSignal {
   const VoiceSignalJoin();
 
@@ -6984,6 +7465,7 @@ class VoiceSignalJoin extends VoiceSignal {
   Map<String, dynamic> toJson() => {'type': 'join'};
 }
 
+/// Leave the call in the channel. Client to server.
 class VoiceSignalLeave extends VoiceSignal {
   const VoiceSignalLeave();
 
@@ -6993,6 +7475,7 @@ class VoiceSignalLeave extends VoiceSignal {
   Map<String, dynamic> toJson() => {'type': 'leave'};
 }
 
+/// The server admitted us to the room. Server to client.
 class VoiceSignalJoined extends VoiceSignal {
   const VoiceSignalJoined({
     required this.members,
@@ -7042,6 +7525,7 @@ class VoiceSignalJoined extends VoiceSignal {
   final List<VoiceTrackHint>? tracks;
 }
 
+/// An SDP offer, from either side: ours to the SFU, or the SFU renegotiating with us.
 class VoiceSignalOffer extends VoiceSignal {
   const VoiceSignalOffer({
     required this.sdp,
@@ -7067,6 +7551,7 @@ class VoiceSignalOffer extends VoiceSignal {
   final List<VoiceTrackHint>? tracks;
 }
 
+/// An SDP answer, from either side.
 class VoiceSignalAnswer extends VoiceSignal {
   const VoiceSignalAnswer({
     required this.sdp,
@@ -7092,6 +7577,7 @@ class VoiceSignalAnswer extends VoiceSignal {
   final List<VoiceTrackHint>? tracks;
 }
 
+/// One ICE candidate, from either side.
 class VoiceSignalIce extends VoiceSignal {
   const VoiceSignalIce({
     required this.cand,
@@ -7123,6 +7609,7 @@ class VoiceSignalIce extends VoiceSignal {
   final int? mlineidx;
 }
 
+/// A room or participant state change. Server to client only.
 class VoiceSignalPresence extends VoiceSignal {
   const VoiceSignalPresence({
     required this.member,
@@ -7153,13 +7640,14 @@ class VoiceSignalPresence extends VoiceSignal {
   /// What changed.
   final VoicePresence state;
 
-  /// Which toggle, when `state` is [`PresenceState::On`] or [`PresenceState::Off`].
+  /// Which toggle, when `state` is `VoicePresence.on` or `VoicePresence.off`.
   final VoiceToggle? kind;
 
-  /// The role granted, when `state` is [`PresenceState::Joined`].
+  /// The role granted, when `state` is `VoicePresence.joined`.
   final VoiceRole? role;
 }
 
+/// Our microphone toggled. Client to server; the server rebroadcasts it as `presence`.
 class VoiceSignalMic extends VoiceSignal {
   const VoiceSignalMic({
     required this.state,
@@ -7179,6 +7667,7 @@ class VoiceSignalMic extends VoiceSignal {
   final OnOff state;
 }
 
+/// Our camera toggled.
 class VoiceSignalVideo extends VoiceSignal {
   const VoiceSignalVideo({
     required this.state,
@@ -7198,6 +7687,7 @@ class VoiceSignalVideo extends VoiceSignal {
   final OnOff state;
 }
 
+/// Our screen share toggled.
 class VoiceSignalScreen extends VoiceSignal {
   const VoiceSignalScreen({
     required this.state,
@@ -7217,6 +7707,7 @@ class VoiceSignalScreen extends VoiceSignal {
   final OnOff state;
 }
 
+/// Our raised hand toggled.
 class VoiceSignalHand extends VoiceSignal {
   const VoiceSignalHand({
     required this.state,
@@ -7236,6 +7727,7 @@ class VoiceSignalHand extends VoiceSignal {
   final OnOff state;
 }
 
+/// Our deafen toggled.
 class VoiceSignalDeaf extends VoiceSignal {
   const VoiceSignalDeaf({
     required this.state,
@@ -7255,6 +7747,7 @@ class VoiceSignalDeaf extends VoiceSignal {
   final OnOff state;
 }
 
+/// Our own voice-activity detector says we started talking.
 class VoiceSignalSpeaking extends VoiceSignal {
   const VoiceSignalSpeaking();
 
@@ -7264,6 +7757,7 @@ class VoiceSignalSpeaking extends VoiceSignal {
   Map<String, dynamic> toJson() => {'type': 'speaking'};
 }
 
+/// Our own voice-activity detector says we stopped talking.
 class VoiceSignalSilent extends VoiceSignal {
   const VoiceSignalSilent();
 
@@ -7273,6 +7767,8 @@ class VoiceSignalSilent extends VoiceSignal {
   Map<String, dynamic> toJson() => {'type': 'silent'};
 }
 
+/// React with an emoji. Outbound carries no `member` (the sender is implicit); the server's
+/// rebroadcast adds it.
 class VoiceSignalReact extends VoiceSignal {
   const VoiceSignalReact({
     this.member,
@@ -7298,6 +7794,11 @@ class VoiceSignalReact extends VoiceSignal {
   final String emoji;
 }
 
+/// Ask to promote `target` to publisher, in a `$` room. Client to server.
+///
+/// Only the room's first streamer may do this, and self-demotion is always allowed, but that
+/// rule is enforced only by the server: nothing stops a client from sending this frame
+/// regardless.
 class VoiceSignalPromote extends VoiceSignal {
   const VoiceSignalPromote({
     required this.target,
@@ -7317,6 +7818,7 @@ class VoiceSignalPromote extends VoiceSignal {
   final String target;
 }
 
+/// Ask to demote `target` back to viewer, in a `$` room. Client to server.
 class VoiceSignalDemote extends VoiceSignal {
   const VoiceSignalDemote({
     required this.target,
@@ -7336,6 +7838,7 @@ class VoiceSignalDemote extends VoiceSignal {
   final String target;
 }
 
+/// The server's authoritative answer to a `promote` or `demote`. Server to client.
 class VoiceSignalRole extends VoiceSignal {
   const VoiceSignalRole({
     required this.member,
@@ -7361,6 +7864,7 @@ class VoiceSignalRole extends VoiceSignal {
   final VoiceRole role;
 }
 
+/// The server rejected the last request.
 class VoiceSignalError extends VoiceSignal {
   const VoiceSignalError({
     this.error,
@@ -7382,10 +7886,15 @@ class VoiceSignalError extends VoiceSignal {
 
 /// Which per-participant toggle a `presence` notification reports, for its toggle sub-shape.
 enum VoiceToggle {
+  /// Microphone.
   mic('mic'),
+  /// Camera.
   video('video'),
+  /// Screen share.
   screen('screen'),
+  /// Raised hand.
   hand('hand'),
+  /// Not receiving room audio.
   deaf('deaf');
 
   const VoiceToggle(this.wire);
@@ -7397,6 +7906,7 @@ enum VoiceToggle {
 }
 
 /// Whose media one incoming track is.
+///
 /// The media server sends the whole list each time it changes, because the `msid` in a session
 /// description does not name the member on every platform.
 class VoiceTrackHint {
@@ -7459,6 +7969,7 @@ class Watched {
 }
 
 /// What a `WHOIS` said about someone.
+///
 /// A reply is nine numerics that arrive one at a time, so they are collected here and reported once,
 /// when the closing `318` lands. A host that reacted to each numeric would redraw a profile card
 /// nine times and show eight incomplete ones.
@@ -7631,11 +8142,18 @@ class WhoisSession {
 
 /// Why a message was not sent.
 enum WithheldReason {
+  /// The chat is encrypted and has no working session. We offered a new one.
   notReady('not_ready'),
+  /// They use another key, and the user has to review it first.
   keyChanged('key_changed'),
+  /// The saved keys could not be read, so we do not know which chats are encrypted.
   keysUnavailable('keys_unavailable'),
+  /// It is too long to encrypt as one message.
   tooLong('too_long'),
+  /// It has no encrypted form, such as a notice or one line to several people.
   notEncryptable('not_encryptable'),
+  /// It went out encrypted and the server did not return it before the connection dropped, or
+  /// before many others. It may have arrived.
   unconfirmed('unconfirmed');
 
   const WithheldReason(this.wire);

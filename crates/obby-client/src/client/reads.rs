@@ -79,7 +79,7 @@ pub struct TargetSummary {
     pub name: String,
     /// True for a channel, false for a private conversation.
     pub is_channel: bool,
-    /// The kind of call people hold here, or `None` where there are no calls.
+    /// The kind of call people hold here, or nothing where there are no calls.
     #[cfg(feature = "voice")]
     pub call_kind: Option<crate::voice::RoomKind>,
     /// The topic, when one is set.
@@ -100,7 +100,7 @@ pub struct TargetSummary {
     pub channel_metadata: BTreeMap<String, String>,
     /// Who a private chat is with, with their metadata, as far as we know them.
     pub person: Option<Person>,
-    /// Whether the person of a private chat is here, or `None` when we cannot know. Watch their
+    /// Whether the person of a private chat is here, or nothing when we cannot know. Watch their
     /// nick to know it, on a server that offers `MONITOR`.
     pub online: Option<bool>,
     /// How many people are in the channel.
