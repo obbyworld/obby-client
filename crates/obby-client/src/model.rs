@@ -6,7 +6,10 @@
 use alloc::collections::{BTreeMap, btree_map};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use core::ops::Bound;
 use obby_proto::{CaseFolded, Casemapping, Prefix};
+
+use crate::session::MessageEdit;
 
 /// How many messages one channel or conversation keeps before the oldest are dropped.
 ///
@@ -134,6 +137,40 @@ impl ChatMessage {
             redacted: false,
         }
     }
+
+    /// Record something that happened to this message, returning whether it changed anything.
+    ///
+    /// Two spellings of one nick are one person, so a reactor is compared under the server's
+    /// casemapping.
+    pub(crate) fn apply(&mut self, edit: &MessageEdit, casemapping: Casemapping) -> bool {
+        match edit {
+            MessageEdit::React { by, emoji } => {
+                let reactors = self.reactions.entry(emoji.clone()).or_default();
+                if reactors.iter().any(|held| casemapping.eq(held, by)) {
+                    return false;
+                }
+                reactors.push(by.clone());
+                true
+            }
+            MessageEdit::Unreact { by, emoji } => {
+                let Some(reactors) = self.reactions.get_mut(emoji) else {
+                    return false;
+                };
+                let held = reactors.len();
+                reactors.retain(|reactor| !casemapping.eq(reactor, by));
+                let changed = reactors.len() != held;
+                if reactors.is_empty() {
+                    self.reactions.remove(emoji);
+                }
+                changed
+            }
+            MessageEdit::Redact { .. } => !core::mem::replace(&mut self.redacted, true),
+            #[cfg(feature = "obby")]
+            MessageEdit::Preview { preview } => {
+                self.link_preview.replace(preview.clone()).as_ref() != Some(preview)
+            }
+        }
+    }
 }
 
 /// The messages of one channel or conversation, ordered and bounded.
@@ -256,10 +293,21 @@ impl MessageLog {
         self.messages.get_mut(&key)
     }
 
+    /// The newest messages older than `before`, oldest first, or the newest of all without one.
+    pub fn page(&self, before: Option<MessageKey>, limit: usize) -> Vec<&ChatMessage> {
+        let end = before.map_or(Bound::Unbounded, Bound::Excluded);
+        let mut page: Vec<&ChatMessage> = self
+            .messages
+            .range((Bound::Unbounded, end))
+            .rev()
+            .take(limit)
+            .map(|(_, message)| message)
+            .collect();
+        page.reverse();
+        page
+    }
+
     /// Look one up by where it sits in this log.
-    ///
-    /// `Change::MessageAdded` reports a key rather than the message, so this is how a host turns
-    /// that notification into the message it names.
     pub fn get_by_key(&self, key: &MessageKey) -> Option<&ChatMessage> {
         self.messages.get(key)
     }
@@ -361,6 +409,17 @@ pub struct Person {
     /// These are plain `draft/metadata-2` keys with no vendor prefix, despite everything else Obby
     /// adds being namespaced.
     pub metadata: BTreeMap<String, String>,
+}
+
+/// One person in one channel: who they are, and what they hold there.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+pub struct Member {
+    /// Who they are.
+    pub person: Person,
+    /// The prefix characters they hold here, highest rank first.
+    pub prefixes: String,
 }
 
 /// What a `WHOIS` said about someone.
@@ -592,6 +651,46 @@ impl Model {
             set.insert(who)
         } else {
             set.remove(&who)
+        }
+    }
+
+    /// What was said in a channel or a private conversation.
+    pub fn log(&self, key: &CaseFolded) -> Option<&MessageLog> {
+        match self.channels.get(key) {
+            Some(channel) => Some(&channel.log),
+            None => self.conversations.get(key).map(|query| &query.log),
+        }
+    }
+
+    pub(crate) fn log_mut(&mut self, key: &CaseFolded) -> Option<&mut MessageLog> {
+        match self.channels.get_mut(key) {
+            Some(channel) => Some(&mut channel.log),
+            None => self.conversations.get_mut(key).map(|query| &mut query.log),
+        }
+    }
+
+    /// One member of a channel we are in.
+    pub fn member(&self, channel: &CaseFolded, who: &CaseFolded) -> Option<Member> {
+        let membership = self.channels.get(channel)?.members.get(who)?;
+        Some(self.member_of(who, membership))
+    }
+
+    /// Everyone in a channel we are in, in folded nick order.
+    pub fn members(&self, channel: &CaseFolded) -> impl Iterator<Item = Member> + '_ {
+        self.channels
+            .get(channel)
+            .into_iter()
+            .flat_map(|channel| &channel.members)
+            .map(|(who, membership)| self.member_of(who, membership))
+    }
+
+    fn member_of(&self, who: &CaseFolded, membership: &Membership) -> Member {
+        Member {
+            person: self.people.get(who).cloned().unwrap_or_else(|| Person {
+                nick: who.as_str().to_string(),
+                ..Person::default()
+            }),
+            prefixes: membership.prefixes.clone(),
         }
     }
 

@@ -223,6 +223,47 @@ link_preview: LinkPreview | null,
 redacted: boolean, };
 
 /**
+ * The connection itself, without the chats: how far it got, who we are, and what the server can do.
+ */
+export type ClientState = { 
+/**
+ * How far registration has got.
+ */
+phase: ConnectionPhase, 
+/**
+ * The nick the server knows us by.
+ */
+nick: string, 
+/**
+ * Who we are: account, modes, metadata and away message.
+ */
+me: LocalUser, 
+/**
+ * The capabilities we hold.
+ */
+caps: Array<Capability>, 
+/**
+ * What the server said about itself, by token name.
+ */
+isupport: { [key in string]?: string | null }, 
+/**
+ * The commands the server says we may use.
+ */
+commands: Array<string>, 
+/**
+ * The bots the server told us about, with the commands they offer.
+ */
+bots: Array<Bot>, 
+/**
+ * Who we watch.
+ */
+watched: Array<Watched>, 
+/**
+ * The call we are in, or have asked to join.
+ */
+call: VoiceRoom | null, };
+
+/**
  * Something to do on this connection.
  */
 export type Command = { "type": "join", 
@@ -572,6 +613,19 @@ metadata: { [key in string]?: string },
 away: string | null, };
 
 /**
+ * One person in one channel: who they are, and what they hold there.
+ */
+export type Member = { 
+/**
+ * Who they are.
+ */
+person: Person, 
+/**
+ * The prefix characters they hold here, highest rank first.
+ */
+prefixes: string, };
+
+/**
  * What one member holds in one channel.
  *
  * Only the channel-specific part. Who they are, what account they hold and whether they are away
@@ -583,6 +637,39 @@ export type Membership = {
  * The prefix characters they hold here, highest rank first.
  */
 prefixes: string, };
+
+/**
+ * Something that happened to a message after it was sent.
+ */
+export type MessageEdit = { "type": "react", 
+/**
+ * Who, as they spell their nick.
+ */
+by: string, 
+/**
+ * The emoji.
+ */
+emoji: string, } | { "type": "unreact", 
+/**
+ * Who, as they spell their nick.
+ */
+by: string, 
+/**
+ * The emoji.
+ */
+emoji: string, } | { "type": "redact", 
+/**
+ * Who, as they spell their nick.
+ */
+by: string, 
+/**
+ * Why, when they said.
+ */
+reason: string | null, } | { "type": "preview", 
+/**
+ * The preview.
+ */
+preview: LinkPreview, };
 
 /**
  * Where a message is ordered and how it is found again.
@@ -676,6 +763,9 @@ me: LocalUser, channels: { [key in CaseFolded]?: Channel }, conversations: { [ke
 
 /**
  * What changed, for a host that wants to react without diffing the whole model.
+ *
+ * Every change carries the new value, so a host applies it to its own copy without reading the
+ * model back.
  */
 export type ModelChange = { "type": "message_added", 
 /**
@@ -685,7 +775,23 @@ target: string,
 /**
  * Where it sits in that target's log.
  */
-key: MessageKey, } | { "type": "channel_joined", 
+key: MessageKey, 
+/**
+ * The message.
+ */
+message: ChatMessage, } | { "type": "message_edited", 
+/**
+ * Where the message is.
+ */
+target: string, 
+/**
+ * The message it happened to.
+ */
+msgid: string, 
+/**
+ * What happened.
+ */
+edit: MessageEdit, } | { "type": "channel_joined", 
 /**
  * The channel.
  */
@@ -693,15 +799,43 @@ channel: string, } | { "type": "channel_parted",
 /**
  * The channel.
  */
-channel: string, } | { "type": "channel_members_changed", 
+channel: string, } | { "type": "member_changed", 
 /**
  * The channel.
  */
-channel: string, } | { "type": "channel_topic_changed", 
+channel: string, 
+/**
+ * Who they are and what they hold there.
+ */
+member: Member, } | { "type": "member_left", 
 /**
  * The channel.
  */
-channel: string, } | { "type": "nick_changed", 
+channel: string, 
+/**
+ * Who left.
+ */
+nick: string, } | { "type": "members_reset", 
+/**
+ * The channel.
+ */
+channel: string, } | { "type": "person_changed", 
+/**
+ * Who they are now.
+ */
+person: Person, } | { "type": "channel_topic_changed", 
+/**
+ * The channel.
+ */
+channel: string, 
+/**
+ * The topic now, or nothing when it was cleared.
+ */
+topic: string | null, 
+/**
+ * Who set it, when the server said.
+ */
+by: string | null, } | { "type": "nick_changed", 
 /**
  * What they were called.
  */
@@ -713,27 +847,27 @@ to: string, } | { "type": "channel_modes_changed",
 /**
  * The channel.
  */
-channel: string, } | { "type": "read_marker_moved", 
+channel: string, 
+/**
+ * Every mode it has now, by letter, with its argument.
+ */
+modes: { [key in string]?: string | null }, 
+/**
+ * Every mode it has now, by name, with its argument.
+ */
+named_modes: { [key in string]?: string | null }, } | { "type": "read_marker_moved", 
 /**
  * The channel or person.
  */
-target: string, } | { "type": "message_reacted", 
-/**
- * Where the message is.
- */
 target: string, 
 /**
- * The message reacted to.
+ * Messages after the marker.
  */
-msgid: string, } | { "type": "message_redacted", 
+unread: number, 
 /**
- * Where the message was.
+ * How many of those mention us.
  */
-target: string, 
-/**
- * The message deleted.
- */
-msgid: string, } | { "type": "metadata_changed", 
+mentions: number, } | { "type": "metadata_changed", 
 /**
  * Whose metadata changed.
  */
@@ -741,11 +875,19 @@ target: string,
 /**
  * The key that changed.
  */
-key: string, } | { "type": "whois_received", 
+key: string, 
+/**
+ * Its value now, or nothing when it was cleared.
+ */
+value: string | null, } | { "type": "whois_received", 
 /**
  * Who it describes.
  */
-nick: string, } | { "type": "channel_renamed", 
+nick: string, 
+/**
+ * Everything the server said about them.
+ */
+whois: Whois, } | { "type": "channel_renamed", 
 /**
  * What it was called.
  */
@@ -1003,6 +1145,63 @@ export type SaslFailure = "rejected" | "too_long" | "aborted" | "already_authent
  * How serious a `standard-replies` message is.
  */
 export type Severity = "fail" | "warn" | "note";
+
+/**
+ * One channel or private conversation, without its members and messages.
+ */
+export type TargetSummary = { 
+/**
+ * The channel name or the nick, as the server spells it.
+ */
+name: string, 
+/**
+ * True for a channel, false for a private conversation.
+ */
+is_channel: boolean, 
+/**
+ * The topic, when one is set.
+ */
+topic: string | null, 
+/**
+ * Who set the topic.
+ */
+topic_by: string | null, 
+/**
+ * Channel modes currently set, by letter, with their arguments.
+ */
+modes: { [key in string]?: string | null }, 
+/**
+ * Channel modes currently set, by name, with their arguments.
+ */
+named_modes: { [key in string]?: string | null }, 
+/**
+ * Metadata the server holds about the channel or the person.
+ */
+metadata: { [key in string]?: string }, 
+/**
+ * How many people are in the channel.
+ */
+member_count: number, 
+/**
+ * Messages since the last read marker.
+ */
+unread: number, 
+/**
+ * Unread messages that mention us.
+ */
+mentions: number, 
+/**
+ * The read marker timestamp the server last confirmed.
+ */
+read_marker: string | null, 
+/**
+ * Who is composing a message here right now.
+ */
+typing: Array<string>, 
+/**
+ * Where the newest message we hold sits.
+ */
+newest: MessageKey | null, };
 
 /**
  * TURN/STUN credentials the SFU hands us on `joined`.
@@ -1282,6 +1481,19 @@ mid: string | null, };
  * Who we are watching, and whether each is online.
  */
 export type WatchList = { watching: Array<CaseFolded>, online: Array<CaseFolded>, };
+
+/**
+ * Someone we watch, and whether they are here.
+ */
+export type Watched = { 
+/**
+ * Their nick, folded the way the server folds it.
+ */
+nick: string, 
+/**
+ * True when the server says they are online.
+ */
+online: boolean, };
 
 /**
  * What a `WHOIS` said about someone.

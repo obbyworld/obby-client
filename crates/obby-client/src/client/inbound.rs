@@ -66,15 +66,12 @@ impl Client {
             };
             session::apply(&mut ctx, message)
         };
-        if changes.is_empty() {
-            if session::accumulates(&message.command.to_ascii_uppercase()) {
-                return;
-            }
+        let Some(changes) = changes else {
             self.events.push_back(Event::RawLine {
                 message: message.clone(),
             });
             return;
-        }
+        };
         for change in &changes {
             // NAMES gives us nicks and prefixes and nothing else, so joining is when we go and ask
             // who these people actually are

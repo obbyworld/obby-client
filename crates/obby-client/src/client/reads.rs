@@ -1,0 +1,281 @@
+//! Small reads, so a host never has to copy the whole model to show one part of it.
+
+use alloc::collections::BTreeMap;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+
+use super::{Client, Phase};
+use crate::caps::Capability;
+use crate::model::{Channel, ChatMessage, Conversation, LocalUser, Member, MessageKey, Person};
+
+/// Someone we watch, and whether they are here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+pub struct Watched {
+    /// Their nick, folded the way the server folds it.
+    pub nick: String,
+    /// True when the server says they are online.
+    pub online: bool,
+}
+
+/// The connection itself, without the chats: how far it got, who we are, and what the server can do.
+#[derive(Debug, Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "ts", ts(rename = "ClientState"))]
+pub struct State {
+    /// How far registration has got.
+    pub phase: Phase,
+    /// The nick the server knows us by.
+    pub nick: String,
+    /// Who we are: account, modes, metadata and away message.
+    pub me: LocalUser,
+    /// The capabilities we hold.
+    pub caps: Vec<Capability>,
+    /// What the server said about itself, by token name.
+    pub isupport: BTreeMap<String, Option<String>>,
+    /// The commands the server says we may use.
+    #[cfg(feature = "obby")]
+    pub commands: Vec<String>,
+    /// The bots the server told us about, with the commands they offer.
+    #[cfg(feature = "obby")]
+    pub bots: Vec<crate::extensions::Bot>,
+    /// Who we watch.
+    pub watched: Vec<Watched>,
+    /// The call we are in, or have asked to join.
+    #[cfg(feature = "voice")]
+    pub call: Option<crate::room::Room>,
+}
+
+/// One channel or private conversation, without its members and messages.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+pub struct TargetSummary {
+    /// The channel name or the nick, as the server spells it.
+    pub name: String,
+    /// True for a channel, false for a private conversation.
+    pub is_channel: bool,
+    /// The topic, when one is set.
+    pub topic: Option<String>,
+    /// Who set the topic.
+    pub topic_by: Option<String>,
+    /// Channel modes currently set, by letter, with their arguments.
+    pub modes: BTreeMap<char, Option<String>>,
+    /// Channel modes currently set, by name, with their arguments.
+    pub named_modes: BTreeMap<String, Option<String>>,
+    /// Metadata the server holds about the channel or the person.
+    pub metadata: BTreeMap<String, String>,
+    /// How many people are in the channel.
+    pub member_count: usize,
+    /// Messages since the last read marker.
+    pub unread: u32,
+    /// Unread messages that mention us.
+    pub mentions: u32,
+    /// The read marker timestamp the server last confirmed.
+    pub read_marker: Option<String>,
+    /// Who is composing a message here right now.
+    pub typing: Vec<String>,
+    /// Where the newest message we hold sits.
+    pub newest: Option<MessageKey>,
+}
+
+impl Client {
+    /// The connection itself: phase, nick, capabilities, server settings, bots and calls.
+    pub fn state(&self) -> State {
+        State {
+            phase: self.phase,
+            nick: self.nick.clone(),
+            me: self.model.me.clone(),
+            caps: self.caps.enabled().collect(),
+            isupport: self
+                .isupport
+                .tokens()
+                .map(|(name, value)| (name.to_string(), value.map(ToString::to_string)))
+                .collect(),
+            #[cfg(feature = "obby")]
+            commands: self.commands.iter().map(ToString::to_string).collect(),
+            #[cfg(feature = "obby")]
+            bots: self.bots.iter().map(|(_, bot)| bot.clone()).collect(),
+            watched: self
+                .monitor
+                .watched()
+                .map(|nick| Watched {
+                    nick: nick.as_str().to_string(),
+                    online: self.monitor.is_online(nick),
+                })
+                .collect(),
+            #[cfg(feature = "voice")]
+            call: self.call().cloned(),
+        }
+    }
+
+    /// Every channel and private conversation, without members and messages.
+    pub fn targets(&self) -> Vec<TargetSummary> {
+        let channels = self
+            .model
+            .channels()
+            .map(|(_, channel)| channel_summary(channel));
+        let people = self.model.conversations().map(|(key, query)| {
+            let metadata = self
+                .model
+                .person(key)
+                .map(|person| person.metadata.clone())
+                .unwrap_or_default();
+            conversation_summary(query, metadata)
+        });
+        channels.chain(people).collect()
+    }
+
+    /// Everyone in a channel we are in.
+    pub fn members(&self, channel: &str) -> Vec<Member> {
+        self.model.members(&self.isupport.fold(channel)).collect()
+    }
+
+    /// Up to `limit` messages older than `before`, oldest first, or the newest without one.
+    ///
+    /// ```
+    /// # use obby_client::{Client, Config};
+    /// let mut client = Client::new(Config::new("me"));
+    /// client.handle_bytes(b":me!u@h JOIN #obby\r\n");
+    /// client.handle_bytes(b":bob!u@h PRIVMSG #obby :one\r\n:bob!u@h PRIVMSG #obby :two\r\n");
+    ///
+    /// let newest = client.messages("#obby", None, 1);
+    /// assert_eq!(newest[0].text, "two");
+    /// let older = client.messages("#obby", Some(newest[0].key), 50);
+    /// assert_eq!(older[0].text, "one");
+    /// ```
+    pub fn messages(
+        &self,
+        target: &str,
+        before: Option<MessageKey>,
+        limit: usize,
+    ) -> Vec<&ChatMessage> {
+        self.model
+            .log(&self.isupport.fold(target))
+            .map(|log| log.page(before, limit))
+            .unwrap_or_default()
+    }
+
+    /// Someone we know about.
+    pub fn person(&self, nick: &str) -> Option<&Person> {
+        self.model.person(&self.isupport.fold(nick))
+    }
+}
+
+fn channel_summary(channel: &Channel) -> TargetSummary {
+    TargetSummary {
+        name: channel.name.clone(),
+        is_channel: true,
+        topic: channel.topic.clone(),
+        topic_by: channel.topic_by.clone(),
+        modes: channel.modes.clone(),
+        named_modes: channel.named_modes.clone(),
+        metadata: channel.metadata.clone(),
+        member_count: channel.members.len(),
+        unread: channel.unread,
+        mentions: channel.mentions,
+        read_marker: channel.read_marker.clone(),
+        typing: names(&channel.typing),
+        newest: channel.log.last().map(|message| message.key),
+    }
+}
+
+fn conversation_summary(query: &Conversation, metadata: BTreeMap<String, String>) -> TargetSummary {
+    TargetSummary {
+        name: query.nick.clone(),
+        metadata,
+        unread: query.unread,
+        read_marker: query.read_marker.clone(),
+        typing: names(&query.typing),
+        newest: query.log.last().map(|message| message.key),
+        ..TargetSummary::default()
+    }
+}
+
+fn names(typing: &alloc::collections::BTreeSet<obby_proto::CaseFolded>) -> Vec<String> {
+    typing.iter().map(|who| who.as_str().to_string()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Config;
+    use super::*;
+
+    fn connected() -> Client {
+        let mut client = Client::new(Config::new("me"));
+        client.handle_connected();
+        client.handle_bytes(
+            b":s 001 me :Welcome\r\n:s 005 me NETWORK=Test CASEMAPPING=ascii :are supported\r\n",
+        );
+        client.handle_bytes(b":me!u@h JOIN #obby\r\n:s 353 me = #obby :@alice bob\r\n");
+        client
+    }
+
+    #[test]
+    fn state_holds_the_connection_without_the_chats() {
+        let client = connected();
+        let state = client.state();
+        assert_eq!(state.phase, Phase::Registered);
+        assert_eq!(state.nick, "me");
+        assert_eq!(
+            state.isupport.get("NETWORK"),
+            Some(&Some("Test".to_string()))
+        );
+    }
+
+    #[test]
+    fn targets_lists_channels_and_people_without_their_messages() {
+        let mut client = connected();
+        client.handle_bytes(b":bob!u@h PRIVMSG me :psst\r\n");
+        let targets = client.targets();
+        let names: Vec<(&str, bool)> = targets
+            .iter()
+            .map(|target| (target.name.as_str(), target.is_channel))
+            .collect();
+        assert_eq!(names, [("#obby", true), ("bob", false)]);
+        assert_eq!(targets.first().map(|t| t.member_count), Some(2));
+        assert_eq!(targets.last().map(|t| t.unread), Some(1));
+    }
+
+    #[test]
+    fn members_carry_who_they_are_and_what_they_hold() {
+        let client = connected();
+        let members = client.members("#OBBY");
+        let listed: Vec<(&str, &str)> = members
+            .iter()
+            .map(|member| (member.person.nick.as_str(), member.prefixes.as_str()))
+            .collect();
+        assert_eq!(listed, [("alice", "@"), ("bob", "")]);
+        assert_eq!(client.members("#elsewhere"), [] as [Member; 0]);
+    }
+
+    #[test]
+    fn messages_page_backwards_without_overlap() {
+        let mut client = connected();
+        for i in 0..5 {
+            client.handle_bytes(alloc::format!(":bob!u@h PRIVMSG #obby :{i}\r\n").as_bytes());
+        }
+        let texts = |page: &[&ChatMessage]| {
+            page.iter()
+                .map(|message| message.text.clone())
+                .collect::<Vec<_>>()
+        };
+        let newest = client.messages("#obby", None, 2);
+        assert_eq!(texts(&newest), ["3", "4"]);
+        let before = newest.first().map(|message| message.key);
+        assert_eq!(texts(&client.messages("#obby", before, 2)), ["1", "2"]);
+        assert_eq!(client.messages("nobody", None, 2), [] as [&ChatMessage; 0]);
+    }
+
+    #[test]
+    fn person_folds_the_nick() {
+        let client = connected();
+        assert_eq!(
+            client.person("ALICE").map(|person| person.nick.as_str()),
+            Some("alice")
+        );
+        assert!(client.person("stranger").is_none());
+    }
+}

@@ -162,8 +162,9 @@ retention live. Nothing in it names a server, because the engine never opens one
 A full connection against a real server, TLS included, is
 [`crates/obby-client/tests/live.rs`](crates/obby-client/tests/live.rs).
 
-The model is readable at any moment through `client.model()`: every channel, who is in it, every
-conversation, and the messages, capped per target by the retention you configure.
+Every change event carries what changed, so most hosts update their screen from the events alone. The
+rest is readable at any moment, one part at a time: `state()` for the connection, `targets()` for the
+chat list, `members(channel)`, `messages(target, before, limit)` and `person(nick)`.
 
 ### If you would rather not write the loop
 

@@ -245,6 +245,20 @@ typedef struct obby_bytes_t {
 } obby_bytes_t;
 
 /**
+ * Where a message sits in its log: the `key` every message carries.
+ */
+typedef struct obby_message_key_t {
+    /**
+     * Milliseconds since the epoch.
+     */
+    uint64_t time_ms;
+    /**
+     * Breaks a tie between messages of the same instant.
+     */
+    uint64_t seq;
+} obby_message_key_t;
+
+/**
  * A client's settings, in C types.
  *
  * Only `nick` is required. Every pointer may be null, and a null means "use the default": the
@@ -433,6 +447,65 @@ bool obby_client_command_from_json(struct obby_client_t *client, const char *com
  * The handle must not be in use on another thread while this call runs.
  */
 char *obby_client_model_json(struct obby_client_t *client);
+
+/**
+ * Read the connection itself as JSON: phase, nick, capabilities, server settings, bots and calls.
+ *
+ * Returns null only when `client` is null. Freed with [`obby_client_free_string`].
+ *
+ * # Safety
+ * `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
+ *
+ * The handle must not be in use on another thread while this call runs.
+ */
+char *obby_client_state_json(struct obby_client_t *client);
+
+/**
+ * Read every channel and private conversation as a JSON array, without members and messages.
+ *
+ * Returns null only when `client` is null. Freed with [`obby_client_free_string`].
+ *
+ * # Safety
+ * As [`obby_client_state_json`].
+ */
+char *obby_client_targets_json(struct obby_client_t *client);
+
+/**
+ * Read everyone in a channel as a JSON array, `"[]"` for a channel we are not in.
+ *
+ * Returns null when `client` is null, or `channel` is null or not valid UTF-8. Freed with
+ * [`obby_client_free_string`].
+ *
+ * # Safety
+ * As [`obby_client_join`].
+ */
+char *obby_client_members_json(struct obby_client_t *client, const char *channel);
+
+/**
+ * Read up to `limit` messages of a chat as a JSON array, oldest first.
+ *
+ * They are the newest ones older than `before`, or the newest of all when `before` is null.
+ * Returns null when `client` is null, or `target` is null or not valid UTF-8. Freed with
+ * [`obby_client_free_string`].
+ *
+ * # Safety
+ * As [`obby_client_join`]. `before` must be null or point to a readable [`ObbyMessageKey`].
+ */
+char *obby_client_messages_json(struct obby_client_t *client,
+                                const char *target,
+                                const struct obby_message_key_t *before,
+                                size_t limit);
+
+/**
+ * Read what we know about someone as JSON.
+ *
+ * Returns null when we know nothing about them, `client` is null, or `nick` is null or not valid
+ * UTF-8. Freed with [`obby_client_free_string`].
+ *
+ * # Safety
+ * As [`obby_client_join`].
+ */
+char *obby_client_person_json(struct obby_client_t *client, const char *nick);
 
 /**
  * Read the call we are in as JSON: its channel, everyone in it and its TURN credentials.

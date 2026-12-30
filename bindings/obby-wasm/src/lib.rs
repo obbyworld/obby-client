@@ -5,7 +5,7 @@
 //! in as a JS value, every pending [`Event`] comes out at once as a JS array, and bytes come out
 //! separately from events, matching `poll_transmit` versus `poll_event` in the wrapped API.
 
-use obby_client::{Client, Command, Config, Event, Now, Signal, Typing};
+use obby_client::{Client, Command, Config, Event, MessageKey, Now, Signal, Typing};
 use wasm_bindgen::JsCast as _;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -46,6 +46,30 @@ unsafe extern "C" {
     /// A [`obby_client::Model`], as TypeScript sees it.
     #[wasm_bindgen(typescript_type = "Model")]
     pub type ModelValue;
+
+    /// A [`obby_client::State`], as TypeScript sees it.
+    #[wasm_bindgen(typescript_type = "ClientState")]
+    pub type StateValue;
+
+    /// Every [`obby_client::TargetSummary`], as TypeScript sees them.
+    #[wasm_bindgen(typescript_type = "TargetSummary[]")]
+    pub type TargetsValue;
+
+    /// Every [`obby_client::Member`] of a channel, as TypeScript sees them.
+    #[wasm_bindgen(typescript_type = "Member[]")]
+    pub type MembersValue;
+
+    /// A page of [`obby_client::ChatMessage`], as TypeScript sees it.
+    #[wasm_bindgen(typescript_type = "ChatMessage[]")]
+    pub type MessagesValue;
+
+    /// A [`MessageKey`], as TypeScript sees it.
+    #[wasm_bindgen(typescript_type = "MessageKey")]
+    pub type MessageKeyValue;
+
+    /// A [`obby_client::Person`] we may not know, as TypeScript sees them.
+    #[wasm_bindgen(typescript_type = "Person | null")]
+    pub type PersonValue;
 }
 
 /// Serialise the way the generated types say we do.
@@ -434,7 +458,7 @@ impl ObbyClient {
     ///       console.log(`registered as ${event.nick}`);
     ///       break;
     ///     case "model_changed":
-    ///       if (event.change.type === "message_added") render(event.change.target);
+    ///       if (event.change.type === "message_added") render(event.change.message);
     ///       break;
     ///     case "server_reply":
     ///       console.log(event.severity, event.code, event.text);
@@ -451,6 +475,48 @@ impl ObbyClient {
     /// messages. For a host that only wants the model, not a diff of what changed.
     pub fn model(&self) -> Result<ModelValue, JsValue> {
         Ok(to_js(self.inner.model())?.unchecked_into())
+    }
+
+    /// The connection itself: phase, nick, capabilities, server settings, bots and calls.
+    pub fn state(&self) -> Result<StateValue, JsValue> {
+        Ok(to_js(&self.inner.state())?.unchecked_into())
+    }
+
+    /// Every channel and private conversation, without members and messages.
+    pub fn targets(&self) -> Result<TargetsValue, JsValue> {
+        Ok(to_js(&self.inner.targets())?.unchecked_into())
+    }
+
+    /// Everyone in a channel we are in.
+    pub fn members(&self, channel: &str) -> Result<MembersValue, JsValue> {
+        Ok(to_js(&self.inner.members(channel))?.unchecked_into())
+    }
+
+    /// Up to `limit` messages, oldest first: the newest ones older than `before`, or the newest of
+    /// all without it.
+    ///
+    /// @example
+    /// ```ts
+    /// const page = client.messages("#obby", null, 50);
+    /// const older = client.messages("#obby", page[0].key, 50);
+    /// ```
+    pub fn messages(
+        &self,
+        target: &str,
+        before: Option<MessageKeyValue>,
+        limit: u32,
+    ) -> Result<MessagesValue, JsValue> {
+        let before: Option<MessageKey> = match before {
+            Some(key) => serde_wasm_bindgen::from_value(key.into())?,
+            None => None,
+        };
+        let page = self.inner.messages(target, before, limit as usize);
+        Ok(to_js(&page)?.unchecked_into())
+    }
+
+    /// What we know about someone, or `null` when we know nothing.
+    pub fn person(&self, nick: &str) -> Result<PersonValue, JsValue> {
+        Ok(to_js(&self.inner.person(nick))?.unchecked_into())
     }
 }
 

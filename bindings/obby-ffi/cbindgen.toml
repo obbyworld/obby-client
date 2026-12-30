@@ -20,6 +20,7 @@ parse_deps = false
 ObbyClient = "obby_client_t"
 ObbyBytes = "obby_bytes_t"
 ObbyConfig = "obby_config_t"
+ObbyMessageKey = "obby_message_key_t"
 ObbyEvent = "obby_event_t"
 ObbyEventKind = "obby_event_kind"
 ObbyEventField = "obby_event_field"

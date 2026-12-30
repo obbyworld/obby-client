@@ -54,7 +54,7 @@ mod voice;
 #[cfg(feature = "voice")]
 pub use call::CallEnd;
 pub use caps::{Capabilities, Capability, WANTED_CAPS};
-pub use client::{Client, Config, Event, Phase, Severity};
+pub use client::{Client, Config, Event, Phase, Severity, State, TargetSummary, Watched};
 pub use command::{Command, Typing};
 #[cfg(feature = "e2ee")]
 pub use e2ee::{
@@ -68,15 +68,15 @@ pub use extensions::{
     Bot, BotCommand, Bots, Commands, Invitation, LinkPreview, PRIVILEGED_COMMANDS, is_privileged,
 };
 pub use model::{
-    Channel, ChatMessage, Conversation, DEFAULT_RETENTION, LocalUser, Membership, MessageKey,
-    MessageKind, MessageLog, Model, Person, Whois,
+    Channel, ChatMessage, Conversation, DEFAULT_RETENTION, LocalUser, Member, Membership,
+    MessageKey, MessageKind, MessageLog, Model, Person, Whois,
 };
 pub use monitor::WatchList;
 #[cfg(feature = "voice")]
 pub use room::{Participant, Room};
 pub use sasl::{Credentials, SaslFailure};
 pub use scram::{Scram, ScramError};
-pub use session::Change;
+pub use session::{Change, MessageEdit};
 pub use timer::Now;
 #[cfg(feature = "voice")]
 pub use voice::{

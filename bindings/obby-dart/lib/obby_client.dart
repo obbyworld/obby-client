@@ -246,12 +246,69 @@ class ObbyClient {
   /// hatch rather than the typed [model].
   Map<String, dynamic> modelJson() {
     _alive();
-    final decoded = _takeString(_bindings.modelJson(_handle));
-    if (decoded == null) {
-      return const {};
+    return _takeJson(_bindings.modelJson(_handle)) as Map<String, dynamic>;
+  }
+
+  /// The connection itself: phase, nick, capabilities, server settings, bots and calls.
+  ClientState state() {
+    _alive();
+    return ClientState.fromJson(
+      _takeJson(_bindings.stateJson(_handle)) as Map<String, dynamic>,
+    );
+  }
+
+  /// Every channel and private conversation, without members and messages.
+  List<TargetSummary> targets() {
+    _alive();
+    return _takeList(_bindings.targetsJson(_handle), TargetSummary.fromJson);
+  }
+
+  /// Everyone in a channel we are in.
+  List<Member> members(String channel) {
+    _alive();
+    return _withString(
+      channel,
+      (channel) => _takeList(_bindings.membersJson(_handle, channel), Member.fromJson),
+    );
+  }
+
+  /// Up to [limit] messages, oldest first: the newest ones older than [before], or the newest of
+  /// all without it.
+  ///
+  /// ```dart
+  /// final page = client.messages('#obby');
+  /// final older = client.messages('#obby', before: page.first.key);
+  /// ```
+  List<ChatMessage> messages(String target, {MessageKey? before, int limit = 50}) {
+    _alive();
+    final key = before == null ? nullptr : calloc<ObbyMessageKey>();
+    try {
+      if (before != null) {
+        key.ref
+          ..timeMs = before.timeMs
+          ..seq = before.seq;
+      }
+      return _withString(
+        target,
+        (target) => _takeList(
+          _bindings.messagesJson(_handle, target, key, limit),
+          ChatMessage.fromJson,
+        ),
+      );
+    } finally {
+      if (key != nullptr) {
+        calloc.free(key);
+      }
     }
-    final parsed = jsonDecode(decoded);
-    return parsed is Map<String, dynamic> ? parsed : const {};
+  }
+
+  /// What we know about someone, or null when we know nothing.
+  Person? person(String nick) {
+    _alive();
+    return _withString(nick, (nick) {
+      final json = _takeJson(_bindings.personJson(_handle, nick));
+      return json == null ? null : Person.fromJson(json as Map<String, dynamic>);
+    });
   }
 
   /// Advance the clock. [monotonicMs] drives every deadline; [unixMs] only stamps a message the
@@ -318,5 +375,28 @@ class ObbyClient {
     final value = pointer.toDartString();
     _bindings.freeString(pointer);
     return value;
+  }
+
+  Object? _takeJson(Pointer<Utf8> pointer) {
+    final text = _takeString(pointer);
+    return text == null ? null : jsonDecode(text);
+  }
+
+  List<T> _takeList<T>(
+    Pointer<Utf8> pointer,
+    T Function(Map<String, dynamic>) fromJson,
+  ) => [
+    for (final item in _takeJson(pointer) as List<dynamic>? ?? const [])
+      fromJson(item as Map<String, dynamic>),
+  ];
+
+  /// Lend the engine a string for the length of one call.
+  T _withString<T>(String value, T Function(Pointer<Utf8>) use) {
+    final pointer = value.toNativeUtf8();
+    try {
+      return use(pointer);
+    } finally {
+      malloc.free(pointer);
+    }
   }
 }

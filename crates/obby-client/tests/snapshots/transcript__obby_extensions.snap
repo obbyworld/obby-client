@@ -60,12 +60,11 @@ IsupportToken { token: "WHOX", value: None }
 AllowedCommandsChanged
 AllowedCommandsChanged
 ModelChanged { change: ChannelJoined { channel: "#obby" } }
-ModelChanged { change: ChannelMembersChanged { channel: "#obby" } }
-ModelChanged { change: ChannelModesChanged { channel: "#obby" } }
-ModelChanged { change: MessageAdded { target: "#obby", key: MessageKey { time_ms: 1788688800000, seq: 0 } } }
-ModelChanged { change: MessageAdded { target: "#obby", key: MessageKey { time_ms: 1788688800000, seq: 0 } } }
+ModelChanged { change: ChannelModesChanged { channel: "#obby", modes: {}, named_modes: {"obsidianirc/censor": None, "obsidianirc/history": Some("30d")} } }
+ModelChanged { change: MessageAdded { target: "#obby", key: MessageKey { time_ms: 1788688800000, seq: 0 }, message: ChatMessage { key: MessageKey { time_ms: 1788688800000, seq: 0 }, msgid: Some("p1"), sender: "alice", kind: Privmsg, text: "look at https://example.org", account: None, historical: false, own: false, reply_to: None, reactions: {}, link_preview: None, redacted: false } } }
+ModelChanged { change: MessageEdited { target: "#obby", msgid: "p1", edit: Preview { preview: LinkPreview { title: "Example Domain", snippet: Some("A domain for examples"), image: None } } } }
 BotsChanged { nick: "weatherbot" }
 BotsChanged { nick: "weatherbot" }
-ModelChanged { change: WhoisReceived { nick: "alice" } }
+ModelChanged { change: WhoisReceived { nick: "alice", whois: Whois { nick: "alice", username: Some("ident"), host: Some("host.example"), realname: Some("Alice Smith"), server: Some("irc.example.org"), server_info: Some("ObbyIRCd"), operator: None, idle_secs: Some(42), signon_ms: Some(1787477054000), channels: ["~@#obby"], account: Some("alice_acct"), actual_host: None, secure: true, complete: true } } }
 ModelChanged { change: ChannelRenamed { from: "#obby", to: "#obby-world" } }
 ModelChanged { change: ChannelJoined { channel: "^general" } }

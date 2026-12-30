@@ -517,6 +517,72 @@ class ChatMessage {
   final bool redacted;
 }
 
+/// The connection itself, without the chats: how far it got, who we are, and what the server can do.
+class ClientState {
+  const ClientState({
+    required this.phase,
+    required this.nick,
+    required this.me,
+    required this.caps,
+    required this.isupport,
+    required this.commands,
+    required this.bots,
+    required this.watched,
+    this.call,
+  });
+
+  factory ClientState.fromJson(Map<String, dynamic> json) => ClientState(
+    phase: ConnectionPhase.fromWire(json['phase'] as String),
+    nick: json['nick'] as String,
+    me: LocalUser.fromJson(json['me'] as Map<String, dynamic>),
+    caps: (json['caps'] as List).map((e) => Capability.fromJson(e as Map<String, dynamic>)).toList(),
+    isupport: (json['isupport'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v == null ? null : v as String)),
+    commands: (json['commands'] as List).map((e) => e as String).toList(),
+    bots: (json['bots'] as List).map((e) => Bot.fromJson(e as Map<String, dynamic>)).toList(),
+    watched: (json['watched'] as List).map((e) => Watched.fromJson(e as Map<String, dynamic>)).toList(),
+    call: json['call'] == null ? null : VoiceRoom.fromJson(json['call'] as Map<String, dynamic>),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'phase': phase.wire,
+    'nick': nick,
+    'me': me.toJson(),
+    'caps': caps.map((e) => e.toJson()).toList(),
+    'isupport': isupport.map((k, v) => MapEntry(k, v)),
+    'commands': commands.map((e) => e).toList(),
+    'bots': bots.map((e) => e.toJson()).toList(),
+    'watched': watched.map((e) => e.toJson()).toList(),
+    'call': call?.toJson(),
+  };
+
+  /// How far registration has got.
+  final ConnectionPhase phase;
+
+  /// The nick the server knows us by.
+  final String nick;
+
+  /// Who we are: account, modes, metadata and away message.
+  final LocalUser me;
+
+  /// The capabilities we hold.
+  final List<Capability> caps;
+
+  /// What the server said about itself, by token name.
+  final Map<String, String?> isupport;
+
+  /// The commands the server says we may use.
+  final List<String> commands;
+
+  /// The bots the server told us about, with the commands they offer.
+  final List<Bot> bots;
+
+  /// Who we watch.
+  final List<Watched> watched;
+
+  /// The call we are in, or have asked to join.
+  final VoiceRoom? call;
+}
+
 /// Something to do on this connection.
 sealed class Command {
   const Command();
@@ -1468,6 +1534,30 @@ class LocalUser {
   final String? away;
 }
 
+/// One person in one channel: who they are, and what they hold there.
+class Member {
+  const Member({
+    required this.person,
+    required this.prefixes,
+  });
+
+  factory Member.fromJson(Map<String, dynamic> json) => Member(
+    person: Person.fromJson(json['person'] as Map<String, dynamic>),
+    prefixes: json['prefixes'] as String,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'person': person.toJson(),
+    'prefixes': prefixes,
+  };
+
+  /// Who they are.
+  final Person person;
+
+  /// The prefix characters they hold here, highest rank first.
+  final String prefixes;
+}
+
 /// What one member holds in one channel.
 /// Only the channel-specific part. Who they are, what account they hold and whether they are away
 /// are the same everywhere, so they live once on [`Person`] rather than being copied into every
@@ -1487,6 +1577,118 @@ class Membership {
 
   /// The prefix characters they hold here, highest rank first.
   final String prefixes;
+}
+
+/// Something that happened to a message after it was sent.
+sealed class MessageEdit {
+  const MessageEdit();
+
+  Map<String, dynamic> toJson();
+
+  factory MessageEdit.fromJson(Map<String, dynamic> json) {
+    final tag = json['type'] as String;
+    return switch (tag) {
+      'react' => MessageEditReact.fromJson(json),
+      'unreact' => MessageEditUnreact.fromJson(json),
+      'redact' => MessageEditRedact.fromJson(json),
+      'preview' => MessageEditPreview.fromJson(json),
+      _ => throw ArgumentError.value(tag, 'type', 'unknown MessageEdit variant'),
+    };
+  }
+}
+
+class MessageEditReact extends MessageEdit {
+  const MessageEditReact({
+    required this.by,
+    required this.emoji,
+  });
+
+  factory MessageEditReact.fromJson(Map<String, dynamic> json) => MessageEditReact(
+    by: json['by'] as String,
+    emoji: json['emoji'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'react',
+    'by': by,
+    'emoji': emoji,
+  };
+
+  /// Who, as they spell their nick.
+  final String by;
+
+  /// The emoji.
+  final String emoji;
+}
+
+class MessageEditUnreact extends MessageEdit {
+  const MessageEditUnreact({
+    required this.by,
+    required this.emoji,
+  });
+
+  factory MessageEditUnreact.fromJson(Map<String, dynamic> json) => MessageEditUnreact(
+    by: json['by'] as String,
+    emoji: json['emoji'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'unreact',
+    'by': by,
+    'emoji': emoji,
+  };
+
+  /// Who, as they spell their nick.
+  final String by;
+
+  /// The emoji.
+  final String emoji;
+}
+
+class MessageEditRedact extends MessageEdit {
+  const MessageEditRedact({
+    required this.by,
+    this.reason,
+  });
+
+  factory MessageEditRedact.fromJson(Map<String, dynamic> json) => MessageEditRedact(
+    by: json['by'] as String,
+    reason: json['reason'] == null ? null : json['reason'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'redact',
+    'by': by,
+    'reason': reason,
+  };
+
+  /// Who, as they spell their nick.
+  final String by;
+
+  /// Why, when they said.
+  final String? reason;
+}
+
+class MessageEditPreview extends MessageEdit {
+  const MessageEditPreview({
+    required this.preview,
+  });
+
+  factory MessageEditPreview.fromJson(Map<String, dynamic> json) => MessageEditPreview(
+    preview: LinkPreview.fromJson(json['preview'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'preview',
+    'preview': preview.toJson(),
+  };
+
+  /// The preview.
+  final LinkPreview preview;
 }
 
 /// Where a message is ordered and how it is found again.
@@ -1808,6 +2010,8 @@ class Model {
 }
 
 /// What changed, for a host that wants to react without diffing the whole model.
+/// Every change carries the new value, so a host applies it to its own copy without reading the
+/// model back.
 sealed class ModelChange {
   const ModelChange();
 
@@ -1817,15 +2021,17 @@ sealed class ModelChange {
     final tag = json['type'] as String;
     return switch (tag) {
       'message_added' => ModelChangeMessageAdded.fromJson(json),
+      'message_edited' => ModelChangeMessageEdited.fromJson(json),
       'channel_joined' => ModelChangeChannelJoined.fromJson(json),
       'channel_parted' => ModelChangeChannelParted.fromJson(json),
-      'channel_members_changed' => ModelChangeChannelMembersChanged.fromJson(json),
+      'member_changed' => ModelChangeMemberChanged.fromJson(json),
+      'member_left' => ModelChangeMemberLeft.fromJson(json),
+      'members_reset' => ModelChangeMembersReset.fromJson(json),
+      'person_changed' => ModelChangePersonChanged.fromJson(json),
       'channel_topic_changed' => ModelChangeChannelTopicChanged.fromJson(json),
       'nick_changed' => ModelChangeNickChanged.fromJson(json),
       'channel_modes_changed' => ModelChangeChannelModesChanged.fromJson(json),
       'read_marker_moved' => ModelChangeReadMarkerMoved.fromJson(json),
-      'message_reacted' => ModelChangeMessageReacted.fromJson(json),
-      'message_redacted' => ModelChangeMessageRedacted.fromJson(json),
       'metadata_changed' => ModelChangeMetadataChanged.fromJson(json),
       'whois_received' => ModelChangeWhoisReceived.fromJson(json),
       'channel_renamed' => ModelChangeChannelRenamed.fromJson(json),
@@ -1838,11 +2044,13 @@ class ModelChangeMessageAdded extends ModelChange {
   const ModelChangeMessageAdded({
     required this.target,
     required this.key,
+    required this.message,
   });
 
   factory ModelChangeMessageAdded.fromJson(Map<String, dynamic> json) => ModelChangeMessageAdded(
     target: json['target'] as String,
     key: MessageKey.fromJson(json['key'] as Map<String, dynamic>),
+    message: ChatMessage.fromJson(json['message'] as Map<String, dynamic>),
   );
 
   @override
@@ -1850,6 +2058,7 @@ class ModelChangeMessageAdded extends ModelChange {
     'type': 'message_added',
     'target': target,
     'key': key.toJson(),
+    'message': message.toJson(),
   };
 
   /// The channel or nick it belongs to, as the server spells it.
@@ -1857,6 +2066,40 @@ class ModelChangeMessageAdded extends ModelChange {
 
   /// Where it sits in that target's log.
   final MessageKey key;
+
+  /// The message.
+  final ChatMessage message;
+}
+
+class ModelChangeMessageEdited extends ModelChange {
+  const ModelChangeMessageEdited({
+    required this.target,
+    required this.msgid,
+    required this.edit,
+  });
+
+  factory ModelChangeMessageEdited.fromJson(Map<String, dynamic> json) => ModelChangeMessageEdited(
+    target: json['target'] as String,
+    msgid: json['msgid'] as String,
+    edit: MessageEdit.fromJson(json['edit'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'message_edited',
+    'target': target,
+    'msgid': msgid,
+    'edit': edit.toJson(),
+  };
+
+  /// Where the message is.
+  final String target;
+
+  /// The message it happened to.
+  final String msgid;
+
+  /// What happened.
+  final MessageEdit edit;
 }
 
 class ModelChangeChannelJoined extends ModelChange {
@@ -1897,18 +2140,68 @@ class ModelChangeChannelParted extends ModelChange {
   final String channel;
 }
 
-class ModelChangeChannelMembersChanged extends ModelChange {
-  const ModelChangeChannelMembersChanged({
+class ModelChangeMemberChanged extends ModelChange {
+  const ModelChangeMemberChanged({
+    required this.channel,
+    required this.member,
+  });
+
+  factory ModelChangeMemberChanged.fromJson(Map<String, dynamic> json) => ModelChangeMemberChanged(
+    channel: json['channel'] as String,
+    member: Member.fromJson(json['member'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'member_changed',
+    'channel': channel,
+    'member': member.toJson(),
+  };
+
+  /// The channel.
+  final String channel;
+
+  /// Who they are and what they hold there.
+  final Member member;
+}
+
+class ModelChangeMemberLeft extends ModelChange {
+  const ModelChangeMemberLeft({
+    required this.channel,
+    required this.nick,
+  });
+
+  factory ModelChangeMemberLeft.fromJson(Map<String, dynamic> json) => ModelChangeMemberLeft(
+    channel: json['channel'] as String,
+    nick: json['nick'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'member_left',
+    'channel': channel,
+    'nick': nick,
+  };
+
+  /// The channel.
+  final String channel;
+
+  /// Who left.
+  final String nick;
+}
+
+class ModelChangeMembersReset extends ModelChange {
+  const ModelChangeMembersReset({
     required this.channel,
   });
 
-  factory ModelChangeChannelMembersChanged.fromJson(Map<String, dynamic> json) => ModelChangeChannelMembersChanged(
+  factory ModelChangeMembersReset.fromJson(Map<String, dynamic> json) => ModelChangeMembersReset(
     channel: json['channel'] as String,
   );
 
   @override
   Map<String, dynamic> toJson() => {
-    'type': 'channel_members_changed',
+    'type': 'members_reset',
     'channel': channel,
   };
 
@@ -1916,23 +2209,54 @@ class ModelChangeChannelMembersChanged extends ModelChange {
   final String channel;
 }
 
+class ModelChangePersonChanged extends ModelChange {
+  const ModelChangePersonChanged({
+    required this.person,
+  });
+
+  factory ModelChangePersonChanged.fromJson(Map<String, dynamic> json) => ModelChangePersonChanged(
+    person: Person.fromJson(json['person'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'person_changed',
+    'person': person.toJson(),
+  };
+
+  /// Who they are now.
+  final Person person;
+}
+
 class ModelChangeChannelTopicChanged extends ModelChange {
   const ModelChangeChannelTopicChanged({
     required this.channel,
+    this.topic,
+    this.by,
   });
 
   factory ModelChangeChannelTopicChanged.fromJson(Map<String, dynamic> json) => ModelChangeChannelTopicChanged(
     channel: json['channel'] as String,
+    topic: json['topic'] == null ? null : json['topic'] as String,
+    by: json['by'] == null ? null : json['by'] as String,
   );
 
   @override
   Map<String, dynamic> toJson() => {
     'type': 'channel_topic_changed',
     'channel': channel,
+    'topic': topic,
+    'by': by,
   };
 
   /// The channel.
   final String channel;
+
+  /// The topic now, or nothing when it was cleared.
+  final String? topic;
+
+  /// Who set it, when the server said.
+  final String? by;
 }
 
 class ModelChangeNickChanged extends ModelChange {
@@ -1963,100 +2287,76 @@ class ModelChangeNickChanged extends ModelChange {
 class ModelChangeChannelModesChanged extends ModelChange {
   const ModelChangeChannelModesChanged({
     required this.channel,
+    required this.modes,
+    required this.namedModes,
   });
 
   factory ModelChangeChannelModesChanged.fromJson(Map<String, dynamic> json) => ModelChangeChannelModesChanged(
     channel: json['channel'] as String,
+    modes: (json['modes'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v == null ? null : v as String)),
+    namedModes: (json['named_modes'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v == null ? null : v as String)),
   );
 
   @override
   Map<String, dynamic> toJson() => {
     'type': 'channel_modes_changed',
     'channel': channel,
+    'modes': modes.map((k, v) => MapEntry(k, v)),
+    'named_modes': namedModes.map((k, v) => MapEntry(k, v)),
   };
 
   /// The channel.
   final String channel;
+
+  /// Every mode it has now, by letter, with its argument.
+  final Map<String, String?> modes;
+
+  /// Every mode it has now, by name, with its argument.
+  final Map<String, String?> namedModes;
 }
 
 class ModelChangeReadMarkerMoved extends ModelChange {
   const ModelChangeReadMarkerMoved({
     required this.target,
+    required this.unread,
+    required this.mentions,
   });
 
   factory ModelChangeReadMarkerMoved.fromJson(Map<String, dynamic> json) => ModelChangeReadMarkerMoved(
     target: json['target'] as String,
+    unread: json['unread'] as int,
+    mentions: json['mentions'] as int,
   );
 
   @override
   Map<String, dynamic> toJson() => {
     'type': 'read_marker_moved',
     'target': target,
+    'unread': unread,
+    'mentions': mentions,
   };
 
   /// The channel or person.
   final String target;
-}
 
-class ModelChangeMessageReacted extends ModelChange {
-  const ModelChangeMessageReacted({
-    required this.target,
-    required this.msgid,
-  });
+  /// Messages after the marker.
+  final int unread;
 
-  factory ModelChangeMessageReacted.fromJson(Map<String, dynamic> json) => ModelChangeMessageReacted(
-    target: json['target'] as String,
-    msgid: json['msgid'] as String,
-  );
-
-  @override
-  Map<String, dynamic> toJson() => {
-    'type': 'message_reacted',
-    'target': target,
-    'msgid': msgid,
-  };
-
-  /// Where the message is.
-  final String target;
-
-  /// The message reacted to.
-  final String msgid;
-}
-
-class ModelChangeMessageRedacted extends ModelChange {
-  const ModelChangeMessageRedacted({
-    required this.target,
-    required this.msgid,
-  });
-
-  factory ModelChangeMessageRedacted.fromJson(Map<String, dynamic> json) => ModelChangeMessageRedacted(
-    target: json['target'] as String,
-    msgid: json['msgid'] as String,
-  );
-
-  @override
-  Map<String, dynamic> toJson() => {
-    'type': 'message_redacted',
-    'target': target,
-    'msgid': msgid,
-  };
-
-  /// Where the message was.
-  final String target;
-
-  /// The message deleted.
-  final String msgid;
+  /// How many of those mention us.
+  final int mentions;
 }
 
 class ModelChangeMetadataChanged extends ModelChange {
   const ModelChangeMetadataChanged({
     required this.target,
     required this.key,
+    this.value,
   });
 
   factory ModelChangeMetadataChanged.fromJson(Map<String, dynamic> json) => ModelChangeMetadataChanged(
     target: json['target'] as String,
     key: json['key'] as String,
+    value: json['value'] == null ? null : json['value'] as String,
   );
 
   @override
@@ -2064,6 +2364,7 @@ class ModelChangeMetadataChanged extends ModelChange {
     'type': 'metadata_changed',
     'target': target,
     'key': key,
+    'value': value,
   };
 
   /// Whose metadata changed.
@@ -2071,25 +2372,34 @@ class ModelChangeMetadataChanged extends ModelChange {
 
   /// The key that changed.
   final String key;
+
+  /// Its value now, or nothing when it was cleared.
+  final String? value;
 }
 
 class ModelChangeWhoisReceived extends ModelChange {
   const ModelChangeWhoisReceived({
     required this.nick,
+    required this.whois,
   });
 
   factory ModelChangeWhoisReceived.fromJson(Map<String, dynamic> json) => ModelChangeWhoisReceived(
     nick: json['nick'] as String,
+    whois: Whois.fromJson(json['whois'] as Map<String, dynamic>),
   );
 
   @override
   Map<String, dynamic> toJson() => {
     'type': 'whois_received',
     'nick': nick,
+    'whois': whois.toJson(),
   };
 
   /// Who it describes.
   final String nick;
+
+  /// Everything the server said about them.
+  final Whois whois;
 }
 
 class ModelChangeChannelRenamed extends ModelChange {
@@ -2858,6 +3168,96 @@ enum Severity {
   final String wire;
 }
 
+/// One channel or private conversation, without its members and messages.
+class TargetSummary {
+  const TargetSummary({
+    required this.name,
+    required this.isChannel,
+    this.topic,
+    this.topicBy,
+    required this.modes,
+    required this.namedModes,
+    required this.metadata,
+    required this.memberCount,
+    required this.unread,
+    required this.mentions,
+    this.readMarker,
+    required this.typing,
+    this.newest,
+  });
+
+  factory TargetSummary.fromJson(Map<String, dynamic> json) => TargetSummary(
+    name: json['name'] as String,
+    isChannel: json['is_channel'] as bool,
+    topic: json['topic'] == null ? null : json['topic'] as String,
+    topicBy: json['topic_by'] == null ? null : json['topic_by'] as String,
+    modes: (json['modes'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v == null ? null : v as String)),
+    namedModes: (json['named_modes'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v == null ? null : v as String)),
+    metadata: (json['metadata'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v as String)),
+    memberCount: json['member_count'] as int,
+    unread: json['unread'] as int,
+    mentions: json['mentions'] as int,
+    readMarker: json['read_marker'] == null ? null : json['read_marker'] as String,
+    typing: (json['typing'] as List).map((e) => e as String).toList(),
+    newest: json['newest'] == null ? null : MessageKey.fromJson(json['newest'] as Map<String, dynamic>),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'is_channel': isChannel,
+    'topic': topic,
+    'topic_by': topicBy,
+    'modes': modes.map((k, v) => MapEntry(k, v)),
+    'named_modes': namedModes.map((k, v) => MapEntry(k, v)),
+    'metadata': metadata.map((k, v) => MapEntry(k, v)),
+    'member_count': memberCount,
+    'unread': unread,
+    'mentions': mentions,
+    'read_marker': readMarker,
+    'typing': typing.map((e) => e).toList(),
+    'newest': newest?.toJson(),
+  };
+
+  /// The channel name or the nick, as the server spells it.
+  final String name;
+
+  /// True for a channel, false for a private conversation.
+  final bool isChannel;
+
+  /// The topic, when one is set.
+  final String? topic;
+
+  /// Who set the topic.
+  final String? topicBy;
+
+  /// Channel modes currently set, by letter, with their arguments.
+  final Map<String, String?> modes;
+
+  /// Channel modes currently set, by name, with their arguments.
+  final Map<String, String?> namedModes;
+
+  /// Metadata the server holds about the channel or the person.
+  final Map<String, String> metadata;
+
+  /// How many people are in the channel.
+  final int memberCount;
+
+  /// Messages since the last read marker.
+  final int unread;
+
+  /// Unread messages that mention us.
+  final int mentions;
+
+  /// The read marker timestamp the server last confirmed.
+  final String? readMarker;
+
+  /// Who is composing a message here right now.
+  final List<String> typing;
+
+  /// Where the newest message we hold sits.
+  final MessageKey? newest;
+}
+
 /// TURN/STUN credentials the SFU hands us on `joined`.
 /// These are short-lived, and nothing in the `joined` handshake or anywhere else in the
 /// signalling plane ever refreshes them mid-call. A call that outlives them loses its relay path
@@ -3582,6 +3982,30 @@ class WatchList {
   final List<CaseFolded> watching;
 
   final List<CaseFolded> online;
+}
+
+/// Someone we watch, and whether they are here.
+class Watched {
+  const Watched({
+    required this.nick,
+    required this.online,
+  });
+
+  factory Watched.fromJson(Map<String, dynamic> json) => Watched(
+    nick: json['nick'] as String,
+    online: json['online'] as bool,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'nick': nick,
+    'online': online,
+  };
+
+  /// Their nick, folded the way the server folds it.
+  final String nick;
+
+  /// True when the server says they are online.
+  final bool online;
 }
 
 /// What a `WHOIS` said about someone.

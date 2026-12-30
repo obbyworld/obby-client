@@ -24,6 +24,13 @@ class Client:
     def poll_timeout(self) -> int | None: ...
     def tick(self, monotonic_ms: int, unix_ms: int) -> None: ...
     def model(self) -> Model: ...
+    def state(self) -> ClientState: ...
+    def targets(self) -> list[TargetSummary]: ...
+    def members(self, channel: str) -> list[Member]: ...
+    def messages(
+        self, target: str, before: tuple[int, int] | None = None, limit: int = 50
+    ) -> list[ChatMessage]: ...
+    def person(self, nick: str) -> Person | None: ...
     def command(self, command: Command | str) -> None: ...
     def join(self, channel: str, key: str | None = None) -> None: ...
     def part(self, channel: str, reason: str | None = None) -> None: ...
@@ -179,6 +186,18 @@ class ChatMessage(TypedDict):
     reactions: dict[str, list[str]]
     link_preview: LinkPreview | None
     redacted: bool
+
+
+class ClientState(TypedDict):
+    phase: ConnectionPhase
+    nick: str
+    me: LocalUser
+    caps: list[Capability]
+    isupport: dict[str, str | None]
+    commands: list[str]
+    bots: list[Bot]
+    watched: list[Watched]
+    call: VoiceRoom | None
 
 
 class CommandJoin(TypedDict):
@@ -366,8 +385,35 @@ class LocalUser(TypedDict):
     away: str | None
 
 
+class Member(TypedDict):
+    person: Person
+    prefixes: str
+
+
 class Membership(TypedDict):
     prefixes: str
+
+
+class MessageEditReact(TypedDict):
+    type: Literal["react"]
+    by: str
+    emoji: str
+
+class MessageEditUnreact(TypedDict):
+    type: Literal["unreact"]
+    by: str
+    emoji: str
+
+class MessageEditRedact(TypedDict):
+    type: Literal["redact"]
+    by: str
+    reason: str | None
+
+class MessageEditPreview(TypedDict):
+    type: Literal["preview"]
+    preview: LinkPreview
+
+MessageEdit = Union[MessageEditReact, MessageEditUnreact, MessageEditRedact, MessageEditPreview]
 
 
 class MessageKey(TypedDict):
@@ -448,6 +494,13 @@ class ModelChangeMessageAdded(TypedDict):
     type: Literal["message_added"]
     target: str
     key: MessageKey
+    message: ChatMessage
+
+class ModelChangeMessageEdited(TypedDict):
+    type: Literal["message_edited"]
+    target: str
+    msgid: str
+    edit: MessageEdit
 
 class ModelChangeChannelJoined(TypedDict):
     type: Literal["channel_joined"]
@@ -457,46 +510,58 @@ class ModelChangeChannelParted(TypedDict):
     type: Literal["channel_parted"]
     channel: str
 
-class ModelChangeChannelMembersChanged(TypedDict):
-    type: Literal["channel_members_changed"]
+class ModelChangeMemberChanged(TypedDict):
+    type: Literal["member_changed"]
     channel: str
+    member: Member
+
+class ModelChangeMemberLeft(TypedDict):
+    type: Literal["member_left"]
+    channel: str
+    nick: str
+
+class ModelChangeMembersReset(TypedDict):
+    type: Literal["members_reset"]
+    channel: str
+
+class ModelChangePersonChanged(TypedDict):
+    type: Literal["person_changed"]
+    person: Person
 
 class ModelChangeChannelTopicChanged(TypedDict):
     type: Literal["channel_topic_changed"]
     channel: str
+    topic: str | None
+    by: str | None
 
 ModelChangeNickChanged = TypedDict("ModelChangeNickChanged", {"type": Literal["nick_changed"], "from": str, "to": str})
 
 class ModelChangeChannelModesChanged(TypedDict):
     type: Literal["channel_modes_changed"]
     channel: str
+    modes: dict[str, str | None]
+    named_modes: dict[str, str | None]
 
 class ModelChangeReadMarkerMoved(TypedDict):
     type: Literal["read_marker_moved"]
     target: str
-
-class ModelChangeMessageReacted(TypedDict):
-    type: Literal["message_reacted"]
-    target: str
-    msgid: str
-
-class ModelChangeMessageRedacted(TypedDict):
-    type: Literal["message_redacted"]
-    target: str
-    msgid: str
+    unread: int
+    mentions: int
 
 class ModelChangeMetadataChanged(TypedDict):
     type: Literal["metadata_changed"]
     target: str
     key: str
+    value: str | None
 
 class ModelChangeWhoisReceived(TypedDict):
     type: Literal["whois_received"]
     nick: str
+    whois: Whois
 
 ModelChangeChannelRenamed = TypedDict("ModelChangeChannelRenamed", {"type": Literal["channel_renamed"], "from": str, "to": str})
 
-ModelChange = Union[ModelChangeMessageAdded, ModelChangeChannelJoined, ModelChangeChannelParted, ModelChangeChannelMembersChanged, ModelChangeChannelTopicChanged, ModelChangeNickChanged, ModelChangeChannelModesChanged, ModelChangeReadMarkerMoved, ModelChangeMessageReacted, ModelChangeMessageRedacted, ModelChangeMetadataChanged, ModelChangeWhoisReceived, ModelChangeChannelRenamed]
+ModelChange = Union[ModelChangeMessageAdded, ModelChangeMessageEdited, ModelChangeChannelJoined, ModelChangeChannelParted, ModelChangeMemberChanged, ModelChangeMemberLeft, ModelChangeMembersReset, ModelChangePersonChanged, ModelChangeChannelTopicChanged, ModelChangeNickChanged, ModelChangeChannelModesChanged, ModelChangeReadMarkerMoved, ModelChangeMetadataChanged, ModelChangeWhoisReceived, ModelChangeChannelRenamed]
 
 
 class ObbyEventCapabilitiesAcknowledged(TypedDict):
@@ -645,6 +710,22 @@ SaslFailure = Literal["rejected", "too_long", "aborted", "already_authenticated"
 Severity = Literal["fail", "warn", "note"]
 
 
+class TargetSummary(TypedDict):
+    name: str
+    is_channel: bool
+    topic: str | None
+    topic_by: str | None
+    modes: dict[str, str | None]
+    named_modes: dict[str, str | None]
+    metadata: dict[str, str]
+    member_count: int
+    unread: int
+    mentions: int
+    read_marker: str | None
+    typing: list[str]
+    newest: MessageKey | None
+
+
 class TurnCredentials(TypedDict):
     urls: list[str]
     username: str
@@ -785,6 +866,11 @@ class VoiceTrackHint(TypedDict):
 class WatchList(TypedDict):
     watching: list[CaseFolded]
     online: list[CaseFolded]
+
+
+class Watched(TypedDict):
+    nick: str
+    online: bool
 
 
 class Whois(TypedDict):

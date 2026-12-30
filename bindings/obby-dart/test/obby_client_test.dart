@@ -56,6 +56,28 @@ void main() {
     expect(model.channels, isEmpty);
   });
 
+  test('each part of the model reads on its own, typed', () {
+    final client = open();
+    addTearDown(client.close);
+    client.handleBytes(
+      Uint8List.fromList(
+        utf8.encode(
+          ':s 001 me :Welcome\r\n:me!u@h JOIN #c\r\n:s 353 me = #c :me @bob\r\n'
+          ':s 366 me #c :End\r\n:bob!u@h PRIVMSG #c :one\r\n:bob!u@h PRIVMSG #c :two\r\n',
+        ),
+      ),
+    );
+
+    expect(client.state().nick, 'me');
+    expect(client.targets().single.name, '#c');
+    expect(client.members('#c'), hasLength(2));
+    final newest = client.messages('#c', limit: 1).single;
+    expect(newest.text, 'two');
+    expect(client.messages('#c', before: newest.key).single.text, 'one');
+    expect(client.person('BOB')?.nick, 'bob');
+    expect(client.person('nobody'), isNull);
+  });
+
   test('a closed client takes no command', () {
     final client = open();
     client.close();

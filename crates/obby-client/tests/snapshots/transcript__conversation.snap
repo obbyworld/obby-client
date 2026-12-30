@@ -42,12 +42,12 @@ IsupportToken { token: "CHANTYPES", value: Some("#") }
 IsupportToken { token: "STATUSMSG", value: Some("@+") }
 IsupportToken { token: "PREFIX", value: Some("(ov)@+") }
 ModelChanged { change: ChannelJoined { channel: "#obby" } }
-ModelChanged { change: ChannelMembersChanged { channel: "#obby" } }
-ModelChanged { change: MessageAdded { target: "#obby", key: MessageKey { time_ms: 1788688800000, seq: 0 } } }
-ModelChanged { change: MessageAdded { target: "#obby", key: MessageKey { time_ms: 1788688805000, seq: 1 } } }
-ModelChanged { change: MessageReacted { target: "#obby", msgid: "a2" } }
-ModelChanged { change: MessageAdded { target: "#obby", key: MessageKey { time_ms: 1788688810000, seq: 2 } } }
-ModelChanged { change: MessageAdded { target: "#obby", key: MessageKey { time_ms: 1788688820000, seq: 3 } } }
-ModelChanged { change: MessageRedacted { target: "#obby", msgid: "a4" } }
-ModelChanged { change: ChannelMembersChanged { channel: "#obby" } }
-ModelChanged { change: ReadMarkerMoved { target: "#obby" } }
+ModelChanged { change: MemberChanged { channel: "#obby", member: Member { person: Person { nick: "alice", account: Some("alice_acct"), away: None, bot: false, username: None, host: None, realname: None, operator: false, metadata: {} }, prefixes: "" } } }
+ModelChanged { change: MessageAdded { target: "#obby", key: MessageKey { time_ms: 1788688800000, seq: 0 }, message: ChatMessage { key: MessageKey { time_ms: 1788688800000, seq: 0 }, msgid: Some("a1"), sender: "alice", kind: Privmsg, text: "morning everyone", account: None, historical: false, own: false, reply_to: None, reactions: {}, link_preview: None, redacted: false } } }
+ModelChanged { change: MessageAdded { target: "#obby", key: MessageKey { time_ms: 1788688805000, seq: 1 }, message: ChatMessage { key: MessageKey { time_ms: 1788688805000, seq: 1 }, msgid: Some("a2"), sender: "alice", kind: Privmsg, text: "me: can you look at this?", account: None, historical: false, own: false, reply_to: None, reactions: {}, link_preview: None, redacted: false } } }
+ModelChanged { change: MessageEdited { target: "#obby", msgid: "a2", edit: React { by: "bob", emoji: "👍" } } }
+ModelChanged { change: MessageAdded { target: "#obby", key: MessageKey { time_ms: 1788688810000, seq: 2 }, message: ChatMessage { key: MessageKey { time_ms: 1788688810000, seq: 2 }, msgid: Some("a3"), sender: "alice", kind: Privmsg, text: "ops only note", account: None, historical: false, own: false, reply_to: None, reactions: {}, link_preview: None, redacted: false } } }
+ModelChanged { change: MessageAdded { target: "#obby", key: MessageKey { time_ms: 1788688820000, seq: 3 }, message: ChatMessage { key: MessageKey { time_ms: 1788688820000, seq: 3 }, msgid: Some("a4"), sender: "alice", kind: Privmsg, text: "oops wrong channel", account: None, historical: false, own: false, reply_to: None, reactions: {}, link_preview: None, redacted: false } } }
+ModelChanged { change: MessageEdited { target: "#obby", msgid: "a4", edit: Redact { by: "alice", reason: Some("mistake") } } }
+ModelChanged { change: MemberChanged { channel: "#obby", member: Member { person: Person { nick: "alice", account: Some("alice_acct"), away: Some("lunch"), bot: false, username: None, host: None, realname: None, operator: false, metadata: {} }, prefixes: "" } } }
+ModelChanged { change: ReadMarkerMoved { target: "#obby", unread: 0, mentions: 0 } }

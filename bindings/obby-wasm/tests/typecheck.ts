@@ -39,7 +39,9 @@ for (const event of events) {
       break;
     case "model_changed":
       if (event.change.type === "message_added") {
-        console.log(event.change.target, event.change.key.seq);
+        console.log(event.change.target, event.change.message.text);
+      } else if (event.change.type === "message_edited" && event.change.edit.type === "react") {
+        console.log(event.change.msgid, event.change.edit.emoji);
       }
       break;
     case "call_ended":
@@ -60,5 +62,11 @@ client.tick(performance.now(), Date.now());
 const timeout: number | undefined = client.pollTimeout();
 const model: Model = client.model();
 console.log(timeout, model.me.nick, Object.keys(model.channels).length);
+
+// the small reads, for a host that shows one part at a time
+console.log(client.state().phase, client.targets().map((target) => target.unread));
+console.log(client.members("#obby").map((member) => member.prefixes + member.person.nick));
+const page = client.messages("#obby", null, 50);
+console.log(client.messages("#obby", page[0]?.key, 50).length, client.person("alice")?.account);
 
 client.free();

@@ -3,14 +3,54 @@
 //! Kept apart from the connection state machine in `client.rs`, which is only concerned with getting
 //! registered and staying connected. Everything here assumes registration already happened.
 
+use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use obby_proto::{CaseFolded, Casemapping, Isupport, Message as Line, parse_channel_modes};
 
-use crate::model::{ChatMessage, MessageKind, Model};
+use crate::model::{ChatMessage, Member, MessageKind, Model, Person, Whois};
+
+/// Something that happened to a message after it was sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum MessageEdit {
+    /// Someone reacted to it.
+    React {
+        /// Who, as they spell their nick.
+        by: String,
+        /// The emoji.
+        emoji: String,
+    },
+    /// Someone took their reaction back.
+    Unreact {
+        /// Who, as they spell their nick.
+        by: String,
+        /// The emoji.
+        emoji: String,
+    },
+    /// Someone deleted it.
+    Redact {
+        /// Who, as they spell their nick.
+        by: String,
+        /// Why, when they said.
+        reason: Option<String>,
+    },
+    /// The server built a preview of the first link in it.
+    #[cfg(feature = "obby")]
+    Preview {
+        /// The preview.
+        preview: crate::extensions::LinkPreview,
+    },
+}
 
 /// What changed, for a host that wants to react without diffing the whole model.
+///
+/// Every change carries the new value, so a host applies it to its own copy without reading the
+/// model back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
@@ -24,6 +64,19 @@ pub enum Change {
         target: String,
         /// Where it sits in that target's log.
         key: crate::model::MessageKey,
+        /// The message.
+        message: Box<ChatMessage>,
+    },
+    /// A message gained or lost a reaction, was deleted, or got its link preview.
+    ///
+    /// We send this for messages the model does not hold too, because the host may keep them.
+    MessageEdited {
+        /// Where the message is.
+        target: String,
+        /// The message it happened to.
+        msgid: String,
+        /// What happened.
+        edit: MessageEdit,
     },
     /// We joined a channel.
     ChannelJoined {
@@ -35,15 +88,38 @@ pub enum Change {
         /// The channel.
         channel: String,
     },
-    /// A channel's member list changed.
-    ChannelMembersChanged {
+    /// Someone joined a channel we are in, or something we know about them changed.
+    MemberChanged {
         /// The channel.
         channel: String,
+        /// Who they are and what they hold there.
+        member: Box<Member>,
+    },
+    /// Someone is no longer in a channel we are in.
+    MemberLeft {
+        /// The channel.
+        channel: String,
+        /// Who left.
+        nick: String,
+    },
+    /// The server finished listing who is in a channel. Read the whole list again.
+    MembersReset {
+        /// The channel.
+        channel: String,
+    },
+    /// Something we know about a person we have a private conversation with changed.
+    PersonChanged {
+        /// Who they are now.
+        person: Box<Person>,
     },
     /// A channel's topic changed.
     ChannelTopicChanged {
         /// The channel.
         channel: String,
+        /// The topic now, or nothing when it was cleared.
+        topic: Option<String>,
+        /// Who set it, when the server said.
+        by: Option<String>,
     },
     /// Someone changed nick, possibly us.
     NickChanged {
@@ -56,25 +132,19 @@ pub enum Change {
     ChannelModesChanged {
         /// The channel.
         channel: String,
+        /// Every mode it has now, by letter, with its argument.
+        modes: BTreeMap<char, Option<String>>,
+        /// Every mode it has now, by name, with its argument.
+        named_modes: BTreeMap<String, Option<String>>,
     },
     /// The server confirmed how far we have read, so the unread counts moved.
     ReadMarkerMoved {
         /// The channel or person.
         target: String,
-    },
-    /// A message gained or lost a reaction.
-    MessageReacted {
-        /// Where the message is.
-        target: String,
-        /// The message reacted to.
-        msgid: String,
-    },
-    /// A message was deleted.
-    MessageRedacted {
-        /// Where the message was.
-        target: String,
-        /// The message deleted.
-        msgid: String,
+        /// Messages after the marker.
+        unread: u32,
+        /// How many of those mention us.
+        mentions: u32,
     },
     /// A metadata key changed on a person, a channel, or us.
     MetadataChanged {
@@ -82,11 +152,15 @@ pub enum Change {
         target: String,
         /// The key that changed.
         key: String,
+        /// Its value now, or nothing when it was cleared.
+        value: Option<String>,
     },
-    /// A `WHOIS` reply finished. The whole record is in the model, under the folded nick.
+    /// A `WHOIS` reply finished.
     WhoisReceived {
         /// Who it describes.
         nick: String,
+        /// Everything the server said about them.
+        whois: Box<Whois>,
     },
     /// A channel changed its name and is the same channel, with the same people and messages.
     ChannelRenamed {
@@ -181,10 +255,47 @@ impl Context<'_> {
             .as_ref()
             .map_or_else(String::new, |source| source.name.clone())
     }
+
+    /// One member of a channel as the model holds them now.
+    fn member_changed(&self, channel: &CaseFolded, who: &CaseFolded) -> Option<Change> {
+        Some(Change::MemberChanged {
+            channel: self.model.channel(channel)?.name.clone(),
+            member: Box::new(self.model.member(channel, who)?),
+        })
+    }
+
+    /// Everywhere a change to one person shows: each channel we share and our conversation.
+    fn person_changed(&self, who: &CaseFolded) -> Vec<Change> {
+        let mut changes: Vec<Change> = self
+            .model
+            .channels()
+            .filter_map(|(key, _)| self.member_changed(key, who))
+            .collect();
+        if self.model.conversation(who).is_some()
+            && let Some(person) = self.model.person(who)
+        {
+            changes.push(Change::PersonChanged {
+                person: Box::new(person.clone()),
+            });
+        }
+        changes
+    }
+
+    fn modes_changed(&self, channel: &CaseFolded) -> Option<Change> {
+        let channel = self.model.channel(channel)?;
+        Some(Change::ChannelModesChanged {
+            channel: channel.name.clone(),
+            modes: channel.modes.clone(),
+            named_modes: channel.named_modes.clone(),
+        })
+    }
 }
 
 /// Fold one line into the model, returning what changed.
-pub(crate) fn apply(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
+///
+/// `None` means we do not model the line, and the host hears it raw. An empty list means we took
+/// it in and a host has nothing to do yet, such as one line of a member list that has not ended.
+pub(crate) fn apply(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     let command = line.command.to_ascii_uppercase();
     match command.as_str() {
         "PRIVMSG" | "NOTICE" | "TAGMSG" => message(ctx, line, &command),
@@ -199,8 +310,8 @@ pub(crate) fn apply(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
         "332" => topic_reply(ctx, line),
         "MARKREAD" => mark_read(ctx, line),
         "REDACT" => redact(ctx, line),
-        "AWAY" => away(ctx, line),
-        "ACCOUNT" => account(ctx, line),
+        "AWAY" => Some(away(ctx, line)),
+        "ACCOUNT" => Some(account(ctx, line)),
         // the server push and the reply to our own GET carry the same fields, one parameter apart
         "METADATA" => metadata(ctx, line, 0),
         // 760 is WHOIS surfacing metadata inline, with the same shape as a 761 reply
@@ -212,26 +323,25 @@ pub(crate) fn apply(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
         "353" => names(ctx, line),
         "352" => who_reply(ctx, line),
         "354" => whox_reply(ctx, line),
+        "366" | "315" => end_of_members(ctx, line),
         "PROP" => prop(ctx, line),
         "961" => prop_list(ctx, line),
-        _ => Vec::new(),
+        _ => None,
     }
 }
 
-fn message(ctx: &mut Context<'_>, line: &Line, command: &str) -> Vec<Change> {
-    let Some(target) = line.param(0) else {
-        return Vec::new();
-    };
+fn message(ctx: &mut Context<'_>, line: &Line, command: &str) -> Option<Vec<Change>> {
+    let target = line.param(0)?;
     if command == "TAGMSG"
         && let Some(changes) = reaction(ctx, line)
     {
-        return changes;
+        return Some(changes);
     }
     #[cfg(feature = "obby")]
     if command == "TAGMSG"
         && let Some(changes) = link_preview(ctx, line)
     {
-        return changes;
+        return Some(changes);
     }
 
     let sender = Context::sender(line);
@@ -291,8 +401,13 @@ fn message(ctx: &mut Context<'_>, line: &Line, command: &str) -> Vec<Change> {
     // a channel only exists because we joined it. Without this a server can name arbitrarily many
     // channels we are not in and grow the model without limit, which `join` already refuses
     if is_channel && ctx.model.channel(&folded).is_none() {
-        return Vec::new();
+        return None;
     }
+    let added = Change::MessageAdded {
+        target: name.clone(),
+        key,
+        message: Box::new(message.clone()),
+    };
     let accepted = if is_channel {
         let channel = ctx.model.channel_or_insert(folded, &name);
         let accepted = channel.log.insert(message);
@@ -313,33 +428,28 @@ fn message(ctx: &mut Context<'_>, line: &Line, command: &str) -> Vec<Change> {
         accepted
     };
 
-    if accepted {
-        alloc::vec![Change::MessageAdded { target: name, key }]
+    Some(if accepted {
+        alloc::vec![added]
     } else {
         Vec::new()
-    }
+    })
 }
 
-fn join(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
-    let Some(channel) = line.param(0) else {
-        return Vec::new();
-    };
+fn join(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+    let name = line.param(0)?.to_string();
     let who = Context::sender(line);
-    let name = channel.to_string();
     let folded = ctx.fold(&name);
 
     if ctx.is_me(&who) {
         ctx.model.channel_or_insert(folded, &name);
-        return alloc::vec![Change::ChannelJoined { channel: name }];
+        return Some(alloc::vec![Change::ChannelJoined { channel: name }]);
     }
 
     let account = line.param(1).filter(|a| *a != "*").map(ToString::to_string);
     // only our own JOIN brings a channel into being. A server naming channels we are not in would
     // otherwise grow the model without limit, and every one of them would be a lie
     let key = ctx.isupport.fold(&who);
-    if ctx.model.channel(&folded).is_none() {
-        return Vec::new();
-    }
+    ctx.model.channel(&folded)?;
     let person = ctx.model.person_or_insert(key.clone(), &who);
     person.nick = who;
     // extended-join carries the account on the JOIN itself, sparing us a WHO for it
@@ -347,89 +457,86 @@ fn join(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
         person.account = account;
     }
     if let Some(channel) = ctx.model.channel_mut(&folded) {
-        channel.members.entry(key).or_default();
+        channel.members.entry(key.clone()).or_default();
     }
-    alloc::vec![Change::ChannelMembersChanged { channel: name }]
+    Some(ctx.member_changed(&folded, &key).into_iter().collect())
 }
 
-fn part(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
-    let Some(channel) = line.param(0) else {
-        return Vec::new();
-    };
+fn part(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+    let name = line.param(0)?.to_string();
     let who = Context::sender(line);
-    let name = channel.to_string();
     let folded = ctx.fold(&name);
 
     if ctx.is_me(&who) {
-        ctx.model.remove_channel(&folded);
-        return alloc::vec![Change::ChannelParted { channel: name }];
+        ctx.model.remove_channel(&folded)?;
+        return Some(alloc::vec![Change::ChannelParted { channel: name }]);
     }
-    if let Some(channel) = ctx.model.channel_mut(&folded) {
-        channel.members.remove(&ctx.isupport.fold(&who));
-    }
-    ctx.model.forget_strangers();
-    alloc::vec![Change::ChannelMembersChanged { channel: name }]
+    member_left(ctx, name, who)
 }
 
-fn quit(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
+/// Take one person out of one channel.
+fn member_left(ctx: &mut Context<'_>, channel: String, nick: String) -> Option<Vec<Change>> {
+    let who = ctx.fold(&nick);
+    ctx.model
+        .channel_mut(&ctx.isupport.fold(&channel))?
+        .members
+        .remove(&who);
+    ctx.model.forget_strangers();
+    Some(alloc::vec![Change::MemberLeft { channel, nick }])
+}
+
+fn quit(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     let who = Context::sender(line);
     let folded = ctx.fold(&who);
     let left = ctx.model.remove_everywhere(&folded);
+    if left.is_empty() {
+        return None;
+    }
     ctx.model.forget_strangers();
-    left.into_iter()
-        .filter_map(|key| {
-            ctx.model
-                .channel(&key)
-                .map(|channel| Change::ChannelMembersChanged {
-                    channel: channel.name.clone(),
-                })
+    let changes = left
+        .into_iter()
+        .filter_map(|key| ctx.model.channel(&key))
+        .map(|channel| Change::MemberLeft {
+            channel: channel.name.clone(),
+            nick: who.clone(),
         })
-        .collect()
+        .collect();
+    Some(changes)
 }
 
-fn kick(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
-    let (Some(channel), Some(target)) = (line.param(0), line.param(1)) else {
-        return Vec::new();
-    };
-    let name = channel.to_string();
-    let folded = ctx.fold(&name);
+fn kick(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+    let name = line.param(0)?.to_string();
+    let target = line.param(1)?.to_string();
 
-    if ctx.is_me(target) {
-        ctx.model.remove_channel(&folded);
-        return alloc::vec![Change::ChannelParted { channel: name }];
+    if ctx.is_me(&target) {
+        let folded = ctx.fold(&name);
+        ctx.model.remove_channel(&folded)?;
+        return Some(alloc::vec![Change::ChannelParted { channel: name }]);
     }
-    let removed = ctx.isupport.fold(target);
-    if let Some(channel) = ctx.model.channel_mut(&folded) {
-        channel.members.remove(&removed);
-    }
-    ctx.model.forget_strangers();
-    alloc::vec![Change::ChannelMembersChanged { channel: name }]
+    member_left(ctx, name, target)
 }
 
-fn nick(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
-    let Some(to) = line.param(0) else {
-        return Vec::new();
-    };
+fn nick(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+    let to = line.param(0)?;
     let from = Context::sender(line);
     ctx.model.rename(ctx.isupport.casemapping(), &from, to);
-    alloc::vec![Change::NickChanged {
+    Some(alloc::vec![Change::NickChanged {
         from,
         to: to.to_string()
-    }]
+    }])
 }
 
 /// Apply `RENAME <old> <new> [:<reason>]`, from `draft/channel-rename`.
-fn rename_channel(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
-    let (Some(from), Some(to)) = (line.param(0), line.param(1)) else {
-        return Vec::new();
-    };
-    if !ctx.model.rename_channel(ctx.casemapping(), from, to) {
-        return Vec::new();
-    }
-    alloc::vec![Change::ChannelRenamed {
-        from: from.to_string(),
-        to: to.to_string(),
-    }]
+fn rename_channel(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+    let (from, to) = (line.param(0)?, line.param(1)?);
+    ctx.model
+        .rename_channel(ctx.casemapping(), from, to)
+        .then(|| {
+            alloc::vec![Change::ChannelRenamed {
+                from: from.to_string(),
+                to: to.to_string(),
+            }]
+        })
 }
 
 /// Collect one numeric of a `WHOIS` reply, reporting the record only once `318` closes it.
@@ -437,30 +544,16 @@ fn rename_channel(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
 /// Every numeric here is `<us> <them> ...`, so the second parameter names who the reply is about.
 /// The vendor `obby.world/whois` batch changes nothing about this: it wraps the same numerics, and
 /// the engine unwraps a batch before anything reaches here.
-/// Numerics we fold into a record and report only once the record is complete.
-///
-/// The host hears one `WhoisReceived` when `318` closes the record, so these lines are handled even
-/// though they change nothing a host can see yet, and must not reach it as unmodelled traffic.
-pub(crate) fn accumulates(command: &str) -> bool {
-    matches!(
-        command,
-        "311" | "312" | "313" | "317" | "319" | "330" | "338" | "378" | "671"
-    )
-}
-
-fn whois(ctx: &mut Context<'_>, line: &Line, command: &str) -> Vec<Change> {
-    let Some(nick) = line.param(1) else {
-        return Vec::new();
-    };
+fn whois(ctx: &mut Context<'_>, line: &Line, command: &str) -> Option<Vec<Change>> {
+    let nick = line.param(1)?;
     let key = ctx.fold(nick);
     if command == "318" {
-        let Some(record) = ctx.model.whois_mut(&key) else {
-            return Vec::new();
-        };
+        let record = ctx.model.whois_mut(&key)?;
         record.complete = true;
-        return alloc::vec![Change::WhoisReceived {
+        return Some(alloc::vec![Change::WhoisReceived {
             nick: nick.to_string(),
-        }];
+            whois: Box::new(record.clone()),
+        }]);
     }
 
     let text = line.trailing().map(ToString::to_string);
@@ -502,46 +595,40 @@ fn whois(ctx: &mut Context<'_>, line: &Line, command: &str) -> Vec<Change> {
         "671" => record.secure = true,
         _ => {}
     }
-    Vec::new()
+    Some(Vec::new())
 }
 
-fn topic(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
-    let Some(channel) = line.param(0) else {
-        return Vec::new();
-    };
-    let name = channel.to_string();
-    let folded = ctx.fold(&name);
-    let who = Context::sender(line);
-    let text = line.param(1).unwrap_or_default().to_string();
-    let Some(entry) = ctx.model.channel_mut(&folded) else {
-        return Vec::new();
-    };
-    entry.topic = (!text.is_empty()).then_some(text);
-    entry.topic_by = Some(who);
-    alloc::vec![Change::ChannelTopicChanged { channel: name }]
+fn topic(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+    let folded = ctx.fold(line.param(0)?);
+    ctx.model.channel_mut(&folded)?.topic_by = Some(Context::sender(line));
+    set_topic(ctx, &folded, line.param(1))
 }
 
-fn topic_reply(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
-    let Some(channel) = line.param(1) else {
-        return Vec::new();
-    };
-    let name = channel.to_string();
-    let folded = ctx.fold(&name);
-    let text = line.param(2).unwrap_or_default().to_string();
-    let Some(entry) = ctx.model.channel_mut(&folded) else {
-        return Vec::new();
-    };
-    entry.topic = (!text.is_empty()).then_some(text);
-    alloc::vec![Change::ChannelTopicChanged { channel: name }]
+fn topic_reply(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+    let folded = ctx.fold(line.param(1)?);
+    set_topic(ctx, &folded, line.param(2))
 }
 
-fn names(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
+fn set_topic(
+    ctx: &mut Context<'_>,
+    folded: &CaseFolded,
+    text: Option<&str>,
+) -> Option<Vec<Change>> {
+    let channel = ctx.model.channel_mut(folded)?;
+    channel.topic = text
+        .filter(|text| !text.is_empty())
+        .map(ToString::to_string);
+    Some(alloc::vec![Change::ChannelTopicChanged {
+        channel: channel.name.clone(),
+        topic: channel.topic.clone(),
+        by: channel.topic_by.clone(),
+    }])
+}
+
+fn names(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     // `353 <nick> <symbol> <channel> :<names>`
-    let Some(channel) = line.param(2) else {
-        return Vec::new();
-    };
-    let name = channel.to_string();
-    let folded = ctx.fold(&name);
+    let folded = ctx.fold(line.param(2)?);
+    ctx.model.channel(&folded)?;
     let entries: Vec<String> = line
         .trailing()
         .unwrap_or_default()
@@ -561,9 +648,6 @@ fn names(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
             nick.to_string(),
             ctx.isupport.fold(nick),
         );
-        if ctx.model.channel(&folded).is_none() {
-            return Vec::new();
-        }
         ctx.model
             .person_or_insert(key.clone(), &nick)
             .nick
@@ -572,7 +656,21 @@ fn names(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
             channel.members.entry(key).or_default().prefixes = prefixes;
         }
     }
-    alloc::vec![Change::ChannelMembersChanged { channel: name }]
+    Some(Vec::new())
+}
+
+/// Report a member list once, when `366` ends a `NAMES` or `315` ends a `WHO`.
+///
+/// A `WHO` can also ask about one person, and then only that person changed.
+fn end_of_members(ctx: &Context<'_>, line: &Line) -> Option<Vec<Change>> {
+    let folded = ctx.fold(line.param(1)?);
+    if let Some(channel) = ctx.model.channel(&folded) {
+        return Some(alloc::vec![Change::MembersReset {
+            channel: channel.name.clone(),
+        }]);
+    }
+    let changes = ctx.person_changed(&folded);
+    (!changes.is_empty()).then_some(changes)
 }
 
 /// Apply a reaction carried on a TAGMSG, if that is what this is.
@@ -590,34 +688,39 @@ fn reaction(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
         .tag("+reply")
         .or_else(|| line.tag("+draft/reply"))?
         .to_string();
-    let sender = Context::sender(line);
-    // a reactor is a person, and two spellings of one nick are one person, so this folds like every
-    // other identity rather than comparing the raw string
-    let who = ctx.fold(&sender).into_string();
-    let target = line.param(0)?;
-    let name = target.to_string();
-    let folded = ctx.fold(&name);
-
-    let log = match ctx.model.channel_mut(&folded) {
-        Some(channel) => &mut channel.log,
-        None => &mut ctx.model.conversation_mut(&folded)?.log,
-    };
-    let message = log.get_mut(&msgid)?;
-    let reactors = message.reactions.entry(emoji.clone()).or_default();
-    if adding {
-        if !reactors.contains(&who) {
-            reactors.push(who);
-        }
+    let by = Context::sender(line);
+    let edit = if adding {
+        MessageEdit::React { by, emoji }
     } else {
-        reactors.retain(|reactor| *reactor != who);
-        if reactors.is_empty() {
-            message.reactions.remove(&emoji);
-        }
+        MessageEdit::Unreact { by, emoji }
+    };
+    Some(edit_message(ctx, line.param(0)?.to_string(), msgid, edit))
+}
+
+/// Record what happened to a message on our copy, when we hold one, and tell the host.
+///
+/// The host hears about a message we no longer hold too, because its own store may.
+fn edit_message(
+    ctx: &mut Context<'_>,
+    target: String,
+    msgid: String,
+    edit: MessageEdit,
+) -> Vec<Change> {
+    let folded = ctx.fold(&target);
+    let casemapping = ctx.casemapping();
+    let changed = ctx
+        .model
+        .log_mut(&folded)
+        .and_then(|log| log.get_mut(&msgid))
+        .is_none_or(|message| message.apply(&edit, casemapping));
+    if !changed {
+        return Vec::new();
     }
-    Some(alloc::vec![Change::MessageReacted {
-        target: name,
-        msgid
-    }])
+    alloc::vec![Change::MessageEdited {
+        target,
+        msgid,
+        edit
+    }]
 }
 
 /// Attach a server-built link preview to the message it describes.
@@ -627,57 +730,26 @@ fn reaction(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
 #[cfg(feature = "obby")]
 fn link_preview(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     let (msgid, preview) = crate::extensions::LinkPreview::parse(line)?;
-    // past this point the line is a preview whatever happens next. A message we no longer hold, or
-    // never held, leaves nothing to attach it to, and filing it as a message of its own would put an
-    // empty row in the conversation
-    let mut changes = Vec::new();
-    if let Some(name) = line.param(0) {
-        let name = name.to_string();
-        let folded = ctx.fold(&name);
-        let log = match ctx.model.channel_mut(&folded) {
-            Some(channel) => Some(&mut channel.log),
-            None => ctx
-                .model
-                .conversation_mut(&folded)
-                .map(|query| &mut query.log),
-        };
-        if let Some(log) = log
-            && let Some(message) = log.get_mut(&msgid)
-        {
-            message.link_preview = Some(preview);
-            let key = message.key;
-            changes.push(Change::MessageAdded { target: name, key });
-        }
-    }
-    Some(changes)
+    let target = line.param(0)?.to_string();
+    Some(edit_message(
+        ctx,
+        target,
+        msgid,
+        MessageEdit::Preview { preview },
+    ))
 }
 
 /// Mark a message deleted, keeping what it said.
 ///
 /// Throwing the content away leaves no way to show who deleted what, and a client that has already
 /// shown the message to someone gains nothing by forgetting it.
-fn redact(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
-    let (Some(target), Some(msgid)) = (line.param(0), line.param(1)) else {
-        return Vec::new();
+fn redact(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+    let (target, msgid) = (line.param(0)?.to_string(), line.param(1)?.to_string());
+    let edit = MessageEdit::Redact {
+        by: Context::sender(line),
+        reason: line.param(2).map(ToString::to_string),
     };
-    let name = target.to_string();
-    let folded = ctx.fold(&name);
-    let msgid = msgid.to_string();
-
-    let Some(log) = (match ctx.model.channel_mut(&folded) {
-        Some(channel) => Some(&mut channel.log),
-        None => ctx.model.conversation_mut(&folded).map(|q| &mut q.log),
-    }) else {
-        return Vec::new();
-    };
-    let Some(message) = log.get_mut(&msgid) else {
-        return Vec::new();
-    };
-    message.redacted = true;
-    alloc::vec![Change::MessageRedacted {
-        target: name,
-        msgid
-    }]
+    Some(edit_message(ctx, target, msgid, edit))
 }
 
 /// Apply one metadata key to whoever it belongs to.
@@ -686,10 +758,8 @@ fn redact(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
 /// own nick there and shifts everything along by one.
 ///
 /// A key with no value is a deletion. `766` says the key is not set, which is the same thing.
-fn metadata(ctx: &mut Context<'_>, line: &Line, offset: usize) -> Vec<Change> {
-    let (Some(target), Some(key)) = (line.param(offset), line.param(offset + 1)) else {
-        return Vec::new();
-    };
+fn metadata(ctx: &mut Context<'_>, line: &Line, offset: usize) -> Option<Vec<Change>> {
+    let (target, key) = (line.param(offset)?, line.param(offset + 1)?);
     // a target of `*` means us, which is how a server answers before it knows our nick
     let target = if target == "*" {
         ctx.model.me.nick.clone()
@@ -714,37 +784,34 @@ fn metadata(ctx: &mut Context<'_>, line: &Line, offset: usize) -> Vec<Change> {
     };
 
     if ctx.isupport.is_channel(&target) {
-        let Some(channel) = ctx.model.channel_mut(&folded) else {
-            return Vec::new();
-        };
-        apply(&mut channel.metadata);
-        return alloc::vec![Change::MetadataChanged { target, key }];
+        apply(&mut ctx.model.channel_mut(&folded)?.metadata);
+        return Some(alloc::vec![Change::MetadataChanged { target, key, value }]);
     }
 
     apply(&mut ctx.model.person_or_insert(folded, &target).metadata);
     if ctx.is_me(&target) {
         apply(&mut ctx.model.me.metadata);
     }
-    alloc::vec![Change::MetadataChanged { target, key }]
+    Some(alloc::vec![Change::MetadataChanged { target, key, value }])
 }
 
 /// Note that someone went away or came back.
 fn away(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
     let reason = line.param(0).map(ToString::to_string);
-    person_changed(ctx, line, |person| person.away.clone_from(&reason))
+    change_person(ctx, line, |person| person.away.clone_from(&reason))
 }
 
 /// Note that someone logged in or out of an account.
 fn account(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
     let name = line.param(0).filter(|a| *a != "*").map(ToString::to_string);
-    person_changed(ctx, line, |person| person.account.clone_from(&name))
+    change_person(ctx, line, |person| person.account.clone_from(&name))
 }
 
-/// Apply a change to whoever sent the line, and report every channel it shows in.
-fn person_changed(
+/// Apply a change to whoever sent the line, and report everywhere it shows.
+fn change_person(
     ctx: &mut Context<'_>,
     line: &Line,
-    change: impl FnOnce(&mut crate::model::Person),
+    change: impl FnOnce(&mut Person),
 ) -> Vec<Change> {
     let who = Context::sender(line);
     let key = ctx.fold(&who);
@@ -754,23 +821,15 @@ fn person_changed(
         ctx.model.me.away = person.away;
         ctx.model.me.account = person.account;
     }
-    ctx.model
-        .channels()
-        .filter(|(_, channel)| channel.members.contains_key(&key))
-        .map(|(_, channel)| Change::ChannelMembersChanged {
-            channel: channel.name.clone(),
-        })
-        .collect()
+    ctx.person_changed(&key)
 }
 
 /// Record how far the server says we have read, and clear what that covers.
 ///
 /// The marker is server-authoritative: we set it by sending `MARKREAD` and only believe it when the
 /// server says so, which is what keeps two clients on one account agreeing.
-fn mark_read(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
-    let (Some(target), Some(timestamp)) = (line.param(0), line.param(1)) else {
-        return Vec::new();
-    };
+fn mark_read(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+    let (target, timestamp) = (line.param(0)?, line.param(1)?);
     let marker = timestamp
         .strip_prefix("timestamp=")
         .unwrap_or(timestamp)
@@ -782,30 +841,23 @@ fn mark_read(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
         channel.read_marker = Some(marker);
         channel.unread = 0;
         channel.mentions = 0;
-        return alloc::vec![Change::ReadMarkerMoved { target: name }];
-    }
-    if let Some(query) = ctx.model.conversation_mut(&folded) {
+    } else {
+        let query = ctx.model.conversation_mut(&folded)?;
         query.read_marker = Some(marker);
         query.unread = 0;
-        return alloc::vec![Change::ReadMarkerMoved { target: name }];
     }
-    Vec::new()
+    Some(alloc::vec![Change::ReadMarkerMoved {
+        target: name,
+        unread: 0,
+        mentions: 0,
+    }])
 }
 
 /// Apply a plain `WHO` reply.
 ///
 /// `352 <client> <channel> <user> <host> <server> <nick> <flags> :<hops> <realname>`. Nothing here
 /// carries an account, which is why the WHOX form exists and why we ask for it when we can.
-fn who_reply(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
-    let (Some(channel), Some(user), Some(host), Some(nick), Some(flags)) = (
-        line.param(1),
-        line.param(2),
-        line.param(3),
-        line.param(5),
-        line.param(6),
-    ) else {
-        return Vec::new();
-    };
+fn who_reply(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     // the trailing parameter is a hop count and the realname, separated by a space
     let realname = line
         .trailing()
@@ -814,11 +866,11 @@ fn who_reply(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
     apply_who(
         ctx,
         WhoRow {
-            channel,
-            nick,
-            user,
-            host,
-            flags,
+            channel: line.param(1)?,
+            user: line.param(2)?,
+            host: line.param(3)?,
+            nick: line.param(5)?,
+            flags: line.param(6)?,
             account: Account::Unknown,
             realname,
         },
@@ -828,33 +880,22 @@ fn who_reply(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
 /// Apply a WHOX reply, which is the same information plus the account.
 ///
 /// The field order follows what we ask for, so this only reads a reply carrying our own token.
-fn whox_reply(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
+fn whox_reply(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     if line.param(1) != Some(WHOX_TOKEN) {
-        return Vec::new();
+        return None;
     }
-    let (Some(channel), Some(user), Some(host), Some(nick), Some(flags), Some(account)) = (
-        line.param(2),
-        line.param(3),
-        line.param(4),
-        line.param(5),
-        line.param(6),
-        line.param(7),
-    ) else {
-        return Vec::new();
-    };
-    let account = if account == "0" || account == "*" {
-        Account::LoggedOut
-    } else {
-        Account::As(account.to_string())
+    let account = match line.param(7)? {
+        "0" | "*" => Account::LoggedOut,
+        account => Account::As(account.to_string()),
     };
     apply_who(
         ctx,
         WhoRow {
-            channel,
-            nick,
-            user,
-            host,
-            flags,
+            channel: line.param(2)?,
+            user: line.param(3)?,
+            host: line.param(4)?,
+            nick: line.param(5)?,
+            flags: line.param(6)?,
             account,
             realname: line.param(8).map(ToString::to_string),
         },
@@ -886,7 +927,9 @@ enum Account {
 }
 
 /// Fold one WHO or WHOX row into the person and, when it names a channel, their membership.
-fn apply_who(ctx: &mut Context<'_>, row: WhoRow<'_>) -> Vec<Change> {
+///
+/// The list ends with `315`, which is what we report, so one row changes nothing a host can see.
+fn apply_who(ctx: &mut Context<'_>, row: WhoRow<'_>) -> Option<Vec<Change>> {
     let key = ctx.fold(row.nick);
     let prefixes: String = row
         .flags
@@ -917,16 +960,10 @@ fn apply_who(ctx: &mut Context<'_>, row: WhoRow<'_>) -> Vec<Change> {
         Account::As(account) => person.account = Some(account),
     }
 
-    if !ctx.isupport.is_channel(row.channel) {
-        return Vec::new();
-    }
-    let name = row.channel.to_string();
-    let folded = ctx.fold(&name);
-    let Some(entry) = ctx.model.channel_mut(&folded) else {
-        return Vec::new();
-    };
-    entry.members.entry(key).or_default().prefixes = prefixes;
-    alloc::vec![Change::ChannelMembersChanged { channel: name }]
+    let folded = ctx.fold(row.channel);
+    let channel = ctx.model.channel_mut(&folded)?;
+    channel.members.entry(key).or_default().prefixes = prefixes;
+    Some(Vec::new())
 }
 
 /// Apply a named mode change.
@@ -934,28 +971,16 @@ fn apply_who(ctx: &mut Context<'_>, row: WhoRow<'_>) -> Vec<Change> {
 /// `PROP <target> (+name[=param] | -name)+`. The server relays every legacy `MODE` as an equivalent
 /// `PROP` to anyone holding the capability, so both arrive and both are applied. They agree, and
 /// applying the same change twice is what makes that harmless.
-fn prop(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
-    let Some(target) = line.param(0) else {
-        return Vec::new();
-    };
-    let name = target.to_string();
-    let folded = ctx.fold(&name);
-    let changes: Vec<String> = line.params.iter().skip(1).cloned().collect();
-    if !apply_named(ctx, &folded, changes.iter().map(String::as_str)) {
-        return Vec::new();
-    }
-    alloc::vec![Change::ChannelModesChanged { channel: name }]
+fn prop(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+    let folded = ctx.fold(line.param(0)?);
+    apply_named(ctx, &folded, line.params.iter().skip(1).map(String::as_str))
 }
 
 /// Apply one line of a `PROP` listing, which reports state rather than a change.
 ///
 /// `961 <client> <target> <name>[=<param>]...`, with no leading sign, so every entry is set.
-fn prop_list(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
-    let Some(target) = line.param(1) else {
-        return Vec::new();
-    };
-    let name = target.to_string();
-    let folded = ctx.fold(&name);
+fn prop_list(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+    let folded = ctx.fold(line.param(1)?);
     let entries: Vec<String> = line
         .params
         .iter()
@@ -963,24 +988,19 @@ fn prop_list(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
         .flat_map(|param| param.split_whitespace())
         .map(|entry| alloc::format!("+{entry}"))
         .collect();
-    if !apply_named(ctx, &folded, entries.iter().map(String::as_str)) {
-        return Vec::new();
-    }
-    alloc::vec![Change::ChannelModesChanged { channel: name }]
+    apply_named(ctx, &folded, entries.iter().map(String::as_str))
 }
 
 /// Fold `+name[=param]` and `-name` entries into a channel's named modes.
 ///
-/// Returns false when we are not in the channel, so a server naming one we never joined does not
-/// bring it into being.
+/// `None` when we are not in the channel, so a server naming one we never joined does not bring it
+/// into being.
 fn apply_named<'a>(
     ctx: &mut Context<'_>,
     folded: &CaseFolded,
     entries: impl Iterator<Item = &'a str>,
-) -> bool {
-    let Some(channel) = ctx.model.channel_mut(folded) else {
-        return false;
-    };
+) -> Option<Vec<Change>> {
+    let channel = ctx.model.channel_mut(folded)?;
     for entry in entries {
         if let Some(rest) = entry.strip_prefix('+') {
             let (name, param) = rest.split_once('=').map_or((rest, None), |(name, param)| {
@@ -993,13 +1013,11 @@ fn apply_named<'a>(
             channel.named_modes.remove(name);
         }
     }
-    true
+    Some(ctx.modes_changed(folded).into_iter().collect())
 }
 
-fn mode(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
-    let Some(target) = line.param(0) else {
-        return Vec::new();
-    };
+fn mode(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+    let target = line.param(0)?;
     if !ctx.isupport.is_channel(target) {
         for change in obby_proto::parse_user_modes(line.param(1).unwrap_or_default()) {
             if change.set {
@@ -1010,16 +1028,17 @@ fn mode(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
                 ctx.model.me.modes.retain(|m| m != change.mode);
             }
         }
-        return Vec::new();
+        return None;
     }
 
-    let name = target.to_string();
-    let folded = ctx.fold(&name);
+    let folded = ctx.fold(target);
+    ctx.model.channel(&folded)?;
     let args: Vec<String> = line.params.iter().skip(1).cloned().collect();
     let changes = parse_channel_modes(ctx.isupport, &args);
     let order = ctx.isupport.prefix().clone();
 
-    let mut touched_members = false;
+    let mut touched_modes = false;
+    let mut touched_members = alloc::collections::BTreeSet::new();
     for change in changes {
         if change.membership {
             let Some(nick) = change.arg else { continue };
@@ -1037,13 +1056,12 @@ fn mode(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
                 } else {
                     member.revoke(prefix);
                 }
-                touched_members = true;
+                touched_members.insert(key);
             }
             continue;
         }
-        let Some(channel) = ctx.model.channel_mut(&folded) else {
-            continue;
-        };
+        let channel = ctx.model.channel_mut(&folded)?;
+        touched_modes = true;
         if change.set {
             channel.modes.insert(change.mode, change.arg);
         } else {
@@ -1051,16 +1069,14 @@ fn mode(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
         }
     }
 
-    if touched_members {
-        alloc::vec![
-            Change::ChannelModesChanged {
-                channel: name.clone()
-            },
-            Change::ChannelMembersChanged { channel: name },
-        ]
-    } else {
-        alloc::vec![Change::ChannelModesChanged { channel: name }]
+    let mut changes: Vec<Change> = touched_members
+        .iter()
+        .filter_map(|who| ctx.member_changed(&folded, who))
+        .collect();
+    if touched_modes {
+        changes.extend(ctx.modes_changed(&folded));
     }
+    Some(changes)
 }
 
 #[cfg(test)]
@@ -1105,7 +1121,7 @@ mod tests {
                 latest_ms: &mut self.latest_ms,
                 historical: self.historical,
             };
-            apply(&mut ctx, &line)
+            apply(&mut ctx, &line).unwrap_or_default()
         }
 
         fn channel(&self, name: &str) -> &crate::model::Channel {
@@ -1155,7 +1171,9 @@ mod tests {
         }
 
         let changes = h.feed(":s 318 me bob :End of /WHOIS list.");
-        assert!(matches!(changes.first(), Some(Change::WhoisReceived { nick }) if nick == "bob"));
+        assert!(
+            matches!(changes.first(), Some(Change::WhoisReceived { nick, whois }) if nick == "bob" && whois.complete)
+        );
 
         let whois = h.whois("BOB");
         assert_eq!(whois.username.as_deref(), Some("ident"));
@@ -1601,7 +1619,9 @@ mod tests {
         assert_eq!(
             changes,
             [Change::ReadMarkerMoved {
-                target: "#obby".to_string()
+                target: "#obby".to_string(),
+                unread: 0,
+                mentions: 0,
             }]
         );
         assert_eq!(
@@ -1621,9 +1641,13 @@ mod tests {
         let changes = h.feed("@+draft/react=👍;+draft/reply=m1 :carol!u@h TAGMSG #obby");
         assert_eq!(
             changes,
-            [Change::MessageReacted {
+            [Change::MessageEdited {
                 target: "#obby".to_string(),
-                msgid: "m1".to_string()
+                msgid: "m1".to_string(),
+                edit: MessageEdit::React {
+                    by: "carol".to_string(),
+                    emoji: "👍".to_string(),
+                },
             }]
         );
         assert_eq!(
@@ -1674,9 +1698,13 @@ mod tests {
         let changes = h.feed(":op!u@h REDACT #obby m1 :spam");
         assert_eq!(
             changes,
-            [Change::MessageRedacted {
+            [Change::MessageEdited {
                 target: "#obby".to_string(),
-                msgid: "m1".to_string()
+                msgid: "m1".to_string(),
+                edit: MessageEdit::Redact {
+                    by: "op".to_string(),
+                    reason: Some("spam".to_string()),
+                },
             }]
         );
         let message = h.channel("#obby").log.get("m1").expect("the message stays");
@@ -1763,7 +1791,8 @@ mod tests {
             changes,
             [Change::MetadataChanged {
                 target: "bob".to_string(),
-                key: "display-name".to_string()
+                key: "display-name".to_string(),
+                value: Some("Bobby Tables".to_string()),
             }]
         );
         assert_eq!(
@@ -1974,11 +2003,9 @@ mod tests {
     fn a_named_mode_is_recorded_by_its_name_not_its_letter() {
         let mut h = Harness::new().joined("#obby");
         let changes = h.feed(":s PROP #obby +obsidianirc/censor +obsidianirc/history=30d");
-        assert_eq!(
-            changes,
-            [Change::ChannelModesChanged {
-                channel: "#obby".to_string()
-            }]
+        assert!(
+            matches!(changes.as_slice(), [Change::ChannelModesChanged { channel, named_modes, .. }]
+                if channel == "#obby" && named_modes.len() == 2)
         );
         let modes = &h.channel("#obby").named_modes;
         assert_eq!(modes.get("obsidianirc/censor"), Some(&None));
@@ -2035,6 +2062,125 @@ mod tests {
         h.feed(":s PROP #obby +topiclock");
         assert!(h.channel("#obby").modes.contains_key(&'t'));
         assert!(h.channel("#obby").named_modes.contains_key("topiclock"));
+    }
+
+    #[test]
+    fn a_message_event_carries_the_message() {
+        let mut h = Harness::new().joined("#obby");
+        let changes = h.feed("@msgid=m1 :bob!u@h PRIVMSG #obby :hello");
+        let [
+            Change::MessageAdded {
+                target,
+                key,
+                message,
+            },
+        ] = changes.as_slice()
+        else {
+            panic!("one message is one change, got {changes:?}");
+        };
+        assert_eq!(target, "#obby");
+        assert_eq!(*key, message.key);
+        assert_eq!(message.text, "hello");
+        assert_eq!(Some(&**message), h.channel("#obby").log.get("m1"));
+    }
+
+    #[test]
+    fn a_member_event_names_who_changed_and_what_they_hold() {
+        let mut h = Harness::new().joined("#obby");
+        let joined = h.feed(":bob!u@h JOIN #obby acct :Bob");
+        assert!(
+            matches!(joined.as_slice(), [Change::MemberChanged { channel, member }]
+                if channel == "#obby" && member.person.nick == "bob" && member.person.account.as_deref() == Some("acct"))
+        );
+        let opped = h.feed(":op!u@h MODE #obby +o bob");
+        assert!(
+            matches!(opped.as_slice(), [Change::MemberChanged { member, .. }] if member.prefixes == "@"),
+            "a membership mode changes one member and no channel mode"
+        );
+        assert_eq!(
+            h.feed(":bob!u@h PART #obby"),
+            [Change::MemberLeft {
+                channel: "#obby".to_string(),
+                nick: "bob".to_string(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_member_list_is_reported_once_when_it_ends() {
+        let mut h = Harness::new().joined("#obby");
+        for line in [
+            ":s 353 me = #obby :@alice bob",
+            ":s 353 me = #obby :carol",
+            ":s 352 me #obby ident host irc bob H :0 Bob",
+            ":s 354 me 332 #obby ident host carol H acct :Carol",
+        ] {
+            assert_eq!(h.feed(line), [] as [Change; 0]);
+        }
+        for end in [":s 366 me #obby :End", ":s 315 me #obby :End"] {
+            assert_eq!(
+                h.feed(end),
+                [Change::MembersReset {
+                    channel: "#obby".to_string()
+                }]
+            );
+        }
+        assert_eq!(h.channel("#obby").members.len(), 3);
+    }
+
+    #[test]
+    fn someone_we_only_talk_to_in_private_still_reports_going_away() {
+        let mut h = Harness::new();
+        h.feed(":bob!u@h PRIVMSG me :psst");
+        let changes = h.feed(":bob!u@h AWAY :lunch");
+        assert!(
+            matches!(changes.as_slice(), [Change::PersonChanged { person }] if person.away.as_deref() == Some("lunch"))
+        );
+    }
+
+    #[test]
+    fn an_edit_to_a_message_we_do_not_hold_still_reaches_the_host() {
+        let mut h = Harness::new().joined("#obby");
+        for (line, edit) in [
+            (
+                "@+draft/react=👍;+reply=old :carol!u@h TAGMSG #obby",
+                MessageEdit::React {
+                    by: "carol".to_string(),
+                    emoji: "👍".to_string(),
+                },
+            ),
+            (
+                ":op!u@h REDACT #obby old",
+                MessageEdit::Redact {
+                    by: "op".to_string(),
+                    reason: None,
+                },
+            ),
+        ] {
+            assert_eq!(
+                h.feed(line),
+                [Change::MessageEdited {
+                    target: "#obby".to_string(),
+                    msgid: "old".to_string(),
+                    edit,
+                }]
+            );
+        }
+        assert!(h.channel("#obby").log.is_empty());
+    }
+
+    #[test]
+    fn a_reactor_is_one_person_however_their_nick_is_spelled() {
+        let mut h = Harness::new().joined("#obby");
+        h.feed("@msgid=m1 :bob!u@h PRIVMSG #obby :something");
+        h.feed("@+draft/react=👍;+reply=m1 :[c]!u@h TAGMSG #obby");
+        assert_eq!(
+            h.feed("@+draft/react=👍;+reply=m1 :{C}!u@h TAGMSG #obby"),
+            [] as [Change; 0]
+        );
+        h.feed("@+draft/unreact=👍;+reply=m1 :{C}!u@h TAGMSG #obby");
+        let message = h.channel("#obby").log.get("m1").expect("the message");
+        assert!(message.reactions.is_empty());
     }
 
     #[test]

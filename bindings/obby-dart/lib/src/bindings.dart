@@ -12,6 +12,15 @@ final class ObbyBytes extends Struct {
   external int len;
 }
 
+/// Where a message sits in its log. Mirrors `obby_message_key_t`.
+final class ObbyMessageKey extends Struct {
+  @Uint64()
+  external int timeMs;
+
+  @Uint64()
+  external int seq;
+}
+
 /// The opaque engine handle. Mirrors `obby_client_t`.
 final class ObbyClientHandle extends Opaque {}
 
@@ -39,6 +48,22 @@ typedef _PollTimeout =
     bool Function(Pointer<ObbyClientHandle>, Pointer<Uint64>);
 typedef _CommandNative = Bool Function(Pointer<ObbyClientHandle>, Pointer<Utf8>);
 typedef _Command = bool Function(Pointer<ObbyClientHandle>, Pointer<Utf8>);
+typedef _StringOnStringNative =
+    Pointer<Utf8> Function(Pointer<ObbyClientHandle>, Pointer<Utf8>);
+typedef _MessagesNative =
+    Pointer<Utf8> Function(
+      Pointer<ObbyClientHandle>,
+      Pointer<Utf8>,
+      Pointer<ObbyMessageKey>,
+      Size,
+    );
+typedef _Messages =
+    Pointer<Utf8> Function(
+      Pointer<ObbyClientHandle>,
+      Pointer<Utf8>,
+      Pointer<ObbyMessageKey>,
+      int,
+    );
 typedef _VersionNative = Pointer<Utf8> Function();
 
 /// The C functions, looked up once.
@@ -81,6 +106,25 @@ class Bindings {
           .lookupFunction<_StringOnClientNative, _StringOnClientNative>(
             'obby_client_call_json',
           ),
+      stateJson = library
+          .lookupFunction<_StringOnClientNative, _StringOnClientNative>(
+            'obby_client_state_json',
+          ),
+      targetsJson = library
+          .lookupFunction<_StringOnClientNative, _StringOnClientNative>(
+            'obby_client_targets_json',
+          ),
+      membersJson = library
+          .lookupFunction<_StringOnStringNative, _StringOnStringNative>(
+            'obby_client_members_json',
+          ),
+      messagesJson = library.lookupFunction<_MessagesNative, _Messages>(
+        'obby_client_messages_json',
+      ),
+      personJson = library
+          .lookupFunction<_StringOnStringNative, _StringOnStringNative>(
+            'obby_client_person_json',
+          ),
       freeString = library.lookupFunction<_FreeStringNative, _FreeString>(
         'obby_client_free_string',
       ),
@@ -106,6 +150,19 @@ class Bindings {
   final Pointer<Utf8> Function(Pointer<ObbyClientHandle>) pollEvents;
   final Pointer<Utf8> Function(Pointer<ObbyClientHandle>) modelJson;
   final Pointer<Utf8> Function(Pointer<ObbyClientHandle>) callJson;
+  final Pointer<Utf8> Function(Pointer<ObbyClientHandle>) stateJson;
+  final Pointer<Utf8> Function(Pointer<ObbyClientHandle>) targetsJson;
+  final Pointer<Utf8> Function(Pointer<ObbyClientHandle>, Pointer<Utf8>)
+  membersJson;
+  final Pointer<Utf8> Function(
+    Pointer<ObbyClientHandle>,
+    Pointer<Utf8>,
+    Pointer<ObbyMessageKey>,
+    int,
+  )
+  messagesJson;
+  final Pointer<Utf8> Function(Pointer<ObbyClientHandle>, Pointer<Utf8>)
+  personJson;
   final void Function(Pointer<Utf8>) freeString;
   final void Function(Pointer<ObbyClientHandle>, int, int) tick;
   final bool Function(Pointer<ObbyClientHandle>, Pointer<Uint64>) pollTimeout;

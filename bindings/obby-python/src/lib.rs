@@ -20,7 +20,7 @@
 //! produces, which is far less code than a hand-written `serde_json::Value` to `PyObject` walker
 //! and just as correct.
 
-use ::obby_client::{Client as CoreClient, Command, Config, Now, Typing};
+use ::obby_client::{Client as CoreClient, Command, Config, MessageKey, Now, Typing};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyType;
@@ -428,10 +428,63 @@ impl Client {
     /// A call rather than a property, because it serialises the whole model, and an attribute
     /// would hide that cost from a caller reading two fields in a row.
     fn model(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        self.read(py, |inner| serde_json::to_string(inner.model()))
+    }
+
+    /// The connection itself: phase, nick, capabilities, server settings, bots and calls.
+    fn state(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        self.read(py, |inner| serde_json::to_string(&inner.state()))
+    }
+
+    /// Every channel and private conversation, without members and messages.
+    fn targets(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        self.read(py, |inner| serde_json::to_string(&inner.targets()))
+    }
+
+    /// Everyone in a channel we are in.
+    fn members(&self, py: Python<'_>, channel: &str) -> PyResult<Py<PyAny>> {
+        self.read(py, |inner| serde_json::to_string(&inner.members(channel)))
+    }
+
+    /// Up to `limit` messages, oldest first: the newest ones older than `before`, or the newest
+    /// of all without it. `before` is the `(time_ms, seq)` of a message's `key`.
+    ///
+    /// ```python
+    /// page = client.messages("#obby")
+    /// key = page[0]["key"]
+    /// older = client.messages("#obby", before=(key["time_ms"], key["seq"]))
+    /// ```
+    #[pyo3(signature = (target, before=None, limit=50))]
+    fn messages(
+        &self,
+        py: Python<'_>,
+        target: &str,
+        before: Option<(u64, u64)>,
+        limit: usize,
+    ) -> PyResult<Py<PyAny>> {
+        let before = before.map(|(time_ms, seq)| MessageKey { time_ms, seq });
+        self.read(py, |inner| {
+            serde_json::to_string(&inner.messages(target, before, limit))
+        })
+    }
+
+    /// What we know about someone, or `None` when we know nothing.
+    fn person(&self, py: Python<'_>, nick: &str) -> PyResult<Py<PyAny>> {
+        self.read(py, |inner| serde_json::to_string(&inner.person(nick)))
+    }
+}
+
+impl Client {
+    /// Encode one part of the engine without the GIL, and build the Python value from it.
+    fn read(
+        &self,
+        py: Python<'_>,
+        encode: impl FnOnce(&CoreClient) -> serde_json::Result<String> + Send,
+    ) -> PyResult<Py<PyAny>> {
         let inner = &self.inner;
         let json = py
-            .detach(move || serde_json::to_string(inner.model()))
-            .map_err(|err| PyValueError::new_err(format!("could not encode the model: {err}")))?;
+            .detach(move || encode(inner))
+            .map_err(|err| PyValueError::new_err(format!("could not encode the reply: {err}")))?;
         json_to_python(py, &json)
     }
 }

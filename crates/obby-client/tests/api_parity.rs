@@ -129,6 +129,56 @@ fn every_command_has_a_method_in_every_binding() {
     );
 }
 
+/// The reads a host uses in place of the whole model, which every binding offers by these names.
+const READS: [&str; 5] = ["state", "targets", "members", "messages", "person"];
+
+#[test]
+fn every_read_is_in_every_binding() {
+    let Some(root) = workspace_root() else {
+        return;
+    };
+    for (binding, file, before, after) in [
+        (
+            "the Rust client",
+            "crates/obby-client/src/client/reads.rs",
+            "pub fn ",
+            "(",
+        ),
+        (
+            "the C ABI",
+            "bindings/obby-ffi/src/lib.rs",
+            "fn obby_client_",
+            "_json(",
+        ),
+        (
+            "the WebAssembly binding",
+            "bindings/obby-wasm/src/lib.rs",
+            "pub fn ",
+            "(",
+        ),
+        (
+            "the Python binding",
+            "bindings/obby-python/src/lib.rs",
+            "fn ",
+            "(",
+        ),
+        (
+            "the Dart binding",
+            "bindings/obby-dart/lib/obby_client.dart",
+            " ",
+            "(",
+        ),
+    ] {
+        let source = source(&root.join(file));
+        for read in READS {
+            assert!(
+                source.contains(&format!("{before}{read}{after}")),
+                "{binding} has no way to read {read}"
+            );
+        }
+    }
+}
+
 /// Every method name declared inside the Python binding's `#[pymethods]` block.
 ///
 /// `new` is the constructor pyo3 exposes as `__init__`, which is what the stub has to spell.

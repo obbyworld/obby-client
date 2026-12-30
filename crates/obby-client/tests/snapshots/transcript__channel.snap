@@ -29,12 +29,10 @@ IsupportToken { token: "CHANTYPES", value: Some("#") }
 IsupportToken { token: "PREFIX", value: Some("(qaohv)~&@%+") }
 IsupportToken { token: "CHANMODES", value: Some("beI,k,l,imnpst") }
 ModelChanged { change: ChannelJoined { channel: "#obby" } }
-ModelChanged { change: ChannelMembersChanged { channel: "#obby" } }
-RawLine { message: Message { tags: Tags([]), source: Some(Source { name: "irc.example.org", user: None, host: None }), command: "366", params: ["me", "#obby", "End of /NAMES list."] } }
-ModelChanged { change: ChannelTopicChanged { channel: "#obby" } }
-ModelChanged { change: ChannelModesChanged { channel: "#obby" } }
-ModelChanged { change: ChannelMembersChanged { channel: "#obby" } }
-ModelChanged { change: MessageAdded { target: "#obby", key: MessageKey { time_ms: 1788688800000, seq: 0 } } }
-ModelChanged { change: MessageAdded { target: "#obby", key: MessageKey { time_ms: 1788688801000, seq: 1 } } }
+ModelChanged { change: MembersReset { channel: "#obby" } }
+ModelChanged { change: ChannelTopicChanged { channel: "#obby", topic: Some("a channel about obby"), by: None } }
+ModelChanged { change: MemberChanged { channel: "#obby", member: Member { person: Person { nick: "bob", account: None, away: None, bot: false, username: None, host: None, realname: None, operator: false, metadata: {} }, prefixes: "@" } } }
+ModelChanged { change: MessageAdded { target: "#obby", key: MessageKey { time_ms: 1788688800000, seq: 0 }, message: ChatMessage { key: MessageKey { time_ms: 1788688800000, seq: 0 }, msgid: Some("m1"), sender: "alice", kind: Privmsg, text: "morning", account: None, historical: false, own: false, reply_to: None, reactions: {}, link_preview: None, redacted: false } } }
+ModelChanged { change: MessageAdded { target: "#obby", key: MessageKey { time_ms: 1788688801000, seq: 1 }, message: ChatMessage { key: MessageKey { time_ms: 1788688801000, seq: 1 }, msgid: Some("m2"), sender: "bob", kind: Ctcp { command: "ACTION" }, text: "waves", account: None, historical: false, own: false, reply_to: None, reactions: {}, link_preview: None, redacted: false } } }
 ModelChanged { change: NickChanged { from: "[dave]", to: "{DAVE}" } }
-ModelChanged { change: ChannelMembersChanged { channel: "#obby" } }
+ModelChanged { change: MemberLeft { channel: "#obby", nick: "bob" } }

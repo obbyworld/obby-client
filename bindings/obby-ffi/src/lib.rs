@@ -37,7 +37,7 @@ use std::ffi::{CStr, CString, c_char};
 use std::ptr;
 use std::sync::OnceLock;
 
-use obby_client::{Client, Command, Config, Event, Now};
+use obby_client::{Client, Command, Config, Event, MessageKey, Now};
 
 /// One connection's engine state.
 ///
@@ -253,7 +253,7 @@ pub unsafe extern "C" fn obby_client_poll_events_json(client: *mut ObbyClient) -
     while let Some(event) = client.poll_event() {
         events.push(event);
     }
-    serde_json::to_string(&events).map_or(ptr::null_mut(), string_out)
+    json_out(serde_json::to_string(&events))
 }
 
 /// Free a string returned by [`obby_client_poll_events_json`], [`obby_client_model_json`] or
@@ -360,7 +360,120 @@ pub unsafe extern "C" fn obby_client_model_json(client: *mut ObbyClient) -> *mut
     let Some(client) = (unsafe { as_client(client) }) else {
         return ptr::null_mut();
     };
-    serde_json::to_string(client.model()).map_or(ptr::null_mut(), string_out)
+    json_out(serde_json::to_string(client.model()))
+}
+
+/// Hand encoded JSON to the caller, freed with [`obby_client_free_string`].
+fn json_out(json: serde_json::Result<String>) -> *mut c_char {
+    json.map_or(ptr::null_mut(), string_out)
+}
+
+/// Where a message sits in its log: the `key` every message carries.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ObbyMessageKey {
+    /// Milliseconds since the epoch.
+    pub time_ms: u64,
+    /// Breaks a tie between messages of the same instant.
+    pub seq: u64,
+}
+
+/// Read the connection itself as JSON: phase, nick, capabilities, server settings, bots and calls.
+///
+/// Returns null only when `client` is null. Freed with [`obby_client_free_string`].
+///
+/// # Safety
+/// `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
+///
+/// The handle must not be in use on another thread while this call runs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_state_json(client: *mut ObbyClient) -> *mut c_char {
+    unsafe { as_client(client) }.map_or(ptr::null_mut(), |client| {
+        json_out(serde_json::to_string(&client.state()))
+    })
+}
+
+/// Read every channel and private conversation as a JSON array, without members and messages.
+///
+/// Returns null only when `client` is null. Freed with [`obby_client_free_string`].
+///
+/// # Safety
+/// As [`obby_client_state_json`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_targets_json(client: *mut ObbyClient) -> *mut c_char {
+    unsafe { as_client(client) }.map_or(ptr::null_mut(), |client| {
+        json_out(serde_json::to_string(&client.targets()))
+    })
+}
+
+/// Read everyone in a channel as a JSON array, `"[]"` for a channel we are not in.
+///
+/// Returns null when `client` is null, or `channel` is null or not valid UTF-8. Freed with
+/// [`obby_client_free_string`].
+///
+/// # Safety
+/// As [`obby_client_join`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_members_json(
+    client: *mut ObbyClient,
+    channel: *const c_char,
+) -> *mut c_char {
+    let (Some(client), Some(channel)) = (unsafe { as_client(client) }, unsafe {
+        str_from_ptr(channel)
+    }) else {
+        return ptr::null_mut();
+    };
+    json_out(serde_json::to_string(&client.members(channel)))
+}
+
+/// Read up to `limit` messages of a chat as a JSON array, oldest first.
+///
+/// They are the newest ones older than `before`, or the newest of all when `before` is null.
+/// Returns null when `client` is null, or `target` is null or not valid UTF-8. Freed with
+/// [`obby_client_free_string`].
+///
+/// # Safety
+/// As [`obby_client_join`]. `before` must be null or point to a readable [`ObbyMessageKey`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_messages_json(
+    client: *mut ObbyClient,
+    target: *const c_char,
+    before: *const ObbyMessageKey,
+    limit: usize,
+) -> *mut c_char {
+    let (Some(client), Some(target)) = (unsafe { as_client(client) }, unsafe {
+        str_from_ptr(target)
+    }) else {
+        return ptr::null_mut();
+    };
+    let before = unsafe { before.as_ref() }.map(|key| MessageKey {
+        time_ms: key.time_ms,
+        seq: key.seq,
+    });
+    json_out(serde_json::to_string(
+        &client.messages(target, before, limit),
+    ))
+}
+
+/// Read what we know about someone as JSON.
+///
+/// Returns null when we know nothing about them, `client` is null, or `nick` is null or not valid
+/// UTF-8. Freed with [`obby_client_free_string`].
+///
+/// # Safety
+/// As [`obby_client_join`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_person_json(
+    client: *mut ObbyClient,
+    nick: *const c_char,
+) -> *mut c_char {
+    let (Some(client), Some(nick)) = (unsafe { as_client(client) }, unsafe { str_from_ptr(nick) })
+    else {
+        return ptr::null_mut();
+    };
+    client.person(nick).map_or(ptr::null_mut(), |person| {
+        json_out(serde_json::to_string(person))
+    })
 }
 
 /// Read the call we are in as JSON: its channel, everyone in it and its TURN credentials.
@@ -1544,7 +1657,57 @@ mod tests {
             assert!(!obby_client_command_from_json(ptr::null_mut(), ok.as_ptr()));
 
             assert!(obby_client_model_json(ptr::null_mut()).is_null());
+            assert!(obby_client_state_json(ptr::null_mut()).is_null());
+            assert!(obby_client_targets_json(ptr::null_mut()).is_null());
+            assert!(obby_client_members_json(ptr::null_mut(), c"#a".as_ptr()).is_null());
+            assert!(
+                obby_client_messages_json(ptr::null_mut(), c"#a".as_ptr(), ptr::null(), 1)
+                    .is_null()
+            );
+            assert!(obby_client_person_json(ptr::null_mut(), c"a".as_ptr()).is_null());
         }
+    }
+
+    /// Parse a string the ABI returned, freeing it.
+    fn json(raw: *mut c_char) -> serde_json::Value {
+        assert!(!raw.is_null());
+        let text = unsafe { CStr::from_ptr(raw) }.to_str().unwrap().to_string();
+        unsafe { obby_client_free_string(raw) };
+        serde_json::from_str(&text).expect("every read is JSON")
+    }
+
+    #[test]
+    fn a_c_caller_reads_one_part_at_a_time() {
+        let client = unsafe { obby_client_new_from_json(config_json("me").as_ptr()) };
+        let lines = c":s 001 me :Welcome\r\n:me!u@h JOIN #c\r\n:s 353 me = #c :me @bob\r\n:s 366 me #c :End\r\n:bob!u@h PRIVMSG #c :one\r\n:bob!u@h PRIVMSG #c :two\r\n";
+        unsafe {
+            obby_client_handle_bytes(client, lines.to_bytes().as_ptr(), lines.to_bytes().len());
+        }
+
+        let state = json(unsafe { obby_client_state_json(client) });
+        assert_eq!(state["nick"], "me");
+        let targets = json(unsafe { obby_client_targets_json(client) });
+        assert_eq!(targets[0]["name"], "#c");
+        let members = json(unsafe { obby_client_members_json(client, c"#c".as_ptr()) });
+        assert_eq!(members.as_array().map(Vec::len), Some(2));
+
+        let newest =
+            json(unsafe { obby_client_messages_json(client, c"#c".as_ptr(), ptr::null(), 1) });
+        assert_eq!(newest[0]["text"], "two");
+        let key = ObbyMessageKey {
+            time_ms: newest[0]["key"]["time_ms"].as_u64().unwrap(),
+            seq: newest[0]["key"]["seq"].as_u64().unwrap(),
+        };
+        let older =
+            json(unsafe { obby_client_messages_json(client, c"#c".as_ptr(), &raw const key, 1) });
+        assert_eq!(older[0]["text"], "one");
+
+        assert_eq!(
+            json(unsafe { obby_client_person_json(client, c"BOB".as_ptr()) })["nick"],
+            "bob"
+        );
+        assert!(unsafe { obby_client_person_json(client, c"nobody".as_ptr()) }.is_null());
+        unsafe { obby_client_free(client) };
     }
 
     #[test]

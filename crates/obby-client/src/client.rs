@@ -19,9 +19,11 @@ use crate::timer::{DEAD_LINK_MS, Deadline, Now, PING_KEEPALIVE_MS, ReconnectBack
 mod calls;
 mod commands;
 mod inbound;
+mod reads;
 mod resume;
 
 use inbound::{PendingJoins, refused_join};
+pub use reads::{State, TargetSummary, Watched};
 
 /// How far the connection has got.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

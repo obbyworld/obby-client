@@ -59,16 +59,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     client.join(&channel, None);
                 }
                 Event::ModelChanged {
-                    change: Change::MessageAdded { target, key },
+                    change:
+                        Change::MessageAdded {
+                            target, message, ..
+                        },
                 } => {
-                    let folded = client.casemapping().fold(&target);
-                    let Some(message) = client
-                        .model()
-                        .channel(&folded)
-                        .and_then(|channel| channel.log.get_by_key(&key))
-                    else {
-                        continue;
-                    };
                     writeln!(out, "<{}> {}", message.sender, message.text)?;
                     if message.text.contains("hello") && message.sender != client.nick() {
                         client.send_message(&target, format!("hello {}", message.sender));

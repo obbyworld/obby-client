@@ -220,6 +220,13 @@ impl Isupport {
         self.tokens.get(name).map(Option::as_deref)
     }
 
+    /// Every token the server advertised, in name order, with the value now in force.
+    pub fn tokens(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
+        self.tokens
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_deref()))
+    }
+
     /// True when the server advertised this token at all.
     pub fn has(&self, name: &str) -> bool {
         self.tokens.contains_key(name)
