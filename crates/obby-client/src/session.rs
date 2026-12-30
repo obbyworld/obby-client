@@ -422,7 +422,7 @@ fn member_left(
 ) -> Option<Vec<Change>> {
     let (folded, who) = (ctx.fold(&channel), ctx.fold(&nick));
     ctx.model.channel_mut(&folded)?.members.remove(&who);
-    ctx.model.forget_strangers();
+    ctx.model.forget_stranger(&who);
     let mut changes = alloc::vec![Change::MemberLeft { channel, nick }];
     changes.extend(messages::channel_row(ctx, &folded, line));
     Some(changes)
@@ -435,7 +435,7 @@ fn quit(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     if left.is_empty() {
         return None;
     }
-    ctx.model.forget_strangers();
+    ctx.model.forget_stranger(&folded);
     let mut changes: Vec<Change> = left
         .iter()
         .filter_map(|key| ctx.model.channel(key))

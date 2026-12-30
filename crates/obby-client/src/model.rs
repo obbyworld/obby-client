@@ -47,6 +47,8 @@ pub(crate) const MAX_CHANNELS: usize = 1_000;
 pub(crate) const MAX_CONVERSATIONS: usize = 1_000;
 pub(crate) const MAX_MODES: usize = 128;
 const MAX_PEOPLE: usize = 50_000;
+/// How many people we share nothing with we hold at least before we forget them.
+const MAX_STRANGERS: usize = 1_000;
 const MAX_MEMBERS: usize = 20_000;
 const MAX_TYPING: usize = 100;
 const MAX_METADATA: usize = 64;
@@ -944,6 +946,8 @@ pub struct Model {
     channels: BTreeMap<CaseFolded, Channel>,
     conversations: BTreeMap<CaseFolded, Conversation>,
     people: BTreeMap<CaseFolded, Person>,
+    /// How many more people may come before we look for the ones to forget.
+    room_for_people: usize,
     whois: BTreeMap<CaseFolded, Whois>,
     retention: usize,
     next_seq: u64,
@@ -963,6 +967,7 @@ impl Model {
             channels: BTreeMap::new(),
             conversations: BTreeMap::new(),
             people: BTreeMap::new(),
+            room_for_people: MAX_STRANGERS,
             whois: BTreeMap::new(),
             retention: retention.max(1),
             next_seq: 0,
@@ -1161,13 +1166,25 @@ impl Model {
 
     /// Someone we know about, remembered from now on if we did not already.
     pub(crate) fn person_or_insert(&mut self, key: CaseFolded, nick: &str) -> &mut Person {
-        if self.people.len() >= MAX_PEOPLE && !self.people.contains_key(&key) {
-            self.people.pop_first();
+        if !self.people.contains_key(&key) {
+            self.make_room_for_a_person();
         }
         self.people.entry(key).or_insert_with(|| Person {
             nick: nick.to_string(),
             ..Person::default()
         })
+    }
+
+    /// Forgetting strangers looks at everyone, so we do it once as many people came as we knew.
+    fn make_room_for_a_person(&mut self) {
+        if self.room_for_people == 0 {
+            self.forget_strangers();
+            self.room_for_people = self.people.len().max(MAX_STRANGERS);
+        }
+        self.room_for_people -= 1;
+        if self.people.len() >= MAX_PEOPLE {
+            self.people.pop_first();
+        }
     }
 
     /// What the last `WHOIS` said about someone.
@@ -1266,11 +1283,21 @@ impl Model {
         true
     }
 
-    /// Forget anyone we no longer share a channel or a conversation with.
-    ///
-    /// Without this a long session accumulates one permanent record per nick it has ever seen,
-    /// which a busy channel supplies for free.
-    pub(crate) fn forget_strangers(&mut self) {
+    /// Forget someone who left a channel, unless we share another one or a conversation with them.
+    pub(crate) fn forget_stranger(&mut self, who: &CaseFolded) {
+        let is_member = |channel: &Channel| channel.members.contains_key(who);
+        let is_me = |person: &Person| person.nick == self.me.nick;
+        if !self.people.get(who).is_some_and(is_me)
+            && !self.conversations.contains_key(who)
+            && !self.channels.values().any(is_member)
+        {
+            self.people.remove(who);
+            self.whois.remove(who);
+        }
+    }
+
+    /// Forget everyone we share neither a channel nor a conversation with.
+    fn forget_strangers(&mut self) {
         let mut keep: alloc::collections::BTreeSet<CaseFolded> =
             self.conversations.keys().cloned().collect();
         for channel in self.channels.values() {
@@ -1279,7 +1306,6 @@ impl Model {
         let me = self.me.nick.clone();
         self.people
             .retain(|key, person| keep.contains(key) || person.nick == me);
-        self.whois.retain(|key, _| keep.contains(key));
     }
 
     /// Forget every WHOIS record.
@@ -1575,8 +1601,10 @@ mod tests {
         let map = Casemapping::Rfc1459;
         let mut model = Model::default();
         for n in 0..=MAX_PEOPLE {
-            let nick = alloc::format!("n{n:05}");
+            let (nick, channel) = (alloc::format!("n{n:05}"), alloc::format!("#{}", n % 3));
             model.person_or_insert(map.fold(&nick), &nick);
+            let channel = model.channel_or_insert(map.fold(&channel), &channel);
+            channel.member_or_insert(map.fold(&nick));
         }
         assert_eq!(model.people.len(), MAX_PEOPLE);
         assert!(model.person(&map.fold("n00000")).is_none());

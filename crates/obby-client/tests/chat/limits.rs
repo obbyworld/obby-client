@@ -201,3 +201,42 @@ fn a_token_that_grows_many_times_is_one_unread_event() {
         .collect();
     assert_eq!(told, [("A".into(), 8_000), ("B".into(), 1)]);
 }
+
+#[test]
+fn somebody_who_leaves_takes_only_what_we_know_of_them() {
+    let mut client = in_channel("");
+    flood(
+        &mut client,
+        [
+            ":bob!u@h JOIN #obby".into(),
+            ":s 311 me bob u h * :Bob".into(),
+            ":s 311 me carol u h * :Carol".into(),
+            ":carol!u@h AWAY :lunch".into(),
+            ":bob!u@h QUIT :bye".into(),
+        ],
+    );
+    let knows = |nick: &str| {
+        let key = client.isupport().fold(nick);
+        let model = client.model();
+        (model.person(&key).is_some(), model.whois(&key).is_some())
+    };
+    assert_eq!(knows("bob"), (false, false));
+    assert_eq!(knows("carol"), (true, true));
+}
+
+#[test]
+fn people_we_share_nothing_with_do_not_pile_up() {
+    let mut client = in_channel("");
+    hear(&mut client, &[":bob!u@h JOIN #obby"]);
+    flood(
+        &mut client,
+        (0..5_000).map(|n| format!(":n{n}!u@h AWAY :lunch")),
+    );
+    let is_known = |nick: &str| {
+        let key = client.isupport().fold(nick);
+        client.model().person(&key).is_some()
+    };
+    let strangers = (0..5_000).filter(|n| is_known(&format!("n{n}"))).count();
+    assert!(strangers <= 1_000, "{strangers}");
+    assert!(is_known("bob"));
+}
