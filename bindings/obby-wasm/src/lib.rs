@@ -272,7 +272,7 @@ impl ObbyClient {
     }
 
     /// Ask the server for a sign of life now, and send `link_dead` within seconds if none comes.
-    /// Call it when the app resumes or the network changes.
+    /// While a retry waits, ask for it now. Call it when the app resumes or the network changes.
     #[wasm_bindgen(js_name = checkLink)]
     pub fn check_link(&mut self, monotonic_ms: f64, unix_ms: f64) {
         self.inner.check_link(Now {

@@ -48,6 +48,8 @@ pub(super) struct Link {
     /// that, so a server that changes it later could pass one person off as another.
     pub(super) casemapping_is_settled: bool,
     pub(super) backoff: ReconnectBackoff,
+    /// True from a [`Event::ReconnectAfter`] until the next connection.
+    pub(super) is_retrying: bool,
     /// Settings that arrived while a connection was running on the old ones.
     next_config: Option<Config>,
 }
@@ -66,7 +68,12 @@ impl Client {
             AfterLoss::ReconnectAtOnce => 0,
             AfterLoss::Wait => self.link.backoff.next_delay_ms(),
         };
+        self.ask_to_reconnect(after_ms);
+    }
+
+    fn ask_to_reconnect(&mut self, after_ms: u64) {
         self.link.after_loss = AfterLoss::Wait;
+        self.link.is_retrying = true;
         self.events.push_back(Event::ReconnectAfter { after_ms });
     }
 
@@ -152,8 +159,7 @@ impl Client {
     pub fn reconnect_now(&mut self) {
         self.link.backoff.reset();
         if self.link.transport == Transport::Down {
-            self.link.after_loss = AfterLoss::Wait;
-            self.events.push_back(Event::ReconnectAfter { after_ms: 0 });
+            self.ask_to_reconnect(0);
         } else {
             self.abandon(AfterLoss::ReconnectAtOnce);
         }
@@ -163,9 +169,17 @@ impl Client {
     ///
     /// A host calls this when its app resumes or the network changes, because a link that died in
     /// the meantime still looks open. It ends in [`Event::LinkDead`] or in nothing at all.
+    ///
+    /// While the host waits for a retry this asks for one now, like [`Client::reconnect_now`].
     pub fn check_link(&mut self, now: Now) {
         self.set_clocks(now);
-        if self.link.transport == Transport::Down || self.link.halted {
+        if self.link.transport == Transport::Down {
+            if self.link.is_retrying && self.link.after_loss != AfterLoss::StayDown {
+                self.reconnect_now();
+            }
+            return;
+        }
+        if self.link.halted {
             return;
         }
         self.timers.clear(&Deadline::PingKeepalive);
@@ -541,10 +555,34 @@ mod tests {
     }
 
     #[test]
-    fn checking_without_a_link_does_nothing() {
-        let mut client = Client::new(Config::new("me"));
+    fn checking_while_a_retry_waits_asks_for_it_now() {
+        let mut client = registered();
+        for _ in 0..3 {
+            client.handle_disconnected();
+        }
+        assert_eq!(delays(&mut client), [2_000, 4_000, 8_000]);
         client.check_link(at(1));
-        assert_eq!(sent(&mut client), "");
-        assert_eq!(client.poll_timeout(), None);
+        assert_eq!(delays(&mut client), [0]);
+        client.handle_disconnected();
+        assert_eq!(delays(&mut client), [2_000], "the waits start again");
+    }
+
+    #[test]
+    fn checking_does_nothing_where_no_connection_is_wanted() {
+        let fresh = Client::new(Config::new("me"));
+        let mut left = registered();
+        left.quit(None);
+        left.handle_disconnected();
+        let mut gave_up = registered();
+        gave_up.handle_disconnected();
+        gave_up.quit(None);
+        for mut client in [fresh, left, gave_up] {
+            events(&mut client);
+            sent(&mut client);
+            client.check_link(at(1));
+            assert_eq!(sent(&mut client), "");
+            assert_eq!(events(&mut client), [] as [Event; 0]);
+            assert_eq!(client.poll_timeout(), None);
+        }
     }
 }

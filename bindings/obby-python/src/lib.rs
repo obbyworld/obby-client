@@ -192,7 +192,7 @@ impl Client {
     }
 
     /// Ask the server for a sign of life now, and send `link_dead` within seconds if none comes.
-    /// Call it when the app resumes or the network changes.
+    /// While a retry waits, ask for it now. Call it when the app resumes or the network changes.
     #[pyo3(text_signature = "(monotonic_ms, unix_ms)")]
     fn check_link(&mut self, monotonic_ms: u64, unix_ms: u64) {
         self.inner.check_link(Now {

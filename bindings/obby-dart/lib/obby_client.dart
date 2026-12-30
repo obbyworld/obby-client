@@ -193,7 +193,7 @@ class ObbyClient implements Finalizable {
   }
 
   /// Ask the server for a sign of life now, and send [ObbyEventLinkDead] within seconds if none
-  /// comes. Call it when the app resumes or the network changes.
+  /// comes. While a retry waits, ask for it now. Call it when the app resumes or the network changes.
   void checkLink(int monotonicMs, int unixMs) {
     _alive();
     native.checkLink(_handle, monotonicMs, unixMs);

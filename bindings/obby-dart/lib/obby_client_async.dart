@@ -96,7 +96,8 @@ class ObbyAsyncClient {
     pump();
   }
 
-  /// Ask the server for a sign of life now. Call it when the app resumes or the network changes.
+  /// Ask the server for a sign of life now, or for the retry that waits. Call it when the app
+  /// resumes or the network changes.
   void checkLink() {
     client.checkLink(_clock.elapsedMilliseconds, DateTime.now().millisecondsSinceEpoch);
     pump();
