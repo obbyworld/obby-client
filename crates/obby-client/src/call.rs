@@ -43,7 +43,7 @@ use crate::model::Model;
 use crate::room::Room;
 use crate::sdp::{Joiner, split};
 use crate::turn::usable_urls;
-use crate::voice::{Frame, PresenceState, Signal, TurnCredentials};
+use crate::voice::{Frame, PresenceState, RoomKind, Signal, TurnCredentials};
 
 const JOIN_WAIT_MS: u64 = 30_000;
 
@@ -509,7 +509,7 @@ impl Calls {
         let held = around.model.channel(&key);
         let refusal = if !around.registered {
             Some(CallEnd::Disconnected)
-        } else if !around.has_calls || !channel.starts_with(['^', '$']) {
+        } else if !around.has_calls || RoomKind::of(channel).is_none() {
             Some(CallEnd::Unsupported)
         } else if held.is_none() {
             Some(CallEnd::NotInChannel)

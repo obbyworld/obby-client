@@ -321,7 +321,7 @@ class ObbyClient {
     String casemapping = '',
     String? libraryPath,
   }) {
-    final bindings = Bindings(_load(libraryPath));
+    final bindings = _bindingsOf(libraryPath);
     return using((arena) {
       final result = bindings.editedJson(
         jsonEncode(message.toJson()).toNativeUtf8(allocator: arena),
@@ -336,6 +336,30 @@ class ObbyClient {
       return ChatMessage.fromJson(jsonDecode(json) as Map<String, dynamic>);
     });
   }
+
+  /// Fold a nick or a channel name the way the server does, so two spellings of one name compare
+  /// equal.
+  ///
+  /// [casemapping] is the server's `CASEMAPPING` token, from [ClientState.isupport]. It needs no
+  /// client, so any isolate may call it.
+  static String fold(String name, {String casemapping = '', String? libraryPath}) {
+    final bindings = _bindingsOf(libraryPath);
+    return using((arena) {
+      final folded = bindings.fold(
+        name.toNativeUtf8(allocator: arena),
+        casemapping.toNativeUtf8(allocator: arena),
+      );
+      final text = folded.toDartString();
+      bindings.freeString(folded);
+      return text;
+    });
+  }
+
+  static final _opened = <String?, Bindings>{};
+
+  /// The functions that need no client are called often, so we look the library up once.
+  static Bindings _bindingsOf(String? libraryPath) =>
+      _opened[libraryPath] ??= Bindings(_load(libraryPath));
 
   /// Advance the clock. [monotonicMs] drives every deadline; [unixMs] only stamps a message the
   /// server did not stamp itself.

@@ -20,6 +20,7 @@
 //! produces, which is far less code than a hand-written `serde_json::Value` to `PyObject` walker
 //! and just as correct.
 
+use ::obby_client::proto::Casemapping;
 use ::obby_client::{Client as CoreClient, Command, Config, MessageKey, Now, SendOptions, Typing};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -517,6 +518,14 @@ impl Client {
         )
         .map_err(|err| PyValueError::new_err(format!("invalid message or edit: {err}")))?;
         json_to_python(message.py(), &edited)
+    }
+
+    /// Fold a nick or a channel name the way the server does, so two spellings of one name compare
+    /// equal. `casemapping` is the server's `CASEMAPPING` token.
+    #[staticmethod]
+    #[pyo3(signature = (name, casemapping=""))]
+    fn fold(name: &str, casemapping: &str) -> String {
+        Casemapping::parse(casemapping).fold(name).into_string()
     }
 }
 

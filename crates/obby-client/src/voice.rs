@@ -164,12 +164,12 @@ impl RoomKind {
         }
     }
 
-    /// The kind a channel's own name implies: `$` streams, everything else publishes.
-    pub(crate) fn for_channel(channel: &str) -> Self {
-        if channel.starts_with('$') {
-            RoomKind::Stream
-        } else {
-            RoomKind::Publish
+    /// The kind of call a channel's own name says it holds, or `None` for a plain text channel.
+    pub(crate) fn of(channel: &str) -> Option<Self> {
+        match channel.chars().next()? {
+            '^' => Some(RoomKind::Publish),
+            '$' => Some(RoomKind::Stream),
+            _ => None,
         }
     }
 }

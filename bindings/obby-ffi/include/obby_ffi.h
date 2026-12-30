@@ -540,18 +540,6 @@ char *obby_client_messages_json(struct obby_client_t *client,
 char *obby_client_person_json(struct obby_client_t *client, const char *nick);
 
 /**
- * Read the call we are in as JSON: its channel, everyone in it and its TURN credentials.
- *
- * Returns null when we are in no call. Free it with [`obby_client_free_string`].
- *
- * # Safety
- * `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
- *
- * The handle must not be in use on another thread while this call runs.
- */
-char *obby_client_call_json(struct obby_client_t *client);
-
-/**
  * Apply an edit to a message the caller stored, and return the edited message as JSON.
  *
  * `message_json` is a message as this library wrote it, `edit_json` the `edit` of a
@@ -565,6 +553,31 @@ char *obby_client_call_json(struct obby_client_t *client);
 char *obby_client_edited_json(const char *message_json,
                               const char *edit_json,
                               const char *casemapping);
+
+/**
+ * Fold a nick or a channel name the way the server does, so two spellings of one name compare
+ * equal.
+ *
+ * `casemapping` is the server's `CASEMAPPING` token, or null when it sent none. Returns plain text,
+ * or null when `name` is null. Freed with [`obby_client_free_string`].
+ *
+ * # Safety
+ * Each string must be null or a NUL-terminated, valid UTF-8 C string, valid for reads for the
+ * duration of this call. It takes no handle, so any thread may call it at any time.
+ */
+char *obby_client_fold(const char *name, const char *casemapping);
+
+/**
+ * Read the call we are in as JSON: its channel, everyone in it and its TURN credentials.
+ *
+ * Returns null when we are in no call. Free it with [`obby_client_free_string`].
+ *
+ * # Safety
+ * `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
+ *
+ * The handle must not be in use on another thread while this call runs.
+ */
+char *obby_client_call_json(struct obby_client_t *client);
 
 /**
  * The crate version, as a static, NUL-terminated string.

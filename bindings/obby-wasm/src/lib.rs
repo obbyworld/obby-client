@@ -572,6 +572,14 @@ impl ObbyClient {
         );
         Ok(to_js(&edited)?.unchecked_into())
     }
+
+    /// Fold a nick or a channel name the way the server does, so two spellings of one name compare
+    /// equal. `casemapping` is the server's `CASEMAPPING` token.
+    pub fn fold(name: &str, casemapping: Option<String>) -> String {
+        Casemapping::parse(&casemapping.unwrap_or_default())
+            .fold(name)
+            .into_string()
+    }
 }
 
 impl ObbyClient {

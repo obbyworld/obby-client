@@ -3668,6 +3668,7 @@ class TargetSummary {
   const TargetSummary({
     required this.name,
     required this.isChannel,
+    this.callKind,
     this.topic,
     this.topicBy,
     required this.modes,
@@ -3684,6 +3685,7 @@ class TargetSummary {
   factory TargetSummary.fromJson(Map<String, dynamic> json) => TargetSummary(
     name: json['name'] as String,
     isChannel: json['is_channel'] as bool? ?? false,
+    callKind: json['call_kind'] == null ? null : VoiceRoomKind.fromWire(json['call_kind'] as String),
     topic: json['topic'] == null ? null : json['topic'] as String,
     topicBy: json['topic_by'] == null ? null : json['topic_by'] as String,
     modes: (json['modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
@@ -3700,6 +3702,7 @@ class TargetSummary {
   Map<String, dynamic> toJson() => {
     'name': name,
     'is_channel': isChannel,
+    'call_kind': callKind?.wire,
     'topic': topic,
     'topic_by': topicBy,
     'modes': modes.map((k, v) => MapEntry(k, v)),
@@ -3718,6 +3721,9 @@ class TargetSummary {
 
   /// True for a channel, false for a private conversation.
   final bool isChannel;
+
+  /// The kind of call people hold here, or `None` where there are no calls.
+  final VoiceRoomKind? callKind;
 
   /// The topic, when one is set.
   final String? topic;

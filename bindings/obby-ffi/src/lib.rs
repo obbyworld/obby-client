@@ -507,6 +507,26 @@ pub unsafe extern "C" fn obby_client_edited_json(
     })
 }
 
+/// Fold a nick or a channel name the way the server does, so two spellings of one name compare
+/// equal.
+///
+/// `casemapping` is the server's `CASEMAPPING` token, or null when it sent none. Returns plain text,
+/// or null when `name` is null. Freed with [`obby_client_free_string`].
+///
+/// # Safety
+/// Each string must be null or a NUL-terminated, valid UTF-8 C string, valid for reads for the
+/// duration of this call. It takes no handle, so any thread may call it at any time.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_fold(
+    name: *const c_char,
+    casemapping: *const c_char,
+) -> *mut c_char {
+    let casemapping = Casemapping::parse(unsafe { str_from_ptr(casemapping) }.unwrap_or_default());
+    unsafe { str_from_ptr(name) }.map_or(ptr::null_mut(), |name| {
+        string_out(casemapping.fold(name).into_string())
+    })
+}
+
 /// Read the call we are in as JSON: its channel, everyone in it and its TURN credentials.
 ///
 /// Returns null when we are in no call. Free it with [`obby_client_free_string`].
@@ -1830,12 +1850,27 @@ mod tests {
         }
     }
 
-    /// Parse a string the ABI returned, freeing it.
-    fn json(raw: *mut c_char) -> serde_json::Value {
+    #[test]
+    fn a_name_folds_without_a_client() {
+        unsafe {
+            let by_default = obby_client_fold(c"[Bob]".as_ptr(), ptr::null());
+            assert_eq!(text(by_default), "{bob}");
+            let ascii = obby_client_fold(c"[Bob]".as_ptr(), c"ascii".as_ptr());
+            assert_eq!(text(ascii), "[bob]");
+            assert!(obby_client_fold(ptr::null(), ptr::null()).is_null());
+        }
+    }
+
+    /// Take a string the ABI returned, freeing it.
+    fn text(raw: *mut c_char) -> String {
         assert!(!raw.is_null());
         let text = unsafe { CStr::from_ptr(raw) }.to_str().unwrap().to_string();
         unsafe { obby_client_free_string(raw) };
-        serde_json::from_str(&text).expect("every read is JSON")
+        text
+    }
+
+    fn json(raw: *mut c_char) -> serde_json::Value {
+        serde_json::from_str(&text(raw)).expect("every read is JSON")
     }
 
     #[test]

@@ -101,7 +101,7 @@ impl Room {
     pub(crate) fn new(channel: &str) -> Self {
         Self {
             channel: channel.to_string(),
-            kind: RoomKind::for_channel(channel),
+            kind: RoomKind::of(channel).unwrap_or(RoomKind::Publish),
             joined: false,
             participants: BTreeMap::new(),
             tracks: Vec::new(),

@@ -117,6 +117,11 @@ void main() {
     expect(edited.text, 'hello');
   });
 
+  test('a name folds the way the server says', () {
+    expect(ObbyClient.fold('#Obby[1]'), '#obby{1}');
+    expect(ObbyClient.fold('#Obby[1]', casemapping: 'ascii'), '#obby[1]');
+  });
+
   test('join sends a JOIN', () {
     final client = open();
     addTearDown(client.close);

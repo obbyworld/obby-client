@@ -1352,6 +1352,10 @@ name: string,
  */
 is_channel: boolean, 
 /**
+ * The kind of call people hold here, or `None` where there are no calls.
+ */
+call_kind: VoiceRoomKind | null, 
+/**
  * The topic, when one is set.
  */
 topic: string | null, 

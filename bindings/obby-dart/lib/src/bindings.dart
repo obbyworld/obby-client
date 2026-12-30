@@ -66,7 +66,8 @@ typedef _Messages =
     );
 typedef _EditedNative =
     Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>);
-typedef _VersionNative = Pointer<Utf8> Function();
+typedef _FoldNative = Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>);
+typedef _VersionNative= Pointer<Utf8> Function();
 
 /// The C functions, looked up once.
 ///
@@ -130,6 +131,9 @@ class Bindings {
       editedJson = library.lookupFunction<_EditedNative, _EditedNative>(
         'obby_client_edited_json',
       ),
+      fold = library.lookupFunction<_FoldNative, _FoldNative>(
+        'obby_client_fold',
+      ),
       freeString = library.lookupFunction<_FreeStringNative, _FreeString>(
         'obby_client_free_string',
       ),
@@ -170,6 +174,7 @@ class Bindings {
   personJson;
   final Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>)
   editedJson;
+  final Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>) fold;
   final void Function(Pointer<Utf8>) freeString;
   final void Function(Pointer<ObbyClientHandle>, int, int) tick;
   final bool Function(Pointer<ObbyClientHandle>, Pointer<Uint64>) pollTimeout;

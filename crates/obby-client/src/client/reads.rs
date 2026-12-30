@@ -62,6 +62,9 @@ pub struct TargetSummary {
     pub name: String,
     /// True for a channel, false for a private conversation.
     pub is_channel: bool,
+    /// The kind of call people hold here, or `None` where there are no calls.
+    #[cfg(feature = "voice")]
+    pub call_kind: Option<crate::voice::RoomKind>,
     /// The topic, when one is set.
     pub topic: Option<String>,
     /// Who set the topic.
@@ -186,6 +189,8 @@ fn channel_summary(channel: &Channel) -> TargetSummary {
     TargetSummary {
         name: channel.name.clone(),
         is_channel: true,
+        #[cfg(feature = "voice")]
+        call_kind: crate::voice::RoomKind::of(&channel.name),
         topic: channel.topic.clone(),
         topic_by: channel.topic_by.clone(),
         modes: channel.modes.clone(),
@@ -257,6 +262,24 @@ mod tests {
         assert_eq!(names, [("#obby", true), ("bob", false)]);
         assert_eq!(targets.first().map(|t| t.member_count), Some(2));
         assert_eq!(targets.last().map(|t| t.unread), Some(1));
+    }
+
+    #[cfg(feature = "voice")]
+    #[test]
+    fn a_channel_says_which_kind_of_call_it_holds() {
+        use crate::voice::RoomKind;
+
+        let mut client = connected();
+        client.handle_bytes(b":s 005 me CHANTYPES=#^$ :are supported\r\n");
+        client.handle_bytes(b":me!u@h JOIN ^lobby\r\n:me!u@h JOIN $stage\r\n");
+        let kinds: BTreeMap<String, Option<RoomKind>> = client
+            .targets()
+            .into_iter()
+            .map(|target| (target.name, target.call_kind))
+            .collect();
+        assert_eq!(kinds["#obby"], None);
+        assert_eq!(kinds["^lobby"], Some(RoomKind::Publish));
+        assert_eq!(kinds["$stage"], Some(RoomKind::Stream));
     }
 
     #[test]

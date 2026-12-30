@@ -35,6 +35,8 @@ class Client:
     def edited(
         message: ChatMessage | str, edit: MessageEdit | str, casemapping: str = ""
     ) -> ChatMessage: ...
+    @staticmethod
+    def fold(name: str, casemapping: str = "") -> str: ...
     def command(self, command: Command | str) -> None: ...
     def join(self, channel: str, key: str | None = None) -> None: ...
     def part(self, channel: str, reason: str | None = None) -> None: ...
@@ -825,6 +827,7 @@ Severity = Literal["fail", "warn", "note"]
 class TargetSummary(TypedDict):
     name: str
     is_channel: bool
+    call_kind: VoiceRoomKind | None
     topic: str | None
     topic_by: str | None
     modes: dict[str, str | None]
