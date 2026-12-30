@@ -75,6 +75,18 @@ impl Client {
         }
     }
 
+    pub(super) fn rename_marker(&mut self, from: &str, to: &str) {
+        let unconfirmed = &mut self.markers.unconfirmed;
+        let key = self.isupport.fold(from);
+        let name = unconfirmed
+            .keys()
+            .find(|name| self.isupport.fold(name) == key)
+            .cloned();
+        if let Some(time_ms) = name.and_then(|name| unconfirmed.remove(&name)) {
+            unconfirmed.insert(to.to_string(), time_ms);
+        }
+    }
+
     /// Ask how far we have read a private conversation, once per connection.
     ///
     /// A server volunteers this for a channel when we join it, and never for a conversation.

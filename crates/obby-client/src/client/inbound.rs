@@ -154,6 +154,17 @@ impl Client {
         });
     }
 
+    /// Move what we keep about a channel by its name to its new one.
+    fn follow_rename(&mut self, from: &str, to: &str) {
+        self.rename_history(from, to);
+        self.rename_marker(from, to);
+        // a reconnect needs the key to get back in
+        let (from, to) = (self.isupport.fold(from), self.isupport.fold(to));
+        if let Some(key) = self.channel_keys.remove(&from) {
+            self.channel_keys.insert(to, key);
+        }
+    }
+
     /// Fold one live line into the model and surface whatever it changed. `sent` is the host's id
     /// for the message the line is an echo of.
     pub(super) fn fold(&mut self, message: &Message, sent: Option<u64>) {
@@ -182,13 +193,8 @@ impl Client {
                 self.pending_joins.finish(&self.isupport.fold(channel));
                 self.request_who(channel);
             }
-            // the key is filed under the folded name the channel no longer has, and a reconnect needs
-            // it to get back in
             if let Change::ChannelRenamed { from, to } = change {
-                let (from, to) = (self.isupport.fold(from), self.isupport.fold(to));
-                if let Some(key) = self.channel_keys.remove(&from) {
-                    self.channel_keys.insert(to, key);
-                }
+                self.follow_rename(from, to);
             }
         }
         for change in changes {

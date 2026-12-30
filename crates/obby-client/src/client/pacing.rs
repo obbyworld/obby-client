@@ -120,6 +120,16 @@ impl Pacer {
         });
     }
 
+    /// Ask for the history of this chat in a request that still waits.
+    pub(super) fn rename_history(&mut self, serial: u64, target: &str) {
+        let is_it = |paced: &&mut Paced| paced.ticket == Some(Ticket::History { serial });
+        let paced = self.waiting.values_mut().find(is_it);
+        let line = paced.and_then(|paced| paced.lines.first_mut());
+        if let Some(name) = line.and_then(|line| line.params.get_mut(1)) {
+            *name = target.into();
+        }
+    }
+
     /// Start with a full burst, because registration is not counted against it.
     pub(super) fn refill(&mut self) {
         self.caught_up_at_ms = 0;

@@ -399,6 +399,18 @@ impl Client {
         }
     }
 
+    /// Ask for a channel by its new name, and take answers under it.
+    pub(super) fn rename_history(&mut self, from: &str, to: &str) {
+        let key = self.isupport.fold(from);
+        for request in &mut self.history.requests {
+            let name = request.target.as_mut();
+            if let Some(name) = name.filter(|name| self.isupport.fold(name) == key) {
+                *name = to.to_string();
+                self.pacer.rename_history(request.serial, to);
+            }
+        }
+    }
+
     /// True when the server may have more than it sent, because the answer reaches the limit.
     fn is_full(&self, batch: &ClosedBatch, limit: u16) -> bool {
         let received = batch.dropped.saturating_add(batch.messages.len() as u64);

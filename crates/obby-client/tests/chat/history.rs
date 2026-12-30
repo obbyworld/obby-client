@@ -720,6 +720,31 @@ fn an_answer_goes_to_the_request_it_is_for() {
 }
 
 #[test]
+fn a_channel_that_gets_another_name_is_still_caught_up_with() {
+    let mut client = in_many_channels();
+    reconnect(&mut client, CAPS);
+    let mut second = 0;
+    let mut asked_next = |client: &mut Client| loop {
+        second += 1;
+        client.tick(at(second * 1_000));
+        if let Some(line) = asked(client).first() {
+            return line.split(' ').nth(2).map(ToString::to_string);
+        }
+    };
+    assert_eq!(asked_next(&mut client).as_deref(), Some("#c0"));
+    hear(
+        &mut client,
+        &[":s RENAME #c0 #first", ":s RENAME #c1 #next"],
+    );
+    assert_eq!(asked_next(&mut client).as_deref(), Some("#next"));
+    for name in ["#first", "#next"] {
+        let page = hear_page(&mut client, name, 0, 1);
+        let (after_ms, _) = covered(&page)[0];
+        assert!(after_ms > 0, "{name} is the answer to what we asked");
+    }
+}
+
+#[test]
 fn a_page_that_reaches_what_we_hold_leaves_no_gap() {
     let mut client = connected(CAPS);
     hear(&mut client, &[":s 005 me CHATHISTORY=3 :are supported"]);
