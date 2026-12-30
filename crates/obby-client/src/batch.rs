@@ -5,25 +5,25 @@
 //! same way whether it wraps `chathistory`, a netsplit, or a type this crate has never heard of.
 
 use alloc::borrow::ToOwned;
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use obby_proto::{Message, Tag, Tags};
 
-/// How many messages a single batch buffers before it is marked overflowed.
+/// How many messages a single batch buffers.
 ///
 /// A server that opens a batch and never closes it, whether by bug or by malice, would otherwise
 /// let this connection's memory grow without bound; this is the ceiling on any one batch's damage.
-pub(crate) const DEFAULT_MAX_BUFFERED: usize = 1024;
+const MAX_BUFFERED: usize = 1024;
 
 /// How many batches may be open at once.
 ///
 /// The per-batch bound says nothing about how many batches there are, so a server that opens
 /// references and never closes them would otherwise grow this map without bound.
-pub(crate) const DEFAULT_MAX_OPEN: usize = 64;
+const MAX_OPEN: usize = 64;
 
-/// How many bytes a single batch buffers before it is marked overflowed.
+/// How many bytes a single batch buffers.
 const MAX_BUFFERED_BYTES: usize = 1024 * 1024;
 
 /// The batch that wraps the reply to a command we labelled.
@@ -64,7 +64,7 @@ pub(crate) struct ClosedBatch {
     pub(crate) parent: Option<String>,
     /// The messages routed into this batch, in arrival order, deduplicated by `msgid`.
     pub(crate) messages: Vec<Message>,
-    /// How many lines came after this batch's buffer was full. `messages` holds the ones before.
+    /// How many lines had no room: the oldest of history, and the last of anything else.
     pub(crate) dropped: u64,
 }
 
@@ -77,7 +77,7 @@ struct OpenBatch {
     parent: Option<String>,
     /// How much the buffered messages hold, counted by their text and tag values.
     bytes: usize,
-    messages: Vec<Message>,
+    messages: VecDeque<Message>,
     /// Every `msgid` already buffered, so a server repeating a line within one batch (a retry, an
     /// overlapping history page) is not stored twice. This never checks against anything outside
     /// the batch: that comparison belongs to whoever merges the closed batch into the model.
@@ -86,26 +86,34 @@ struct OpenBatch {
 }
 
 impl OpenBatch {
-    fn push(&mut self, message: Message, max_buffered: usize) {
-        if self.dropped > 0 {
+    /// Buffer a message. Over the limit history drops its oldest messages, and anything else what
+    /// comes last.
+    fn push(&mut self, message: Message) {
+        let is_history = is_history(&self.kind);
+        if self.dropped > 0 && !is_history {
             self.dropped += 1;
             return;
         }
-        let msgid = message.tag("msgid").map(ToOwned::to_owned);
-        if let Some(id) = &msgid
-            && self.seen.contains(id.as_str())
+        if let Some(id) = message.tag("msgid")
+            && !self.seen.insert(id.to_owned())
         {
             return;
         }
         self.bytes = self.bytes.saturating_add(weight(&message));
-        if self.messages.len() >= max_buffered || self.bytes > MAX_BUFFERED_BYTES {
-            self.dropped = 1;
-            return;
+        self.messages.push_back(message);
+        while self.messages.len() > MAX_BUFFERED || self.bytes > MAX_BUFFERED_BYTES {
+            let dropped = if is_history {
+                self.messages.pop_front()
+            } else {
+                self.messages.pop_back()
+            };
+            let Some(message) = dropped else { break };
+            self.bytes = self.bytes.saturating_sub(weight(&message));
+            if let Some(id) = message.tag("msgid") {
+                self.seen.remove(id);
+            }
+            self.dropped += 1;
         }
-        if let Some(id) = msgid {
-            self.seen.insert(id);
-        }
-        self.messages.push(message);
     }
 
     fn into_closed(self) -> ClosedBatch {
@@ -114,7 +122,7 @@ impl OpenBatch {
             params: self.params,
             tags: self.tags,
             parent: self.parent,
-            messages: self.messages,
+            messages: self.messages.into(),
             dropped: self.dropped,
         }
     }
@@ -125,28 +133,12 @@ impl OpenBatch {
 /// Batches are keyed by their reference tag rather than tracked as a single "current batch",
 /// because sibling batches legally interleave on the wire: a line tagged for batch `1` can arrive
 /// between two lines of batch `2`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Batches {
     by_reference: BTreeMap<String, OpenBatch>,
-    max_buffered: usize,
-    max_open: usize,
 }
 
 impl Batches {
-    /// A tracker with no batches open, bounding each one to [`DEFAULT_MAX_BUFFERED`] messages.
-    pub(crate) fn new() -> Self {
-        Self::with_max_buffered(DEFAULT_MAX_BUFFERED)
-    }
-
-    /// A tracker with no batches open, bounding each one to `max_buffered` messages.
-    pub(crate) fn with_max_buffered(max_buffered: usize) -> Self {
-        Self {
-            by_reference: BTreeMap::new(),
-            max_buffered,
-            max_open: DEFAULT_MAX_OPEN,
-        }
-    }
-
     /// Handle a `BATCH +<ref> <type> [params...]` line, opening a new batch.
     ///
     /// A `batch` tag on this line names the outer batch this one nests inside, per the nesting
@@ -165,7 +157,7 @@ impl Batches {
         if self.by_reference.contains_key(reference) {
             return;
         }
-        if self.by_reference.len() >= self.max_open {
+        if self.by_reference.len() >= MAX_OPEN {
             return;
         }
         let params = message.params.get(2..).unwrap_or_default().to_vec();
@@ -185,7 +177,7 @@ impl Batches {
                 tags,
                 parent,
                 bytes: 0,
-                messages: Vec::new(),
+                messages: VecDeque::new(),
                 seen: BTreeSet::new(),
                 dropped: 0,
             },
@@ -224,10 +216,9 @@ impl Batches {
             }
             return Some(message);
         }
-        let max_buffered = self.max_buffered;
         match self.by_reference.get_mut(&reference) {
             Some(batch) => {
-                batch.push(message, max_buffered);
+                batch.push(message);
                 None
             }
             None => Some(message),
@@ -271,12 +262,6 @@ impl Batches {
     }
 }
 
-impl Default for Batches {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -303,7 +288,7 @@ mod tests {
 
     #[test]
     fn reopening_a_reference_keeps_what_it_already_collected() {
-        let mut batches = Batches::new();
+        let mut batches = Batches::default();
         batches.open(&open_line("a", "chathistory", &["#chan"]));
         batches.route(tagged(privmsg("#chan", "one"), "batch", "a"));
         batches.open(&open_line("a", "netjoin", &[]));
@@ -314,21 +299,21 @@ mod tests {
 
     #[test]
     fn a_server_cannot_open_unboundedly_many_batches() {
-        let mut batches = Batches::new();
-        for index in 0..DEFAULT_MAX_OPEN + 10 {
+        let mut batches = Batches::default();
+        for index in 0..MAX_OPEN + 10 {
             batches.open(&open_line(&alloc::format!("b{index}"), "chathistory", &[]));
         }
         assert!(batches.close(&close_line("b0")).is_some());
         assert!(
             batches
-                .close(&close_line(&alloc::format!("b{DEFAULT_MAX_OPEN}")))
+                .close(&close_line(&alloc::format!("b{MAX_OPEN}")))
                 .is_none()
         );
     }
 
     #[test]
     fn opens_and_closes_a_batch_returning_its_messages_in_order() {
-        let mut batches = Batches::new();
+        let mut batches = Batches::default();
         batches.open(&open_line("a", "chathistory", &["#chan"]));
         assert!(
             batches
@@ -350,7 +335,7 @@ mod tests {
 
     #[test]
     fn a_nested_batch_is_within_its_ancestor_at_any_depth() {
-        let mut batches = Batches::new();
+        let mut batches = Batches::default();
         batches.open(&open_line("outer", "chathistory", &["#chan"]));
         batches.open(&tagged(
             open_line("inner", "netsplit", &[]),
@@ -367,7 +352,7 @@ mod tests {
 
     #[test]
     fn two_batches_naming_each_other_as_parent_still_end() {
-        let mut batches = Batches::new();
+        let mut batches = Batches::default();
         batches.open(&tagged(open_line("a", "netsplit", &[]), "batch", "b"));
         batches.open(&tagged(open_line("b", "netsplit", &[]), "batch", "a"));
         assert_eq!(batches.history_of("a"), None);
@@ -375,7 +360,7 @@ mod tests {
 
     #[test]
     fn a_reply_to_our_command_is_handed_on_line_by_line() {
-        let mut batches = Batches::new();
+        let mut batches = Batches::default();
         batches.open(&open_line("a", "labeled-response", &[]));
         assert!(
             batches
@@ -386,7 +371,7 @@ mod tests {
 
     #[test]
     fn a_batch_holds_a_bounded_number_of_bytes() {
-        let mut batches = Batches::new();
+        let mut batches = Batches::default();
         batches.open(&open_line("a", "chathistory", &["#chan"]));
         let long = "x".repeat(8000);
         for _ in 0..200 {
@@ -399,7 +384,7 @@ mod tests {
 
     #[test]
     fn a_message_with_no_batch_tag_is_returned_unchanged() {
-        let mut batches = Batches::new();
+        let mut batches = Batches::default();
         batches.open(&open_line("a", "chathistory", &[]));
         let message = privmsg("#chan", "hello");
         let returned = batches
@@ -410,13 +395,13 @@ mod tests {
 
     #[test]
     fn closing_a_reference_never_opened_returns_none() {
-        let mut batches = Batches::new();
+        let mut batches = Batches::default();
         assert!(batches.close(&close_line("nonexistent")).is_none());
     }
 
     #[test]
     fn a_batch_left_open_when_the_connection_drops_is_forgotten() {
-        let mut batches = Batches::new();
+        let mut batches = Batches::default();
         batches.open(&open_line("a", "chathistory", &[]));
         batches.drop_all();
         assert!(batches.close(&close_line("a")).is_none());
@@ -424,7 +409,7 @@ mod tests {
 
     #[test]
     fn deduplicates_by_msgid_within_one_batch() {
-        let mut batches = Batches::new();
+        let mut batches = Batches::default();
         batches.open(&open_line("a", "chathistory", &[]));
         let first = tagged(
             tagged(privmsg("#chan", "hello"), "msgid", "m1"),
@@ -440,25 +425,25 @@ mod tests {
     }
 
     #[test]
-    fn enforces_the_buffer_bound_and_counts_the_rest() {
-        let mut batches = Batches::with_max_buffered(2);
-        batches.open(&open_line("a", "chathistory", &[]));
-        for id in ["m1", "m2", "m3"] {
-            batches.route(tagged(
-                tagged(privmsg("#chan", id), "msgid", id),
-                "batch",
-                "a",
-            ));
+    fn over_the_limit_history_keeps_its_newest_messages_and_a_message_its_start() {
+        for (kind, kept) in [("chathistory", 2..=1025), ("draft/multiline", 0..=1023)] {
+            let mut batches = Batches::default();
+            batches.open(&open_line("a", kind, &[]));
+            for n in 0..=1025 {
+                let line = privmsg("#chan", &alloc::format!("{n}"));
+                batches.route(tagged(line, "batch", "a"));
+            }
+            let closed = batches.close(&close_line("a")).expect("batch was open");
+            let texts: Vec<&str> = closed.messages.iter().filter_map(|m| m.param(1)).collect();
+            let kept: Vec<String> = kept.map(|n| alloc::format!("{n}")).collect();
+            assert_eq!(texts, kept, "{kind}");
+            assert_eq!(closed.dropped, 2);
         }
-
-        let closed = batches.close(&close_line("a")).expect("batch was open");
-        assert_eq!(closed.messages.len(), 2);
-        assert_eq!(closed.dropped, 1);
     }
 
     #[test]
     fn preserves_the_parameters_from_the_open_line() {
-        let mut batches = Batches::new();
+        let mut batches = Batches::default();
         batches.open(&open_line("a", "chathistory", &["#chan", "extra"]));
         let closed = batches.close(&close_line("a")).expect("batch was open");
         assert_eq!(closed.params, ["#chan".to_owned(), "extra".to_owned()]);

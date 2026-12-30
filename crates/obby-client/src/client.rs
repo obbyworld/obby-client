@@ -683,7 +683,7 @@ impl Client {
             phase: Phase::Disconnected,
             caps: Capabilities::default(),
             isupport: Isupport::default(),
-            batches: Batches::new(),
+            batches: Batches::default(),
             monitor: WatchList::new(),
             channel_keys: alloc::collections::BTreeMap::new(),
             history: History::default(),

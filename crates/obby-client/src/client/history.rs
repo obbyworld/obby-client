@@ -356,8 +356,7 @@ impl Client {
         };
         let asked_ms = request.map_or(0, |request| request.ask.after_ms);
         let is_first = asked_ms <= since_ms.saturating_sub(1);
-        let limit = self.page_limit(CATCH_UP_LIMIT).into();
-        let is_whole = batch.tags.contains(END_TAG) || batch.messages.len() < limit;
+        let is_whole = batch.dropped == 0 && !self.is_full(batch, CATCH_UP_LIMIT);
         let is_listed =
             |line: &&Message| line.is("CHATHISTORY") && line.param(0) == Some("TARGETS");
         let listed = || {
@@ -398,6 +397,13 @@ impl Client {
             // a list can be full of chats of one moment, and then we have to go on behind it
             self.ask_people(newest_ms.max(asked_ms.saturating_add(2)));
         }
+    }
+
+    /// True when the server may have more than it sent, because the answer reaches the limit.
+    fn is_full(&self, batch: &ClosedBatch, limit: u16) -> bool {
+        let received = batch.dropped.saturating_add(batch.messages.len() as u64);
+        // on a new connection we ask before the server states its limit, so it counts here
+        !batch.tags.contains(END_TAG) && received >= self.page_limit(limit).into()
     }
 
     /// Take in a page, the answer to a request or something a server replays unasked.
@@ -442,9 +448,7 @@ impl Client {
         let name = session::name_of(&self.context(None), target);
         let (after_ms, before_ms) = match &request {
             Some(request) => {
-                // on a new connection we ask before the server states its limit, so it counts here
-                let is_full = !batch.tags.contains(END_TAG)
-                    && batch.messages.len() >= self.page_limit(request.limit).into();
+                let is_full = self.is_full(batch, request.limit);
                 request.ask.covered(batch, is_full, self.latest_ms)
             }
             None => times(batch, self.latest_ms).unwrap_or_default(),
