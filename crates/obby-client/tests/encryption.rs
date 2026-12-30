@@ -6,7 +6,7 @@
 
 use obby_client::{
     ChatMessage, Client, Command, Config, EncryptedFile, EncryptionAction, EncryptionProblem,
-    EncryptionState, Event, KeysProblem, MessageEncryption, Now, Refusal, SavedKeys, Secret,
+    EncryptionState, Event, KeysProblem, MessageEncryption, Now, Phase, Refusal, SavedKeys, Secret,
     SendFailure, SendKind, SendOptions, Typing, WithheldReason, decrypt_file,
 };
 use obby_proto::{Message, Source, Tag};
@@ -665,10 +665,11 @@ fn no_way_of_saying_something_sends_plain_text_in_any_stopped_state() {
     ] {
         say_it_every_way(person, "bob");
         person.assert_never_sent(SECRET);
+        let is_down = person.client.phase() == Phase::Disconnected;
         person.client.handle_disconnected();
         person.collect();
         assert_eq!(person.endings().len() as u64, person.said, "each ends once");
-        assert_ne!(person.handed_back(), []);
+        assert_eq!(person.handed_back().is_empty(), is_down);
     }
 }
 

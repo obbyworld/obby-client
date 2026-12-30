@@ -42,6 +42,8 @@ New:
   first. `BotCommand` has those `options` and says where it runs. The engine asks the bots for their
   commands itself, and no bot gets a name that belongs to operators or services.
 - `TargetSummary.mayWrite` is false in a moderated channel where we have no rank.
+- A command without a connection ends in a `CommandRefused` with `RefusalDisconnected`, unless the
+  engine remembers it for the next one, such as an away message or a watched nick.
 - `restore` starts from the chats you stored, `ObbyClient.edited` applies an edit to a stored
   message, and `mayKeep` says whether you may store what the user writes to a chat.
 - `ObbyEventHistoryGap` names a stretch of a chat that is missing. `ObbyEventEventsLost` says that

@@ -1207,6 +1207,9 @@ class Redaction(TypedDict):
     reason: str | None
 
 
+class RefusalDisconnected(TypedDict):
+    type: Literal["disconnected"]
+
 class RefusalNotOffered(TypedDict):
     type: Literal["not_offered"]
     capability: str
@@ -1232,7 +1235,7 @@ class RefusalBotOption(TypedDict):
 class RefusalKeysUnavailable(TypedDict):
     type: Literal["keys_unavailable"]
 
-Refusal = Union[RefusalNotOffered, RefusalInsecureLink, RefusalInvalid, RefusalTooLong, RefusalUnknownBotCommand, RefusalBotOption, RefusalKeysUnavailable]
+Refusal = Union[RefusalDisconnected, RefusalNotOffered, RefusalInsecureLink, RefusalInvalid, RefusalTooLong, RefusalUnknownBotCommand, RefusalBotOption, RefusalKeysUnavailable]
 
 
 class _RegistrationRequired(TypedDict):

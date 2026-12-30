@@ -948,7 +948,7 @@ impl Client {
     }
 
     fn write_line(&mut self, message: &Message) -> bool {
-        if self.link.halted {
+        if self.phase == Phase::Disconnected {
             return false;
         }
         let line = alloc::format!("{message}");
@@ -1232,6 +1232,14 @@ mod tests {
         out
     }
 
+    /// A client that wrote its first lines.
+    fn connected() -> Client {
+        let mut client = Client::new(Config::new("me"));
+        client.handle_connected(true, client.clock());
+        drain(&mut client);
+        client
+    }
+
     #[test]
     fn registration_starts_with_cap_ls_then_nick_and_user() {
         let mut client = Client::new(Config::new("me"));
@@ -1256,14 +1264,14 @@ mod tests {
 
     #[test]
     fn answers_ping_with_the_same_token() {
-        let mut client = Client::new(Config::new("me"));
+        let mut client = connected();
         client.handle_bytes(b"PING :abc123\r\n", client.clock());
         assert_eq!(drain(&mut client), "PONG abc123\r\n");
     }
 
     #[test]
     fn holds_a_partial_line_until_the_rest_arrives() {
-        let mut client = Client::new(Config::new("me"));
+        let mut client = connected();
         client.handle_bytes(b"PING :ab", client.clock());
         assert_eq!(drain(&mut client), "");
         client.handle_bytes(b"c\r\n", client.clock());
@@ -1272,7 +1280,7 @@ mod tests {
 
     #[test]
     fn ends_a_line_at_a_lone_cr_or_lf() {
-        let mut client = Client::new(Config::new("me"));
+        let mut client = connected();
         client.handle_bytes(b"PING :a\rPING :b\nPING :c\r", client.clock());
         client.handle_bytes(b"\n", client.clock());
         assert_eq!(drain(&mut client), "PONG a\r\nPONG b\r\nPONG c\r\n");
@@ -1281,7 +1289,7 @@ mod tests {
 
     #[test]
     fn refuses_to_send_a_line_with_a_break_or_nul() {
-        let mut client = Client::new(Config::new("me"));
+        let mut client = connected();
         client.command(
             Command::SendRawLine {
                 line: "PRIVMSG #c :hi\nQUIT".into(),
@@ -1311,7 +1319,7 @@ mod tests {
 
     #[test]
     fn escapes_every_outgoing_tag_value() {
-        let mut client = Client::new(Config::new("me"));
+        let mut client = connected();
         client.handle_bytes(
             b":s CAP * ACK :message-tags echo-message\r\n",
             client.clock(),
@@ -1333,7 +1341,7 @@ mod tests {
 
     #[test]
     fn a_topic_is_one_line_whatever_was_typed() {
-        let mut client = Client::new(Config::new("me"));
+        let mut client = connected();
         client.command(
             Command::SetTopic {
                 channel: "#c".into(),
@@ -1346,7 +1354,7 @@ mod tests {
 
     #[test]
     fn a_line_without_a_command_never_leaves() {
-        let mut client = Client::new(Config::new("me"));
+        let mut client = connected();
         let line = Message::new("", ["PRIVMSG", "bob", "hi"]);
         assert!(
             !client.send_line(&line),
@@ -1364,7 +1372,7 @@ mod tests {
 
     #[test]
     fn survives_a_line_that_is_not_utf8() {
-        let mut client = Client::new(Config::new("me"));
+        let mut client = connected();
         client.handle_bytes(b"PING :\xff\xfe\r\n", client.clock());
         assert!(drain(&mut client).starts_with("PONG"));
     }

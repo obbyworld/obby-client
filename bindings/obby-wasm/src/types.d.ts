@@ -2060,7 +2060,7 @@ reason: string | null, };
 /**
  * Why we did not send a command.
  */
-export type Refusal = { "type": "not_offered", 
+export type Refusal = { "type": "disconnected" } | { "type": "not_offered", 
 /**
  * The capability it needs, or the client tag that the server drops, such as
  * `+draft/unreact`.

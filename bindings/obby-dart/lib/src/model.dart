@@ -5802,6 +5802,7 @@ sealed class Refusal {
   factory Refusal.fromJson(Map<String, dynamic> json) {
     final tag = json['type'] as String;
     return switch (tag) {
+      'disconnected' => RefusalDisconnected.fromJson(json),
       'not_offered' => RefusalNotOffered.fromJson(json),
       'insecure_link' => RefusalInsecureLink.fromJson(json),
       'invalid' => RefusalInvalid.fromJson(json),
@@ -5812,6 +5813,15 @@ sealed class Refusal {
       _ => throw ArgumentError.value(tag, 'type', 'unknown Refusal variant'),
     };
   }
+}
+
+class RefusalDisconnected extends Refusal {
+  const RefusalDisconnected();
+
+  factory RefusalDisconnected.fromJson(Map<String, dynamic> json) => const RefusalDisconnected();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'disconnected'};
 }
 
 class RefusalNotOffered extends Refusal {

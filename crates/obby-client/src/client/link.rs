@@ -320,6 +320,84 @@ mod tests {
     }
 
     #[test]
+    fn a_command_without_a_link_is_refused_or_remembered() {
+        let mut client = registered();
+        client.handle_bytes(b":me!u@h JOIN #obby\r\n", at(1));
+        client.handle_disconnected();
+        events(&mut client);
+        let nick = || "bob".to_string();
+        let channel = || "#new".to_string();
+        for command in [
+            Command::Join {
+                channel: channel(),
+                key: None,
+            },
+            Command::Part {
+                channel: channel(),
+                reason: None,
+            },
+            Command::SetNick { nick: nick() },
+            Command::SetTopic {
+                channel: channel(),
+                topic: None,
+            },
+            Command::Kick {
+                channel: channel(),
+                nick: nick(),
+                reason: None,
+            },
+            Command::Whois { nick: nick() },
+            Command::RedactMessage {
+                target: channel(),
+                msgid: "a".into(),
+                reason: None,
+            },
+            Command::SendRawLine {
+                line: "LUSERS".into(),
+            },
+        ] {
+            client.command(command.clone(), at(2));
+            let refused = Event::CommandRefused {
+                command: super::super::checks::name(&command).into(),
+                reason: crate::Refusal::Disconnected,
+            };
+            assert_eq!(events(&mut client), [refused], "{command:?}");
+        }
+        let away = Some("asleep".to_string());
+        client.command(Command::SetAway { message: away }, at(3));
+        client.command(
+            Command::WatchNicks {
+                nicks: [nick()].into(),
+            },
+            at(3),
+        );
+        assert_eq!(events(&mut client), []);
+        let held = Command::Part {
+            channel: "#obby".into(),
+            reason: None,
+        };
+        client.command(held, at(3));
+        assert!(matches!(
+            events(&mut client).as_slice(),
+            [Event::ModelChanged {
+                change: Change::ChannelParted { .. }
+            }]
+        ));
+        assert_eq!(sent(&mut client), "");
+
+        client.handle_connected(true, at(4));
+        client.handle_bytes(
+            b":s 001 me :Welcome\r\n:s 005 me MONITOR=9 :ok\r\n:s 422 me :-\r\n",
+            at(5),
+        );
+        let sent = sent(&mut client);
+        assert!(
+            sent.contains("AWAY asleep") && sent.contains("MONITOR + bob"),
+            "{sent}"
+        );
+    }
+
+    #[test]
     fn a_line_never_outlives_the_connection_it_was_written_for() {
         let mut client = registered();
         client.command(
@@ -453,13 +531,8 @@ mod tests {
         let mut client = registered();
         client.update_config(config);
         client.handle_disconnected();
-        client.command(
-            Command::Join {
-                channel: "#staff".into(),
-                key: Some("opensesame".into()),
-            },
-            client.clock(),
-        );
+        let staff = client.isupport.fold("#staff");
+        client.channel_keys.insert(staff, "opensesame".into());
         client.handle_bytes(
             b":me!u@h JOIN #staff\r\n:amy!u@h PRIVMSG me :just between us\r\n",
             client.clock(),

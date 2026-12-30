@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use obby_client::{
     ChatMessage, Client, Command, Config, EncryptedFile, EncryptionAction, EncryptionState, Event,
-    MessageEncryption, MessageKey, Now, SavedKeys, SendKind, SendOptions,
+    MessageEncryption, MessageKey, Now, Phase, SavedKeys, SendKind, SendOptions,
 };
 use obby_proto::{Message, Source, Tag};
 
@@ -319,9 +319,10 @@ impl World {
             3 | 4 => {
                 let line = format!("PRIVMSG {target} :{text}").into();
                 let now = self.now();
-                self.people[me]
-                    .client
-                    .command(Command::SendRawLine { line }, now);
+                let client = &mut self.people[me].client;
+                // a raw line without a connection is refused
+                self.said[id].is_settled |= client.phase() == Phase::Disconnected;
+                client.command(Command::SendRawLine { line }, now);
                 self.settle(me, Some(id));
                 let said = &self.said[id];
                 assert!(said.is_settled || said.keys.is_some(), "C: {id} never left");

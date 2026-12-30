@@ -6,7 +6,7 @@ use obby_proto::{MAX_LINE_BYTES, Message};
 use super::abilities::needed_tags;
 use super::account::two_factor_line;
 use super::bouncer::bouncer_line;
-use super::{Client, Event, checks};
+use super::{Client, Event, Phase, checks};
 use crate::command::Command;
 
 /// Why we did not send a command.
@@ -16,7 +16,9 @@ use crate::command::Command;
 #[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Refusal {
-    /// This server does not offer it, or there is no server yet.
+    /// We are not connected, and it means nothing to the next connection.
+    Disconnected,
+    /// This server does not offer it.
     NotOffered {
         /// The capability it needs, or the client tag that the server drops, such as
         /// `+draft/unreact`.
@@ -67,6 +69,9 @@ impl Client {
                 });
             }
         }
+        if self.phase == Phase::Disconnected && !self.outlives_link(command) {
+            return Some(Refusal::Disconnected);
+        }
         let needed = checks::needed_capabilities(command);
         let missing = needed
             .first()
@@ -79,6 +84,28 @@ impl Client {
             });
         }
         (checks::is_secret(command) && !self.may_send_secrets()).then_some(Refusal::InsecureLink)
+    }
+
+    /// True for a command that needs no connection now: we remember it for the next one, act on it
+    /// ourselves, or fail it with an event of its own.
+    fn outlives_link(&self, command: &Command) -> bool {
+        match command {
+            Command::Send { .. }
+            | Command::History { .. }
+            | Command::MarkRead { .. }
+            | Command::SetAway { .. }
+            | Command::SubscribeMetadata { .. }
+            | Command::WatchNicks { .. }
+            | Command::UnwatchNicks { .. }
+            | Command::Quit { .. } => true,
+            Command::Part { channel, .. } => {
+                let channel = self.isupport.fold(channel);
+                self.model.channel(&channel).is_some()
+            }
+            #[cfg(feature = "e2ee")]
+            Command::Encryption { .. } | Command::ResetEncryptionIdentity => true,
+            _ => false,
+        }
     }
 
     pub(super) fn refuse(&mut self, command: &str, reason: Refusal) {
