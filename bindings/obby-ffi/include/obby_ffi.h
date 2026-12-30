@@ -416,7 +416,7 @@ void obby_client_free(struct obby_client_t *client);
 
 /**
  * Tell the engine the transport is up. `secure` is true when it is encrypted to a server whose
- * certificate was checked. See [`obby_client::Client::handle_connected`].
+ * certificate was checked. Call [`obby_client_tick`] right after it, so the engine knows the time.
  *
  * # Safety
  * `client` must be null or a valid, non-freed pointer from [`obby_client_new`].

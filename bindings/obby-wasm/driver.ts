@@ -95,6 +95,7 @@ export function connect(socket: SocketLike, config: Config): DriverHandle {
   const start = () => {
     client.seedRandom(crypto.getRandomValues(new Uint8Array(32)));
     client.handleConnected(socket.url?.startsWith("wss:") ?? false);
+    client.tick(performance.now(), Date.now());
     flush();
     scheduleTick();
   };

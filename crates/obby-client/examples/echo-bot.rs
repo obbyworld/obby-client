@@ -25,9 +25,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     socket.set_read_timeout(Some(Duration::from_millis(200)))?;
 
     let mut client = Client::new(Config::new(nick));
-    client.handle_connected(false);
-
     let started = SystemTime::now();
+    client.handle_connected(false);
+    client.tick(now(started));
+
     let mut buffer = [0u8; 8192];
     let mut out = std::io::stdout().lock();
 

@@ -149,6 +149,7 @@ fn as_js_number(value: u64) -> f64 {
 ///
 /// socket.onopen = () => {
 ///   client.handleConnected(true);
+///   client.tick(performance.now(), Date.now());
 ///   flush();
 /// };
 ///
@@ -196,6 +197,7 @@ impl ObbyClient {
     }
 
     /// Tell the engine the transport is up. `secure` is true for a `wss:` or a TLS connection.
+    /// Call `tick` right after it, so the engine knows the time.
     #[wasm_bindgen(js_name = handleConnected)]
     pub fn handle_connected(&mut self, secure: bool) {
         self.inner.handle_connected(secure);

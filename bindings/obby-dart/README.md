@@ -20,6 +20,7 @@ import 'package:obby_client/obby_client.dart';
 
 final client = ObbyClient(const Config(nick: 'mynick'));
 client.handleConnected(secure: true); // socket is a SecureSocket
+client.tick(monotonicMs, unixMs);
 
 socket.listen((data) {
   client.handleBytes(data);

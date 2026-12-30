@@ -16,6 +16,7 @@ from obby_client import Client
 
 client = Client("mynick")
 client.handle_connected(secure=True)  # sock is a TLS socket
+client.tick(monotonic_ms, unix_ms)
 
 while (out := client.poll_transmit()) is not None:
     sock.sendall(out)

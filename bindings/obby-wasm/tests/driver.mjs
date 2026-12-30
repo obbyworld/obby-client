@@ -40,6 +40,16 @@ assert.equal(client.model().me.nick, "driver", "the underlying client is reachab
 
 close();
 
+// a server without server-time leaves the time of a message to us, from the very first chunk on
+const early = new FakeSocket();
+const clocked = connect(early, { nick: "early" });
+early.onopen();
+const said = ":server 001 early :Welcome\r\n:bob!u@h PRIVMSG early :hi\r\n";
+early.onmessage({ data: new TextEncoder().encode(said) });
+const age = Date.now() - clocked.client.messages("bob", undefined, 1)[0].key.time_ms;
+assert.ok(age < 60_000, "the first message has the time it came");
+clocked.close();
+
 // a socket handed over already open never fires onopen again
 class OpenSocket extends FakeSocket {
   readyState = 1;

@@ -28,6 +28,7 @@ export 'types.dart';
 /// final client = ObbyClient(const Config(nick: 'me'));
 /// final socket = await SecureSocket.connect('irc.libera.chat', 6697);
 /// client.handleConnected(secure: true);
+/// client.tick(stopwatch.elapsedMilliseconds, DateTime.now().millisecondsSinceEpoch);
 ///
 /// socket.listen((chunk) {
 ///   client.handleBytes(chunk);
@@ -96,7 +97,7 @@ class ObbyClient implements Finalizable {
   }
 
   /// Tell the engine the transport is up. [secure] says that it is encrypted to a server whose
-  /// certificate was checked.
+  /// certificate was checked. Call [tick] right after it, so the engine knows the time.
   void handleConnected({required bool secure}) {
     _alive();
     native.handleConnected(_handle, secure);

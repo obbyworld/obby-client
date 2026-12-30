@@ -20,6 +20,7 @@ import init, { ObbyClient, type Command, type ObbyEvent } from "obby-client";
 await init();
 const client = new ObbyClient({ nick: "mynick" });
 client.handleConnected(true);
+client.tick(performance.now(), Date.now());
 
 socket.onmessage = (message) => {
   client.handleBytes(new Uint8Array(message.data));

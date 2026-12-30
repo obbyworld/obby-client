@@ -43,6 +43,17 @@ void main() {
     expect((event as ObbyEventRegistered).nick, 'me');
   });
 
+  test('a message in the first chunk has the time it came', () async {
+    final incoming = StreamController<List<int>>();
+    final driver = ObbyAsyncClient(config, incoming.stream, (_) {}, secure: true);
+    addTearDown(driver.close);
+
+    incoming.add(utf8.encode(':server 001 me :Welcome\r\n:bob!u@h PRIVMSG me :hi\r\n'));
+    await pumpEventQueue();
+    final came = driver.client.messages('bob', limit: 1).single.key.timeMs;
+    expect(DateTime.now().millisecondsSinceEpoch - came, lessThan(60000));
+  });
+
   test('a chunk arriving after the transport errored is dropped', () async {
     final incoming = StreamController<List<int>>();
     final driver = ObbyAsyncClient(config, incoming.stream, (_) {}, secure: true);

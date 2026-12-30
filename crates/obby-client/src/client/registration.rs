@@ -17,6 +17,10 @@ impl Client {
     /// The host calls this once the socket is open and the TLS handshake, if any, has finished. The
     /// engine has no way to know that on its own.
     ///
+    /// Call [`Client::tick`] right after it, before the first [`Client::handle_bytes`]. The deadlines
+    /// of this connection count from that tick, and it gives the time to a message the server sends
+    /// without one.
+    ///
     /// `secure` says whether the link is encrypted and the server's certificate was checked. Without
     /// it no password leaves this engine, unless [`super::Config::allow_insecure_login`] says so. A
     /// link that never leaves the machine, such as a unix socket, counts as secure.

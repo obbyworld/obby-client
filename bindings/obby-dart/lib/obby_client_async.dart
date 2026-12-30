@@ -58,6 +58,7 @@ class ObbyAsyncClient {
     final random = Random.secure();
     client.seedRandom(Uint8List.fromList(List.generate(32, (_) => random.nextInt(256))));
     client.handleConnected(secure: secure);
+    _tickNow();
     _flush();
     _scheduleTick();
     _sub = incoming.listen(

@@ -41,6 +41,7 @@ mod convert;
 /// started = time.monotonic()
 /// client = Client("mynick")
 /// client.handle_connected(secure=False)
+/// client.tick(0, int(time.time() * 1000))
 ///
 /// while True:
 ///     while (out := client.poll_transmit()) is not None:
@@ -130,7 +131,7 @@ impl Client {
     }
 
     /// Tell the engine the transport is up. `secure` is true when it is encrypted to a server whose
-    /// certificate was checked.
+    /// certificate was checked. Call `tick` right after it, so the engine knows the time.
     fn handle_connected(&mut self, py: Python<'_>, secure: bool) {
         let inner = &mut self.inner;
         py.detach(move || inner.handle_connected(secure));

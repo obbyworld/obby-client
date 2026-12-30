@@ -135,6 +135,7 @@ let mut socket = TcpStream::connect(("irc.libera.chat", 6667))?;
 
 let mut client = Client::new(Config::new("mynick"));
 client.handle_connected(false);
+client.tick(Now { monotonic_ms, unix_ms });
 
 let mut buf = [0u8; 8192];
 loop {
@@ -205,7 +206,10 @@ const socket = new WebSocket("wss://irc.example.org/webirc");
 socket.binaryType = "arraybuffer";
 
 const client = new ObbyClient({ nick: "mynick" });
-socket.onopen = () => client.handleConnected(true);
+socket.onopen = () => {
+  client.handleConnected(true);
+  client.tick(performance.now(), Date.now());
+};
 
 socket.onmessage = (message) => {
   client.handleBytes(new Uint8Array(message.data));
@@ -250,6 +254,7 @@ sock = socketlib.create_connection(("irc.example.org", 6667))
 
 client = Client("mynick")
 client.handle_connected(secure=False)
+client.tick(monotonic_ms, unix_ms)
 
 while (out := client.poll_transmit()) is not None:
     sock.sendall(out)
@@ -274,6 +279,7 @@ final socket = await Socket.connect('irc.example.org', 6667);
 
 final client = ObbyClient(const Config(nick: 'mynick'));
 client.handleConnected(secure: false);
+client.tick(monotonicMs, unixMs);
 
 socket.listen((data) {
   client.handleBytes(data);
@@ -303,6 +309,7 @@ int fd = connect_to("irc.example.org", 6667);
 obby_config_t config = {.nick = "mynick"};
 obby_client_t *client = obby_client_new(&config);
 obby_client_handle_connected(client, false);
+obby_client_tick(client, monotonic_ms, unix_ms);
 
 obby_bytes_t out = obby_client_poll_transmit(client);
 write(fd, out.ptr, out.len);
