@@ -8,10 +8,10 @@
 //! host hears of the gap right before the first message behind it, so whenever it stops, its store
 //! says what is missing.
 
-use alloc::collections::VecDeque;
+use alloc::collections::{BTreeSet, VecDeque};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::{Isupport, Message, Tag, parse_server_time};
+use obby_proto::{CaseFolded, Isupport, Message, Tag, parse_server_time};
 
 use super::pacing::{Lane, Paced, Ticket};
 use super::sending::refusal;
@@ -220,14 +220,11 @@ impl History {
         self.requests.remove(at)
     }
 
-    /// True while we catch up with this chat.
-    fn is_open(&self, target: &str, isupport: &Isupport) -> bool {
-        let key = isupport.fold(target);
-        let mut ours = self.requests.iter().filter(|request| request.id.is_none());
-        ours.any(|request| {
-            let name = request.target.as_deref();
-            name.is_some_and(|name| isupport.fold(name) == key)
-        })
+    /// Every chat we catch up with now.
+    fn open(&self, isupport: &Isupport) -> BTreeSet<CaseFolded> {
+        let ours = self.requests.iter().filter(|request| request.id.is_none());
+        let names = ours.filter_map(|request| request.target.as_deref());
+        names.map(|name| isupport.fold(name)).collect()
     }
 
     fn take_labelled(&mut self, label: &str) -> Option<Request> {
@@ -346,11 +343,13 @@ impl Client {
     /// A list that is cut off says nothing about who is not in it. Then we ask about everyone we
     /// hold as well, and for the rest of the list.
     pub(super) fn catch_up_people(&mut self, batch: &ClosedBatch) {
-        let request = self.history.take(|request| request.target.is_none());
+        let Some(request) = self.history.take(|request| request.target.is_none()) else {
+            return;
+        };
         let Some(since_ms) = self.history.away_since_ms else {
             return;
         };
-        let asked_ms = request.map_or(0, |request| request.ask.after_ms);
+        let asked_ms = request.ask.after_ms;
         let is_first = asked_ms <= since_ms.saturating_sub(1);
         let is_whole = batch.dropped == 0 && !self.is_full(batch, CATCH_UP_LIMIT);
         let is_listed =
@@ -364,8 +363,10 @@ impl Client {
             .filter(|name| checks::is_name(name) && !self.isupport.is_channel(name))
             .map(ToString::to_string)
             .collect();
+        let named: BTreeSet<CaseFolded> =
+            people.iter().map(|name| self.isupport.fold(name)).collect();
         for (key, query) in self.model.conversations_mut().filter(|_| is_first) {
-            if people.iter().any(|name| self.isupport.fold(name) == *key) {
+            if named.contains(key) {
                 continue;
             }
             if is_whole {
@@ -374,12 +375,19 @@ impl Client {
                 people.push(query.nick.clone());
             }
         }
+        let mut open = self.history.open(&self.isupport);
         for name in people {
-            if !self.history.is_open(&name, &self.isupport) {
-                let log = self.model.log(&self.isupport.fold(&name));
-                let missed = log.and_then(|log| log.missed);
-                self.catch_up_chat(name, missed.map_or(since_ms, |missed| missed.after_ms));
+            let key = self.isupport.fold(&name);
+            if open.contains(&key) {
+                continue;
             }
+            // the next connection asks about the others, because we stay away since the same moment
+            if self.history.requests.len() >= MAX_CATCHING_UP {
+                return;
+            }
+            let missed = self.model.log(&key).and_then(|log| log.missed);
+            self.catch_up_chat(name, missed.map_or(since_ms, |missed| missed.after_ms));
+            open.insert(key);
         }
         if is_whole {
             self.history.away_since_ms = None;

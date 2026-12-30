@@ -689,6 +689,53 @@ fn a_person_whose_page_never_came_is_found_again_on_the_next_connection() {
     );
 }
 
+#[test]
+fn a_list_of_chats_answers_one_question_of_ours() {
+    let mut client = connected(CAPS);
+    reconnect(&mut client, CAPS);
+    let refusal = ":s FAIL CHATHISTORY MESSAGE_ERROR TARGETS :try again later";
+    hear(&mut client, &[refusal]);
+    written(&mut client);
+    let list = [
+        ":s BATCH +t draft/chathistory-targets",
+        "@batch=t :s CHATHISTORY TARGETS amy 2026-01-01T13:00:00.000Z",
+        ":s BATCH -t",
+    ];
+    hear(&mut client, &list);
+    assert_eq!(asked(&mut client), [] as [&str; 0]);
+
+    reconnect(&mut client, CAPS);
+    written(&mut client);
+    hear(&mut client, &list);
+    assert_eq!(asked(&mut client).len(), 1);
+}
+
+#[test]
+fn we_catch_up_with_a_thousand_chats_and_the_next_connection_asks_about_the_others() {
+    let mut client = connected(CAPS);
+    for n in 0..10 {
+        hear(&mut client, &[&format!(":friend{n}!u@h PRIVMSG me :hi")]);
+    }
+    reconnect(&mut client, CAPS);
+    let since = asked(&mut client).remove(1);
+    hear(&mut client, &[":s BATCH +t draft/chathistory-targets"]);
+    for n in 0..1_000 {
+        let line = format!("@batch=t :s CHATHISTORY TARGETS n{n} 2026-01-01T13:00:00.000Z");
+        hear(&mut client, &[&line]);
+    }
+    hear(&mut client, &[":s BATCH -t"]);
+    let mut lines = 1;
+    for second in 0..1_200 {
+        hear_at(&mut client, at(second * 1_000), &[":s PONG s"]);
+        client.tick(at(second * 1_000));
+        lines += asked(&mut client).len();
+    }
+    assert_eq!(lines, 1_000);
+    client.handle_disconnected();
+    register(&mut client, CAPS);
+    assert!(asked(&mut client).contains(&since));
+}
+
 fn in_many_channels() -> Client {
     let mut client = connected(CAPS);
     for n in 0..30 {
