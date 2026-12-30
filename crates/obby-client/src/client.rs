@@ -382,6 +382,8 @@ pub struct Client {
     markers: Markers,
     link: Link,
     monotonic_ms: u64,
+    /// True from connecting until the first tick on that connection.
+    clock_is_stale: bool,
     /// The latest instant seen, which stamps a line the server did not stamp itself.
     latest_ms: u64,
     /// True while we are skipping the remainder of a line that grew past what we will hold.
@@ -452,6 +454,7 @@ impl Client {
             markers: Markers::default(),
             link: Link::default(),
             monotonic_ms: 0,
+            clock_is_stale: false,
             login: Login::default(),
             random: None,
             held_joins: Vec::new(),
@@ -472,9 +475,13 @@ impl Client {
     /// let mut client = Client::new(Config::new("mynick"));
     /// client.handle_connected(true);
     /// while client.poll_transmit().is_some() {}
+    /// client.tick(Now {
+    ///     monotonic_ms: 0,
+    ///     unix_ms: 1_788_688_770_000,
+    /// });
     ///
     /// // sleeping until exactly the next deadline is all a host's loop has to do
-    /// let due_ms = client.poll_timeout().expect("the keepalive is armed on connect");
+    /// let due_ms = client.poll_timeout().expect("the keepalive is armed by now");
     /// client.tick(Now {
     ///     monotonic_ms: due_ms,
     ///     unix_ms: 1_788_688_800_000,
@@ -512,8 +519,12 @@ impl Client {
 
     /// When [`Client::tick`] next has something to do, as a monotonic instant.
     ///
-    /// A host can sleep until exactly then rather than waking on a fixed interval.
+    /// A host can sleep until exactly then rather than waking on a fixed interval. A new connection
+    /// is due at once, because its deadlines count from the first tick on it.
     pub fn poll_timeout(&self) -> Option<u64> {
+        if self.clock_is_stale {
+            return Some(self.monotonic_ms);
+        }
         [
             self.timers.next(),
             self.labels.next_deadline(),
@@ -1327,10 +1338,11 @@ mod tests {
         drain(&mut client);
 
         client.handle_bytes(b":s CAP * LS :multi-prefix away-notify\r\n");
-        let requested = drain(&mut client);
-        assert!(requested.contains("CAP REQ multi-prefix"));
-        assert!(requested.contains("CAP REQ away-notify"));
-        assert_eq!(client.phase(), Phase::Negotiating);
+        assert_eq!(
+            drain(&mut client),
+            "CAP REQ :multi-prefix away-notify\r\n",
+            "a server slows down a client that sends a line for each name"
+        );
 
         client.handle_bytes(b":s CAP * ACK :multi-prefix\r\n");
         assert_eq!(client.phase(), Phase::Negotiating);
@@ -1338,6 +1350,41 @@ mod tests {
         client.handle_bytes(b":s CAP * NAK :away-notify\r\n");
         assert_eq!(client.phase(), Phase::Registering);
         assert_eq!(drain(&mut client), "CAP END\r\n");
+    }
+
+    #[test]
+    fn one_refused_capability_takes_no_other_down_with_it() {
+        let mut client = Client::new(Config::new("me"));
+        client.handle_connected(true);
+        client.handle_bytes(b":s CAP * LS :multi-prefix away-notify\r\n");
+        drain(&mut client);
+
+        client.handle_bytes(b":s CAP * NAK :multi-prefix away-notify never-asked\r\n");
+        assert_eq!(
+            drain(&mut client),
+            "CAP REQ multi-prefix\r\nCAP REQ away-notify\r\n"
+        );
+        client.handle_bytes(b":s CAP * NAK :multi-prefix\r\n:s CAP * ACK :away-notify\r\n");
+        assert!(client.capabilities().has("away-notify"));
+        assert_eq!(drain(&mut client), "CAP END\r\n");
+    }
+
+    #[test]
+    fn a_long_request_is_cut_into_lines_a_server_can_repeat() {
+        let mut client = Client::new(Config::new("me"));
+        client.handle_connected(true);
+        drain(&mut client);
+        let all = crate::WANTED_CAPS.join(" ");
+        client.handle_bytes(alloc::format!(":s CAP * LS :{all}\r\n").as_bytes());
+
+        let sent = drain(&mut client);
+        let names: Vec<&str> = sent
+            .lines()
+            .filter_map(|line| line.strip_prefix("CAP REQ :"))
+            .flat_map(str::split_whitespace)
+            .collect();
+        assert_eq!(names, crate::WANTED_CAPS);
+        assert!(sent.lines().all(|line| line.len() < 350), "got: {sent}");
     }
 
     #[test]
@@ -1670,11 +1717,17 @@ mod time_tests {
         out
     }
 
-    #[test]
-    fn a_quiet_link_gets_a_keepalive_ping() {
+    fn connected() -> Client {
         let mut client = Client::new(Config::new("me"));
         client.handle_connected(true);
+        client.tick(at(0));
         sent(&mut client);
+        client
+    }
+
+    #[test]
+    fn a_quiet_link_gets_a_keepalive_ping() {
+        let mut client = connected();
 
         client.tick(at(PING_KEEPALIVE_MS - 1));
         assert_eq!(sent(&mut client), "", "nothing is due yet");
@@ -1685,8 +1738,7 @@ mod time_tests {
 
     #[test]
     fn a_ping_with_no_answer_declares_the_link_dead() {
-        let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
+        let mut client = connected();
         client.tick(at(PING_KEEPALIVE_MS));
         events(&mut client);
 
@@ -1699,8 +1751,7 @@ mod time_tests {
 
     #[test]
     fn any_traffic_at_all_proves_the_link_is_alive() {
-        let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
+        let mut client = connected();
         client.tick(at(PING_KEEPALIVE_MS));
         sent(&mut client);
 
@@ -1714,8 +1765,7 @@ mod time_tests {
 
     #[test]
     fn a_line_we_drop_still_proves_the_link_is_alive() {
-        let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
+        let mut client = connected();
         client.tick(at(PING_KEEPALIVE_MS));
         sent(&mut client);
 
@@ -1727,14 +1777,13 @@ mod time_tests {
 
     #[test]
     fn the_next_deadline_is_reported_so_a_host_can_sleep_exactly() {
-        let mut client = Client::new(Config::new("me"));
+        let client = Client::new(Config::new("me"));
         assert_eq!(
             client.poll_timeout(),
             None,
             "nothing is pending before connecting"
         );
-        client.handle_connected(true);
-        assert_eq!(client.poll_timeout(), Some(PING_KEEPALIVE_MS));
+        assert_eq!(connected().poll_timeout(), Some(PING_KEEPALIVE_MS));
     }
 
     #[test]

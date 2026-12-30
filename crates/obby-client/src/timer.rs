@@ -90,6 +90,11 @@ impl Timers {
         self.deadlines.insert(deadline, at_monotonic_ms);
     }
 
+    /// True while a deadline is armed.
+    pub(crate) fn is_set(&self, deadline: &Deadline) -> bool {
+        self.deadlines.contains_key(deadline)
+    }
+
     /// Disarm a deadline, if one was set.
     pub(crate) fn clear(&mut self, deadline: &Deadline) {
         self.deadlines.remove(deadline);

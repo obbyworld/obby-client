@@ -11,6 +11,7 @@ const EVERYTHING: &str = "message-tags batch labeled-response echo-message \
 fn connected(caps: &str) -> Client {
     let mut client = Client::new(Config::new("me"));
     client.handle_connected(true);
+    client.tick(at(0));
     hear(
         &mut client,
         &[

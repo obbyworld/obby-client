@@ -6,15 +6,7 @@ expression: "replay(include_str!(\"transcripts/obby.irc\"))"
 CAP LS 302
 NICK me
 USER me 0 * me
-CAP REQ message-tags
-CAP REQ server-time
-CAP REQ batch
-CAP REQ draft/named-modes
-CAP REQ obsidianirc/cmdslist
-CAP REQ obby.world/channel-bots
-CAP REQ draft/bot-cmds
-CAP REQ obby.world/whois
-CAP REQ obsidianirc/voice
+CAP REQ :message-tags server-time batch draft/named-modes obsidianirc/cmdslist obby.world/channel-bots draft/bot-cmds obby.world/whois obsidianirc/voice
 CAP END
 WHO #obby %tcuhnfar,332
 WHO ^general %tcuhnfar,332

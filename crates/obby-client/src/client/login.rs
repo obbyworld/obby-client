@@ -493,6 +493,13 @@ mod tests {
         core::iter::from_fn(|| client.poll_event()).collect()
     }
 
+    fn tick(client: &mut Client, monotonic_ms: u64) {
+        client.tick(Now {
+            monotonic_ms,
+            unix_ms: 0,
+        });
+    }
+
     fn hears(client: &mut Client, line: &str) {
         client.handle_bytes(alloc::format!("{line}\r\n").as_bytes());
     }
@@ -655,20 +662,16 @@ mod tests {
 
         let mut client = Client::new(with(password()));
         client.handle_connected(true);
-        client.tick(Now {
-            monotonic_ms: LOGIN_STEP_MS,
-            unix_ms: 0,
-        });
+        tick(&mut client, 0);
+        tick(&mut client, LOGIN_STEP_MS);
         assert_stopped(&mut client, SaslFailure::NotOffered);
     }
 
     #[test]
     fn a_login_the_server_stops_answering_is_tried_again() {
         let mut client = invited(with(password()), "sasl=PLAIN");
-        client.tick(Now {
-            monotonic_ms: LOGIN_STEP_MS,
-            unix_ms: 0,
-        });
+        tick(&mut client, 0);
+        tick(&mut client, LOGIN_STEP_MS);
         assert_eq!(events(&mut client), [Event::LinkDead]);
         client.handle_disconnected();
         assert!(matches!(
@@ -865,11 +868,10 @@ mod tests {
                 step: LoginStep::Totp
             }]
         );
-        client.tick(Now {
-            monotonic_ms: 0,
-            unix_ms: 0,
-        });
+        tick(&mut client, 0);
+        tick(&mut client, LOGIN_STEP_MS);
         assert_eq!(events(&mut client), [] as [Event; 0], "a person takes time");
+        sent(&mut client);
 
         client.answer_login(LoginAnswer::Code {
             code: "123456".into(),

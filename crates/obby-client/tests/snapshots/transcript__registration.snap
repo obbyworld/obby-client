@@ -6,13 +6,7 @@ expression: "replay(include_str!(\"transcripts/registration.irc\"))"
 CAP LS 302
 NICK me
 USER me 0 * me
-CAP REQ message-tags
-CAP REQ server-time
-CAP REQ batch
-CAP REQ echo-message
-CAP REQ multi-prefix
-CAP REQ away-notify
-CAP REQ sasl
+CAP REQ :message-tags server-time batch echo-message multi-prefix away-notify sasl
 CAP END
 PONG abc123
 

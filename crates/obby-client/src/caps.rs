@@ -125,6 +125,11 @@ impl Capabilities {
         self.pending.extend_from_slice(names);
     }
 
+    /// True while the server still owes an answer about this capability.
+    pub fn is_pending(&self, name: &str) -> bool {
+        self.pending.iter().any(|pending| pending == name)
+    }
+
     /// Apply a `CAP ACK`, returning the names that were acknowledged.
     pub fn acknowledge(&mut self, list: &str) -> Vec<String> {
         let mut acked = Vec::new();

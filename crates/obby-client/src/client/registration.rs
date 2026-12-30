@@ -1,11 +1,15 @@
 //! Opening a connection, capability negotiation, and the nick we register with.
 
-use alloc::string::ToString;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
 use obby_proto::Message;
 
 use super::link::{AfterLoss, Transport};
 use super::{Client, Event, Phase};
 use crate::sasl::SaslFailure;
+
+/// How many bytes of names one `CAP REQ` carries, which leaves the server room to repeat them.
+const MAX_REQUEST: usize = 300;
 
 impl Client {
     /// Tell the engine the transport is up. This queues the registration burst.
@@ -39,6 +43,9 @@ impl Client {
             Transport::InTheClear
         };
         self.link.after_loss = AfterLoss::Wait;
+        // the last time we heard may be hours old, or the host's clock may have started long before
+        // us, so the first tick on this link sets its deadlines again
+        self.clock_is_stale = true;
         self.phase = Phase::Negotiating;
         self.set_own_nick(self.config.nick.clone());
         self.arm_keepalive();
@@ -154,10 +161,7 @@ impl Client {
                 }
                 self.finish_negotiation_if_settled();
             }
-            "NAK" => {
-                self.caps.reject(list);
-                self.finish_negotiation_if_settled();
-            }
+            "NAK" => self.handle_refused_request(list),
             _ => {}
         }
     }
@@ -169,11 +173,39 @@ impl Client {
             return;
         }
         self.caps.requested(&wanted);
-        // one REQ per line, and the server answers each atomically: all of a REQ is acked or none of
-        // it is, so a rejected capability never takes the rest of the line down with it
+        // servers slow a client down for every line it sends, so we ask for many at once
+        let mut line = String::new();
         for name in wanted {
-            self.send_line(&Message::new("CAP", ["REQ".to_string(), name]));
+            if !line.is_empty() && line.len() + name.len() >= MAX_REQUEST {
+                self.request(core::mem::take(&mut line));
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(&name);
         }
+        self.request(line);
+    }
+
+    fn request(&mut self, names: String) {
+        self.send_line(&Message::new("CAP", ["REQ".to_string(), names]));
+    }
+
+    /// A server refuses a whole line for one name on it, so we ask again for each name alone.
+    fn handle_refused_request(&mut self, list: &str) {
+        let refused: Vec<String> = list
+            .split_whitespace()
+            .filter(|name| self.caps.is_pending(name))
+            .map(ToString::to_string)
+            .collect();
+        if refused.len() > 1 {
+            for name in refused {
+                self.request(name);
+            }
+            return;
+        }
+        self.caps.reject(list);
+        self.finish_negotiation_if_settled();
     }
 
     pub(super) fn finish_negotiation_if_settled(&mut self) {

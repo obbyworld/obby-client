@@ -6,11 +6,7 @@ expression: "replay(include_str!(\"transcripts/conversation.irc\"))"
 CAP LS 302
 NICK me
 USER me 0 * me
-CAP REQ message-tags
-CAP REQ server-time
-CAP REQ batch
-CAP REQ echo-message
-CAP REQ draft/read-marker
+CAP REQ :message-tags server-time batch echo-message draft/read-marker
 CAP END
 WHO #obby
 

@@ -145,6 +145,12 @@ impl Client {
     pub(super) fn set_clocks(&mut self, now: Now) {
         self.monotonic_ms = now.monotonic_ms;
         self.latest_ms = self.latest_ms.max(now.unix_ms);
+        if core::mem::take(&mut self.clock_is_stale) {
+            self.arm_keepalive();
+            if self.timers.is_set(&Deadline::Login) {
+                self.arm_login();
+            }
+        }
     }
 
     pub(super) fn arm_keepalive(&mut self) {
@@ -160,6 +166,7 @@ impl Client {
         #[cfg(feature = "voice")]
         self.end_call(crate::call::CallEnd::Disconnected);
         self.phase = Phase::Disconnected;
+        self.clock_is_stale = false;
         // a line written for one connection means something else to the next one, so none of them
         // outlives it
         self.outbox.clear();
@@ -350,6 +357,19 @@ mod tests {
         assert_eq!(events(&mut client), [] as [Event; 0]);
         client.tick(at(resumed + CHECK_LINK_MS));
         assert_eq!(events(&mut client), [Event::LinkDead]);
+    }
+
+    #[test]
+    fn deadlines_count_from_the_connection_and_not_from_the_last_tick() {
+        let mut client = Client::new(Config::new("me"));
+        client.handle_connected(true);
+        sent(&mut client);
+        assert_eq!(client.poll_timeout(), Some(0), "the first tick is due now");
+
+        let opened = 3_600_000;
+        client.tick(at(opened));
+        assert_eq!(sent(&mut client), "");
+        assert_eq!(client.poll_timeout(), Some(opened + PING_KEEPALIVE_MS));
     }
 
     #[test]
