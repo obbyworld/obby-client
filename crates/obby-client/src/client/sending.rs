@@ -581,7 +581,7 @@ impl Client {
 
     fn fail_send(&mut self, at: usize, reason: SendFailure) {
         if let Some(send) = self.sending.outgoing.remove(at) {
-            self.pacer.forget_send(send.serial);
+            self.pacer.forget_send(send.serial, &send.ping());
             self.events.push_back(Event::SendFailed {
                 id: send.id,
                 reason,

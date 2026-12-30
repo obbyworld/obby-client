@@ -1519,3 +1519,13 @@ fn a_person_the_loaded_keys_do_not_name_shows_no_number_any_more() {
     };
     assert!(alice.events.contains(&nothing));
 }
+
+#[test]
+fn a_text_we_hold_back_makes_no_line_at_all() {
+    let mut alice = Person::new("alice", 1, SavedKeys::default());
+    alice.connect("message-tags");
+    alice.act("bob", EncryptionAction::Start);
+    alice.take_lines();
+    alice.say("bob", SECRET);
+    assert_eq!(alice.take_lines(), []);
+}
