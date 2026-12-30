@@ -116,7 +116,7 @@ fn bytes_out(data: Vec<u8>) -> ObbyBytes {
 /// Null stands for "could not be produced" rather than panicking; the only way this can happen here
 /// is a value that embeds a raw NUL byte, which valid JSON output never does.
 fn string_out(s: String) -> *mut c_char {
-    CString::new(s).map_or_else(|_| ptr::null_mut(), CString::into_raw)
+    CString::new(s).map_or(ptr::null_mut(), CString::into_raw)
 }
 
 /// Create a client from a JSON-encoded [`Config`], for a caller that wants a field
@@ -253,7 +253,7 @@ pub unsafe extern "C" fn obby_client_poll_events_json(client: *mut ObbyClient) -
     while let Some(event) = client.poll_event() {
         events.push(event);
     }
-    serde_json::to_string(&events).map_or_else(|_| ptr::null_mut(), string_out)
+    serde_json::to_string(&events).map_or(ptr::null_mut(), string_out)
 }
 
 /// Free a string returned by [`obby_client_poll_events_json`] or [`obby_client_model_json`].
@@ -359,7 +359,7 @@ pub unsafe extern "C" fn obby_client_model_json(client: *mut ObbyClient) -> *mut
     let Some(client) = (unsafe { as_client(client) }) else {
         return ptr::null_mut();
     };
-    serde_json::to_string(client.model()).map_or_else(|_| ptr::null_mut(), string_out)
+    serde_json::to_string(client.model()).map_or(ptr::null_mut(), string_out)
 }
 
 /// The crate version, as a static, NUL-terminated string.
