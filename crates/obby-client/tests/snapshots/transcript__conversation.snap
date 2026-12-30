@@ -19,6 +19,7 @@ casemapping: Rfc1459
 #obby (key #obby)  unread 1 mentions 0
   read to: At { time_ms: 1788688805000 }
   member alice (key alice) account=alice_acct away=lunch
+  member me (key me)
   [0] Join <alice> 
   [1788688800000] Privmsg <alice> morning everyone
   [1788688805000] Privmsg <alice> me: can you look at this?

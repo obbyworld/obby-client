@@ -15,6 +15,7 @@ casemapping: Rfc1459
 
 == channels ==
 #obby (key #obby)  unread 1 mentions 0
+  member me (key me)
   [1788685200000] Privmsg <alice> earlier  (history)
   [1788687000000] Privmsg <bob> during the split  (history)
   [1788696000000] Privmsg <alice> live one

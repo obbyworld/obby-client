@@ -178,9 +178,13 @@ name: string,
  */
 topic: string | null, 
 /**
- * Who set the topic and when.
+ * Who set the topic.
  */
 topic_by: string | null, 
+/**
+ * When, in milliseconds since the Unix epoch.
+ */
+topic_at_ms: number | null, 
 /**
  * Channel modes currently set, with their arguments.
  */
@@ -1078,7 +1082,11 @@ channel: string, } | { "type": "channel_parted",
 /**
  * The channel.
  */
-channel: string, } | { "type": "member_changed", 
+channel: string, 
+/**
+ * Why.
+ */
+why: Parted, } | { "type": "member_changed", 
 /**
  * The channel.
  */
@@ -1114,7 +1122,11 @@ topic: string | null,
 /**
  * Who set it, when the server said.
  */
-by: string | null, } | { "type": "nick_changed", 
+by: string | null, 
+/**
+ * When, in milliseconds since the Unix epoch, when the server said.
+ */
+at_ms: number | null, } | { "type": "nick_changed", 
 /**
  * What they were called.
  */
@@ -1455,6 +1467,27 @@ historical: boolean, };
 export type OnOff = "on" | "off";
 
 /**
+ * Why we are not in a channel.
+ */
+export type Parted = { "type": "left" } | { "type": "kicked", 
+/**
+ * Who.
+ */
+by: string, 
+/**
+ * Why, when they said.
+ */
+reason: string | null, } | { "type": "refused", 
+/**
+ * The numeric or the code the server answered with, such as `475` for a missing key.
+ */
+code: string, 
+/**
+ * What it says to a person.
+ */
+text: string, };
+
+/**
  * What the account asks of the server for the time nobody is connected.
  */
 export type Persistence = "on" | "off" | "server_default";
@@ -1758,6 +1791,10 @@ topic: string | null,
  * Who set the topic.
  */
 topic_by: string | null, 
+/**
+ * When, in milliseconds since the Unix epoch.
+ */
+topic_at_ms: number | null, 
 /**
  * Channel modes currently set, by letter, with their arguments.
  */
@@ -2253,6 +2290,10 @@ channels: Array<string>,
  * The account they are logged in as, from `330`.
  */
 account: string | null, 
+/**
+ * Their away message, from `301`, when they are away.
+ */
+away: string | null, 
 /**
  * Where they are connecting from, as the server words it, from `338` or `378`.
  */

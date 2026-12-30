@@ -583,6 +583,8 @@ pub struct Whois {
     pub channels: Vec<String>,
     /// The account they are logged in as, from `330`.
     pub account: Option<String>,
+    /// Their away message, from `301`, when they are away.
+    pub away: Option<String>,
     /// Where they are connecting from, as the server words it, from `338` or `378`.
     pub actual_host: Option<String>,
     /// True when the server said the connection is over TLS, from `671`.
@@ -600,8 +602,11 @@ pub struct Channel {
     pub name: String,
     /// The topic, when one is set.
     pub topic: Option<String>,
-    /// Who set the topic and when.
+    /// Who set the topic.
     pub topic_by: Option<String>,
+    /// When, in milliseconds since the Unix epoch.
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub topic_at_ms: Option<u64>,
     /// Channel modes currently set, with their arguments.
     pub modes: BTreeMap<char, Option<String>>,
     /// Who is in it.

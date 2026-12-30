@@ -9,7 +9,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use obby_proto::{CaseFolded, Casemapping, Isupport, Message as Line, parse_channel_modes};
 
-use crate::model::{Chat, ChatMessage, Member, Model, Person, ReadMarker, Whois};
+use crate::model::{Channel, Chat, ChatMessage, Member, Model, Person, ReadMarker, Whois};
 
 mod messages;
 
@@ -99,10 +99,12 @@ pub enum Change {
         /// The channel.
         channel: String,
     },
-    /// We left a channel, whether by choice or by being removed.
+    /// We are not in a channel, or no longer.
     ChannelParted {
         /// The channel.
         channel: String,
+        /// Why.
+        why: Parted,
     },
     /// Someone joined a channel we are in, or something we know about them changed.
     MemberChanged {
@@ -123,7 +125,7 @@ pub enum Change {
         /// The channel.
         channel: String,
     },
-    /// Something we know about a person we have a private conversation with changed.
+    /// Something we know about ourselves or a person we have a private conversation with changed.
     PersonChanged {
         /// Who they are now.
         person: Box<Person>,
@@ -136,6 +138,9 @@ pub enum Change {
         topic: Option<String>,
         /// Who set it, when the server said.
         by: Option<String>,
+        /// When, in milliseconds since the Unix epoch, when the server said.
+        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        at_ms: Option<u64>,
     },
     /// Someone changed nick, possibly us. When we hold a conversation under both nicks, they are
     /// one from now on.
@@ -187,6 +192,34 @@ pub enum Change {
         from: String,
         /// What it is called now.
         to: String,
+    },
+}
+
+/// Why we are not in a channel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum Parted {
+    /// We left it.
+    Left,
+    /// Someone removed us from it.
+    Kicked {
+        /// Who.
+        by: String,
+        /// Why, when they said.
+        reason: Option<String>,
+    },
+    /// The server did not let us in.
+    ///
+    /// We keep a channel we already held, with its messages, and join it again on the next
+    /// connection. Leave it with [`Command::Part`](crate::Command::Part).
+    Refused {
+        /// The numeric or the code the server answered with, such as `475` for a missing key.
+        code: String,
+        /// What it says to a person.
+        text: String,
     },
 }
 
@@ -248,15 +281,16 @@ impl Context<'_> {
         })
     }
 
-    /// Everywhere a change to one person shows: each channel we share and our conversation.
+    /// Everywhere a change to one person shows: each channel we share, our conversation, and our own
+    /// profile.
     fn person_changed(&self, who: &CaseFolded) -> Vec<Change> {
         let mut changes: Vec<Change> = self
             .model
             .channels()
             .filter_map(|(key, _)| self.member_changed(key, who))
             .collect();
-        if self.model.conversation(who).is_some()
-            && let Some(person) = self.model.person(who)
+        if let Some(person) = self.model.person(who)
+            && (self.model.conversation(who).is_some() || self.is_me(&person.nick))
         {
             changes.push(Change::PersonChanged {
                 person: Box::new(person.clone()),
@@ -295,11 +329,13 @@ pub(crate) fn apply(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
         "RENAME" => rename_channel(ctx, line),
         "TOPIC" => topic(ctx, line),
         "MODE" => mode(ctx, line),
-        "332" => topic_reply(ctx, line),
+        "324" => modes_reply(ctx, line),
+        "331" | "332" => topic_reply(ctx, line),
+        "333" => topic_author(ctx, line),
         "MARKREAD" => mark_read(ctx, line),
         "REDACT" => messages::redact(ctx, line),
-        "AWAY" => Some(away(ctx, line)),
-        "ACCOUNT" => Some(account(ctx, line)),
+        "301" => away_reply(ctx, line),
+        "AWAY" | "ACCOUNT" | "CHGHOST" | "SETNAME" => Some(change_sender(ctx, line, &command)),
         // the server push and the reply to our own GET carry the same fields, one parameter apart
         "METADATA" => metadata(ctx, line, 0),
         // 760 is WHOIS surfacing metadata inline, with the same shape as a 761 reply
@@ -322,14 +358,14 @@ fn join(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     let name = line.param(0)?.to_string();
     let who = Context::sender(line);
     let folded = ctx.fold(&name);
+    let is_me = ctx.is_me(&who);
 
-    if ctx.is_me(&who) {
+    if is_me {
         let joined_ms = ctx.stamp(line);
-        let channel = ctx.model.channel_or_insert(folded, &name);
+        let channel = ctx.model.channel_or_insert(folded.clone(), &name);
         if channel.joined_ms == 0 {
             channel.joined_ms = joined_ms;
         }
-        return Some(alloc::vec![Change::ChannelJoined { channel: name }]);
     }
 
     let account = line.param(1).filter(|a| *a != "*").map(ToString::to_string);
@@ -346,6 +382,9 @@ fn join(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     if let Some(channel) = ctx.model.channel_mut(&folded) {
         channel.members.entry(key.clone()).or_default();
     }
+    if is_me {
+        return Some(alloc::vec![Change::ChannelJoined { channel: name }]);
+    }
     let mut changes: Vec<Change> = ctx.member_changed(&folded, &key).into_iter().collect();
     changes.extend(messages::channel_row(ctx, &folded, line));
     Some(changes)
@@ -354,13 +393,16 @@ fn join(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
 fn part(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     let name = line.param(0)?.to_string();
     let who = Context::sender(line);
-    let folded = ctx.fold(&name);
 
     if ctx.is_me(&who) {
-        ctx.model.remove_channel(&folded)?;
-        return Some(alloc::vec![Change::ChannelParted { channel: name }]);
+        return we_left(ctx, name, Parted::Left);
     }
     member_left(ctx, line, name, who)
+}
+
+fn we_left(ctx: &mut Context<'_>, channel: String, why: Parted) -> Option<Vec<Change>> {
+    ctx.model.remove_channel(&ctx.isupport.fold(&channel))?;
+    Some(alloc::vec![Change::ChannelParted { channel, why }])
 }
 
 /// Take one person out of one channel, for the reason the line gives.
@@ -405,9 +447,11 @@ fn kick(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     let target = line.param(1)?.to_string();
 
     if ctx.is_me(&target) {
-        let folded = ctx.fold(&name);
-        ctx.model.remove_channel(&folded)?;
-        return Some(alloc::vec![Change::ChannelParted { channel: name }]);
+        let why = Parted::Kicked {
+            by: Context::sender(line),
+            reason: line.param(2).map(ToString::to_string),
+        };
+        return we_left(ctx, name, why);
     }
     member_left(ctx, line, name, target)
 }
@@ -498,10 +542,7 @@ fn whois(ctx: &mut Context<'_>, line: &Line, command: &str) -> Option<Vec<Change
         "313" => record.operator = text,
         "317" => {
             record.idle_secs = line.param(2).and_then(|secs| secs.parse().ok());
-            record.signon_ms = line
-                .param(3)
-                .and_then(|at| at.parse::<u32>().ok())
-                .map(|seconds| u64::from(seconds) * 1000);
+            record.signon_ms = time_ms(line, 3);
         }
         "319" => {
             record.channels = line
@@ -525,33 +566,57 @@ fn whois(ctx: &mut Context<'_>, line: &Line, command: &str) -> Option<Vec<Change
     Some(Vec::new())
 }
 
+/// The moment a numeric gives in seconds, in milliseconds since the Unix epoch.
+pub(crate) fn time_ms(line: &Line, param: usize) -> Option<u64> {
+    let seconds: u32 = line.param(param)?.parse().ok()?;
+    Some(u64::from(seconds) * 1000)
+}
+
 fn topic(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     let folded = ctx.fold(line.param(0)?);
-    ctx.model.channel_mut(&folded)?.topic_by = Some(Context::sender(line));
-    let mut changes = set_topic(ctx, &folded, line.param(1))?;
+    let at_ms = ctx.stamp(line);
+    let channel = ctx.model.channel_mut(&folded)?;
+    channel.topic = topic_text(line.param(1));
+    channel.topic_by = Some(Context::sender(line));
+    channel.topic_at_ms = Some(at_ms);
+    let mut changes = alloc::vec![topic_changed(channel)];
     changes.extend(messages::channel_row(ctx, &folded, line));
     Some(changes)
 }
 
+/// `332 <client> <channel> :<topic>`, or `331` for a channel that has none.
 fn topic_reply(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     let folded = ctx.fold(line.param(1)?);
-    set_topic(ctx, &folded, line.param(2))
+    let topic = topic_text(line.param(2).filter(|_| !line.is("331")));
+    let channel = ctx.model.channel_mut(&folded)?;
+    if channel.topic != topic {
+        (channel.topic_by, channel.topic_at_ms) = (None, None);
+    }
+    channel.topic = topic;
+    Some(alloc::vec![topic_changed(channel)])
 }
 
-fn set_topic(
-    ctx: &mut Context<'_>,
-    folded: &CaseFolded,
-    text: Option<&str>,
-) -> Option<Vec<Change>> {
-    let channel = ctx.model.channel_mut(folded)?;
-    channel.topic = text
-        .filter(|text| !text.is_empty())
-        .map(ToString::to_string);
-    Some(alloc::vec![Change::ChannelTopicChanged {
+/// `333 <client> <channel> <who> <when>`, right after the topic itself.
+fn topic_author(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+    let folded = ctx.fold(line.param(1)?);
+    let channel = ctx.model.channel_mut(&folded)?;
+    channel.topic_by = line.param(2)?.split('!').next().map(ToString::to_string);
+    channel.topic_at_ms = time_ms(line, 3);
+    Some(alloc::vec![topic_changed(channel)])
+}
+
+fn topic_text(text: Option<&str>) -> Option<String> {
+    text.filter(|text| !text.is_empty())
+        .map(ToString::to_string)
+}
+
+fn topic_changed(channel: &Channel) -> Change {
+    Change::ChannelTopicChanged {
         channel: channel.name.clone(),
         topic: channel.topic.clone(),
         by: channel.topic_by.clone(),
-    }])
+        at_ms: channel.topic_at_ms,
+    }
 }
 
 fn names(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
@@ -645,28 +710,45 @@ fn metadata(ctx: &mut Context<'_>, line: &Line, offset: usize) -> Option<Vec<Cha
     Some(alloc::vec![Change::MetadataChanged { target, key, value }])
 }
 
-/// Note that someone went away or came back.
-fn away(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
-    let reason = line.param(0).map(ToString::to_string);
-    change_person(ctx, line, |person| person.away.clone_from(&reason))
+/// Note what someone changed about themselves.
+fn change_sender(ctx: &mut Context<'_>, line: &Line, command: &str) -> Vec<Change> {
+    let who = Context::sender(line);
+    let param = |index| line.param(index).map(ToString::to_string);
+    let account = param(0).filter(|name| name != "*");
+    if command == "ACCOUNT" && ctx.is_me(&who) {
+        ctx.model.me.account.clone_from(&account);
+    }
+    change_person(ctx, &who, |person| match command {
+        "AWAY" => person.away = param(0),
+        "ACCOUNT" => person.account = account,
+        "CHGHOST" => (person.username, person.host) = (param(0), param(1)),
+        _ => person.realname = param(0),
+    })
 }
 
-/// Note that someone logged in or out of an account.
-fn account(ctx: &mut Context<'_>, line: &Line) -> Vec<Change> {
-    let name = line.param(0).filter(|a| *a != "*").map(ToString::to_string);
-    change_person(ctx, line, |person| person.account.clone_from(&name))
+/// `301 <client> <nick> :<message>`, which answers a message to someone away or is part of a WHOIS.
+fn away_reply(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+    let nick = line.param(1)?;
+    let reason = line.param(2).map(ToString::to_string);
+    let key = ctx.fold(nick);
+    if let Some(record) = ctx.model.whois_mut(&key).filter(|record| !record.complete) {
+        record.away.clone_from(&reason);
+    }
+    if ctx.model.person(&key).is_none() {
+        return Some(Vec::new());
+    }
+    Some(change_person(ctx, nick, |person| person.away = reason))
 }
 
-/// Apply a change to whoever sent the line, and report everywhere it shows.
+/// Apply a change to someone, and report everywhere it shows.
 fn change_person(
     ctx: &mut Context<'_>,
-    line: &Line,
+    who: &str,
     change: impl FnOnce(&mut Person),
 ) -> Vec<Change> {
-    let who = Context::sender(line);
-    let key = ctx.fold(&who);
-    change(ctx.model.person_or_insert(key.clone(), &who));
-    if ctx.is_me(&who) {
+    let key = ctx.fold(who);
+    change(ctx.model.person_or_insert(key.clone(), who));
+    if ctx.is_me(who) {
         let person = ctx.model.person(&key).cloned().unwrap_or_default();
         ctx.model.me.away = person.away;
         ctx.model.me.account = person.account;
@@ -928,6 +1010,9 @@ fn mode(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
             }
             continue;
         }
+        if is_list_mode(ctx, change.mode) {
+            continue;
+        }
         let channel = ctx.model.channel_mut(&folded)?;
         touched_modes = true;
         if change.set {
@@ -946,6 +1031,23 @@ fn mode(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     }
     changes.extend(messages::channel_row(ctx, &folded, line));
     Some(changes)
+}
+
+/// True for a letter that puts a mask on a list, such as a ban, and sets no mode of the channel.
+fn is_list_mode(ctx: &Context<'_>, mode: char) -> bool {
+    ctx.isupport.chanmodes().list.contains(mode)
+}
+
+/// `324 <client> <channel> <modes> [<argument>...]`, which is every mode the channel has.
+fn modes_reply(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+    let folded = ctx.fold(line.param(1)?);
+    let modes = parse_channel_modes(ctx.isupport, line.params.get(2..)?)
+        .into_iter()
+        .filter(|change| change.set && !change.membership && !is_list_mode(ctx, change.mode))
+        .map(|change| (change.mode, change.arg))
+        .collect();
+    ctx.model.channel_mut(&folded)?.modes = modes;
+    Some(ctx.modes_changed(&folded).into_iter().collect())
 }
 
 #[cfg(test)]
@@ -996,6 +1098,11 @@ mod tests {
             self.model
                 .channel(&self.isupport.fold(name))
                 .expect("the channel should exist")
+        }
+
+        fn has_member(&self, channel: &str, nick: &str) -> bool {
+            let key = self.isupport.fold(nick);
+            self.channel(channel).members.contains_key(&key)
         }
 
         fn person(&self, nick: &str) -> &crate::model::Person {
@@ -1185,7 +1292,7 @@ mod tests {
             }]
         );
         h.feed(":bob!u@h JOIN #obby");
-        assert_eq!(h.channel("#obby").members.len(), 1);
+        assert!(h.has_member("#obby", "me") && h.has_member("#obby", "bob"));
         assert_eq!(h.person("bob").nick.as_str(), "bob");
     }
 
@@ -1212,7 +1319,7 @@ mod tests {
         let mut h = Harness::new().joined("#obby");
         h.feed(":bob!u@h JOIN #obby");
         h.feed(":bob!u@h PART #obby :bye");
-        assert!(h.channel("#obby").members.is_empty());
+        assert!(!h.has_member("#obby", "bob"));
 
         h.feed(":me!u@h PART #obby :bye");
         assert!(h.model.channel(&h.isupport.fold("#obby")).is_none());
@@ -1223,7 +1330,7 @@ mod tests {
         let mut h = Harness::new().joined("#obby");
         h.feed(":bob!u@h JOIN #obby");
         h.feed(":op!u@h KICK #obby bob :rude");
-        assert!(h.channel("#obby").members.is_empty());
+        assert!(!h.has_member("#obby", "bob"));
 
         h.feed(":op!u@h KICK #obby me :rude");
         assert!(h.model.channel(&h.isupport.fold("#obby")).is_none());
@@ -1241,8 +1348,7 @@ mod tests {
             nick: "bob".to_string(),
         };
         assert!(changes.contains(&left("#a")) && changes.contains(&left("#b")));
-        assert!(h.channel("#a").members.is_empty());
-        assert!(h.channel("#b").members.is_empty());
+        assert!(!h.has_member("#a", "bob") && !h.has_member("#b", "bob"));
     }
 
     #[test]
@@ -1253,8 +1359,8 @@ mod tests {
         let channel = h.channel("#obby");
         assert_eq!(
             channel.members.len(),
-            1,
-            "rfc1459 folds braces onto brackets, so this is one person"
+            2,
+            "rfc1459 folds braces onto brackets, so this is one person besides us"
         );
         assert!(channel.members.contains_key(&h.isupport.fold("{bob}")));
         assert_eq!(h.person("{bob}").nick, "{BOB}");
@@ -1265,7 +1371,7 @@ mod tests {
         let mut h = Harness::new().joined("#obby");
         h.feed(":s 353 me = #obby :~&@alice +bob carol!u@host");
         let channel = h.channel("#obby");
-        assert_eq!(channel.members.len(), 3);
+        assert_eq!(channel.members.len(), 4);
         assert_eq!(
             channel
                 .members
@@ -1308,7 +1414,6 @@ mod tests {
             Some("@"),
             "a ban must not consume the nick argument of a membership mode"
         );
-        assert!(h.channel("#obby").modes.contains_key(&'b'));
 
         h.feed(":op!u@h MODE #obby -o bob");
         assert_eq!(
@@ -1996,7 +2101,7 @@ mod tests {
                 }]
             );
         }
-        assert_eq!(h.channel("#obby").members.len(), 3);
+        assert_eq!(h.channel("#obby").members.len(), 4);
     }
 
     #[test]

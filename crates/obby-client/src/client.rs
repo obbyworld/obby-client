@@ -48,7 +48,7 @@ use account::AccountRequests;
 pub use account::{AccountUpdate, Registration, TwoFactorKind, TwoFactorRequest, TwoFactorUpdate};
 pub use bouncer::{BouncerNetwork, BouncerRequest};
 use history::History;
-use inbound::{PendingJoins, refused_join};
+use inbound::PendingJoins;
 use link::Link;
 use login::Login;
 pub use login::{LoginAnswer, LoginStep};
@@ -500,6 +500,8 @@ pub struct Client {
     pending_joins: PendingJoins,
     /// Joins the host asked for before the server let us in.
     held_joins: Vec<(String, Option<Secret>)>,
+    /// What we asked the server to say while we are away.
+    away: Option<String>,
     /// Metadata keys we subscribed to, so a reconnect can ask again.
     metadata_subscriptions: Vec<String>,
     #[cfg(feature = "voice")]
@@ -605,6 +607,7 @@ impl Client {
             tokens_asked: Vec::new(),
             random: None,
             held_joins: Vec::new(),
+            away: None,
             nick_refusals: 0,
             partial: Vec::new(),
             outbox: VecDeque::new(),
@@ -654,7 +657,9 @@ impl Client {
         for command in self.labels.expire(now.monotonic_ms) {
             self.events.push_back(Event::CommandTimedOut { command });
         }
-        self.pending_joins.expire(now.monotonic_ms);
+        for channel in self.pending_joins.expire(now.monotonic_ms) {
+            self.rejoin(channel);
+        }
         self.chase_sends();
         self.expire_history();
         self.release_paced();
@@ -1186,10 +1191,14 @@ impl Client {
 
     /// Act on one line that is happening now.
     fn dispatch(&mut self, message: &Message) {
-        if let Some(channel) = refused_join(message) {
-            self.pending_joins.finish(&self.isupport.fold(channel));
+        if self.handle_refused_join(message)
+            || self.settle_refused(message)
+            || self.settle_refused_history(message)
+        {
+            return;
         }
-        if self.settle_refused(message) || self.settle_refused_history(message) {
+        if message.is("305") || message.is("306") {
+            self.handle_own_away(message);
             return;
         }
         if message.is("PONG") {
@@ -2357,7 +2366,7 @@ mod resume_tests {
         let folded = client.isupport().fold("#obby");
         assert_eq!(
             client.model().channel(&folded).map(|c| c.members.len()),
-            Some(1)
+            Some(2)
         );
 
         client.handle_disconnected();

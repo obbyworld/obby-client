@@ -227,6 +227,7 @@ class Channel(TypedDict):
     name: str
     topic: str | None
     topic_by: str | None
+    topic_at_ms: int | None
     modes: dict[str, str | None]
     members: dict[CaseFolded, Membership]
     log: MessageLog
@@ -694,6 +695,7 @@ class ModelChangeChannelJoined(TypedDict):
 class ModelChangeChannelParted(TypedDict):
     type: Literal["channel_parted"]
     channel: str
+    why: Parted
 
 class ModelChangeMemberChanged(TypedDict):
     type: Literal["member_changed"]
@@ -718,6 +720,7 @@ class ModelChangeChannelTopicChanged(TypedDict):
     channel: str
     topic: str | None
     by: str | None
+    at_ms: int | None
 
 ModelChangeNickChanged = TypedDict("ModelChangeNickChanged", {"type": Literal["nick_changed"], "from": str, "to": str})
 
@@ -937,6 +940,22 @@ ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEv
 OnOff = Literal["on", "off"]
 
 
+class PartedLeft(TypedDict):
+    type: Literal["left"]
+
+class PartedKicked(TypedDict):
+    type: Literal["kicked"]
+    by: str
+    reason: str | None
+
+class PartedRefused(TypedDict):
+    type: Literal["refused"]
+    code: str
+    text: str
+
+Parted = Union[PartedLeft, PartedKicked, PartedRefused]
+
+
 Persistence = Literal["on", "off", "server_default"]
 
 
@@ -1097,6 +1116,7 @@ class TargetSummary(TypedDict):
     call_kind: VoiceRoomKind | None
     topic: str | None
     topic_by: str | None
+    topic_at_ms: int | None
     modes: dict[str, str | None]
     named_modes: dict[str, str | None]
     metadata: dict[str, str]
@@ -1356,6 +1376,7 @@ class Whois(TypedDict):
     signon_ms: int | None
     channels: list[str]
     account: str | None
+    away: str | None
     actual_host: str | None
     secure: bool
     complete: bool

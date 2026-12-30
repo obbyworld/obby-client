@@ -586,6 +586,7 @@ class Channel {
     required this.name,
     this.topic,
     this.topicBy,
+    this.topicAtMs,
     required this.modes,
     required this.members,
     required this.log,
@@ -602,6 +603,7 @@ class Channel {
     name: json['name'] as String,
     topic: json['topic'] == null ? null : json['topic'] as String,
     topicBy: json['topic_by'] == null ? null : json['topic_by'] as String,
+    topicAtMs: json['topic_at_ms'] == null ? null : json['topic_at_ms'] as int,
     modes: (json['modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
     members: (json['members'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, Membership.fromJson(v as Map<String, dynamic>))),
     log: MessageLog.fromJson(json['log'] as Map<String, dynamic>),
@@ -618,6 +620,7 @@ class Channel {
     'name': name,
     'topic': topic,
     'topic_by': topicBy,
+    'topic_at_ms': topicAtMs,
     'modes': modes.map((k, v) => MapEntry(k, v)),
     'members': members.map((k, v) => MapEntry(k, v.toJson())),
     'log': log.toJson(),
@@ -636,8 +639,11 @@ class Channel {
   /// The topic, when one is set.
   final String? topic;
 
-  /// Who set the topic and when.
+  /// Who set the topic.
   final String? topicBy;
+
+  /// When, in milliseconds since the Unix epoch.
+  final int? topicAtMs;
 
   /// Channel modes currently set, with their arguments.
   final Map<String, String?> modes;
@@ -2998,20 +3004,26 @@ class ModelChangeChannelJoined extends ModelChange {
 class ModelChangeChannelParted extends ModelChange {
   const ModelChangeChannelParted({
     required this.channel,
+    required this.why,
   });
 
   factory ModelChangeChannelParted.fromJson(Map<String, dynamic> json) => ModelChangeChannelParted(
     channel: json['channel'] as String,
+    why: Parted.fromJson(json['why'] as Map<String, dynamic>),
   );
 
   @override
   Map<String, dynamic> toJson() => {
     'type': 'channel_parted',
     'channel': channel,
+    'why': why.toJson(),
   };
 
   /// The channel.
   final String channel;
+
+  /// Why.
+  final Parted why;
 }
 
 class ModelChangeMemberChanged extends ModelChange {
@@ -3107,12 +3119,14 @@ class ModelChangeChannelTopicChanged extends ModelChange {
     required this.channel,
     this.topic,
     this.by,
+    this.atMs,
   });
 
   factory ModelChangeChannelTopicChanged.fromJson(Map<String, dynamic> json) => ModelChangeChannelTopicChanged(
     channel: json['channel'] as String,
     topic: json['topic'] == null ? null : json['topic'] as String,
     by: json['by'] == null ? null : json['by'] as String,
+    atMs: json['at_ms'] == null ? null : json['at_ms'] as int,
   );
 
   @override
@@ -3121,6 +3135,7 @@ class ModelChangeChannelTopicChanged extends ModelChange {
     'channel': channel,
     'topic': topic,
     'by': by,
+    'at_ms': atMs,
   };
 
   /// The channel.
@@ -3131,6 +3146,9 @@ class ModelChangeChannelTopicChanged extends ModelChange {
 
   /// Who set it, when the server said.
   final String? by;
+
+  /// When, in milliseconds since the Unix epoch, when the server said.
+  final int? atMs;
 }
 
 class ModelChangeNickChanged extends ModelChange {
@@ -4259,6 +4277,82 @@ enum OnOff {
   final String wire;
 }
 
+/// Why we are not in a channel.
+sealed class Parted {
+  const Parted();
+
+  Map<String, dynamic> toJson();
+
+  factory Parted.fromJson(Map<String, dynamic> json) {
+    final tag = json['type'] as String;
+    return switch (tag) {
+      'left' => PartedLeft.fromJson(json),
+      'kicked' => PartedKicked.fromJson(json),
+      'refused' => PartedRefused.fromJson(json),
+      _ => throw ArgumentError.value(tag, 'type', 'unknown Parted variant'),
+    };
+  }
+}
+
+class PartedLeft extends Parted {
+  const PartedLeft();
+
+  factory PartedLeft.fromJson(Map<String, dynamic> json) => const PartedLeft();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'left'};
+}
+
+class PartedKicked extends Parted {
+  const PartedKicked({
+    required this.by,
+    this.reason,
+  });
+
+  factory PartedKicked.fromJson(Map<String, dynamic> json) => PartedKicked(
+    by: json['by'] as String,
+    reason: json['reason'] == null ? null : json['reason'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'kicked',
+    'by': by,
+    'reason': reason,
+  };
+
+  /// Who.
+  final String by;
+
+  /// Why, when they said.
+  final String? reason;
+}
+
+class PartedRefused extends Parted {
+  const PartedRefused({
+    required this.code,
+    required this.text,
+  });
+
+  factory PartedRefused.fromJson(Map<String, dynamic> json) => PartedRefused(
+    code: json['code'] as String,
+    text: json['text'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'refused',
+    'code': code,
+    'text': text,
+  };
+
+  /// The numeric or the code the server answered with, such as `475` for a missing key.
+  final String code;
+
+  /// What it says to a person.
+  final String text;
+}
+
 /// What the account asks of the server for the time nobody is connected.
 enum Persistence {
   on('on'),
@@ -4986,6 +5080,7 @@ class TargetSummary {
     this.callKind,
     this.topic,
     this.topicBy,
+    this.topicAtMs,
     required this.modes,
     required this.namedModes,
     required this.metadata,
@@ -5003,6 +5098,7 @@ class TargetSummary {
     callKind: json['call_kind'] == null ? null : VoiceRoomKind.fromWire(json['call_kind'] as String),
     topic: json['topic'] == null ? null : json['topic'] as String,
     topicBy: json['topic_by'] == null ? null : json['topic_by'] as String,
+    topicAtMs: json['topic_at_ms'] == null ? null : json['topic_at_ms'] as int,
     modes: (json['modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
     namedModes: (json['named_modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
     metadata: (json['metadata'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
@@ -5020,6 +5116,7 @@ class TargetSummary {
     'call_kind': callKind?.wire,
     'topic': topic,
     'topic_by': topicBy,
+    'topic_at_ms': topicAtMs,
     'modes': modes.map((k, v) => MapEntry(k, v)),
     'named_modes': namedModes.map((k, v) => MapEntry(k, v)),
     'metadata': metadata.map((k, v) => MapEntry(k, v)),
@@ -5045,6 +5142,9 @@ class TargetSummary {
 
   /// Who set the topic.
   final String? topicBy;
+
+  /// When, in milliseconds since the Unix epoch.
+  final int? topicAtMs;
 
   /// Channel modes currently set, by letter, with their arguments.
   final Map<String, String?> modes;
@@ -6266,6 +6366,7 @@ class Whois {
     this.signonMs,
     required this.channels,
     this.account,
+    this.away,
     this.actualHost,
     required this.secure,
     required this.complete,
@@ -6283,6 +6384,7 @@ class Whois {
     signonMs: json['signon_ms'] == null ? null : json['signon_ms'] as int,
     channels: (json['channels'] as List? ?? const []).map((e) => e as String).toList(),
     account: json['account'] == null ? null : json['account'] as String,
+    away: json['away'] == null ? null : json['away'] as String,
     actualHost: json['actual_host'] == null ? null : json['actual_host'] as String,
     secure: json['secure'] as bool? ?? false,
     complete: json['complete'] as bool? ?? false,
@@ -6300,6 +6402,7 @@ class Whois {
     'signon_ms': signonMs,
     'channels': channels.map((e) => e).toList(),
     'account': account,
+    'away': away,
     'actual_host': actualHost,
     'secure': secure,
     'complete': complete,
@@ -6337,6 +6440,9 @@ class Whois {
 
   /// The account they are logged in as, from `330`.
   final String? account;
+
+  /// Their away message, from `301`, when they are away.
+  final String? away;
 
   /// Where they are connecting from, as the server words it, from `338` or `378`.
   final String? actualHost;

@@ -381,7 +381,8 @@ fn what_we_say_is_ours_under_every_nick_we_take() {
     );
     let events = hear(&mut client, &[&echo]);
     assert_eq!(ends(&events), [(1, None)]);
-    assert_eq!(log(&client).len(), 1);
+    let texts = log(&client).into_iter().filter(|m| m.text == "hello");
+    assert_eq!(texts.count(), 1);
     assert_eq!(client.targets()[0].unread, 0);
 }
 

@@ -1,16 +1,18 @@
 //! What a registered connection hears: batches, tag-only messages, presence and standard replies.
 
+use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::{Message, Tags};
+use obby_proto::{CaseFolded, Message, Tags};
 
 use super::pacing::Lane;
+use super::sending::refusal;
 use super::{Client, Event, Phase, Severity};
 use crate::batch::{ClosedBatch, is_history};
 use crate::label::DEFAULT_TIMEOUT_MS;
 use crate::monitor;
 use crate::sasl::SaslFailure;
-use crate::session::{self, Change};
+use crate::session::{self, Change, Parted};
 use crate::timer::{Deadline, TYPING_EXPIRY_MS};
 
 /// The tags of a `TAGMSG` that only mean something while they are fresh.
@@ -352,6 +354,37 @@ impl Client {
         }
     }
 
+    /// Apply `305` (we are back) or `306` (we are away), as the `AWAY` everybody else gets.
+    pub(super) fn handle_own_away(&mut self, message: &Message) {
+        let reason = self.away.clone().filter(|_| message.is("306"));
+        let mut line = Message::new("AWAY", reason);
+        line.source = Some(obby_proto::Source::parse(self.nick()));
+        self.fold(&line, None);
+    }
+
+    /// Handle the server refusing a JOIN we wait for. False when the line is about something else.
+    pub(super) fn handle_refused_join(&mut self, message: &Message) -> bool {
+        let refused = refused_join(message).zip(refusal(message));
+        let Some((channel, (code, text))) = refused else {
+            return false;
+        };
+        let key = self.isupport.fold(channel);
+        if !self.pending_joins.finish(&key) {
+            return false;
+        }
+        let held = self.model.channel(&key).map(|channel| channel.name.clone());
+        if held.is_some() && message.is(TOO_MANY_JOINS) {
+            self.pending_joins.retry(key, self.monotonic_ms);
+        }
+        self.events.push_back(Event::ModelChanged {
+            change: Change::ChannelParted {
+                channel: held.unwrap_or_else(|| channel.to_string()),
+                why: Parted::Refused { code, text },
+            },
+        });
+        true
+    }
+
     pub(super) fn handle_logged_in(&mut self, message: &Message) {
         let Some(account) = message.param(2) else {
             return;
@@ -453,28 +486,47 @@ fn join_multiline(lines: Vec<Message>, opening: &Tags) -> (Vec<Message>, u64) {
 /// JOINs we sent and have not heard the outcome of, each held until a deadline so a JOIN the
 /// server never answers stops holding the next one back.
 #[derive(Debug, Default)]
-pub(super) struct PendingJoins(alloc::collections::BTreeMap<obby_proto::CaseFolded, u64>);
+pub(super) struct PendingJoins(BTreeMap<CaseFolded, PendingJoin>);
+
+#[derive(Debug)]
+struct PendingJoin {
+    until_ms: u64,
+    /// True when the server refused it for now, so we send it again at the deadline.
+    is_retry: bool,
+}
 
 impl PendingJoins {
-    pub(super) fn start(&mut self, channel: obby_proto::CaseFolded, now_ms: u64) {
-        self.0
-            .insert(channel, now_ms.saturating_add(DEFAULT_TIMEOUT_MS));
+    pub(super) fn start(&mut self, channel: CaseFolded, now_ms: u64) {
+        self.wait(channel, now_ms, false);
     }
 
-    pub(super) fn is_pending(&self, channel: &obby_proto::CaseFolded) -> bool {
-        self.0.contains_key(channel)
+    fn retry(&mut self, channel: CaseFolded, now_ms: u64) {
+        self.wait(channel, now_ms, true);
     }
 
-    pub(super) fn finish(&mut self, channel: &obby_proto::CaseFolded) {
-        self.0.remove(channel);
+    fn wait(&mut self, channel: CaseFolded, now_ms: u64, is_retry: bool) {
+        let until_ms = now_ms.saturating_add(DEFAULT_TIMEOUT_MS);
+        self.0.insert(channel, PendingJoin { until_ms, is_retry });
     }
 
-    pub(super) fn expire(&mut self, now_ms: u64) {
-        crate::timer::drain_due(&mut self.0, now_ms, |at| *at);
+    pub(super) fn is_pending(&self, channel: &CaseFolded) -> bool {
+        self.0.get(channel).is_some_and(|join| !join.is_retry)
+    }
+
+    /// Stop waiting for a channel. True when we did wait for the server to answer.
+    pub(super) fn finish(&mut self, channel: &CaseFolded) -> bool {
+        self.0.remove(channel).is_some_and(|join| !join.is_retry)
+    }
+
+    /// Stop waiting for what is overdue, returning the channels to join again.
+    pub(super) fn expire(&mut self, now_ms: u64) -> Vec<CaseFolded> {
+        let due = crate::timer::drain_due(&mut self.0, now_ms, |join| join.until_ms);
+        let retry = |(channel, join): (_, PendingJoin)| join.is_retry.then_some(channel);
+        due.into_iter().filter_map(retry).collect()
     }
 
     pub(super) fn next_deadline(&self) -> Option<u64> {
-        self.0.values().min().copied()
+        self.0.values().map(|join| join.until_ms).min()
     }
 
     pub(super) fn clear(&mut self) {
@@ -482,10 +534,25 @@ impl PendingJoins {
     }
 }
 
-/// The channel a server refused us, when this line is a refusal of a JOIN.
-pub(super) fn refused_join(message: &Message) -> Option<&str> {
+/// What a server says when we joined too many channels in a short time.
+const TOO_MANY_JOINS: &str = "500";
+
+/// The channel a server refused us, when this line can be a refusal of a JOIN.
+fn refused_join(message: &Message) -> Option<&str> {
     const REFUSALS: [&str; 13] = [
-        "403", "405", "470", "471", "473", "474", "475", "476", "477", "479", "489", "500", "520",
+        "403",
+        "405",
+        "470",
+        "471",
+        "473",
+        "474",
+        "475",
+        "476",
+        "477",
+        "479",
+        "489",
+        TOO_MANY_JOINS,
+        "520",
     ];
     if message.is("FAIL") && message.param(0) == Some("JOIN") {
         return message.param(2);

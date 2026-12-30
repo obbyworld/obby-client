@@ -70,6 +70,9 @@ pub struct TargetSummary {
     pub topic: Option<String>,
     /// Who set the topic.
     pub topic_by: Option<String>,
+    /// When, in milliseconds since the Unix epoch.
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub topic_at_ms: Option<u64>,
     /// Channel modes currently set, by letter, with their arguments.
     pub modes: BTreeMap<char, Option<String>>,
     /// Channel modes currently set, by name, with their arguments.
@@ -194,6 +197,7 @@ fn channel_summary(channel: &Channel) -> TargetSummary {
         call_kind: crate::voice::RoomKind::of(&channel.name),
         topic: channel.topic.clone(),
         topic_by: channel.topic_by.clone(),
+        topic_at_ms: channel.topic_at_ms,
         modes: channel.modes.clone(),
         named_modes: channel.named_modes.clone(),
         metadata: channel.metadata.clone(),
@@ -261,7 +265,7 @@ mod tests {
             .map(|target| (target.name.as_str(), target.is_channel))
             .collect();
         assert_eq!(names, [("#obby", true), ("bob", false)]);
-        assert_eq!(targets.first().map(|t| t.member_count), Some(2));
+        assert_eq!(targets.first().map(|t| t.member_count), Some(3));
         assert_eq!(targets.last().map(|t| t.unread), Some(1));
     }
 
@@ -291,7 +295,7 @@ mod tests {
             .iter()
             .map(|member| (member.person.nick.as_str(), member.prefixes.as_str()))
             .collect();
-        assert_eq!(listed, [("alice", "@"), ("bob", "")]);
+        assert_eq!(listed, [("alice", "@"), ("bob", ""), ("me", "")]);
         assert_eq!(client.members("#elsewhere"), [] as [Member; 0]);
     }
 

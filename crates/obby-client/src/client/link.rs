@@ -9,7 +9,6 @@ use super::markers::Markers;
 use super::{Client, Config, Event, Phase};
 use crate::caps::Capabilities;
 use crate::label::Labels;
-use crate::session::Change;
 use crate::timer::{
     CHECK_LINK_MS, DEAD_LINK_MS, Deadline, Now, PING_KEEPALIVE_MS, ReconnectBackoff, STEADY_LINK_MS,
 };
@@ -103,15 +102,12 @@ impl Client {
     fn forget_identity(&mut self) {
         self.account = AccountRequests::default();
         self.channel_keys.clear();
+        self.away = None;
         self.markers = Markers::default();
         self.model.forget_conversations();
         let channels: Vec<_> = self.model.channels().map(|(key, _)| key.clone()).collect();
         for channel in channels {
-            if let Some(left) = self.model.remove_channel(&channel) {
-                self.events.push_back(Event::ModelChanged {
-                    change: Change::ChannelParted { channel: left.name },
-                });
-            }
+            self.forget_channel(&channel);
         }
     }
 
@@ -237,6 +233,7 @@ impl Client {
         self.link.halted = false;
         self.adopt_next_config();
         self.model.me.account = None;
+        self.model.me.away = None;
         self.nick_refusals = 0;
         self.keep_this_nick();
         self.monitor.forget_presence();
@@ -245,10 +242,12 @@ impl Client {
         self.bots.forget();
         #[cfg(feature = "obby")]
         self.forget_services();
-        // who was in a channel is only true while we are connected to hear about it. The messages
-        // stay, because they happened; the member lists do not, because they are a live view
+        // who was in a channel, and its modes, are only true while we are connected to hear about
+        // them. The messages stay, because they happened
         for (_, channel) in self.model.channels_mut() {
             channel.members.clear();
+            channel.modes.clear();
+            channel.named_modes.clear();
         }
         self.pending_joins.clear();
         self.markers.reset();
@@ -270,7 +269,7 @@ impl Client {
 mod tests {
     use super::super::testing::{events, sent};
     use super::*;
-    use crate::{Credentials, Registration, SendOptions};
+    use crate::{Change, Credentials, Parted, Registration, SendOptions};
 
     fn at(ms: u64) -> Now {
         Now {
@@ -446,7 +445,8 @@ mod tests {
                 events(&mut client),
                 [Event::ModelChanged {
                     change: Change::ChannelParted {
-                        channel: "#staff".into()
+                        channel: "#staff".into(),
+                        why: Parted::Left,
                     }
                 }]
             );

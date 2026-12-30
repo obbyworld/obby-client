@@ -2,7 +2,7 @@
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::Message;
+use obby_proto::{CaseFolded, Message};
 
 use super::Client;
 use super::commands::join_line;
@@ -97,21 +97,28 @@ impl Client {
             self.send_line(&Message::new("METADATA", params));
         }
 
+        if let Some(message) = &self.away {
+            self.send_line(&Message::new("AWAY", [message.clone()]));
+        }
+
         // a bouncer keeps us in our channels, and joining one that another of our clients left would
         // put them all back in it
         if self.config.bouncer_network.is_none() {
-            let rejoining: Vec<_> = self
-                .model
-                .channels()
-                .map(|(key, channel)| (key.clone(), channel.name.clone()))
-                .collect();
-            for (folded, name) in rejoining {
-                let join = join_line(&name, self.channel_keys.get(&folded));
-                self.pending_joins.start(folded, self.monotonic_ms);
-                self.send_line(&join);
+            let channels: Vec<_> = self.model.channels().map(|(key, _)| key.clone()).collect();
+            for channel in channels {
+                self.rejoin(channel);
             }
         }
         self.catch_up();
         self.sync_markers();
+    }
+
+    /// Join a channel we hold, with the key we have for it.
+    pub(super) fn rejoin(&mut self, channel: CaseFolded) {
+        if let Some(held) = self.model.channel(&channel) {
+            let join = join_line(&held.name, self.channel_keys.get(&channel));
+            self.pending_joins.start(channel, self.monotonic_ms);
+            self.send_line(&join);
+        }
     }
 }

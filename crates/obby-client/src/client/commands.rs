@@ -2,13 +2,14 @@
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::Message;
+use obby_proto::{CaseFolded, Message};
 
 use super::link::AfterLoss;
 use super::{Client, Event, Phase, Refusal, SendFailure, checks};
 use crate::command::Command;
 use crate::monitor;
 use crate::secret::Secret;
+use crate::session::{Change, Parted};
 
 impl Client {
     /// Do something on this connection.
@@ -69,9 +70,12 @@ impl Client {
             Command::RequestCallOffer { channel } => {
                 self.want_call_offer(&self.isupport.fold(&channel));
             }
+            Command::Part { ref channel, .. } if self.leave_unjoined(channel) => {}
             other => {
-                if matches!(other, Command::SetNick { .. }) {
-                    self.keep_this_nick();
+                match &other {
+                    Command::SetNick { .. } => self.keep_this_nick(),
+                    Command::SetAway { message } => self.away.clone_from(message),
+                    _ => {}
                 }
                 if let Some(line) = self.run_request(other).and_then(Self::wire) {
                     self.send_line_labeled(&line);
@@ -97,6 +101,30 @@ impl Client {
             None => self.channel_keys.remove(&folded),
         };
         self.send_line_labeled(&join_line(channel, key));
+    }
+
+    /// Forget a channel we hold and are not in. False when only the server can take us out of it.
+    fn leave_unjoined(&mut self, channel: &str) -> bool {
+        let key = self.isupport.fold(channel);
+        if self.is_member(&key) || self.pending_joins.is_pending(&key) {
+            return false;
+        }
+        self.pending_joins.finish(&key);
+        self.forget_channel(&key)
+    }
+
+    /// Drop a channel we hold, with its messages and its key. False when we hold no such channel.
+    pub(super) fn forget_channel(&mut self, channel: &CaseFolded) -> bool {
+        self.channel_keys.remove(channel);
+        let left = self.model.remove_channel(channel);
+        let is_held = left.is_some();
+        self.events.extend(left.map(|left| Event::ModelChanged {
+            change: Change::ChannelParted {
+                channel: left.name,
+                why: Parted::Left,
+            },
+        }));
+        is_held
     }
 
     /// What stops us from sending a command at all, as the event that says so.

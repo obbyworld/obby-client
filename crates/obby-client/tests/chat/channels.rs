@@ -1,0 +1,261 @@
+//! Being in a channel: getting in, being kept out, and what the server says about it.
+
+use std::collections::BTreeMap;
+
+use super::{hear, registered, written};
+use obby_client::{Change, Client, Command, Event, Now, Parted, SavedTarget, TargetSummary};
+
+fn changes(events: Vec<Event>) -> Vec<Change> {
+    let change = |event| match event {
+        Event::ModelChanged { change } => Some(change),
+        _ => None,
+    };
+    events.into_iter().filter_map(change).collect()
+}
+
+/// Why each channel these events name is one we are not in.
+fn parted(events: Vec<Event>) -> Vec<(String, Parted)> {
+    let part = |change| match change {
+        Change::ChannelParted { channel, why } => Some((channel, why)),
+        _ => None,
+    };
+    changes(events).into_iter().filter_map(part).collect()
+}
+
+fn refused(code: &str, text: &str) -> Parted {
+    Parted::Refused {
+        code: code.into(),
+        text: text.into(),
+    }
+}
+
+fn in_channel() -> Client {
+    let mut client = registered("message-tags");
+    hear(
+        &mut client,
+        &[":s 005 me CHANMODES=beI,k,l,imnpst PREFIX=(ov)@+ :are supported"],
+    );
+    hear(&mut client, &[":me!u@h JOIN #obby"]);
+    client
+}
+
+fn summary(client: &Client, name: &str) -> TargetSummary {
+    let mut targets = client.targets().into_iter();
+    targets
+        .find(|target| target.name == name)
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_refused_join_says_why() {
+    let mut client = registered("");
+    client.join("#staff", None);
+    let events = hear(&mut client, &[":s 475 me #staff :Cannot join channel (+k)"]);
+    assert_eq!(events.len(), 1, "{events:?}");
+    let why = refused("475", "Cannot join channel (+k)");
+    assert_eq!(parted(events), [("#staff".to_string(), why)]);
+
+    client.join("#gone", None);
+    let events = hear(&mut client, &[":s FAIL JOIN CHANNEL_CLOSED #gone :closed"]);
+    assert_eq!(events.len(), 1, "{events:?}");
+    let why = refused("CHANNEL_CLOSED", "closed");
+    assert_eq!(parted(events), [("#gone".to_string(), why)]);
+}
+
+#[test]
+fn only_a_join_we_sent_can_be_refused() {
+    let mut client = in_channel();
+    let events = hear(
+        &mut client,
+        &[":s 477 me #obby :You need to log in to speak"],
+    );
+    assert_eq!(parted(events), []);
+    assert_eq!(client.targets().len(), 1);
+}
+
+#[test]
+fn a_saved_channel_and_its_messages_survive_a_refused_join() {
+    let mut client = Client::new(obby_client::Config::new("me"));
+    let mut said = in_channel();
+    hear(&mut said, &[":bob!u@h PRIVMSG #obby :hello"]);
+    client.restore(vec![SavedTarget {
+        name: "#obby".into(),
+        is_channel: true,
+        messages: said
+            .messages("#obby", None, 9)
+            .into_iter()
+            .cloned()
+            .collect(),
+        ..SavedTarget::default()
+    }]);
+    super::register(&mut client, "");
+    let events = hear(&mut client, &[":s 473 me #obby :Cannot join channel (+i)"]);
+    assert_eq!(parted(events).len(), 1);
+    assert_eq!(client.messages("#obby", None, 9).len(), 1);
+
+    // nothing on the server says we were ever in it, so leaving it is ours alone
+    written(&mut client);
+    client.part("#obby", None);
+    assert_eq!(written(&mut client), [] as [&str; 0]);
+    let events = hear(&mut client, &[]);
+    assert_eq!(parted(events), [("#obby".to_string(), Parted::Left)]);
+    assert_eq!(client.targets(), []);
+}
+
+#[test]
+fn a_saved_channel_is_asked_for_again_after_too_many_joins() {
+    let at = |monotonic_ms| Now {
+        monotonic_ms,
+        unix_ms: 0,
+    };
+    let mut client = in_channel();
+    client.handle_disconnected();
+    super::register(&mut client, "");
+    client.tick(at(0));
+    hear(&mut client, &[":s 500 me #obby :Too many join requests"]);
+    written(&mut client);
+
+    client.tick(at(29_000));
+    assert_eq!(written(&mut client), [] as [&str; 0]);
+    client.tick(at(30_000));
+    assert_eq!(written(&mut client), ["JOIN #obby"]);
+}
+
+#[test]
+fn a_kick_says_who_and_why() {
+    let mut client = in_channel();
+    let events = hear(&mut client, &[":op!u@h KICK #obby me :read the rules"]);
+    let why = Parted::Kicked {
+        by: "op".into(),
+        reason: Some("read the rules".into()),
+    };
+    assert_eq!(parted(events), [("#obby".to_string(), why)]);
+}
+
+#[test]
+fn we_are_a_member_from_our_own_join_on() {
+    let client = in_channel();
+    let members = client.members("#obby");
+    assert_eq!(
+        members.first().map(|me| me.person.nick.as_str()),
+        Some("me")
+    );
+}
+
+#[test]
+fn a_topic_says_who_set_it_and_when() {
+    let mut client = in_channel();
+    let events = hear(
+        &mut client,
+        &[
+            ":s 332 me #obby :welcome",
+            ":s 333 me #obby amy!u@h 1788688770",
+        ],
+    );
+    let topic = |text: Option<&str>, by: Option<&str>, at_ms| Change::ChannelTopicChanged {
+        channel: "#obby".into(),
+        topic: text.map(Into::into),
+        by: by.map(Into::into),
+        at_ms,
+    };
+    assert_eq!(
+        changes(events),
+        [
+            topic(Some("welcome"), None, None),
+            topic(Some("welcome"), Some("amy"), Some(1_788_688_770_000)),
+        ]
+    );
+    let events = hear(&mut client, &[":s 331 me #obby :No topic is set"]);
+    assert_eq!(changes(events), [topic(None, None, None)]);
+
+    hear(
+        &mut client,
+        &["@time=2026-09-06T10:00:00.000Z :bob!u@h TOPIC #obby :new"],
+    );
+    let held = summary(&client, "#obby");
+    assert_eq!(held.topic_by.as_deref(), Some("bob"));
+    assert_eq!(held.topic_at_ms, Some(1_788_688_800_000));
+}
+
+#[test]
+fn the_server_lists_every_mode_a_channel_has() {
+    let mut client = in_channel();
+    hear(
+        &mut client,
+        &[
+            ":op!u@h MODE #obby +i",
+            ":s 324 me #obby +ntk hunter2",
+            ":op!u@h MODE #obby +b *!*@spam.example",
+        ],
+    );
+    let expected = BTreeMap::from([('k', Some("hunter2".to_string())), ('n', None), ('t', None)]);
+    assert_eq!(
+        summary(&client, "#obby").modes,
+        expected,
+        "a ban is on a list of the channel and is no mode of it"
+    );
+}
+
+#[test]
+fn a_new_host_and_a_new_real_name_reach_the_person() {
+    let mut client = in_channel();
+    let events = hear(
+        &mut client,
+        &[
+            ":bob!u@h JOIN #obby",
+            ":bob!u@h CHGHOST ident cloak.example",
+            ":bob!ident@cloak.example SETNAME :Bob Smith",
+        ],
+    );
+    assert!(matches!(
+        changes(events).last(),
+        Some(Change::MemberChanged { member, .. })
+            if member.person.username.as_deref() == Some("ident")
+                && member.person.host.as_deref() == Some("cloak.example")
+                && member.person.realname.as_deref() == Some("Bob Smith")
+    ));
+}
+
+#[test]
+fn we_are_away_once_the_server_says_so() {
+    let mut client = registered("");
+    client.command(Command::SetAway {
+        message: Some("lunch".into()),
+    });
+    assert_eq!(client.state().me.away, None);
+    let events = hear(
+        &mut client,
+        &[":s 306 me :You have been marked as being away"],
+    );
+    assert!(matches!(
+        &changes(events)[..],
+        [Change::PersonChanged { person }] if person.away.as_deref() == Some("lunch")
+    ));
+    assert_eq!(client.state().me.away.as_deref(), Some("lunch"));
+
+    client.handle_disconnected();
+    assert_eq!(client.state().me.away, None);
+    super::register(&mut client, "");
+    assert!(written(&mut client).contains(&"AWAY lunch".to_string()));
+
+    hear(
+        &mut client,
+        &[":s 306 me :You have been marked as being away"],
+    );
+    hear(
+        &mut client,
+        &[":s 305 me :You are no longer marked as being away"],
+    );
+    assert_eq!(client.state().me.away, None);
+}
+
+#[test]
+fn a_reply_from_someone_away_says_so() {
+    let mut client = in_channel();
+    hear(
+        &mut client,
+        &[":bob!u@h JOIN #obby", ":s 301 me bob :on holiday"],
+    );
+    let away = client.person("bob").and_then(|bob| bob.away.clone());
+    assert_eq!(away.as_deref(), Some("on holiday"));
+}
