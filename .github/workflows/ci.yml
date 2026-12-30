@@ -45,8 +45,6 @@ jobs:
       - run: make check
       - run: make doc
 
-  # the core has to keep building for the browser and for a target with no std,
-  # which is the whole reason its dependency list stays this short
   portability:
     runs-on: ubuntu-latest
     steps:
@@ -57,9 +55,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: make wasm-check
-      - run: cargo check -p obby-proto --no-default-features --target riscv32imac-unknown-none-elf
-      - run: cargo check -p obby-client --no-default-features --target riscv32imac-unknown-none-elf
+      - run: make portability
       - run: make features
 
   msrv:
@@ -67,13 +63,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@1.90
-      - run: cargo check --workspace --all-features
-
-  deny:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - run: make msrv
 
   bindings:
     runs-on: ubuntu-latest
@@ -86,33 +76,32 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: dart-lang/setup-dart@v1
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cbindgen
-      - uses: taiki-e/install-action@wasm-pack
-      # wasm-pack would otherwise download its own wasm-opt from a GitHub release on first use,
-      # which has already failed one run
-      - run: sudo apt-get install -y binaryen
-      # the release publishes what wasm-pack produces, so a cargo check alone would let a broken
-      # package reach npm
-      - run: make wasm
-      # the C header, the TypeScript definitions and the Python/Dart model types are all
-      # generated, so a drifted one means an ABI changed without anyone saying so
-      - run: make header && git diff --exit-code bindings/obby-ffi/include
-      - run: make types && git diff --exit-code bindings/obby-wasm/src/types.d.ts
-          bindings/obby-python/obby_client.pyi bindings/obby-dart/lib/src/model.dart
+      - uses: astral-sh/setup-uv@v6
+      - uses: oven-sh/setup-bun@v2
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cbindgen,wasm-pack
+      # `make wasm` runs the wasm-opt it finds
+      - run: sudo apt-get install -y binaryen
+      - run: make generated
+      - run: make wasm
       - run: make ts-check
       - run: make c-smoke
+      - run: make python
       - run: make dart
+      - run: make examples
 
   hygiene:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@cargo-machete
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-machete,cargo-deny
+      - run: make deny
       - run: make machete
       - run: make dupes

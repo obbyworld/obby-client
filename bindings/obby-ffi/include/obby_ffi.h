@@ -17,340 +17,12 @@
 #include <stdlib.h>
 
 /**
- * What an [`ObbyEvent`] is.
- *
- * `Unknown` covers an event this ABI has no case for yet, which a caller reads with
- * [`obby_event_json`] rather than being blind to it.
- */
-typedef enum obby_event_kind {
-    /**
-     * An event this ABI does not name. Read it with [`obby_event_json`].
-     */
-    OBBY_EVENT_KIND_UNKNOWN = 0,
-    /**
-     * The server acknowledged the capabilities we asked for.
-     */
-    OBBY_EVENT_KIND_CAPABILITIES_ACKNOWLEDGED,
-    /**
-     * Registration finished and the connection is usable.
-     */
-    OBBY_EVENT_KIND_REGISTERED,
-    /**
-     * One `005` token, with its value when it has one.
-     */
-    OBBY_EVENT_KIND_ISUPPORT_TOKEN,
-    /**
-     * SASL authentication succeeded.
-     */
-    OBBY_EVENT_KIND_LOGGED_IN,
-    /**
-     * SASL authentication failed.
-     */
-    OBBY_EVENT_KIND_SASL_FAILED,
-    /**
-     * The nick we asked for is taken.
-     */
-    OBBY_EVENT_KIND_NICK_IN_USE,
-    /**
-     * The model changed. The change itself is in [`obby_event_json`].
-     */
-    OBBY_EVENT_KIND_MODEL_CHANGED,
-    /**
-     * The link is dead and the host should redial.
-     */
-    OBBY_EVENT_KIND_LINK_DEAD,
-    /**
-     * Redial after this many milliseconds.
-     */
-    OBBY_EVENT_KIND_RECONNECT_AFTER,
-    /**
-     * The commands the server lets us use changed.
-     */
-    OBBY_EVENT_KIND_ALLOWED_COMMANDS_CHANGED,
-    /**
-     * A voice signalling frame. The frame is in [`obby_event_json`].
-     */
-    OBBY_EVENT_KIND_VOICE,
-    /**
-     * Someone started or stopped composing a message.
-     */
-    OBBY_EVENT_KIND_TYPING_CHANGED,
-    /**
-     * Someone we monitor came online or went offline.
-     */
-    OBBY_EVENT_KIND_PRESENCE_CHANGED,
-    /**
-     * A `standard-replies` FAIL, WARN or NOTE.
-     */
-    OBBY_EVENT_KIND_SERVER_REPLY,
-    /**
-     * A line the engine does not model. The message is in [`obby_event_json`].
-     */
-    OBBY_EVENT_KIND_RAW_LINE,
-    /**
-     * What we know about a bot changed.
-     */
-    OBBY_EVENT_KIND_BOTS_CHANGED,
-    /**
-     * The server minted a bearer token for one of its services.
-     */
-    OBBY_EVENT_KIND_AUTH_TOKEN,
-    /**
-     * A line we were about to send held a CR, LF or NUL, so we did not send it.
-     */
-    OBBY_EVENT_KIND_LINE_REFUSED,
-    /**
-     * The call needs a new offer from us.
-     */
-    OBBY_EVENT_KIND_CALL_OFFER_NEEDED,
-    /**
-     * The call is over, or could not start. [`ObbyEventField::Reason`] names why, and
-     * [`obby_event_json`] has the details.
-     */
-    OBBY_EVENT_KIND_CALL_ENDED,
-    /**
-     * Someone sent a bodiless message with tags of its own. They are in [`obby_event_json`].
-     */
-    OBBY_EVENT_KIND_TAG_MESSAGE,
-    /**
-     * The message of a `send` command arrived.
-     */
-    OBBY_EVENT_KIND_SEND_CONFIRMED,
-    /**
-     * The message of a `send` command did not arrive.
-     */
-    OBBY_EVENT_KIND_SEND_FAILED,
-    /**
-     * We did not send a command.
-     */
-    OBBY_EVENT_KIND_COMMAND_REFUSED,
-    /**
-     * The server logged us out of the account.
-     */
-    OBBY_EVENT_KIND_LOGGED_OUT,
-    /**
-     * The login needs something. Answer with an `answer_login` command.
-     */
-    OBBY_EVENT_KIND_LOGIN_STEP,
-    /**
-     * The server says which links it accepts, through `sts`.
-     */
-    OBBY_EVENT_KIND_STS_POLICY,
-    /**
-     * The server confirmed a step in the life of an account.
-     */
-    OBBY_EVENT_KIND_ACCOUNT,
-    /**
-     * The server told us about the account's second factors. The rest is in [`obby_event_json`].
-     */
-    OBBY_EVENT_KIND_TWO_FACTOR,
-    /**
-     * The server said whether it keeps us online while no client is connected.
-     */
-    OBBY_EVENT_KIND_PERSISTENCE_CHANGED,
-    /**
-     * The bouncer told us about one of its networks. Its attributes are in [`obby_event_json`].
-     */
-    OBBY_EVENT_KIND_BOUNCER_NETWORK_CHANGED,
-    /**
-     * The bouncer no longer has a network.
-     */
-    OBBY_EVENT_KIND_BOUNCER_NETWORK_REMOVED,
-    /**
-     * The server said where one of its services is, or took that back. All of them are in
-     * [`obby_event_json`].
-     */
-    OBBY_EVENT_KIND_SERVICES_CHANGED,
-    /**
-     * The server pushes to this address from now on.
-     */
-    OBBY_EVENT_KIND_PUSH_REGISTERED,
-    /**
-     * The server pushes nothing more to this address.
-     */
-    OBBY_EVENT_KIND_PUSH_UNREGISTERED,
-    /**
-     * A page of history. [`ObbyEventField::Id`] is missing when we asked for it ourselves, and the
-     * messages are in [`obby_event_json`].
-     */
-    OBBY_EVENT_KIND_HISTORY_PAGE,
-    /**
-     * A `history` command got no page.
-     */
-    OBBY_EVENT_KIND_HISTORY_FAILED,
-    /**
-     * The server has messages between two times that nobody fetched.
-     */
-    OBBY_EVENT_KIND_HISTORY_GAP,
-    /**
-     * How far a private chat has got towards being encrypted changed.
-     */
-    OBBY_EVENT_KIND_ENCRYPTION_CHANGED,
-    /**
-     * The encryption keys to store changed. They are in [`obby_event_json`] under `saved`.
-     */
-    OBBY_EVENT_KIND_KEYS_CHANGED,
-    /**
-     * The stored encryption keys cannot be used, so nothing private is sent.
-     */
-    OBBY_EVENT_KIND_KEYS_REJECTED,
-    /**
-     * Something for a person whose chat is encrypted was not sent, or may not have arrived.
-     */
-    OBBY_EVENT_KIND_MESSAGE_WITHHELD,
-    /**
-     * The host fell too far behind and has to read its chats again. The count of the events we
-     * dropped is in [`obby_event_json`].
-     */
-    OBBY_EVENT_KIND_EVENTS_LOST,
-} obby_event_kind;
-
-/**
- * One value on an [`ObbyEvent`].
- *
- * An event only has the fields its kind defines, and [`obby_event_text`] answers null for the
- * rest. Numbers, including the booleans, are read with [`obby_event_number`].
- */
-typedef enum obby_event_field {
-    /**
-     * The nick an event is about.
-     */
-    OBBY_EVENT_FIELD_NICK = 0,
-    /**
-     * The account we authenticated as.
-     */
-    OBBY_EVENT_FIELD_ACCOUNT,
-    /**
-     * A `005` token name.
-     */
-    OBBY_EVENT_FIELD_TOKEN,
-    /**
-     * A `005` token's value.
-     */
-    OBBY_EVENT_FIELD_VALUE,
-    /**
-     * The nick the server refused.
-     */
-    OBBY_EVENT_FIELD_REFUSED,
-    /**
-     * The nick being tried instead.
-     */
-    OBBY_EVENT_FIELD_TRYING,
-    /**
-     * Why something failed.
-     */
-    OBBY_EVENT_FIELD_REASON,
-    /**
-     * The command an event is about.
-     */
-    OBBY_EVENT_FIELD_COMMAND,
-    /**
-     * The channel or nick an event is about.
-     */
-    OBBY_EVENT_FIELD_TARGET,
-    /**
-     * The channel an event is about.
-     */
-    OBBY_EVENT_FIELD_CHANNEL,
-    /**
-     * A numeric or named reply code.
-     */
-    OBBY_EVENT_FIELD_CODE,
-    /**
-     * Human-readable text from the server.
-     */
-    OBBY_EVENT_FIELD_TEXT,
-    /**
-     * `fail`, `warn` or `note`.
-     */
-    OBBY_EVENT_FIELD_SEVERITY,
-    /**
-     * The capability names the server acknowledged, separated by spaces.
-     */
-    OBBY_EVENT_FIELD_NAMES,
-    /**
-     * How long to wait before redialling, or the time a gap in history starts, in milliseconds.
-     * Read with [`obby_event_number`].
-     */
-    OBBY_EVENT_FIELD_AFTER_MS,
-    /**
-     * 1 when someone is composing, 0 when they stopped. Read with [`obby_event_number`].
-     */
-    OBBY_EVENT_FIELD_ACTIVE,
-    /**
-     * 1 when someone is online, 0 when they are not. Read with [`obby_event_number`].
-     */
-    OBBY_EVENT_FIELD_ONLINE,
-    /**
-     * The network service a token is for.
-     */
-    OBBY_EVENT_FIELD_SERVICE,
-    /**
-     * Where to present a token. Set only for an https URL or an http one on this machine.
-     */
-    OBBY_EVENT_FIELD_ENDPOINT,
-    /**
-     * A bearer token. `Token` is already the name of a `005` token, which this is not.
-     */
-    OBBY_EVENT_FIELD_BEARER_TOKEN,
-    /**
-     * The id the host gave a message or a request, read with [`obby_event_number`], or the text a
-     * bouncer knows a network by.
-     */
-    OBBY_EVENT_FIELD_ID,
-    /**
-     * The capability something needs.
-     */
-    OBBY_EVENT_FIELD_CAPABILITY,
-    /**
-     * The name of an argument.
-     */
-    OBBY_EVENT_FIELD_ARGUMENT,
-    /**
-     * What a login needs, `totp` or `passkey`, or the `type` of an update in [`obby_event_json`].
-     */
-    OBBY_EVENT_FIELD_STEP,
-    /**
-     * The JSON a passkey signs.
-     */
-    OBBY_EVENT_FIELD_CHALLENGE,
-    /**
-     * The port to connect to over TLS. Read with [`obby_event_number`].
-     */
-    OBBY_EVENT_FIELD_PORT,
-    /**
-     * For how many seconds a policy holds. Read with [`obby_event_number`].
-     */
-    OBBY_EVENT_FIELD_DURATION_S,
-    /**
-     * The time a gap in history ends, in milliseconds. Read with [`obby_event_number`].
-     */
-    OBBY_EVENT_FIELD_BEFORE_MS,
-    /**
-     * Where the encryption of a chat stands, such as `established`.
-     */
-    OBBY_EVENT_FIELD_STATE,
-    /**
-     * The number two people compare to be sure of each other's key.
-     */
-    OBBY_EVENT_FIELD_SAFETY_NUMBER,
-} obby_event_field;
-
-/**
  * One connection's engine state.
  *
  * Created by [`obby_client_new`] and destroyed by [`obby_client_free`]. The caller only ever holds
  * a pointer to one; every operation on it goes through a function in this crate.
  */
 typedef struct obby_client_t obby_client_t;
-
-/**
- * One event, owned by the caller until [`obby_event_free`].
- *
- * The strings [`obby_event_text`] and [`obby_event_json`] return point into this event and die
- * with it, so copy anything that must outlive the call to free.
- */
-typedef struct obby_event_t obby_event_t;
 
 /**
  * An owned byte buffer handed out by [`obby_client_poll_transmit`].
@@ -383,48 +55,19 @@ typedef struct obby_message_key_t {
     uint64_t seq;
 } obby_message_key_t;
 
-/**
- * A client's settings, in C types.
- *
- * Only `nick` is required. Every pointer may be null, and a null means "use the default": the
- * nick for `username` and `realname`, no password, no SASL. A zero `retention` keeps the engine's
- * own message limit.
- *
- * [`obby_client_new_from_json`] takes the fields this omits, such as SASL credentials and the
- * alternate nicks to try when one is taken.
- */
-typedef struct obby_config_t {
-    /**
-     * The nick to register with. Required.
-     */
-    const char *nick;
-    /**
-     * The username sent in `USER`, or null for the nick.
-     */
-    const char *username;
-    /**
-     * The realname sent in `USER`, or null for the nick.
-     */
-    const char *realname;
-    /**
-     * The server password sent as `PASS`, or null for none.
-     */
-    const char *password;
-    /**
-     * How many messages each channel and conversation keeps, or 0 for the default.
-     */
-    size_t retention;
-} obby_config_t;
+#ifdef __cplusplus
+extern "C" {
+#endif // __cplusplus
 
 /**
  * Why the last JSON that this thread handed over did not read, or null when all of it did. It names
  * the field and leaves out its value. Freed with [`obby_client_free_string`].
  */
-char *obby_last_error(void);
+char *obby_client_last_error(void);
 
 /**
- * Create a client from a JSON-encoded [`Config`], for a caller that wants a field
- * [`ObbyConfig`] does not have, such as SASL credentials or alternate nicks.
+ * Create a client from its settings, as JSON such as `{"nick":"mynick"}`. Only the nick is
+ * required, and `Config` in the type definitions has the rest.
  *
  * Returns null when `config_json` is null, is not valid UTF-8, or does not parse as a `Config`.
  *
@@ -432,14 +75,14 @@ char *obby_last_error(void);
  * `config_json` must be null or point to a NUL-terminated, valid UTF-8 C string, valid for reads
  * for the duration of this call.
  */
-struct obby_client_t *obby_client_new_from_json(const char *config_json);
+struct obby_client_t *obby_client_new(const char *config_json);
 
 /**
  * Destroy a client created by [`obby_client_new`].
  *
  * # Safety
  * `client` must be null or a pointer returned by [`obby_client_new`] that has not already been
- * freed. It must not be used again after this call.///
+ * freed. It must not be used again after this call.
  *
  * The handle must not be in use on another thread while this call runs.
  */
@@ -476,7 +119,8 @@ void obby_client_handle_connected(struct obby_client_t *client,
 bool obby_client_seed_random(struct obby_client_t *client, const uint8_t *seed, size_t len);
 
 /**
- * Tell the engine its transport died. See [`obby_client::Client::handle_disconnected`].
+ * Tell the engine its transport died, or never opened. The chats stay, and a `reconnect_after` event
+ * says when to connect again.
  *
  * # Safety
  * `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
@@ -499,7 +143,8 @@ void obby_client_handle_disconnected(struct obby_client_t *client);
 bool obby_client_update_config(struct obby_client_t *client, const char *config_json);
 
 /**
- * Connect again without waiting. See [`obby_client::Client::reconnect_now`].
+ * Connect again without waiting. Sends `reconnect_after` with no delay, and `link_dead` first when a
+ * link is still open.
  *
  * # Safety
  * `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
@@ -509,7 +154,8 @@ bool obby_client_update_config(struct obby_client_t *client, const char *config_
 void obby_client_reconnect_now(struct obby_client_t *client);
 
 /**
- * Ask the server for a sign of life now. See [`obby_client::Client::check_link`].
+ * Ask the server for a sign of life now, and send `link_dead` within seconds if none comes. While a
+ * retry waits, ask for it now. Call it when the app resumes or the network changes.
  *
  * # Safety
  * `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
@@ -537,7 +183,9 @@ void obby_client_handle_bytes(struct obby_client_t *client,
                               uint64_t unix_ms);
 
 /**
- * Drain one pending outbound buffer, or the empty [`ObbyBytes`] when there is none.
+ * Take the next bytes to write to the transport, or the empty [`ObbyBytes`] when there are none.
+ *
+ * Call it until it is empty, after every other call.
  *
  * # Safety
  * `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
@@ -553,7 +201,7 @@ struct obby_bytes_t obby_client_poll_transmit(struct obby_client_t *client);
  *
  * # Safety
  * `bytes` must be a value returned by [`obby_client_poll_transmit`] that has not already been
- * freed, or the zeroed value.///
+ * freed, or the zeroed value.
  */
 void obby_client_free_bytes(struct obby_bytes_t bytes);
 
@@ -582,8 +230,8 @@ char *obby_client_poll_events_json(struct obby_client_t *client);
 void obby_client_free_string(char *s);
 
 /**
- * Do whatever has fallen due, when [`obby_client_poll_timeout`] says so. See
- * [`obby_client::Client::tick`].
+ * Do whatever has fallen due. Call it when [`obby_client_poll_timeout`] says so. After the machine
+ * slept, read what the socket holds first, or call [`obby_client_check_link`].
  *
  * # Safety
  * `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
@@ -601,7 +249,7 @@ void obby_client_tick(struct obby_client_t *client, uint64_t monotonic_ms, uint6
  *
  * # Safety
  * `client` must be null or valid. `out_ms` must be null or point to a writable `u64` valid for the
- * duration of this call.///
+ * duration of this call.
  *
  * The handle must not be in use on another thread while this call runs.
  */
@@ -622,10 +270,10 @@ bool obby_client_poll_timeout(struct obby_client_t *client, uint64_t *out_ms);
  *
  * The handle must not be in use on another thread while this call runs.
  */
-bool obby_client_command_from_json(struct obby_client_t *client,
-                                   const char *command_json,
-                                   uint64_t monotonic_ms,
-                                   uint64_t unix_ms);
+bool obby_client_send(struct obby_client_t *client,
+                      const char *command_json,
+                      uint64_t monotonic_ms,
+                      uint64_t unix_ms);
 
 /**
  * Hand a new client the chats the caller stored, before it connects.
@@ -634,7 +282,7 @@ bool obby_client_command_from_json(struct obby_client_t *client,
  * or the JSON does not parse, and then nothing was restored.
  *
  * # Safety
- * As [`obby_client_command_from_json`].
+ * As [`obby_client_send`].
  *
  * The handle must not be in use on another thread while this call runs.
  */
@@ -669,7 +317,7 @@ char *obby_client_targets_json(struct obby_client_t *client);
  * [`obby_client_free_string`].
  *
  * # Safety
- * As [`obby_client_command_from_json`].
+ * As [`obby_client_send`].
  */
 char *obby_client_members_json(struct obby_client_t *client, const char *channel);
 
@@ -681,7 +329,7 @@ char *obby_client_members_json(struct obby_client_t *client, const char *channel
  * [`obby_client_free_string`].
  *
  * # Safety
- * As [`obby_client_command_from_json`]. `before` must be null or point to a readable [`ObbyMessageKey`].
+ * As [`obby_client_send`]. `before` must be null or point to a readable [`ObbyMessageKey`].
  */
 char *obby_client_messages_json(struct obby_client_t *client,
                                 const char *target,
@@ -689,13 +337,14 @@ char *obby_client_messages_json(struct obby_client_t *client,
                                 size_t limit);
 
 /**
- * Whether the caller may store what the user writes to this target. See
- * [`obby_client::Client::may_keep`].
+ * Whether the caller may store what the user writes to this target. False when it is encrypted or
+ * withheld, for services such as `NickServ`, and for a target that no message can go to.
  *
- * Returns `false` when a pointer is null or `target` is not valid UTF-8.
+ * Ask for each message. Before `obby_client_load_keys` only channels allow it. Returns `false`
+ * when a pointer is null or `target` is not valid UTF-8.
  *
  * # Safety
- * As [`obby_client_command_from_json`].
+ * As [`obby_client_send`].
  */
 bool obby_client_may_keep(struct obby_client_t *client, const char *target);
 
@@ -706,7 +355,7 @@ bool obby_client_may_keep(struct obby_client_t *client, const char *target);
  * UTF-8. Freed with [`obby_client_free_string`].
  *
  * # Safety
- * As [`obby_client_command_from_json`].
+ * As [`obby_client_send`].
  */
 char *obby_client_person_json(struct obby_client_t *client, const char *nick);
 
@@ -747,87 +396,11 @@ char *obby_client_fold(const char *name, const char *casemapping);
 const char *obby_client_version(void);
 
 /**
- * Create a client.
- *
- * Returns null when `config` is null, or when its `nick` is null or not valid UTF-8.
- *
- * # Safety
- * `config` must be null or point to a readable [`ObbyConfig`] whose string fields are each null or
- * a NUL-terminated, valid UTF-8 C string, all valid for reads for the duration of this call.
- */
-struct obby_client_t *obby_client_new(const struct obby_config_t *config);
-
-/**
- * Take the next event, or null when there are none.
- *
- * The caller owns what comes back and releases it with [`obby_event_free`].
- *
- * # Safety
- * `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
- *
- * The handle must not be in use on another thread while this call runs.
- */
-struct obby_event_t *obby_client_poll_event(struct obby_client_t *client);
-
-/**
- * What kind of event this is.
- *
- * A null event reads as [`ObbyEventKind::Unknown`], so a caller that skipped the null check gets a
- * kind it already has to handle rather than a crash.
- *
- * # Safety
- * `event` must be null or a valid, non-freed pointer from [`obby_client_poll_event`].
- */
-enum obby_event_kind obby_event_get_kind(const struct obby_event_t *event);
-
-/**
- * One of the event's string fields, or null when this event has no such field.
- *
- * The pointer borrows from the event and is invalid once [`obby_event_free`] runs.
- *
- * # Safety
- * `event` must be null or a valid, non-freed pointer from [`obby_client_poll_event`].
- */
-const char *obby_event_text(const struct obby_event_t *event, enum obby_event_field field);
-
-/**
- * One of the event's numeric fields, written to `out`.
- *
- * Returns false, and leaves `out` alone, when this event has no such field.
- *
- * # Safety
- * `event` must be null or a valid, non-freed pointer from [`obby_client_poll_event`]. `out` must
- * be null or point to a writable `uint64_t`.
- */
-bool obby_event_number(const struct obby_event_t *event,
-                       enum obby_event_field field,
-                       uint64_t *out);
-
-/**
- * The whole event as JSON, for the parts this ABI does not flatten into fields.
- *
- * The pointer borrows from the event and is invalid once [`obby_event_free`] runs.
- *
- * # Safety
- * `event` must be null or a valid, non-freed pointer from [`obby_client_poll_event`].
- */
-const char *obby_event_json(const struct obby_event_t *event);
-
-/**
- * Release an event.
- *
- * # Safety
- * `event` must be null, or a pointer from [`obby_client_poll_event`] that has not already been
- * passed here. Every string read from it is invalid afterwards.
- */
-void obby_event_free(struct obby_event_t *event);
-
-/**
  * Load the encryption keys the last run stored, before connecting.
  *
- * `saved_json` is the `saved` value of the last [`ObbyEventKind::KeysChanged`] event, or
+ * `saved_json` is the `saved` value of the last `keys_changed` event, or
  * `{"version":1,"peers":[]}` on a first run. Anything unreadable, null included, is reported as
- * [`ObbyEventKind::KeysRejected`], and nothing private is sent until the user decides.
+ * `keys_rejected`, and nothing private is sent until the user decides.
  *
  * Returns whether `saved_json` could be read.
  *
@@ -841,7 +414,7 @@ bool obby_client_load_keys(struct obby_client_t *client, const char *saved_json)
 
 /**
  * The number others compare to be sure they encrypt with us, or null before the first encrypted
- * chat. Free it with [`obby_client_free_string`](crate::obby_client_free_string).
+ * chat. Free it with [`obby_client_free_string`].
  *
  * # Safety
  * `client` must be null or valid.
@@ -855,9 +428,9 @@ char *obby_client_safety_number(struct obby_client_t *client);
  *
  * On success this writes the bytes to upload to `*out_upload` and what opens them to
  * `*out_opener_json`, as `{"key":…,"nonce":…}`. Free them with
- * [`obby_client_free_bytes`](crate::obby_client_free_bytes) and
- * [`obby_client_free_string`](crate::obby_client_free_string). It fails for a file over 25 MiB, or
- * before [`obby_client_seed_random`](crate::obby_client_seed_random), and then writes the empty
+ * [`obby_client_free_bytes`] and
+ * [`obby_client_free_string`]. It fails for a file over 25 MiB, or
+ * before [`obby_client_seed_random`], and then writes the empty
  * buffer and null.
  *
  * # Safety
@@ -878,17 +451,21 @@ bool obby_client_encrypt_file(struct obby_client_t *client,
  * message carried.
  *
  * Returns false, and writes the empty buffer, when the key is wrong or a single byte changed.
- * Free the buffer with [`obby_client_free_bytes`](crate::obby_client_free_bytes).
+ * Free the buffer with [`obby_client_free_bytes`].
  *
  * # Safety
  * `data` must be null or point to at least `len` readable bytes. `key` and `nonce` must each be
  * null or a NUL-terminated, valid UTF-8 C string. `out` must be null or writable. All must stay
  * valid for the duration of this call.
  */
-bool obby_decrypt_file(const uint8_t *data,
-                       size_t len,
-                       const char *key,
-                       const char *nonce,
-                       struct obby_bytes_t *out);
+bool obby_client_decrypt_file(const uint8_t *data,
+                              size_t len,
+                              const char *key,
+                              const char *nonce,
+                              struct obby_bytes_t *out);
+
+#ifdef __cplusplus
+}  // extern "C"
+#endif  // __cplusplus
 
 #endif  /* OBBY_FFI_H */

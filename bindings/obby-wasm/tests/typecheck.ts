@@ -11,6 +11,7 @@ import init, {
   type SavedKeys,
   type VoiceRoom,
 } from "../pkg/obby_wasm.js";
+import { ObbyAsyncClient } from "../driver.js";
 
 await init();
 
@@ -90,8 +91,6 @@ for (const event of events) {
     case "server_reply":
       console.log(event.severity, event.code, event.text);
       break;
-    default:
-      break;
   }
 }
 
@@ -115,3 +114,8 @@ for (const message of page) {
 }
 
 client.free();
+
+// a browser's own socket fits the driver
+const irc = new ObbyAsyncClient({ nick: "typed" });
+irc.attach(new WebSocket("wss://irc.example.org"));
+irc.close();

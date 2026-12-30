@@ -29,7 +29,7 @@ final class ObbyClientHandle extends Opaque {}
 
 typedef Handle = Pointer<ObbyClientHandle>;
 
-@Native<Handle Function(Pointer<Utf8>)>(symbol: 'obby_client_new_from_json')
+@Native<Handle Function(Pointer<Utf8>)>(symbol: 'obby_client_new')
 external Handle newClient(Pointer<Utf8> config);
 
 @Native<Void Function(Handle)>(symbol: 'obby_client_free')
@@ -111,7 +111,7 @@ external Pointer<Utf8> editedJson(
   Pointer<Utf8> casemapping,
 );
 
-@Native<Pointer<Utf8> Function()>(symbol: 'obby_last_error')
+@Native<Pointer<Utf8> Function()>(symbol: 'obby_client_last_error')
 external Pointer<Utf8> lastError();
 
 @Native<Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>)>(symbol: 'obby_client_fold')
@@ -133,7 +133,7 @@ external bool pollTimeout(Handle client, Pointer<Uint64> outMs);
 external bool restore(Handle client, Pointer<Utf8> saved);
 
 @Native<Bool Function(Handle, Pointer<Utf8>, Uint64, Uint64)>(
-  symbol: 'obby_client_command_from_json',
+  symbol: 'obby_client_send',
 )
 external bool command(Handle client, Pointer<Utf8> command, int monotonicMs, int unixMs);
 
@@ -156,7 +156,7 @@ external bool encryptFile(
 );
 
 @Native<Bool Function(Pointer<Uint8>, Size, Pointer<Utf8>, Pointer<Utf8>, Pointer<ObbyBytes>)>(
-  symbol: 'obby_decrypt_file',
+  symbol: 'obby_client_decrypt_file',
   isLeaf: true,
 )
 external bool decryptFile(

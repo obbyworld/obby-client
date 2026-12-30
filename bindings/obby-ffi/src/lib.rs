@@ -12,17 +12,11 @@
 //! lock around the handle, because this library has no way to.
 //!
 //! One opaque handle, [`ObbyClient`], created by [`obby_client_new`] and destroyed by
-//! [`obby_client_free`]. Everything else mirrors the four inputs and three outputs of
+//! [`obby_client_free`]. Everything else mirrors the inputs and outputs of
 //! [`obby_client::Client`]: bytes and time go in, bytes and events come out.
 //!
-//! [`obby_client_command_from_json`] submits any [`Command`], as the JSON object every binding
-//! shares, so a new command needs no new function here.
-//!
-//! [`obby_client_new`] takes an [`ObbyConfig`] struct, and an event arrives as an [`ObbyEvent`]
-//! whose kind and fields are read with [`obby_event_get_kind`] and [`obby_event_text`]. The rest is
-//! JSON: [`obby_client_new_from_json`] takes a whole [`Config`] including SASL credentials,
-//! [`obby_event_json`] gives an event's full body, and [`obby_client_poll_events_json`] drains every
-//! pending event at once, which is what a binding for a language with a JSON parser wants.
+//! Values cross as JSON, in the shape every binding shares: a [`Config`] and a [`Command`] go in,
+//! events and the reads come out. So a new command or event needs no new function here.
 //!
 //! This crate is the one place `unsafe` lives in the workspace. Every function that takes a raw
 //! pointer documents exactly what the caller must guarantee, and none of them panics: a null
@@ -35,11 +29,8 @@ use std::ptr;
 use std::sync::OnceLock;
 
 use obby_client::proto::Casemapping;
-use obby_client::{
-    Client, Command, Config, Event, MessageKey, Now, SavedTarget, SendFailure, from_json,
-};
+use obby_client::{Client, Command, Config, MessageKey, Now, SavedTarget, from_json};
 
-mod account;
 #[cfg(feature = "e2ee")]
 mod encryption;
 
@@ -70,18 +61,14 @@ impl ObbyBytes {
     }
 }
 
-/// Turn a raw client pointer into a reference, treating null as absent rather than a fault.
+/// Borrow the engine behind a handle, treating null as absent.
+///
+/// The reference is exclusive and its lifetime is unconstrained, which is why concurrent calls on
+/// one handle are undefined behaviour, and why every exported function documents the rule.
 ///
 /// # Safety
-/// `client` must be null or a pointer returned by [`obby_client_new`] or [`obby_client_new_from_json`] that has not
-/// since been passed to [`obby_client_free`].
-/// Borrow the engine behind a handle.
-///
-/// The returned reference is exclusive and its lifetime is unconstrained, so the caller must have
-/// exclusive use of the handle for as long as it lives. That is what makes concurrent calls on one
-/// handle undefined behaviour, and it is why every exported function documents the rule.
-///
-/// The handle must not be in use on another thread while this call runs.
+/// `client` must be null or a pointer returned by [`obby_client_new`] that has not since been passed
+/// to [`obby_client_free`], and not in use on another thread.
 unsafe fn as_client<'a>(client: *mut ObbyClient) -> Option<&'a mut Client> {
     if client.is_null() {
         return None;
@@ -115,7 +102,7 @@ fn read<T: serde::de::DeserializeOwned>(json: &str) -> Option<T> {
 /// Why the last JSON that this thread handed over did not read, or null when all of it did. It names
 /// the field and leaves out its value. Freed with [`obby_client_free_string`].
 #[unsafe(no_mangle)]
-pub extern "C" fn obby_last_error() -> *mut c_char {
+pub extern "C" fn obby_client_last_error() -> *mut c_char {
     LAST_ERROR.take().map_or(ptr::null_mut(), string_out)
 }
 
@@ -141,8 +128,8 @@ fn string_out(s: String) -> *mut c_char {
     CString::new(s).map_or(ptr::null_mut(), CString::into_raw)
 }
 
-/// Create a client from a JSON-encoded [`Config`], for a caller that wants a field
-/// [`ObbyConfig`] does not have, such as SASL credentials or alternate nicks.
+/// Create a client from its settings, as JSON such as `{"nick":"mynick"}`. Only the nick is
+/// required, and `Config` in the type definitions has the rest.
 ///
 /// Returns null when `config_json` is null, is not valid UTF-8, or does not parse as a `Config`.
 ///
@@ -150,7 +137,7 @@ fn string_out(s: String) -> *mut c_char {
 /// `config_json` must be null or point to a NUL-terminated, valid UTF-8 C string, valid for reads
 /// for the duration of this call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_new_from_json(config_json: *const c_char) -> *mut ObbyClient {
+pub unsafe extern "C" fn obby_client_new(config_json: *const c_char) -> *mut ObbyClient {
     let Some(json) = (unsafe { str_from_ptr(config_json) }) else {
         return ptr::null_mut();
     };
@@ -164,7 +151,7 @@ pub unsafe extern "C" fn obby_client_new_from_json(config_json: *const c_char) -
 ///
 /// # Safety
 /// `client` must be null or a pointer returned by [`obby_client_new`] that has not already been
-/// freed. It must not be used again after this call.///
+/// freed. It must not be used again after this call.
 ///
 /// The handle must not be in use on another thread while this call runs.
 #[unsafe(no_mangle)]
@@ -228,7 +215,8 @@ pub unsafe extern "C" fn obby_client_seed_random(
     true
 }
 
-/// Tell the engine its transport died. See [`obby_client::Client::handle_disconnected`].
+/// Tell the engine its transport died, or never opened. The chats stay, and a `reconnect_after` event
+/// says when to connect again.
 ///
 /// # Safety
 /// `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
@@ -266,7 +254,8 @@ pub unsafe extern "C" fn obby_client_update_config(
     true
 }
 
-/// Connect again without waiting. See [`obby_client::Client::reconnect_now`].
+/// Connect again without waiting. Sends `reconnect_after` with no delay, and `link_dead` first when a
+/// link is still open.
 ///
 /// # Safety
 /// `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
@@ -279,7 +268,8 @@ pub unsafe extern "C" fn obby_client_reconnect_now(client: *mut ObbyClient) {
     }
 }
 
-/// Ask the server for a sign of life now. See [`obby_client::Client::check_link`].
+/// Ask the server for a sign of life now, and send `link_dead` within seconds if none comes. While a
+/// retry waits, ask for it now. Call it when the app resumes or the network changes.
 ///
 /// # Safety
 /// `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
@@ -334,7 +324,9 @@ pub unsafe extern "C" fn obby_client_handle_bytes(
     client.handle_bytes(unsafe { std::slice::from_raw_parts(data, len) }, now);
 }
 
-/// Drain one pending outbound buffer, or the empty [`ObbyBytes`] when there is none.
+/// Take the next bytes to write to the transport, or the empty [`ObbyBytes`] when there are none.
+///
+/// Call it until it is empty, after every other call.
 ///
 /// # Safety
 /// `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
@@ -353,7 +345,7 @@ pub unsafe extern "C" fn obby_client_poll_transmit(client: *mut ObbyClient) -> O
 ///
 /// # Safety
 /// `bytes` must be a value returned by [`obby_client_poll_transmit`] that has not already been
-/// freed, or the zeroed value.///
+/// freed, or the zeroed value.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn obby_client_free_bytes(bytes: ObbyBytes) {
     if bytes.ptr.is_null() {
@@ -398,8 +390,8 @@ pub unsafe extern "C" fn obby_client_free_string(s: *mut c_char) {
     drop(unsafe { CString::from_raw(s) });
 }
 
-/// Do whatever has fallen due, when [`obby_client_poll_timeout`] says so. See
-/// [`obby_client::Client::tick`].
+/// Do whatever has fallen due. Call it when [`obby_client_poll_timeout`] says so. After the machine
+/// slept, read what the socket holds first, or call [`obby_client_check_link`].
 ///
 /// # Safety
 /// `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
@@ -427,7 +419,7 @@ pub unsafe extern "C" fn obby_client_tick(
 ///
 /// # Safety
 /// `client` must be null or valid. `out_ms` must be null or point to a writable `u64` valid for the
-/// duration of this call.///
+/// duration of this call.
 ///
 /// The handle must not be in use on another thread while this call runs.
 #[unsafe(no_mangle)]
@@ -456,7 +448,7 @@ pub unsafe extern "C" fn obby_client_poll_timeout(
 ///
 /// The handle must not be in use on another thread while this call runs.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_command_from_json(
+pub unsafe extern "C" fn obby_client_send(
     client: *mut ObbyClient,
     command_json: *const c_char,
     monotonic_ms: u64,
@@ -487,7 +479,7 @@ pub unsafe extern "C" fn obby_client_command_from_json(
 /// or the JSON does not parse, and then nothing was restored.
 ///
 /// # Safety
-/// As [`obby_client_command_from_json`].
+/// As [`obby_client_send`].
 ///
 /// The handle must not be in use on another thread while this call runs.
 #[unsafe(no_mangle)]
@@ -557,7 +549,7 @@ pub unsafe extern "C" fn obby_client_targets_json(client: *mut ObbyClient) -> *m
 /// [`obby_client_free_string`].
 ///
 /// # Safety
-/// As [`obby_client_command_from_json`].
+/// As [`obby_client_send`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn obby_client_members_json(
     client: *mut ObbyClient,
@@ -578,7 +570,7 @@ pub unsafe extern "C" fn obby_client_members_json(
 /// [`obby_client_free_string`].
 ///
 /// # Safety
-/// As [`obby_client_command_from_json`]. `before` must be null or point to a readable [`ObbyMessageKey`].
+/// As [`obby_client_send`]. `before` must be null or point to a readable [`ObbyMessageKey`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn obby_client_messages_json(
     client: *mut ObbyClient,
@@ -600,13 +592,14 @@ pub unsafe extern "C" fn obby_client_messages_json(
     ))
 }
 
-/// Whether the caller may store what the user writes to this target. See
-/// [`obby_client::Client::may_keep`].
+/// Whether the caller may store what the user writes to this target. False when it is encrypted or
+/// withheld, for services such as `NickServ`, and for a target that no message can go to.
 ///
-/// Returns `false` when a pointer is null or `target` is not valid UTF-8.
+/// Ask for each message. Before `obby_client_load_keys` only channels allow it. Returns `false`
+/// when a pointer is null or `target` is not valid UTF-8.
 ///
 /// # Safety
-/// As [`obby_client_command_from_json`].
+/// As [`obby_client_send`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn obby_client_may_keep(
     client: *mut ObbyClient,
@@ -624,7 +617,7 @@ pub unsafe extern "C" fn obby_client_may_keep(
 /// UTF-8. Freed with [`obby_client_free_string`].
 ///
 /// # Safety
-/// As [`obby_client_command_from_json`].
+/// As [`obby_client_send`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn obby_client_person_json(
     client: *mut ObbyClient,
@@ -701,591 +694,6 @@ pub extern "C" fn obby_client_version() -> *const c_char {
         .as_ptr()
 }
 
-/// A client's settings, in C types.
-///
-/// Only `nick` is required. Every pointer may be null, and a null means "use the default": the
-/// nick for `username` and `realname`, no password, no SASL. A zero `retention` keeps the engine's
-/// own message limit.
-///
-/// [`obby_client_new_from_json`] takes the fields this omits, such as SASL credentials and the
-/// alternate nicks to try when one is taken.
-#[repr(C)]
-pub struct ObbyConfig {
-    /// The nick to register with. Required.
-    pub nick: *const c_char,
-    /// The username sent in `USER`, or null for the nick.
-    pub username: *const c_char,
-    /// The realname sent in `USER`, or null for the nick.
-    pub realname: *const c_char,
-    /// The server password sent as `PASS`, or null for none.
-    pub password: *const c_char,
-    /// How many messages each channel and conversation keeps, or 0 for the default.
-    pub retention: usize,
-}
-
-/// What an [`ObbyEvent`] is.
-///
-/// `Unknown` covers an event this ABI has no case for yet, which a caller reads with
-/// [`obby_event_json`] rather than being blind to it.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ObbyEventKind {
-    /// An event this ABI does not name. Read it with [`obby_event_json`].
-    Unknown = 0,
-    /// The server acknowledged the capabilities we asked for.
-    CapabilitiesAcknowledged,
-    /// Registration finished and the connection is usable.
-    Registered,
-    /// One `005` token, with its value when it has one.
-    IsupportToken,
-    /// SASL authentication succeeded.
-    LoggedIn,
-    /// SASL authentication failed.
-    SaslFailed,
-    /// The nick we asked for is taken.
-    NickInUse,
-    /// The model changed. The change itself is in [`obby_event_json`].
-    ModelChanged,
-    /// The link is dead and the host should redial.
-    LinkDead,
-    /// Redial after this many milliseconds.
-    ReconnectAfter,
-    /// The commands the server lets us use changed.
-    AllowedCommandsChanged,
-    /// A voice signalling frame. The frame is in [`obby_event_json`].
-    Voice,
-    /// Someone started or stopped composing a message.
-    TypingChanged,
-    /// Someone we monitor came online or went offline.
-    PresenceChanged,
-    /// A `standard-replies` FAIL, WARN or NOTE.
-    ServerReply,
-    /// A line the engine does not model. The message is in [`obby_event_json`].
-    RawLine,
-    /// What we know about a bot changed.
-    BotsChanged,
-    /// The server minted a bearer token for one of its services.
-    AuthToken,
-    /// A line we were about to send held a CR, LF or NUL, so we did not send it.
-    LineRefused,
-    /// The call needs a new offer from us.
-    CallOfferNeeded,
-    /// The call is over, or could not start. [`ObbyEventField::Reason`] names why, and
-    /// [`obby_event_json`] has the details.
-    CallEnded,
-    /// Someone sent a bodiless message with tags of its own. They are in [`obby_event_json`].
-    TagMessage,
-    /// The message of a `send` command arrived.
-    SendConfirmed,
-    /// The message of a `send` command did not arrive.
-    SendFailed,
-    /// We did not send a command.
-    CommandRefused,
-    /// The server logged us out of the account.
-    LoggedOut,
-    /// The login needs something. Answer with an `answer_login` command.
-    LoginStep,
-    /// The server says which links it accepts, through `sts`.
-    StsPolicy,
-    /// The server confirmed a step in the life of an account.
-    Account,
-    /// The server told us about the account's second factors. The rest is in [`obby_event_json`].
-    TwoFactor,
-    /// The server said whether it keeps us online while no client is connected.
-    PersistenceChanged,
-    /// The bouncer told us about one of its networks. Its attributes are in [`obby_event_json`].
-    BouncerNetworkChanged,
-    /// The bouncer no longer has a network.
-    BouncerNetworkRemoved,
-    /// The server said where one of its services is, or took that back. All of them are in
-    /// [`obby_event_json`].
-    ServicesChanged,
-    /// The server pushes to this address from now on.
-    PushRegistered,
-    /// The server pushes nothing more to this address.
-    PushUnregistered,
-    /// A page of history. [`ObbyEventField::Id`] is missing when we asked for it ourselves, and the
-    /// messages are in [`obby_event_json`].
-    HistoryPage,
-    /// A `history` command got no page.
-    HistoryFailed,
-    /// The server has messages between two times that nobody fetched.
-    HistoryGap,
-    /// How far a private chat has got towards being encrypted changed.
-    EncryptionChanged,
-    /// The encryption keys to store changed. They are in [`obby_event_json`] under `saved`.
-    KeysChanged,
-    /// The stored encryption keys cannot be used, so nothing private is sent.
-    KeysRejected,
-    /// Something for a person whose chat is encrypted was not sent, or may not have arrived.
-    MessageWithheld,
-    /// The host fell too far behind and has to read its chats again. The count of the events we
-    /// dropped is in [`obby_event_json`].
-    EventsLost,
-}
-
-/// One value on an [`ObbyEvent`].
-///
-/// An event only has the fields its kind defines, and [`obby_event_text`] answers null for the
-/// rest. Numbers, including the booleans, are read with [`obby_event_number`].
-#[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ObbyEventField {
-    /// The nick an event is about.
-    Nick = 0,
-    /// The account we authenticated as.
-    Account,
-    /// A `005` token name.
-    Token,
-    /// A `005` token's value.
-    Value,
-    /// The nick the server refused.
-    Refused,
-    /// The nick being tried instead.
-    Trying,
-    /// Why something failed.
-    Reason,
-    /// The command an event is about.
-    Command,
-    /// The channel or nick an event is about.
-    Target,
-    /// The channel an event is about.
-    Channel,
-    /// A numeric or named reply code.
-    Code,
-    /// Human-readable text from the server.
-    Text,
-    /// `fail`, `warn` or `note`.
-    Severity,
-    /// The capability names the server acknowledged, separated by spaces.
-    Names,
-    /// How long to wait before redialling, or the time a gap in history starts, in milliseconds.
-    /// Read with [`obby_event_number`].
-    AfterMs,
-    /// 1 when someone is composing, 0 when they stopped. Read with [`obby_event_number`].
-    Active,
-    /// 1 when someone is online, 0 when they are not. Read with [`obby_event_number`].
-    Online,
-    /// The network service a token is for.
-    Service,
-    /// Where to present a token. Set only for an https URL or an http one on this machine.
-    Endpoint,
-    /// A bearer token. `Token` is already the name of a `005` token, which this is not.
-    BearerToken,
-    /// The id the host gave a message or a request, read with [`obby_event_number`], or the text a
-    /// bouncer knows a network by.
-    Id,
-    /// The capability something needs.
-    Capability,
-    /// The name of an argument.
-    Argument,
-    /// What a login needs, `totp` or `passkey`, or the `type` of an update in [`obby_event_json`].
-    Step,
-    /// The JSON a passkey signs.
-    Challenge,
-    /// The port to connect to over TLS. Read with [`obby_event_number`].
-    Port,
-    /// For how many seconds a policy holds. Read with [`obby_event_number`].
-    DurationS,
-    /// The time a gap in history ends, in milliseconds. Read with [`obby_event_number`].
-    BeforeMs,
-    /// Where the encryption of a chat stands, such as `established`.
-    State,
-    /// The number two people compare to be sure of each other's key.
-    SafetyNumber,
-}
-
-/// One event, owned by the caller until [`obby_event_free`].
-///
-/// The strings [`obby_event_text`] and [`obby_event_json`] return point into this event and die
-/// with it, so copy anything that must outlive the call to free.
-pub struct ObbyEvent {
-    kind: ObbyEventKind,
-    text: Vec<(ObbyEventField, CString)>,
-    numbers: Vec<(ObbyEventField, u64)>,
-    json: CString,
-}
-
-impl ObbyEvent {
-    fn text(&mut self, field: ObbyEventField, value: &str) {
-        if let Ok(value) = CString::new(value) {
-            self.text.push((field, value));
-        }
-    }
-
-    /// Copy one text member of a JSON object, when it has one of that name.
-    fn member(&mut self, field: ObbyEventField, object: &serde_json::Value, name: &str) {
-        if let Some(value) = object.get(name).and_then(serde_json::Value::as_str) {
-            self.text(field, value);
-        }
-    }
-
-    fn number(&mut self, field: ObbyEventField, value: u64) {
-        self.numbers.push((field, value));
-    }
-}
-
-/// Flatten an event about a call, naming why it ended by the `type` its JSON has.
-#[cfg(feature = "voice")]
-fn call_out(out: &mut ObbyEvent, event: &Event) {
-    let (kind, channel) = match event {
-        Event::Voice { channel, .. } => (ObbyEventKind::Voice, channel),
-        Event::CallOfferNeeded { channel } => (ObbyEventKind::CallOfferNeeded, channel),
-        Event::CallEnded { channel, reason } => {
-            let reason = serde_json::to_value(reason).unwrap_or_default();
-            if let Some(name) = reason.get("type").and_then(serde_json::Value::as_str) {
-                out.text(ObbyEventField::Reason, name);
-            }
-            (ObbyEventKind::CallEnded, channel)
-        }
-        _ => return,
-    };
-    out.kind = kind;
-    out.text(ObbyEventField::Channel, channel);
-}
-
-/// Flatten a `standard-replies` FAIL, WARN or NOTE onto the event.
-fn server_reply_out(
-    out: &mut ObbyEvent,
-    severity: obby_client::Severity,
-    command: &str,
-    code: &str,
-    text: &str,
-) {
-    out.kind = ObbyEventKind::ServerReply;
-    out.text(
-        ObbyEventField::Severity,
-        &format!("{severity:?}").to_lowercase(),
-    );
-    out.text(ObbyEventField::Command, command);
-    out.text(ObbyEventField::Code, code);
-    out.text(ObbyEventField::Text, text);
-}
-
-/// Flatten the outcome of something the host asked for, leaving any other event unknown.
-fn outcome_out(out: &mut ObbyEvent, event: &Event) {
-    match event {
-        Event::SendConfirmed { id, .. } => {
-            out.kind = ObbyEventKind::SendConfirmed;
-            out.number(ObbyEventField::Id, *id);
-        }
-        Event::SendFailed { id, reason } => {
-            out.kind = ObbyEventKind::SendFailed;
-            out.number(ObbyEventField::Id, *id);
-            send_failure_out(out, reason);
-        }
-        Event::HistoryPage {
-            id,
-            target,
-            after_ms,
-            before_ms,
-            ..
-        } => {
-            out.kind = ObbyEventKind::HistoryPage;
-            if let Some(id) = id {
-                out.number(ObbyEventField::Id, *id);
-            }
-            out.text(ObbyEventField::Target, target);
-            out.number(ObbyEventField::AfterMs, *after_ms);
-            out.number(ObbyEventField::BeforeMs, *before_ms);
-        }
-        Event::HistoryFailed { id, target, reason } => {
-            out.kind = ObbyEventKind::HistoryFailed;
-            out.number(ObbyEventField::Id, *id);
-            out.text(ObbyEventField::Target, target);
-            send_failure_out(out, reason);
-        }
-        Event::HistoryGap {
-            target,
-            after_ms,
-            before_ms,
-        } => {
-            out.kind = ObbyEventKind::HistoryGap;
-            out.text(ObbyEventField::Target, target);
-            out.number(ObbyEventField::AfterMs, *after_ms);
-            out.number(ObbyEventField::BeforeMs, *before_ms);
-        }
-        Event::CommandRefused { command, reason } => {
-            out.kind = ObbyEventKind::CommandRefused;
-            out.text(ObbyEventField::Command, command);
-            let reason = serde_json::to_value(reason).unwrap_or_default();
-            out.member(ObbyEventField::Reason, &reason, "type");
-            out.member(ObbyEventField::Capability, &reason, "capability");
-            out.member(ObbyEventField::Argument, &reason, "argument");
-        }
-        Event::LineRefused { command } => {
-            out.kind = ObbyEventKind::LineRefused;
-            out.text(ObbyEventField::Command, command);
-        }
-        Event::AuthToken {
-            service,
-            endpoint,
-            token,
-        } => {
-            out.kind = ObbyEventKind::AuthToken;
-            out.text(ObbyEventField::Service, service);
-            if let Some(endpoint) = endpoint {
-                out.text(ObbyEventField::Endpoint, endpoint);
-            }
-            out.text(ObbyEventField::BearerToken, token.expose());
-        }
-        _ => {}
-    }
-}
-
-fn send_failure_out(out: &mut ObbyEvent, reason: &SendFailure) {
-    let word = match reason {
-        SendFailure::Refused { code, text } => {
-            out.text(ObbyEventField::Code, code);
-            out.text(ObbyEventField::Text, text);
-            "refused"
-        }
-        SendFailure::MissingCapability { capability } => {
-            out.text(ObbyEventField::Capability, capability);
-            "missing_capability"
-        }
-        SendFailure::Invalid { argument } => {
-            out.text(ObbyEventField::Argument, argument);
-            "invalid"
-        }
-        SendFailure::Unanswered => "unanswered",
-        SendFailure::Disconnected => "disconnected",
-        #[cfg(feature = "e2ee")]
-        SendFailure::Withheld { reason } => {
-            let reason = serde_json::to_value(reason).unwrap_or_default();
-            out.text(ObbyEventField::Code, reason.as_str().unwrap_or_default());
-            "withheld"
-        }
-    };
-    out.text(ObbyEventField::Reason, word);
-}
-
-/// Flatten an event into the C view of it, keeping the whole thing as JSON alongside.
-fn event_out(event: &Event) -> ObbyEvent {
-    let json = serde_json::to_string(event).unwrap_or_default();
-    let mut out = ObbyEvent {
-        kind: ObbyEventKind::Unknown,
-        text: Vec::new(),
-        numbers: Vec::new(),
-        json: CString::new(json).unwrap_or_default(),
-    };
-    match event {
-        Event::CapabilitiesAcknowledged { names } => {
-            out.kind = ObbyEventKind::CapabilitiesAcknowledged;
-            out.text(ObbyEventField::Names, &names.join(" "));
-        }
-        Event::Registered { nick } => {
-            out.kind = ObbyEventKind::Registered;
-            out.text(ObbyEventField::Nick, nick);
-        }
-        Event::IsupportToken { token, value } => {
-            out.kind = ObbyEventKind::IsupportToken;
-            out.text(ObbyEventField::Token, token);
-            if let Some(value) = value {
-                out.text(ObbyEventField::Value, value);
-            }
-        }
-        Event::LoggedIn { account } => {
-            out.kind = ObbyEventKind::LoggedIn;
-            out.text(ObbyEventField::Account, account);
-        }
-        Event::SaslFailed { reason } => {
-            out.kind = ObbyEventKind::SaslFailed;
-            let reason = serde_json::to_value(reason).unwrap_or_default();
-            out.text(ObbyEventField::Reason, reason.as_str().unwrap_or_default());
-        }
-        Event::NickInUse { refused, trying } => {
-            out.kind = ObbyEventKind::NickInUse;
-            out.text(ObbyEventField::Refused, refused);
-            out.text(ObbyEventField::Trying, trying);
-        }
-        Event::ModelChanged { .. } => out.kind = ObbyEventKind::ModelChanged,
-        Event::LinkDead => out.kind = ObbyEventKind::LinkDead,
-        Event::ReconnectAfter { after_ms } => {
-            out.kind = ObbyEventKind::ReconnectAfter;
-            out.number(ObbyEventField::AfterMs, *after_ms);
-        }
-        #[cfg(feature = "obby")]
-        Event::AllowedCommandsChanged => out.kind = ObbyEventKind::AllowedCommandsChanged,
-        #[cfg(feature = "voice")]
-        Event::Voice { .. } | Event::CallOfferNeeded { .. } | Event::CallEnded { .. } => {
-            call_out(&mut out, event);
-        }
-        Event::TypingChanged {
-            target,
-            nick,
-            active,
-        } => {
-            out.kind = ObbyEventKind::TypingChanged;
-            out.text(ObbyEventField::Target, target);
-            out.text(ObbyEventField::Nick, nick);
-            out.number(ObbyEventField::Active, u64::from(*active));
-        }
-        Event::PresenceChanged { nick, online } => {
-            out.kind = ObbyEventKind::PresenceChanged;
-            out.text(ObbyEventField::Nick, nick);
-            out.number(ObbyEventField::Online, u64::from(*online));
-        }
-        Event::ServerReply {
-            severity,
-            command,
-            code,
-            text,
-            ..
-        } => server_reply_out(&mut out, *severity, command, code, text),
-        Event::BotsChanged { nick } => {
-            out.kind = ObbyEventKind::BotsChanged;
-            out.text(ObbyEventField::Nick, nick);
-        }
-        Event::RawLine { .. } => out.kind = ObbyEventKind::RawLine,
-        Event::EventsLost { .. } => out.kind = ObbyEventKind::EventsLost,
-        Event::TagMessage { target, sender, .. } => {
-            out.kind = ObbyEventKind::TagMessage;
-            out.text(ObbyEventField::Target, target);
-            out.text(ObbyEventField::Nick, sender);
-        }
-        other => {
-            outcome_out(&mut out, other);
-            account::event_out(&mut out, other);
-            #[cfg(feature = "e2ee")]
-            encryption::event_out(&mut out, other);
-        }
-    }
-    out
-}
-
-/// Create a client.
-///
-/// Returns null when `config` is null, or when its `nick` is null or not valid UTF-8.
-///
-/// # Safety
-/// `config` must be null or point to a readable [`ObbyConfig`] whose string fields are each null or
-/// a NUL-terminated, valid UTF-8 C string, all valid for reads for the duration of this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_new(config: *const ObbyConfig) -> *mut ObbyClient {
-    let Some(config) = (unsafe { config.as_ref() }) else {
-        return ptr::null_mut();
-    };
-    let Some(nick) = (unsafe { str_from_ptr(config.nick) }) else {
-        return ptr::null_mut();
-    };
-
-    let mut settings = Config::new(nick);
-    if let Some(username) = unsafe { str_from_ptr(config.username) } {
-        username.clone_into(&mut settings.username);
-    }
-    if let Some(realname) = unsafe { str_from_ptr(config.realname) } {
-        realname.clone_into(&mut settings.realname);
-    }
-    settings.password = unsafe { str_from_ptr(config.password) }.map(Into::into);
-    if config.retention > 0 {
-        settings.retention = config.retention;
-    }
-
-    Box::into_raw(Box::new(ObbyClient(Client::new(settings))))
-}
-
-/// Take the next event, or null when there are none.
-///
-/// The caller owns what comes back and releases it with [`obby_event_free`].
-///
-/// # Safety
-/// `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
-///
-/// The handle must not be in use on another thread while this call runs.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_poll_event(client: *mut ObbyClient) -> *mut ObbyEvent {
-    let Some(client) = (unsafe { as_client(client) }) else {
-        return ptr::null_mut();
-    };
-    let Some(event) = client.poll_event() else {
-        return ptr::null_mut();
-    };
-    Box::into_raw(Box::new(event_out(&event)))
-}
-
-/// What kind of event this is.
-///
-/// A null event reads as [`ObbyEventKind::Unknown`], so a caller that skipped the null check gets a
-/// kind it already has to handle rather than a crash.
-///
-/// # Safety
-/// `event` must be null or a valid, non-freed pointer from [`obby_client_poll_event`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_event_get_kind(event: *const ObbyEvent) -> ObbyEventKind {
-    unsafe { event.as_ref() }.map_or(ObbyEventKind::Unknown, |event| event.kind)
-}
-
-/// One of the event's string fields, or null when this event has no such field.
-///
-/// The pointer borrows from the event and is invalid once [`obby_event_free`] runs.
-///
-/// # Safety
-/// `event` must be null or a valid, non-freed pointer from [`obby_client_poll_event`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_event_text(
-    event: *const ObbyEvent,
-    field: ObbyEventField,
-) -> *const c_char {
-    let Some(event) = (unsafe { event.as_ref() }) else {
-        return ptr::null();
-    };
-    event
-        .text
-        .iter()
-        .find(|(name, _)| *name == field)
-        .map_or(ptr::null(), |(_, value)| value.as_ptr())
-}
-
-/// One of the event's numeric fields, written to `out`.
-///
-/// Returns false, and leaves `out` alone, when this event has no such field.
-///
-/// # Safety
-/// `event` must be null or a valid, non-freed pointer from [`obby_client_poll_event`]. `out` must
-/// be null or point to a writable `uint64_t`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_event_number(
-    event: *const ObbyEvent,
-    field: ObbyEventField,
-    out: *mut u64,
-) -> bool {
-    let Some(event) = (unsafe { event.as_ref() }) else {
-        return false;
-    };
-    let Some((_, value)) = event.numbers.iter().find(|(name, _)| *name == field) else {
-        return false;
-    };
-    if let Some(out) = unsafe { out.as_mut() } {
-        *out = *value;
-    }
-    true
-}
-
-/// The whole event as JSON, for the parts this ABI does not flatten into fields.
-///
-/// The pointer borrows from the event and is invalid once [`obby_event_free`] runs.
-///
-/// # Safety
-/// `event` must be null or a valid, non-freed pointer from [`obby_client_poll_event`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_event_json(event: *const ObbyEvent) -> *const c_char {
-    unsafe { event.as_ref() }.map_or(ptr::null(), |event| event.json.as_ptr())
-}
-
-/// Release an event.
-///
-/// # Safety
-/// `event` must be null, or a pointer from [`obby_client_poll_event`] that has not already been
-/// passed here. Every string read from it is invalid afterwards.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_event_free(event: *mut ObbyEvent) {
-    if event.is_null() {
-        return;
-    }
-    drop(unsafe { Box::from_raw(event) });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1323,7 +731,7 @@ mod tests {
     #[test]
     fn drives_the_whole_surface_through_the_c_api() {
         let config = config_json("tester");
-        let client = unsafe { obby_client_new_from_json(config.as_ptr()) };
+        let client = unsafe { obby_client_new(config.as_ptr()) };
         assert!(!client.is_null());
 
         unsafe { obby_client_handle_connected(client, true, 0, 0) };
@@ -1368,7 +776,7 @@ mod tests {
         );
 
         let join = CString::new(r##"{"type":"join","channel":"#test","key":null}"##).unwrap();
-        assert!(unsafe { obby_client_command_from_json(client, join.as_ptr(), 0, 0) });
+        assert!(unsafe { obby_client_send(client, join.as_ptr(), 0, 0) });
         assert_eq!(drain(client), "JOIN #test\r\n");
 
         let state = unsafe { json(obby_client_state_json(client)) };
@@ -1410,12 +818,7 @@ mod tests {
             );
 
             let ok = CString::new(r#"{"type":"quit","reason":null}"#).unwrap();
-            assert!(!obby_client_command_from_json(
-                ptr::null_mut(),
-                ok.as_ptr(),
-                0,
-                0
-            ));
+            assert!(!obby_client_send(ptr::null_mut(), ok.as_ptr(), 0, 0));
 
             assert!(obby_client_state_json(ptr::null_mut()).is_null());
             assert!(obby_client_targets_json(ptr::null_mut()).is_null());
@@ -1477,7 +880,7 @@ mod tests {
 
     #[test]
     fn a_c_caller_reads_one_part_at_a_time() {
-        let client = unsafe { obby_client_new_from_json(config_json("me").as_ptr()) };
+        let client = unsafe { obby_client_new(config_json("me").as_ptr()) };
         let lines = c":s 001 me :Welcome\r\n:me!u@h JOIN #c\r\n:s 353 me = #c :me @bob\r\n:s 366 me #c :End\r\n:bob!u@h PRIVMSG #c :one\r\n:bob!u@h PRIVMSG #c :two\r\n";
         unsafe {
             obby_client_handle_bytes(
@@ -1521,7 +924,7 @@ mod tests {
     #[test]
     fn a_null_data_pointer_with_a_nonzero_length_is_ignored_not_dereferenced() {
         let config = config_json("nully");
-        let client = unsafe { obby_client_new_from_json(config.as_ptr()) };
+        let client = unsafe { obby_client_new(config.as_ptr()) };
         unsafe {
             obby_client_handle_bytes(client, ptr::null(), 10, 0, 0);
             obby_client_handle_bytes(client, ptr::null(), 0, 0, 0);
@@ -1531,113 +934,54 @@ mod tests {
 
     #[test]
     fn a_null_out_ms_is_never_written_through() {
-        let client = unsafe { obby_client_new_from_json(config_json("nully").as_ptr()) };
+        let client = unsafe { obby_client_new(config_json("nully").as_ptr()) };
         unsafe {
             assert!(!obby_client_poll_timeout(client, ptr::null_mut()));
             obby_client_free(client);
         }
     }
 
-    /// A config naming only a nick, which is all the typed constructor requires.
-    fn config(nick: &CStr) -> ObbyConfig {
-        ObbyConfig {
-            nick: nick.as_ptr(),
-            username: ptr::null(),
-            realname: ptr::null(),
-            password: ptr::null(),
-            retention: 0,
-        }
-    }
-
-    #[test]
-    fn a_c_caller_builds_a_client_and_reads_an_event_in_c_types() {
-        let nick = c"typed";
-        let settings = config(nick);
-        let client = unsafe { obby_client_new(&raw const settings) };
-        assert!(!client.is_null());
-
-        unsafe { obby_client_handle_connected(client, true, 0, 0) };
-        assert!(drain(client).contains("NICK typed"));
-
-        let welcome = c":s 001 typed :Welcome\r\n";
-        unsafe {
-            obby_client_handle_bytes(
-                client,
-                welcome.to_bytes().as_ptr(),
-                welcome.to_bytes().len(),
-                0,
-                0,
-            );
-        }
-
-        let event = unsafe { obby_client_poll_event(client) };
-        assert!(!event.is_null());
-        assert_eq!(
-            unsafe { obby_event_get_kind(event) },
-            ObbyEventKind::Registered
-        );
-        let nick_field = unsafe { obby_event_text(event, ObbyEventField::Nick) };
-        assert_eq!(unsafe { CStr::from_ptr(nick_field) }, c"typed");
-        assert!(unsafe { obby_event_text(event, ObbyEventField::Account) }.is_null());
-        assert!(!unsafe { obby_event_json(event) }.is_null());
-        unsafe { obby_event_free(event) };
-        unsafe { obby_client_free(client) };
-    }
-
     #[test]
     fn a_command_with_a_missing_string_is_refused_rather_than_sent() {
-        let client = unsafe { obby_client_new_from_json(config_json("me").as_ptr()) };
+        let client = unsafe { obby_client_new(config_json("me").as_ptr()) };
         for command in [ptr::null(), cr#"{"type":"join"}"#.as_ptr()] {
-            assert!(!unsafe { obby_client_command_from_json(client, command, 0, 0) });
+            assert!(!unsafe { obby_client_send(client, command, 0, 0) });
         }
         assert_eq!(drain(client), "");
         unsafe { obby_client_free(client) };
     }
 
     #[test]
-    fn an_event_read_after_the_kind_it_does_not_have_answers_absent() {
-        assert_eq!(
-            unsafe { obby_event_get_kind(ptr::null()) },
-            ObbyEventKind::Unknown
-        );
-        assert!(unsafe { obby_event_text(ptr::null(), ObbyEventField::Nick) }.is_null());
-        let mut out = 0;
-        assert!(!unsafe { obby_event_number(ptr::null(), ObbyEventField::AfterMs, &raw mut out) });
-        unsafe { obby_event_free(ptr::null_mut()) };
-    }
-
-    #[test]
     fn a_null_config_pointer_fails_to_construct_a_client() {
         assert!(unsafe { obby_client_new(ptr::null()) }.is_null());
-        assert!(unsafe { obby_client_new_from_json(ptr::null()) }.is_null());
     }
 
     #[test]
     fn invalid_utf8_never_reaches_the_json_parser() {
         let bad = CString::new(vec![0xFF, 0xFE, b'{']).unwrap();
-        assert!(unsafe { obby_client_new_from_json(bad.as_ptr()) }.is_null());
+        assert!(unsafe { obby_client_new(bad.as_ptr()) }.is_null());
 
-        let client = unsafe { obby_client_new_from_json(config_json("badutf8").as_ptr()) };
-        assert!(!unsafe { obby_client_command_from_json(client, bad.as_ptr(), 0, 0) });
+        let client = unsafe { obby_client_new(config_json("badutf8").as_ptr()) };
+        assert!(!unsafe { obby_client_send(client, bad.as_ptr(), 0, 0) });
         unsafe { obby_client_free(client) };
     }
 
     #[test]
     fn malformed_json_is_rejected_not_panicked_on() {
         let not_json = CString::new("not json at all").unwrap();
-        assert!(unsafe { obby_client_new_from_json(not_json.as_ptr()) }.is_null());
+        assert!(unsafe { obby_client_new(not_json.as_ptr()) }.is_null());
 
         let wrong_shape = CString::new(r#"{"nick":123}"#).unwrap();
-        assert!(unsafe { obby_client_new_from_json(wrong_shape.as_ptr()) }.is_null());
+        assert!(unsafe { obby_client_new(wrong_shape.as_ptr()) }.is_null());
 
-        let client = unsafe { obby_client_new_from_json(config_json("badjson").as_ptr()) };
-        assert!(!unsafe { obby_client_command_from_json(client, not_json.as_ptr(), 0, 0) });
+        let client = unsafe { obby_client_new(config_json("badjson").as_ptr()) };
+        assert!(!unsafe { obby_client_send(client, not_json.as_ptr(), 0, 0) });
 
         let unknown_command = CString::new(r#"{"type":"not-a-real-command"}"#).unwrap();
-        assert!(!unsafe { obby_client_command_from_json(client, unknown_command.as_ptr(), 0, 0) });
-        let why = text(obby_last_error());
+        assert!(!unsafe { obby_client_send(client, unknown_command.as_ptr(), 0, 0) });
+        let why = text(obby_client_last_error());
         assert_eq!(why, "the field `type` holds a value we cannot read");
-        assert!(obby_last_error().is_null());
+        assert!(obby_client_last_error().is_null());
 
         unsafe { obby_client_free(client) };
     }

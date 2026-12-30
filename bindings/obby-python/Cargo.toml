@@ -22,6 +22,7 @@ doc = false
 
 [dependencies]
 obby-client = { workspace = true, features = ["std", "serde", "obby", "voice", "e2ee"] }
+serde.workspace = true
 serde_json.workspace = true
 # `extension-module` is deliberately absent here and supplied by maturin at build time (see
 # pyproject.toml). With it set unconditionally the crate does not link libpython, which is correct

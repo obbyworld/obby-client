@@ -67,9 +67,11 @@ crates/
   examples/echo-bot.rs a working client in one file, built by CI
 bindings/
   obby-ffi/            the C ABI, and the only place unsafe lives
-  obby-wasm/           one wasm-pack artifact for the browser and for Bun, plus driver.ts
+  obby-wasm/           one wasm-pack artifact for the browser and for Bun, plus driver.ts, which
+                       runs it over a WebSocket
   obby-python/         PyO3, packaged by maturin
-  obby-dart/           a Dart package over the C ABI, plus obby_client_async.dart
+  obby-dart/           a Dart package over the C ABI, plus obby_client_async.dart, which runs it
+                       over a socket
     hook/build.dart    bundles the library in prebuilt/, which only a release has, or builds it
 ```
 
@@ -128,7 +130,8 @@ from disagreeing.
 private chats, metadata, unread counts and the message lists. Retention is one configurable limit per
 target, applied identically to live traffic and to history backfill. Deduplicating a replay and
 merging a history page both need to see what is already held, so a forgetful core would push its
-hardest logic into every app. Persistence is still the app's: the core offers snapshot and restore.
+hardest logic into every app. Storing is still the app's: it reads the chats, asks `may_keep`, and
+hands them back with `restore`.
 
 **Casemapping is a type, not a convention.** A nick or channel is only ever a map key as
 `CaseFolded`, produced by the connection's `Casemapping`. `to_lowercase` is wrong on any server that
@@ -158,8 +161,18 @@ the generated file against itself: it cannot see that `serde_wasm_bindgen` hands
 where the definition says object.
 
 **Nothing has a method per command.** There is one function that takes any `Command`: `command` in
-Rust, `send` in TypeScript, Python and Dart, `obby_client_command_from_json` in C. The types of the commands are
+Rust, `send` in TypeScript, Python and Dart, `obby_client_send` in C. The types of the commands are
 generated, so a new command needs no line of binding code, and `api_parity.rs` fails on one.
+
+**C speaks JSON and nothing else.** The settings and the commands go in as JSON, and the events and
+the reads come out as JSON. A second way in C types would have to grow with every event.
+
+**A driver outlives its connection.** `ObbyAsyncClient` in TypeScript and in Dart holds one engine,
+and `attach` gives it the next socket. It closes a socket that went silent, and it never dials: the
+host does, when `reconnect_after` says so.
+
+**Every README has one full example, and CI runs it.** `scripts/check-readmes.py` runs each against a
+server that hangs up twice, so an example has to drain, wait and connect again.
 
 **The Dart types are closed.** `scripts/generate-model-types.py` writes every command, event and
 model type as a sealed class. A host that lists every case in its `switch` gets a compile error for
@@ -195,11 +208,11 @@ Three layers. Unit tests next to the code. The official ircdocs parser vectors i
 in `crates/obby-client/tests/transcripts`, replayed into a snapshot of everything the engine sent
 and the model it ended up with.
 
-`make live` runs the engine against `irc.h4ks.com:6697`. It is ignored by default, because a suite
-that fails when the network drops is a suite people learn to ignore. It is the only test here that
-proves the engine against a server whose answers we did not write down first, so run it before a
-release: it asserts zero unparseable lines. Golden transcripts are written from the specifications
-first, then captured from a real session, and replayed byte for byte.
+`make live` runs the engine against the server that `OBBY_LIVE_SERVER` names. It is ignored by
+default, because a suite that fails when the network drops is a suite people learn to ignore. It is
+the only test here that proves the engine against a server whose answers we did not write down
+first, so run it before a release: it asserts zero unparseable lines. Golden transcripts are written
+from the specifications first, then captured from a real session, and replayed byte for byte.
 
 ## Sources
 

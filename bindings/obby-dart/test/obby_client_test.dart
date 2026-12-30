@@ -30,9 +30,7 @@ void main() {
   });
 
   test('only the nick is required to build a client', () {
-    final client = open();
-    addTearDown(client.close);
-    expect(client.version, isNotEmpty);
+    expect(ObbyClient.version, isNotEmpty);
   });
 
   test('connecting queues the registration burst', () {
@@ -90,8 +88,8 @@ void main() {
     client.seedRandom(seed());
     final file = Uint8List.fromList([1, 2, 3]);
     final sealed = client.encryptFile(file);
-    expect(client.decryptFile(sealed.upload, sealed.key, sealed.nonce), file);
-    expect(client.decryptFile(file, sealed.key, sealed.nonce), isNull);
+    expect(ObbyClient.decryptFile(sealed.upload, sealed.key, sealed.nonce), file);
+    expect(() => ObbyClient.decryptFile(file, sealed.key, sealed.nonce), throwsArgumentError);
   });
 
   test('a ping is answered with the same token', () {

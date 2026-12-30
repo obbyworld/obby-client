@@ -446,6 +446,7 @@ version = "0.4.1"
 dependencies = [
  "obby-client",
  "pyo3",
+ "serde",
  "serde_json",
 ]
 

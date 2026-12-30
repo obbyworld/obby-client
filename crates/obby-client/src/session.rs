@@ -1099,7 +1099,7 @@ mod tests {
             ":s 311 me bob ident host.example * :Bob Smith",
             ":s 312 me bob irc.example.org :ObbyIRCd",
             ":s 313 me bob :is an IRC Operator",
-            ":s 378 me bob :is connecting from *@h4ks.local 172.18.0.1",
+            ":s 378 me bob :is connecting from *@host.example 172.18.0.1",
             ":s 671 me bob :is using a Secure Connection",
             ":s 379 me bob :is using modes +iwx ",
             ":s 307 me bob :is identified for this nick",
@@ -1133,7 +1133,7 @@ mod tests {
         assert_eq!(
             whois.sessions,
             [WhoisSession {
-                host: text("*@h4ks.local"),
+                host: text("*@host.example"),
                 ip: text("172.18.0.1"),
                 secure: text("is using a Secure Connection"),
                 idle_s: Some(42),

@@ -1,10 +1,11 @@
 //! A smoke test against a real server.
 //!
 //! Ignored by default: it needs the network, and a test suite that fails when the wifi drops is a
-//! test suite people learn to ignore. Run it deliberately:
+//! test suite people learn to ignore. Name a server that takes TLS connections, and run it
+//! deliberately:
 //!
 //! ```sh
-//! cargo test -p obby-client --test live -- --ignored --nocapture
+//! OBBY_LIVE_SERVER=irc.example.org:6697 make live
 //! ```
 //!
 //! Everything else in this repository proves the engine against transcripts we wrote. This proves
@@ -18,8 +19,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use obby_client::{Client, Command, Config, Event, Now, Phase, SendOptions};
 
-const HOST: &str = "irc.h4ks.com";
-const PORT: u16 = 6697;
 const CHANNEL: &str = "#obby-client-smoke";
 
 /// Give up rather than hang if the server never answers.
@@ -38,8 +37,14 @@ impl Transport {
         let config = rustls::ClientConfig::builder()
             .with_root_certificates(roots)
             .with_no_client_auth();
-        let connection = rustls::ClientConnection::new(Arc::new(config), HOST.try_into()?)?;
-        let socket = TcpStream::connect((HOST, PORT))?;
+        let server = std::env::var("OBBY_LIVE_SERVER")
+            .map_err(|_| "set OBBY_LIVE_SERVER to a host and port, such as irc.example.org:6697")?;
+        let (host, _) = server
+            .split_once(':')
+            .ok_or("OBBY_LIVE_SERVER has no port")?;
+        let name = host.to_owned().try_into()?;
+        let connection = rustls::ClientConnection::new(Arc::new(config), name)?;
+        let socket = TcpStream::connect(&server)?;
         socket.set_read_timeout(Some(Duration::from_millis(200)))?;
         Ok(Self { connection, socket })
     }

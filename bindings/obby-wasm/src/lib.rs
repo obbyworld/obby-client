@@ -9,9 +9,8 @@ use obby_client::proto::Casemapping;
 use obby_client::{
     Client, Command, Config, Event, FileError, MessageKey, Now, SavedKeys, from_json,
 };
-use wasm_bindgen::JsCast as _;
-use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
+use wasm_bindgen::{JsCast as _, JsError, JsValue};
 
 /// The TypeScript definitions of everything that crosses this boundary.
 ///
@@ -86,10 +85,10 @@ fn to_js<T: serde::Serialize + ?Sized>(value: &T) -> Result<JsValue, serde_wasm_
 }
 
 /// Read a value a host passed in. The error names the field and leaves out its value.
-fn from_js<T: serde::de::DeserializeOwned>(value: JsValue) -> Result<T, JsValue> {
+fn from_js<T: serde::de::DeserializeOwned>(value: JsValue) -> Result<T, JsError> {
     let value: serde_json::Value = serde_wasm_bindgen::from_value(value)
-        .map_err(|_| JsValue::from_str("this holds more than plain JSON values"))?;
-    from_json(&value.to_string()).map_err(|why| JsValue::from_str(&why.to_string()))
+        .map_err(|_| JsError::new("this holds more than plain JSON values"))?;
+    Ok(from_json(&value.to_string())?)
 }
 
 /// A JavaScript number of milliseconds, or an id, as the engine's `u64`.
@@ -136,50 +135,33 @@ pub struct SealedFile {
 /// Open the bytes of an encrypted file after downloading them, with the key and nonce its message
 /// carried. Throws when the key is wrong or a single byte changed.
 #[wasm_bindgen(js_name = decryptFile)]
-pub fn decrypt_file(download: &[u8], key: &str, nonce: &str) -> Result<Vec<u8>, JsValue> {
+pub fn decrypt_file(download: &[u8], key: &str, nonce: &str) -> Result<Vec<u8>, JsError> {
     obby_client::decrypt_file(download, key, nonce).map_err(file_error)
 }
 
-fn file_error(error: FileError) -> JsValue {
-    to_js(&error).unwrap_or_else(JsValue::from)
+/// The engine's version.
+#[wasm_bindgen]
+pub fn version() -> String {
+    env!("CARGO_PKG_VERSION").to_owned()
+}
+
+/// An `Error` whose message is one of the words of the type `FileError`.
+fn file_error(error: FileError) -> JsError {
+    let word = serde_json::to_value(error).unwrap_or_default();
+    JsError::new(word.as_str().unwrap_or_default())
 }
 
 /// One connection, wrapped for JavaScript.
 ///
-/// Every method mirrors one on [`Client`]. None of them can panic: a bad argument comes back as a
-/// rejected `Result`, which `wasm-bindgen` turns into a thrown JS error, because a panic inside a
-/// WebAssembly module poisons it for the rest of the host's lifetime, with no way to recover.
+/// A page that talks over a `WebSocket` uses `ObbyAsyncClient` from `obby-client/driver`, which owns
+/// the loop. For any other transport, call [`Self::handle_connected`] when it opens and
+/// [`Self::handle_bytes`] with what it read. After every call write out what
+/// [`Self::poll_transmit`] returns until it returns nothing, read [`Self::poll_events`], and set one
+/// timer for [`Self::poll_timeout`] that calls [`Self::tick`]. Close the transport on a `link_dead`
+/// event, call [`Self::handle_disconnected`] whenever it closed, and open the next one when a
+/// `reconnect_after` event says so.
 ///
-/// @example
-/// ```ts
-/// import init, { ObbyClient } from "obby-client";
-///
-/// await init();
-/// const client = new ObbyClient({ nick: "mynick" });
-/// const socket = new WebSocket("wss://irc.example.org/webirc");
-/// socket.binaryType = "arraybuffer";
-///
-/// const flush = () => {
-///   for (let bytes; (bytes = client.pollTransmit()); ) socket.send(bytes);
-/// };
-///
-/// socket.onopen = () => {
-///   client.handleConnected(true, performance.now(), Date.now());
-///   flush();
-/// };
-///
-/// socket.onmessage = (message) => {
-///   const [monotonicMs, unixMs] = [performance.now(), Date.now()];
-///   client.handleBytes(new Uint8Array(message.data as ArrayBuffer), monotonicMs, unixMs);
-///
-///   for (const event of client.pollEvents()) {
-///     if (event.type === "registered") {
-///       client.send({ type: "join", channel: "#obby", key: null }, monotonicMs, unixMs);
-///     }
-///   }
-///   flush();
-/// };
-/// ```
+/// The engine holds WebAssembly memory, so call `free` when you are done with it.
 #[wasm_bindgen]
 pub struct ObbyClient {
     inner: Client,
@@ -192,7 +174,7 @@ impl ObbyClient {
     /// `config` is a JS object with the same shape as [`Config`]. Only `nick` is required; every
     /// other field has a default.
     #[wasm_bindgen(constructor)]
-    pub fn new(config: ConfigValue) -> Result<ObbyClient, JsValue> {
+    pub fn new(config: ConfigValue) -> Result<ObbyClient, JsError> {
         let config: Config = from_js(config.into())?;
         Ok(Self {
             inner: Client::new(config),
@@ -202,10 +184,10 @@ impl ObbyClient {
     /// Give the engine 32 bytes from `crypto.getRandomValues`, before every connection. A login
     /// with SCRAM needs them.
     #[wasm_bindgen(js_name = seedRandom)]
-    pub fn seed_random(&mut self, seed: &[u8]) -> Result<(), JsValue> {
+    pub fn seed_random(&mut self, seed: &[u8]) -> Result<(), JsError> {
         let seed = seed
             .try_into()
-            .map_err(|_| JsValue::from_str("the seed is 32 bytes long"))?;
+            .map_err(|_| JsError::new("the seed is 32 bytes long"))?;
         self.inner.seed_random(seed);
         Ok(())
     }
@@ -232,7 +214,7 @@ impl ObbyClient {
     /// Encrypt a file with a key of its own, ready to upload. Throws for a file over 25 MiB, or
     /// before [`Self::seed_random`].
     #[wasm_bindgen(js_name = encryptFile)]
-    pub fn encrypt_file(&mut self, file: &[u8]) -> Result<SealedFile, JsValue> {
+    pub fn encrypt_file(&mut self, file: &[u8]) -> Result<SealedFile, JsError> {
         let sealed = self.inner.encrypt_file(file).map_err(file_error)?;
         Ok(SealedFile {
             key: sealed.key.expose().to_owned(),
@@ -260,7 +242,7 @@ impl ObbyClient {
 
     /// Replace the settings. They apply from the next connection on.
     #[wasm_bindgen(js_name = updateConfig)]
-    pub fn update_config(&mut self, config: ConfigValue) -> Result<(), JsValue> {
+    pub fn update_config(&mut self, config: ConfigValue) -> Result<(), JsError> {
         self.inner.update_config(from_js(config.into())?);
         Ok(())
     }
@@ -294,7 +276,7 @@ impl ObbyClient {
     }
 
     /// Hand a new client the chats the page stored, before it connects.
-    pub fn restore(&mut self, saved: SavedTargetsValue) -> Result<(), JsValue> {
+    pub fn restore(&mut self, saved: SavedTargetsValue) -> Result<(), JsError> {
         self.inner.restore(from_js(saved.into())?);
         Ok(())
     }
@@ -314,7 +296,7 @@ impl ObbyClient {
         command: CommandValue,
         monotonic_ms: f64,
         unix_ms: f64,
-    ) -> Result<(), JsValue> {
+    ) -> Result<(), JsError> {
         let command: Command = from_js(command.into())?;
         self.inner.command(command, now(monotonic_ms, unix_ms));
         Ok(())
@@ -360,22 +342,22 @@ impl ObbyClient {
     /// }
     /// ```
     #[wasm_bindgen(js_name = pollEvents)]
-    pub fn poll_events(&mut self) -> Result<EventsValue, JsValue> {
+    pub fn poll_events(&mut self) -> Result<EventsValue, JsError> {
         Ok(to_js(&self.drain_events())?.unchecked_into())
     }
 
     /// The connection itself: phase, nick, capabilities, server settings, bots and calls.
-    pub fn state(&self) -> Result<StateValue, JsValue> {
+    pub fn state(&self) -> Result<StateValue, JsError> {
         Ok(to_js(&self.inner.state())?.unchecked_into())
     }
 
     /// Every channel and private conversation, without members and messages.
-    pub fn targets(&self) -> Result<TargetsValue, JsValue> {
+    pub fn targets(&self) -> Result<TargetsValue, JsError> {
         Ok(to_js(&self.inner.targets())?.unchecked_into())
     }
 
     /// Everyone in a channel we are in.
-    pub fn members(&self, channel: &str) -> Result<MembersValue, JsValue> {
+    pub fn members(&self, channel: &str) -> Result<MembersValue, JsError> {
         Ok(to_js(&self.inner.members(channel))?.unchecked_into())
     }
 
@@ -392,7 +374,7 @@ impl ObbyClient {
         target: &str,
         before: Option<MessageKeyValue>,
         limit: u32,
-    ) -> Result<MessagesValue, JsValue> {
+    ) -> Result<MessagesValue, JsError> {
         let before: Option<MessageKey> = match before {
             Some(key) => from_js(key.into())?,
             None => None,
@@ -411,7 +393,7 @@ impl ObbyClient {
     }
 
     /// What we know about someone, or `null` when we know nothing.
-    pub fn person(&self, nick: &str) -> Result<PersonValue, JsValue> {
+    pub fn person(&self, nick: &str) -> Result<PersonValue, JsError> {
         Ok(to_js(&self.inner.person(nick))?.unchecked_into())
     }
 
@@ -423,7 +405,7 @@ impl ObbyClient {
         message: MessageValue,
         edit: MessageEditValue,
         casemapping: Option<String>,
-    ) -> Result<MessageValue, JsValue> {
+    ) -> Result<MessageValue, JsError> {
         let edited = Client::edited(
             from_js(message.into())?,
             &from_js(edit.into())?,
@@ -465,7 +447,7 @@ mod tests {
     // there by design, since there is no JS engine to hold the value. Everything below either
     // calls the exported methods directly with non-`JsValue` arguments, which is safe on any
     // target, or exercises the same serde contract `serde_wasm_bindgen` relies on through
-    // `serde_json`. The `JsValue`-carrying methods (`new`, `send`, `pollEvents`, `model`) are
+    // `serde_json`. The `JsValue`-carrying methods (`new`, `send`, `pollEvents`) are
     // only exercised for real in a browser or through `wasm-pack test`.
 
     #[test]

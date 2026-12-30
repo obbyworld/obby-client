@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import init, { ObbyClient, decryptFile } from "../pkg/obby_wasm.js";
+import init, { ObbyClient, decryptFile, version } from "../pkg/obby_wasm.js";
 
 const wasm = fileURLToPath(new URL("../pkg/obby_wasm_bg.wasm", import.meta.url));
 await init({ module_or_path: readFileSync(wasm) });
@@ -31,6 +31,10 @@ assert.equal(state.isupport instanceof Map, false, "a map crosses as a plain obj
 assert.equal(state.me.account, null, "an absent option crosses as null");
 assert.ok(JSON.stringify(state).length > 0, "the state survives JSON.stringify");
 assert.deepEqual(client.targets().map((target) => target.name), ["#obby"]);
+
+assert.match(version(), /^\d+\.\d+\.\d+/);
+const wrong = { name: "Error", message: "the field `channel` is missing" };
+assert.throws(() => client.send({ type: "part" }, 0, 0), wrong);
 
 client.send({ type: "send", id: 1, target: "#obby", text: "hello" }, 0, 0);
 const sent = new TextDecoder().decode(client.pollTransmit());
@@ -94,7 +98,7 @@ restarted.free();
 const photo = new Uint8Array([1, 2, 3]);
 const sealed = client.encryptFile(photo);
 assert.deepEqual(decryptFile(sealed.upload, sealed.key, sealed.nonce), photo);
-assert.throws(() => decryptFile(photo, sealed.key, sealed.nonce));
+assert.throws(() => decryptFile(photo, sealed.key, sealed.nonce), { message: "altered" });
 
 client.free();
 console.log("the runtime shapes match the definitions");

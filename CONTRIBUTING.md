@@ -74,13 +74,19 @@ publishes this package, because it builds the native libraries that go inside.
 
 ## Releasing
 
+Write what changed under a heading for the new version in [CHANGELOG.md](CHANGELOG.md) and in the
+[Dart one](bindings/obby-dart/CHANGELOG.md), commit it, and run one of these on main:
+
 ```sh
 make release-patch   # or release-minor, release-major
 ```
 
-Bumps the version everywhere it is written, runs `make ci`, then commits, tags and pushes. The tag
-push publishes the crates to crates.io, the wasm package to npm, wheels to PyPI, the Dart package
-with its native libraries to pub.dev, and a C library archive per target to a GitHub release. Each registry publishes on its own,
+It runs `make ci`, pushes main and waits until CI is green there. Then it commits the new version and
+pushes it with its tag. When something fails before that, nothing is left behind: fix it and run the
+command again. When GitHub had no machine for a job, `gh run rerun --failed` is the fix.
+
+The tag publishes the crates, the npm package, the Python wheels, the Dart package with its native
+libraries, and a C library for each platform on the GitHub release. Each registry publishes on its own,
 so one being down does not hold up the rest.
 
 Renaming `release.yml` breaks publishing until every registry's trusted-publisher entry is updated,

@@ -24,30 +24,11 @@ export 'types.dart';
 /// to another isolate and rebuilding it there is undefined behaviour, not merely a race. Dart
 /// refuses to send a client to another isolate. Give each isolate its own client.
 ///
-/// ```dart
-/// final client = ObbyClient(const Config(nick: 'me'));
-/// final socket = await SecureSocket.connect('irc.libera.chat', 6697);
-/// client.handleConnected(
-///   secure: true,
-///   stopwatch.elapsedMilliseconds,
-///   DateTime.now().millisecondsSinceEpoch,
-/// );
-///
-/// socket.listen((chunk) {
-///   final monotonicMs = stopwatch.elapsedMilliseconds;
-///   final unixMs = DateTime.now().millisecondsSinceEpoch;
-///   client.handleBytes(chunk, monotonicMs, unixMs);
-///
-///   for (final event in client.pollEvents()) {
-///     if (event is ObbyEventRegistered) {
-///       client.send(const CommandJoin(channel: '#obby'), monotonicMs, unixMs);
-///     }
-///   }
-///   for (var out = client.pollTransmit(); out != null; out = client.pollTransmit()) {
-///     socket.add(out);
-///   }
-/// });
-/// ```
+/// `ObbyAsyncClient` from `obby_client_async.dart` runs one for you. To run it yourself, call
+/// [handleConnected] when your socket opened and [handleBytes] with what it read. After every call,
+/// write out what [pollTransmit] returns until it returns null, read [pollEvents], and set one timer
+/// for [pollTimeout] that calls [tick]. Close the socket on [ObbyEventLinkDead], call
+/// [handleDisconnected] whenever it closed, and connect again when [ObbyEventReconnectAfter] says so.
 class ObbyClient implements Finalizable {
   ObbyClient._(this._handle) {
     _finalizer.attach(this, _handle.cast(), detach: this);
@@ -139,9 +120,11 @@ class ObbyClient implements Finalizable {
     }
   }
 
-  /// Open the bytes of an encrypted file after downloading them, or null when the key is wrong or a
-  /// single byte changed.
-  Uint8List? decryptFile(Uint8List download, String key, String nonce) {
+  /// Open the bytes of an encrypted file after downloading them.
+  ///
+  /// Throws an [ArgumentError] when the key is wrong or a single byte changed. It needs no client, so
+  /// any isolate may call it.
+  static Uint8List decryptFile(Uint8List download, String key, String nonce) {
     final out = calloc<native.ObbyBytes>();
     try {
       final opened = _withString(
@@ -151,7 +134,8 @@ class ObbyClient implements Finalizable {
           (nonce) => native.decryptFile(download.address, download.length, key, nonce, out),
         ),
       );
-      return opened ? _takeBytes(out.ref) ?? Uint8List(0) : null;
+      if (!opened) throw ArgumentError('the key is wrong, or the file was changed');
+      return _takeBytes(out.ref) ?? Uint8List(0);
     } finally {
       calloc.free(out);
     }
@@ -233,29 +217,12 @@ class ObbyClient implements Finalizable {
   ///       print(change);
   ///     case ObbyEventServerReply(:final severity, :final code, :final text):
   ///       print('${severity.wire} $code $text');
-  ///     default:
-  ///       break;
   ///   }
   /// }
   /// ```
-  List<ObbyEvent> pollEvents() =>
-      pollEventsJson().map(ObbyEvent.fromJson).toList();
-
-  /// Every event queued since the last call, as the raw wire map, for a host that wants the
-  /// escape hatch rather than the typed [pollEvents].
-  ///
-  /// An event's `type` names it, in `snake_case`, and the rest of the map is that event's fields.
-  List<Map<String, dynamic>> pollEventsJson() {
+  List<ObbyEvent> pollEvents() {
     _alive();
-    final decoded = _takeString(native.pollEvents(_handle));
-    if (decoded == null) {
-      return const [];
-    }
-    final parsed = jsonDecode(decoded);
-    if (parsed is! List) {
-      return const [];
-    }
-    return parsed.whereType<Map<String, dynamic>>().toList();
+    return _takeList(native.pollEvents(_handle), ObbyEvent.fromJson);
   }
 
   /// The connection itself: phase, nick, capabilities, server settings, bots and calls.
@@ -406,7 +373,7 @@ class ObbyClient implements Finalizable {
   }
 
   /// The engine's version.
-  String get version => native.version().toDartString();
+  static String get version => native.version().toDartString();
 
   /// Release the engine. Safe to call more than once.
   void close() {
@@ -429,12 +396,12 @@ class ObbyClient implements Finalizable {
     return value;
   }
 
-  Object? _takeJson(Pointer<Utf8> pointer) {
+  static Object? _takeJson(Pointer<Utf8> pointer) {
     final text = _takeString(pointer);
     return text == null ? null : jsonDecode(text);
   }
 
-  List<T> _takeList<T>(
+  static List<T> _takeList<T>(
     Pointer<Utf8> pointer,
     T Function(Map<String, dynamic>) fromJson,
   ) => [
@@ -444,7 +411,7 @@ class ObbyClient implements Finalizable {
 
   /// Copy a buffer the engine allocated, then hand it back to the engine to free. An empty one is
   /// null.
-  Uint8List? _takeBytes(native.ObbyBytes bytes) {
+  static Uint8List? _takeBytes(native.ObbyBytes bytes) {
     if (bytes.ptr == nullptr || bytes.len == 0) {
       return null;
     }
@@ -454,7 +421,7 @@ class ObbyClient implements Finalizable {
   }
 
   /// Lend the engine a string for the length of one call.
-  T _withString<T>(String value, T Function(Pointer<Utf8>) use) {
+  static T _withString<T>(String value, T Function(Pointer<Utf8>) use) {
     final pointer = value.toNativeUtf8();
     try {
       return use(pointer);
