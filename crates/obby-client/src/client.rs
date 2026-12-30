@@ -999,8 +999,9 @@ impl Client {
         }
         let line = alloc::format!("{message}");
         if line.contains(['\r', '\n', '\0']) || Message::parse(&line).is_err() {
+            let command = message.command.chars();
             self.events.push_back(Event::LineRefused {
-                command: message.command.clone(),
+                command: command.take_while(char::is_ascii_alphanumeric).collect(),
             });
             return false;
         }
@@ -1406,6 +1407,21 @@ mod tests {
             client.clock(),
         );
         assert_eq!(drain(&mut client), "TOPIC #c :new topic\r\n");
+    }
+
+    #[test]
+    fn a_refused_line_names_its_command_and_nothing_behind_it() {
+        let mut client = connected();
+        for line in ["PASS:hunter2\rx", "pass:hunter2\0", "PASS\u{a0}hunter2\0"] {
+            client.command(Command::SendRawLine { line: line.into() }, client.clock());
+        }
+        let refused = |command: &str| Event::LineRefused {
+            command: command.to_string(),
+        };
+        assert_eq!(
+            events(&mut client),
+            [refused("PASS"), refused("pass"), refused("PASS")]
+        );
     }
 
     #[test]
