@@ -58,7 +58,15 @@ asked.checkLink();
 assert.equal(wrote(), "PING asking\r\n");
 asked.send({ type: "set_topic", channel: "", topic: null });
 assert.equal((await answers.next()).value.type, "command_refused", "a refusal arrives at once too");
+asked.client.reconnectNow();
+asked.pump();
+assert.equal((await answers.next()).value.type, "link_dead", "pump hands out what a client call did");
 asked.close();
+asked.send({ type: "join", channel: "#obby", key: null });
+asked.checkLink();
+asked.pump();
+asked.close();
+assert.equal(wrote(), "", "nothing happens on a handle that is closed");
 
 // a server without server-time leaves the time of a message to us, from the very first chunk on
 const early = new FakeSocket();

@@ -22,13 +22,19 @@ export interface SocketLike {
 
 /** A live connection: commands go in through `send`, events come out of `events()`. */
 export interface DriverHandle {
-  /** The engine, for its reads. */
+  /** The engine, for its reads and its settings. */
   readonly client: Omit<ObbyClient, "send" | "checkLink">;
   events(): AsyncGenerator<ObbyEvent, void, void>;
   /** Do something on this connection now. */
   send(command: Command): void;
   /** Ask the server for a sign of life now. Call it when the page resumes or the network changes. */
   checkLink(): void;
+  /**
+   * Write and hand out what the engine holds now. Call it after `reconnectNow`, `updateConfig`,
+   * `restore` or `loadKeys` on the client.
+   */
+  pump(): void;
+  /** Close the socket and free the client. A command sent after it does nothing. */
   close(): void;
 }
 
@@ -63,10 +69,12 @@ export function connect(socket: SocketLike, config: Config): DriverHandle {
   const client = new ObbyClient(config);
   const queue: ObbyEvent[] = [];
   let wake: (() => void) | undefined;
+  let isFreed = false;
   let state: "opening" | "open" | "closed" = "opening";
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const pump = () => {
+    if (isFreed) return;
     client.tick(performance.now(), Date.now());
     // a browser throws when we write to a socket that is still opening
     if (state === "open") {
@@ -125,14 +133,19 @@ export function connect(socket: SocketLike, config: Config): DriverHandle {
     client,
     events,
     send: (command) => {
+      if (isFreed) return;
       client.send(command);
       pump();
     },
     checkLink: () => {
+      if (isFreed) return;
       client.checkLink(performance.now(), Date.now());
       pump();
     },
+    pump,
     close: () => {
+      if (isFreed) return;
+      isFreed = true;
       state = "closed";
       clearTimeout(timer);
       // the socket delivers its close asynchronously, so a handler still attached would reach a
