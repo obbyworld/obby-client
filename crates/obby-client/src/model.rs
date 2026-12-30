@@ -603,27 +603,13 @@ impl MessageLog {
     pub(crate) fn recognise(&mut self, replayed: &ChatMessage) -> Option<&ChatMessage> {
         if let Some(msgid) = replayed.msgid.as_ref().filter(|_| replayed.own)
             && !self.contains(msgid)
-            && let Some(key) = self.filed_by_us(replayed)
+            && let Some(key) = filed_by_us(self.iter(), replayed)
             && let Some(ours) = self.messages.get_mut(&key)
         {
             ours.msgid = Some(msgid.clone());
             self.by_msgid.insert(msgid.clone(), key);
         }
         self.held(replayed)
-    }
-
-    fn filed_by_us(&self, replayed: &ChatMessage) -> Option<MessageKey> {
-        let plain = |message: &ChatMessage| obby_proto::strip_formatting(&message.text);
-        let text = plain(replayed);
-        let mut ours = self.iter().filter(|held| {
-            held.own && held.msgid.is_none() && held.kind == replayed.kind && plain(held) == text
-        });
-        let latest_ms = replayed.key.time_ms.saturating_add(LONGEST_SEND_MS);
-        ours.find(|ours| {
-            let mut before = self.iter().filter(|held| held.key.seq < ours.key.seq);
-            before.all(|held| held.own || held.key.time_ms <= latest_ms)
-        })
-        .map(|ours| ours.key)
     }
 
     /// Our copy of a message, found by its id, or by what it says when it has none.
@@ -700,6 +686,29 @@ impl MessageLog {
     pub fn is_empty(&self) -> bool {
         self.messages.is_empty()
     }
+}
+
+/// The first message of ours that says the same and has no id, unless something came before it that
+/// was said long after the replayed one.
+fn filed_by_us<'a>(
+    log: impl Iterator<Item = &'a ChatMessage>,
+    replayed: &ChatMessage,
+) -> Option<MessageKey> {
+    let plain = |message: &ChatMessage| obby_proto::strip_formatting(&message.text);
+    let text = plain(replayed);
+    let latest_ms = replayed.key.time_ms.saturating_add(LONGEST_SEND_MS);
+    let mut first_late = u64::MAX;
+    let mut ours = Vec::new();
+    for held in log {
+        if !held.own {
+            if held.key.time_ms > latest_ms {
+                first_late = first_late.min(held.key.seq);
+            }
+        } else if held.msgid.is_none() && held.kind == replayed.kind && plain(held) == text {
+            ours.push(held.key);
+        }
+    }
+    ours.into_iter().find(|key| key.seq < first_late)
 }
 
 /// When we came to a chat with these messages. We were there for the first one that did not come
@@ -1492,6 +1501,25 @@ mod tests {
             .or_default()
             .push("b".to_string());
         assert_eq!(log.get("x1").map(|m| m.reactions.len()), Some(1));
+    }
+
+    #[test]
+    fn we_find_our_own_message_by_looking_at_each_held_one_once() {
+        let ours = |seq| ChatMessage {
+            own: true,
+            ..message(seq, 200_000 + seq, "me", "hello")
+        };
+        let log: Vec<ChatMessage> = core::iter::once(message(0, 200_000, "bob", "late"))
+            .chain((1..100).map(ours))
+            .collect();
+        let find = |time_ms| {
+            let looks = core::cell::Cell::new(0);
+            let looked = log.iter().inspect(|_| looks.set(looks.get() + 1));
+            let found = filed_by_us(looked, &message(0, time_ms, "me", "hello"));
+            (found.map(|key| key.seq), looks.get())
+        };
+        assert_eq!(find(1), (None, 100), "bob spoke first, and long after that");
+        assert_eq!(find(200_000), (Some(1), 100));
     }
 
     #[test]
