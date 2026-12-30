@@ -6,8 +6,8 @@
 
 use obby_client::{
     ChatMessage, Client, Command, Config, EncryptedFile, EncryptionAction, EncryptionProblem,
-    EncryptionState, Event, KeysProblem, MessageEncryption, Now, Refusal, SavedKeys, SendFailure,
-    SendKind, SendOptions, Typing, WithheldReason, decrypt_file,
+    EncryptionState, Event, KeysProblem, MessageEncryption, Now, Refusal, SavedKeys, Secret,
+    SendFailure, SendKind, SendOptions, Typing, WithheldReason, decrypt_file,
 };
 use obby_proto::{Message, Source, Tag};
 
@@ -157,7 +157,7 @@ impl Person {
         self.collect();
     }
 
-    fn write(&mut self, line: impl Into<String>) {
+    fn write(&mut self, line: impl Into<Secret>) {
         self.client
             .command(Command::SendRawLine { line: line.into() });
         self.collect();
@@ -383,7 +383,7 @@ fn say_it_every_way(person: &mut Person, to: &str) {
         format!("MEMO SEND {to} :{SECRET}"),
         format!(":alice PRIVMSG {to} :{SECRET}"),
     ] {
-        client.command(Command::SendRawLine { line });
+        client.command(Command::SendRawLine { line: line.into() });
     }
     while person.catch_up() {}
     person.take_lines();
@@ -1397,4 +1397,28 @@ fn a_whole_message_and_a_handshake_in_history_leave_no_row_behind() {
         page[0].encryption,
         Some(MessageEncryption::File { .. })
     ));
+}
+
+#[test]
+fn printing_what_we_send_shows_neither_text_nor_file() {
+    let mut alice = Person::new("alice", 1, SavedKeys::default());
+    let (mut file, _) = sealed_file(&mut alice).expect("seeded");
+    file.name = SECRET.to_owned();
+    let options = SendOptions {
+        file: Some(file.clone()),
+        ..SendOptions::default()
+    };
+    let send = Command::Send {
+        id: 1,
+        target: "bob".to_owned(),
+        text: SECRET.into(),
+        options,
+    };
+    let raw = Command::SendRawLine {
+        line: format!("PRIVMSG bob :{SECRET}").into(),
+    };
+    let printed = format!("{file:?} {send:?} {raw:?}");
+    assert!(!printed.contains(SECRET), "{printed}");
+    assert!(!printed.contains("files.example"), "{printed}");
+    assert!(printed.contains("size: 7"), "{printed}");
 }

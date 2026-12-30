@@ -844,7 +844,7 @@ impl Client {
         &mut self,
         id: u64,
         target: impl Into<String>,
-        text: impl Into<String>,
+        text: impl Into<Secret>,
         options: SendOptions,
     ) {
         self.command(Command::Send {
@@ -1071,7 +1071,7 @@ impl Client {
     }
 
     /// Send one raw protocol line, for anything this API does not name.
-    pub fn send_raw_line(&mut self, line: impl Into<String>) {
+    pub fn send_raw_line(&mut self, line: impl Into<Secret>) {
         self.command(Command::SendRawLine { line: line.into() });
     }
 
@@ -2398,7 +2398,7 @@ mod command_tests {
     fn a_raw_line_that_will_not_parse_is_not_sent() {
         let mut client = ready(b":s CAP * NAK :echo-message\r\n");
         client.command(Command::SendRawLine {
-            line: String::new(),
+            line: Secret::default(),
         });
         assert_eq!(
             sent(&mut client),

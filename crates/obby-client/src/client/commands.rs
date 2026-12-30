@@ -35,7 +35,7 @@ impl Client {
                 target,
                 text,
                 options,
-            } => self.send_message_with_id(id, &target, &text, &options),
+            } => self.send_message_with_id(id, &target, text.expose(), &options),
             #[cfg(feature = "e2ee")]
             Command::Encryption { nick, action } => self.act_on_encryption(&nick, action),
             #[cfg(feature = "e2ee")]
@@ -269,7 +269,7 @@ impl Client {
                 Some(reason) => Message::new("QUIT", [reason]),
                 None => Message::new("QUIT", [] as [String; 0]),
             },
-            Command::SendRawLine { line } => Message::parse(&line).ok()?,
+            Command::SendRawLine { line } => Message::parse(line.expose()).ok()?,
             _ => return None,
         })
     }

@@ -390,7 +390,7 @@ target: string,
 /**
  * What to say.
  */
-text: string, 
+text: Secret, 
 /**
  * How it reads.
  */
@@ -718,7 +718,7 @@ action: EncryptionAction, } | { "type": "reset_encryption_identity" } | { "type"
 /**
  * The line, without its terminator.
  */
-line: string, };
+line: Secret, };
 
 /**
  * What a host needs to give the engine before it can connect.
@@ -812,6 +812,8 @@ typing: Array<CaseFolded>, };
 
 /**
  * An encrypted file as a message carries it: where it is, what opens it, what it claims to be.
+ *
+ * Printing one shows its size alone.
  */
 export type EncryptedFile = { 
 /**

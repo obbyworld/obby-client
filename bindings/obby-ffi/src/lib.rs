@@ -1244,7 +1244,7 @@ pub unsafe extern "C" fn obby_client_send(
         Some(Command::Send {
             id,
             target: unsafe { str_from_ptr(target) }?.to_owned(),
-            text: unsafe { str_from_ptr(text) }?.to_owned(),
+            text: unsafe { str_from_ptr(text) }?.into(),
             options,
         })
     };
@@ -1691,7 +1691,7 @@ pub unsafe extern "C" fn obby_client_send_raw_line(
     unsafe {
         submit(client, || {
             Some(Command::SendRawLine {
-                line: str_from_ptr(line)?.to_owned(),
+                line: str_from_ptr(line)?.into(),
             })
         })
     }

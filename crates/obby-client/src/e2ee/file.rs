@@ -4,6 +4,7 @@
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use core::fmt;
 
 use chacha20poly1305::aead::Aead;
 use chacha20poly1305::{Key, KeyInit, XChaCha20Poly1305, XNonce};
@@ -53,7 +54,9 @@ pub enum FileError {
 }
 
 /// An encrypted file as a message carries it: where it is, what opens it, what it claims to be.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Printing one shows its size alone.
+#[derive(Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 pub struct EncryptedFile {
@@ -70,6 +73,14 @@ pub struct EncryptedFile {
     /// The size the sender gave it, in bytes.
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub size: u64,
+}
+
+impl fmt::Debug for EncryptedFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EncryptedFile")
+            .field("size", &self.size)
+            .finish_non_exhaustive()
+    }
 }
 
 pub(crate) fn seal(file: &[u8], random: &mut impl RandomSource) -> Result<SealedFile, FileError> {

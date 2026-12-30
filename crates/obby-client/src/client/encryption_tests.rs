@@ -70,7 +70,7 @@ fn speaks_to_a_person(command: &Command) -> bool {
 
 fn everything_said_to(nick: &str) -> Vec<Command> {
     let (target, text) = (nick.to_string(), SECRET.to_string());
-    let raw = |line: String| Command::SendRawLine { line };
+    let raw = |line: String| Command::SendRawLine { line: line.into() };
     let file = EncryptedFile {
         url: alloc::format!("https://files.example/{SECRET}"),
         key: Secret::from("a2V5"),
@@ -82,7 +82,7 @@ fn everything_said_to(nick: &str) -> Vec<Command> {
     let send = |kind, file| Command::Send {
         id: 1,
         target: target.clone(),
-        text: alloc::format!("{SECRET}\n{SECRET}"),
+        text: alloc::format!("{SECRET}\n{SECRET}").into(),
         options: SendOptions {
             kind,
             reply_to: Some("m1".to_string()),

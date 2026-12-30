@@ -530,7 +530,7 @@ impl ObbyClient {
     /// Send one raw protocol line, for anything this API does not name.
     #[wasm_bindgen(js_name = sendRawLine)]
     pub fn send_raw_line(&mut self, line: String) {
-        self.apply(Command::SendRawLine { line });
+        self.apply(Command::SendRawLine { line: line.into() });
     }
 
     /// Do anything, as a [`Command`] object.

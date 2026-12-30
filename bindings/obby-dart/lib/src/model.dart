@@ -998,7 +998,7 @@ class CommandSend extends Command {
   factory CommandSend.fromJson(Map<String, dynamic> json) => CommandSend(
     id: json['id'] as int,
     target: json['target'] as String,
-    text: json['text'] as String,
+    text: json['text'] as Secret,
     kind: json['kind'] == null ? null : SendKind.fromWire(json['kind'] as String),
     replyTo: json['reply_to'] == null ? null : json['reply_to'] as String,
     context: json['context'] == null ? null : json['context'] as String,
@@ -1026,7 +1026,7 @@ class CommandSend extends Command {
   final String target;
 
   /// What to say.
-  final String text;
+  final Secret text;
 
   /// How it reads.
   final SendKind? kind;
@@ -2081,7 +2081,7 @@ class CommandSendRawLine extends Command {
   });
 
   factory CommandSendRawLine.fromJson(Map<String, dynamic> json) => CommandSendRawLine(
-    line: json['line'] as String,
+    line: json['line'] as Secret,
   );
 
   @override
@@ -2091,7 +2091,7 @@ class CommandSendRawLine extends Command {
   };
 
   /// The line, without its terminator.
-  final String line;
+  final Secret line;
 }
 
 /// What a host needs to give the engine before it can connect.
@@ -2238,6 +2238,7 @@ class Conversation {
 }
 
 /// An encrypted file as a message carries it: where it is, what opens it, what it claims to be.
+/// Printing one shows its size alone.
 class EncryptedFile {
   const EncryptedFile({
     required this.url,

@@ -152,7 +152,7 @@ pub enum Command {
         /// The channel or person to say it to.
         target: String,
         /// What to say.
-        text: String,
+        text: Secret,
         /// Everything else about it.
         #[cfg_attr(feature = "serde", serde(flatten))]
         options: SendOptions,
@@ -478,6 +478,6 @@ pub enum Command {
     /// Send a line we do not model. The escape hatch, so a host is never stuck waiting for us.
     SendRawLine {
         /// The line, without its terminator.
-        line: String,
+        line: Secret,
     },
 }

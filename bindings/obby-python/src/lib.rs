@@ -449,7 +449,8 @@ impl Client {
 
     /// Send a line we do not model. The escape hatch, so a host is never stuck waiting for us.
     fn send_raw_line(&mut self, line: String) {
-        self.inner.command(Command::SendRawLine { line });
+        self.inner
+            .command(Command::SendRawLine { line: line.into() });
     }
 
     /// Feed whatever the transport read. Partial lines are held until the rest arrives.
