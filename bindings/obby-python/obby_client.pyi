@@ -1319,7 +1319,7 @@ class TargetSummary(TypedDict):
     topic_at_ms: int | None
     modes: dict[str, str | None]
     named_modes: dict[str, str | None]
-    metadata: dict[str, str]
+    channel_metadata: dict[str, str]
     person: Person | None
     online: bool | None
     member_count: int

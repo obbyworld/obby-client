@@ -2237,11 +2237,11 @@ modes: { [key in string]?: string | null },
  */
 named_modes: { [key in string]?: string | null }, 
 /**
- * Metadata the server holds about the channel or the person.
+ * Metadata the server holds about the channel. What it holds about a person is in `person`.
  */
-metadata: { [key in string]?: string }, 
+channel_metadata: { [key in string]?: string }, 
 /**
- * Who a private chat is with, as far as we know them.
+ * Who a private chat is with, with their metadata, as far as we know them.
  */
 person: Person | null, 
 /**

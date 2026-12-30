@@ -6253,7 +6253,7 @@ class TargetSummary {
     this.topicAtMs,
     required this.modes,
     required this.namedModes,
-    required this.metadata,
+    required this.channelMetadata,
     this.person,
     this.online,
     required this.memberCount,
@@ -6275,7 +6275,7 @@ class TargetSummary {
     topicAtMs: json['topic_at_ms'] == null ? null : json['topic_at_ms'] as int,
     modes: (json['modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
     namedModes: (json['named_modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
-    metadata: (json['metadata'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
+    channelMetadata: (json['channel_metadata'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
     person: json['person'] == null ? null : Person.fromJson(json['person'] as Map<String, dynamic>),
     online: json['online'] == null ? null : json['online'] as bool? ?? false,
     memberCount: json['member_count'] as int,
@@ -6297,7 +6297,7 @@ class TargetSummary {
     'topic_at_ms': topicAtMs,
     'modes': modes.map((k, v) => MapEntry(k, v)),
     'named_modes': namedModes.map((k, v) => MapEntry(k, v)),
-    'metadata': metadata.map((k, v) => MapEntry(k, v)),
+    'channel_metadata': channelMetadata.map((k, v) => MapEntry(k, v)),
     'person': person?.toJson(),
     'online': online,
     'member_count': memberCount,
@@ -6334,10 +6334,10 @@ class TargetSummary {
   /// Channel modes currently set, by name, with their arguments.
   final Map<String, String?> namedModes;
 
-  /// Metadata the server holds about the channel or the person.
-  final Map<String, String> metadata;
+  /// Metadata the server holds about the channel. What it holds about a person is in `person`.
+  final Map<String, String> channelMetadata;
 
-  /// Who a private chat is with, as far as we know them.
+  /// Who a private chat is with, with their metadata, as far as we know them.
   final Person? person;
 
   /// Whether the person of a private chat is here, or `None` when we cannot know. Watch their

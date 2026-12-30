@@ -33,7 +33,8 @@ New:
 
 - `state`, `targets`, `members`, `messages` and `person` read one part of the model.
 - `TargetSummary` has the unread counts of a chat, and for a private one the `person`, whether they
-  are `online`, the `encryption` and the `safetyNumber`.
+  are `online`, the `encryption` and the `safetyNumber`. `channelMetadata` is what the server holds
+  about a channel, and `person` has the metadata of a person.
 - `ClientState.services` has the addresses of the services of the server, such as its file hosts.
 - `ClientState.can` says whether replies, reactions and deletions work on this server.
   A command the server would drop comes back as `ObbyEventCommandRefused`.
