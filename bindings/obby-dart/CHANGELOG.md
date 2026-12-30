@@ -11,6 +11,9 @@
 - Dart refuses to send a client to another isolate.
 - `ObbyAsyncClient` lives through reconnects: build it from a `Config` and `attach` each transport.
   Its `events` arrive as one list for each input.
+- `ObbyEventEventsLost` says that you read events too late. Read your chats again when it comes.
+- `ObbyEventCommandTimedOut` is gone. A message ends with `ObbyEventSendConfirmed` or
+  `ObbyEventSendFailed`, and a request for history with its page or `ObbyEventHistoryFailed`.
 - Needs Dart 3.10 or newer.
 
 ## 0.4.1
