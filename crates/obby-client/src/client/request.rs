@@ -237,9 +237,11 @@ mod tests {
                     attributes: [("pass".to_string(), "hunter2".into())].into(),
                 },
             },
+            #[cfg(feature = "obby")]
             Command::GenerateToken {
                 service: "filehost".into(),
             },
+            #[cfg(feature = "obby")]
             Command::RegisterPush {
                 endpoint: "https://push.example/a".into(),
                 p256dh: "key".into(),

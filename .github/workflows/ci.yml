@@ -29,6 +29,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@nextest
       - run: make test
+      - run: make test-features
 
   lint:
     runs-on: ubuntu-latest

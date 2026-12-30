@@ -53,5 +53,21 @@ serde_json.workspace = true
 rustls.workspace = true
 webpki-roots.workspace = true
 
+[[test]]
+name = "input"
+required-features = ["serde"]
+
+[[test]]
+name = "encryption_model"
+required-features = ["serde", "e2ee"]
+
+[[test]]
+name = "transcript"
+required-features = ["voice", "e2ee"]
+
+[[test]]
+name = "live"
+required-features = ["obby"]
+
 [lints]
 workspace = true

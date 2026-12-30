@@ -161,8 +161,11 @@ fn what_somebody_was_doing_back_then_is_not_happening_now() {
         "#obby",
         &[
             "@+typing=active :alice!u@h TAGMSG #obby",
+            #[cfg(feature = "voice")]
             "@obsidianirc/rtc=e30= :alice!u@h TAGMSG #obby",
+            #[cfg(feature = "obby")]
             "@+draft/bot-cmds=e30= :alice!u@h TAGMSG #obby",
+            #[cfg(feature = "obby")]
             "@obby.world/bot-info=eyJuaWNrIjoiYiJ9 :s TAGMSG #obby",
         ],
     );
@@ -311,6 +314,7 @@ fn a_change_to_a_private_message_lands_in_its_conversation() {
         &[
             "@+draft/react=👍;+draft/reply=ours :alice!u@h TAGMSG me",
             "@+draft/react=🎉;+reply=theirs :me!u@h TAGMSG alice",
+            #[cfg(feature = "obby")]
             "@+reply=theirs;obsidianirc/link-preview-title=Example :irc.example.org TAGMSG me",
             ":alice!u@h REDACT me theirs :oops",
             ":oper!u@h REDACT me ours :rules",
@@ -325,6 +329,7 @@ fn a_change_to_a_private_message_lands_in_its_conversation() {
         [
             ("alice", "ours"),
             ("alice", "theirs"),
+            #[cfg(feature = "obby")]
             ("alice", "theirs"),
             ("alice", "theirs"),
             ("alice", "ours"),
@@ -336,6 +341,7 @@ fn a_change_to_a_private_message_lands_in_its_conversation() {
         .map(|row| row.redacted.as_ref().unwrap().by.as_str())
         .collect();
     assert_eq!(deleted_by, ["alice", "oper"]);
+    #[cfg(feature = "obby")]
     assert!(rows.iter().any(|row| row.link_preview.is_some()));
     assert_eq!(client.model().conversations().count(), 1);
 }
@@ -625,9 +631,12 @@ mod bots {
         );
         assert!(live.tags.is_empty(), "the field says it: {:?}", live.tags);
 
-        let stored = serde_json::to_string(&live).expect("a host stores it");
-        let loaded: ChatMessage = serde_json::from_str(&stored).expect("and loads it");
-        assert_eq!(loaded, live);
+        #[cfg(feature = "serde")]
+        {
+            let stored = serde_json::to_string(&live).expect("a host stores it");
+            let loaded: ChatMessage = serde_json::from_str(&stored).expect("and loads it");
+            assert_eq!(loaded, live);
+        }
     }
 
     #[test]

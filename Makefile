@@ -2,7 +2,7 @@
 
 # a Rust staticlib carries no dependencies of its own, so the platform's libraries come last
 FFI_SYSTEM_LIBS := $(if $(filter Darwin,$(shell uname -s)),-framework CoreFoundation -framework Security,-lpthread -ldl -lm)
-.PHONY: help install fix precommit check test live snap snap-accept doc lint fmt-check features wasm-check header msrv deny dupes machete \
+.PHONY: help install fix precommit check test test-features live snap snap-accept doc lint fmt-check features wasm-check header msrv deny dupes machete \
         wasm python dart c-smoke ts-types types ts-check site standalone ci release-patch release-minor release-major
 
 help: ## list available targets
@@ -23,6 +23,11 @@ test: ## unit, integration and doc tests
 	# holds together in one process. `make ts-types` runs them under cargo test for that reason
 	cargo nextest run --workspace --all-features -E 'not test(/export_bindings_/)'
 	cargo test --doc --workspace
+
+test-features: ## the tests of the engine for the feature sets people build it with
+	for f in std std,serde std,e2ee; do \
+		cargo nextest run -p obby-client --no-default-features --features "$$f" || exit 1; \
+	done
 
 live: ## smoke test against a real server, needs the network
 	cargo test -p obby-client --test live --all-features -- --ignored --nocapture
@@ -75,7 +80,7 @@ dupes: ## find copy-pasted code
 machete: ## unused dependencies
 	cargo machete
 
-ci: fmt-check check test doc features wasm-check standalone deny dupes machete ## everything CI runs
+ci: fmt-check check test test-features doc features wasm-check standalone deny dupes machete ## everything CI runs
 
 # --- bindings ---
 
