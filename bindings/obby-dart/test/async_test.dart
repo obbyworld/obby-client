@@ -151,6 +151,29 @@ void main() {
     expect('${next.sent}', isNot(contains('too late')));
   });
 
+  test('a connection that is no socket gets whole lines and is closed once', () async {
+    final incoming = StreamController<Uint8List>();
+    final lines = <String>[];
+    var timesClosed = 0;
+    driver.attachStream(
+      incoming.stream,
+      write: (bytes) => lines.add(utf8.decode(bytes)),
+      close: () => timesClosed++,
+      secure: true,
+    );
+    expect(link.isClosed, isTrue);
+    incoming.add(utf8.encode(':server 001 me :Welcome\r\n'));
+    await pumpEventQueue();
+    expect(events.whereType<ObbyEventRegistered>(), hasLength(1));
+    expect(lines, everyElement(endsWith('\r\n')));
+    expect(lines.where((line) => line.trimRight().contains('\n')), isEmpty);
+    unawaited(incoming.close());
+    await pumpEventQueue();
+    driver.close();
+    expect(timesClosed, 1);
+    expect(events.last, isA<ObbyEventReconnectAfter>());
+  });
+
   test('checking the link asks the server for an answer', () async {
     await link.says(':server 001 me :Welcome');
     link.sent.clear();

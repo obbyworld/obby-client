@@ -18,7 +18,8 @@ Change your code for these:
 - `CommandHistory` is what `fetchHistory` was. The page comes as one `ObbyEventHistoryPage`.
 - `ObbyEventCommandTimedOut` is gone. A message ends with `ObbyEventSendConfirmed` or
   `ObbyEventSendFailed`, and a request for history with its page or `ObbyEventHistoryFailed`.
-- `ObbyAsyncClient` lives through reconnects: build it from a `Config` and `attach` each `Socket`.
+- `ObbyAsyncClient` lives through reconnects: build it from a `Config` and `attach` each `Socket`,
+  or `attachStream` what is none, such as a WebSocket.
   It closes the socket itself, and it closes one that went silent.
   Its `events` arrive as one list for each input. Call `connectFailed` when a connection does not
   open, and `ObbyEventReconnectAfter` says when to try again.
