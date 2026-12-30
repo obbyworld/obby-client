@@ -7,7 +7,7 @@ use obby_proto::{CaseFolded, Message};
 
 use super::pacing::Lane;
 use super::{Client, Event, Phase};
-use crate::model::ReadMarker;
+use crate::model::{MAX_CONVERSATIONS, ReadMarker};
 use crate::session;
 
 /// What we asked the server about read markers on this connection.
@@ -95,8 +95,11 @@ impl Client {
         if !self.server_keeps_markers() || !self.markers.asked.insert(key) {
             return;
         }
-        let line = Message::new("MARKREAD", [nick]);
-        self.pacer.queue(Lane::Marker, line.into());
+        if self.markers.asked.len() > MAX_CONVERSATIONS {
+            self.markers.asked.pop_first();
+        }
+        self.pacer
+            .queue_once(Lane::Marker, Message::new("MARKREAD", [nick]));
         self.release_paced();
     }
 

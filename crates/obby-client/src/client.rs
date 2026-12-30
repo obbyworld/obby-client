@@ -27,6 +27,7 @@ mod compose;
 mod encryption;
 #[cfg(all(test, feature = "e2ee"))]
 mod encryption_tests;
+mod events;
 mod history;
 mod inbound;
 mod link;
@@ -52,6 +53,7 @@ mod testing;
 use account::AccountRequests;
 pub use account::{AccountUpdate, Registration, TwoFactorKind, TwoFactorRequest, TwoFactorUpdate};
 pub use bouncer::{BouncerNetwork, BouncerRequest};
+use events::Events;
 use history::History;
 use inbound::PendingJoins;
 use link::Link;
@@ -568,6 +570,16 @@ pub enum Event {
         /// True when it arrived inside history rather than live.
         historical: bool,
     },
+    /// The host fell too far behind, so we dropped events from here on: changes of the model,
+    /// typing, presence, tokens, raw lines and tag messages. Everything else still arrived.
+    ///
+    /// The host has to read its chats again. Where the oldest message we hold is newer than the
+    /// newest one the host has, it may miss some in between.
+    EventsLost {
+        /// How many.
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        count: u64,
+    },
 }
 
 /// One connection to one server, over any number of links.
@@ -630,7 +642,7 @@ pub struct Client {
     /// Bytes read from the transport that do not yet form a whole line.
     partial: Vec<u8>,
     outbox: VecDeque<Vec<u8>>,
-    events: VecDeque<Event>,
+    events: Events,
     #[cfg(feature = "e2ee")]
     chats: crate::e2ee::Chats,
     /// The raw lines we encrypted that the server has not echoed yet, or without `echo-message` the
@@ -713,7 +725,7 @@ impl Client {
             nick_refusals: 0,
             partial: Vec::new(),
             outbox: VecDeque::new(),
-            events: VecDeque::new(),
+            events: Events::default(),
             #[cfg(feature = "e2ee")]
             chats: crate::e2ee::Chats::new(),
             #[cfg(feature = "e2ee")]

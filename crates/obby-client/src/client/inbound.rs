@@ -221,7 +221,7 @@ impl Client {
             ));
         }
         self.pacer
-            .queue(Lane::Who, Message::new("WHO", params).into());
+            .queue_once(Lane::Who, Message::new("WHO", params));
         self.release_paced();
     }
 
@@ -329,14 +329,15 @@ impl Client {
             folded_target.as_str().to_string(),
             folded_who.as_str().to_string(),
         );
-        if typing {
+        let changed = self.model.set_typing(&folded_target, folded_who, typing);
+        if !typing {
+            self.timers.clear(&deadline);
+        } else if changed || self.timers.is_set(&deadline) {
             self.timers
                 .set(deadline, self.monotonic_ms.saturating_add(TYPING_EXPIRY_MS));
-        } else {
-            self.timers.clear(&deadline);
         }
 
-        if self.model.set_typing(&folded_target, folded_who, typing) {
+        if changed {
             self.events.push_back(Event::TypingChanged {
                 target,
                 nick: who,

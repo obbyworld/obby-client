@@ -4122,6 +4122,7 @@ sealed class ObbyEvent {
       'line_refused' => ObbyEventLineRefused.fromJson(json),
       'raw_line' => ObbyEventRawLine.fromJson(json),
       'tag_message' => ObbyEventTagMessage.fromJson(json),
+      'events_lost' => ObbyEventEventsLost.fromJson(json),
       _ => throw ArgumentError.value(tag, 'type', 'unknown ObbyEvent variant'),
     };
   }
@@ -5221,6 +5222,25 @@ class ObbyEventTagMessage extends ObbyEvent {
 
   /// True when it arrived inside history rather than live.
   final bool historical;
+}
+
+class ObbyEventEventsLost extends ObbyEvent {
+  const ObbyEventEventsLost({
+    required this.count,
+  });
+
+  factory ObbyEventEventsLost.fromJson(Map<String, dynamic> json) => ObbyEventEventsLost(
+    count: json['count'] as int,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'events_lost',
+    'count': count,
+  };
+
+  /// How many.
+  final int count;
 }
 
 /// The two states an intent frame like `mic` or `hand` toggles between.

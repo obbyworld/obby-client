@@ -145,7 +145,17 @@ pub struct Token {
     pub removed: bool,
 }
 
+/// The most tokens we hold, and the longest value that still grows when a server appends to it.
+const MAX_TOKENS: usize = 512;
+const MAX_VALUE_BYTES: usize = 64 * 1024;
+
 impl Isupport {
+    fn hold(&mut self, name: &str, value: Option<String>) {
+        if self.tokens.len() < MAX_TOKENS || self.tokens.contains_key(name) {
+            self.tokens.insert(name.to_owned(), value);
+        }
+    }
+
     /// Apply one token.
     ///
     /// A leading `-` removes the token and restores the default. A `+=` in place of `=` appends to
@@ -166,7 +176,7 @@ impl Isupport {
             };
         }
         let Some((name, raw)) = token.split_once('=') else {
-            self.tokens.insert(token.to_owned(), None);
+            self.hold(token, None);
             self.recompute(token, None);
             return Token {
                 name: token.to_owned(),
@@ -177,12 +187,14 @@ impl Isupport {
         let (name, value) = match name.strip_suffix('+') {
             Some(name) => {
                 let mut joined = self.tokens.get(name).cloned().flatten().unwrap_or_default();
-                joined.push_str(&unescape(raw));
+                if joined.len() < MAX_VALUE_BYTES {
+                    joined.push_str(&unescape(raw));
+                }
                 (name, joined)
             }
             None => (name, unescape(raw)),
         };
-        self.tokens.insert(name.to_owned(), Some(value.clone()));
+        self.hold(name, Some(value.clone()));
         self.recompute(name, Some(&value));
         Token {
             name: name.to_owned(),
@@ -477,6 +489,18 @@ mod tests {
     fn an_append_unescapes_each_fragment_before_joining() {
         let isupport = isupport(&[r"NETWORK=obby", r"NETWORK+=\x20net"]);
         assert_eq!(isupport.get("NETWORK"), Some(Some("obby net")));
+    }
+
+    #[test]
+    fn a_server_cannot_grow_the_tokens_without_end() {
+        let mut isupport = Isupport::default();
+        for n in 0..1_000 {
+            isupport.apply(&format!("T{n}=x"));
+            isupport.apply(&format!("T0+={}", "x".repeat(400)));
+        }
+        assert_eq!(isupport.tokens().count(), 512);
+        let held = isupport.get("T0").flatten().map_or(0, str::len);
+        assert!((64 * 1024..65 * 1024).contains(&held), "{held}");
     }
 
     #[test]

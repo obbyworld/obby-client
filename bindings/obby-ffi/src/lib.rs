@@ -767,6 +767,9 @@ pub enum ObbyEventKind {
     KeysRejected,
     /// Something for a person whose chat is encrypted was not sent, or may not have arrived.
     MessageWithheld,
+    /// The host fell too far behind and has to read its chats again. The count of the events we
+    /// dropped is in [`obby_event_json`].
+    EventsLost,
 }
 
 /// One value on an [`ObbyEvent`].
@@ -1087,6 +1090,7 @@ fn event_out(event: &Event) -> ObbyEvent {
             out.text(ObbyEventField::Nick, nick);
         }
         Event::RawLine { .. } => out.kind = ObbyEventKind::RawLine,
+        Event::EventsLost { .. } => out.kind = ObbyEventKind::EventsLost,
         Event::TagMessage { target, sender, .. } => {
             out.kind = ObbyEventKind::TagMessage;
             out.text(ObbyEventField::Target, target);

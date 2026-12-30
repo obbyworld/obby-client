@@ -9,7 +9,10 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use obby_proto::{CaseFolded, Casemapping, Isupport, Message as Line, parse_channel_modes};
 
-use crate::model::{Channel, Chat, ChatMessage, Member, Model, Person, ReadMarker, Whois};
+use crate::model::{
+    Channel, Chat, ChatMessage, MAX_CHANNELS, MAX_MODES, Member, Model, Person, ReadMarker, Whois,
+    insert_within, set_metadata,
+};
 
 mod messages;
 pub(crate) mod whois;
@@ -362,6 +365,9 @@ fn join(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     let is_me = ctx.is_me(&who);
 
     if is_me {
+        if ctx.model.channels().len() >= MAX_CHANNELS {
+            ctx.model.channel(&folded)?;
+        }
         let joined_ms = ctx.stamp(line);
         let channel = ctx.model.channel_or_insert(folded.clone(), &name);
         channel.log.starts(joined_ms);
@@ -379,7 +385,7 @@ fn join(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
         person.account = account;
     }
     if let Some(channel) = ctx.model.channel_mut(&folded) {
-        channel.members.entry(key.clone()).or_default();
+        channel.member_or_insert(key.clone());
     }
     if is_me {
         return Some(alloc::vec![Change::ChannelJoined { channel: name }]);
@@ -589,8 +595,10 @@ fn names(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
             .person_or_insert(key.clone(), &nick)
             .nick
             .clone_from(&nick);
-        if let Some(channel) = ctx.model.channel_mut(&folded) {
-            channel.members.entry(key).or_default().prefixes = prefixes;
+        if let Some(channel) = ctx.model.channel_mut(&folded)
+            && let Some(member) = channel.member_or_insert(key)
+        {
+            member.prefixes = prefixes;
         }
     }
     Some(Vec::new())
@@ -632,25 +640,18 @@ fn metadata(ctx: &mut Context<'_>, line: &Line, offset: usize) -> Option<Vec<Cha
         .map(ToString::to_string);
     let folded = ctx.fold(&target);
 
-    let apply = |store: &mut BTreeMap<String, String>| match &value {
-        Some(value) => {
-            store.insert(key.clone(), value.clone());
+    let apply = |held: &mut _| set_metadata(held, &key, value.as_deref());
+
+    let is_held = if ctx.isupport.is_channel(&target) {
+        apply(&mut ctx.model.channel_mut(&folded)?.metadata)
+    } else {
+        if ctx.is_me(&target) {
+            apply(&mut ctx.model.me.metadata);
         }
-        None => {
-            store.remove(&key);
-        }
+        apply(&mut ctx.model.person_or_insert(folded, &target).metadata)
     };
-
-    if ctx.isupport.is_channel(&target) {
-        apply(&mut ctx.model.channel_mut(&folded)?.metadata);
-        return Some(alloc::vec![Change::MetadataChanged { target, key, value }]);
-    }
-
-    apply(&mut ctx.model.person_or_insert(folded, &target).metadata);
-    if ctx.is_me(&target) {
-        apply(&mut ctx.model.me.metadata);
-    }
-    Some(alloc::vec![Change::MetadataChanged { target, key, value }])
+    let change = is_held.then_some(Change::MetadataChanged { target, key, value });
+    Some(change.into_iter().collect())
 }
 
 /// Note what someone changed about themselves.
@@ -857,7 +858,9 @@ fn apply_who(ctx: &mut Context<'_>, row: WhoRow<'_>) -> Option<Vec<Change>> {
 
     let folded = ctx.fold(row.channel);
     let channel = ctx.model.channel_mut(&folded)?;
-    channel.members.entry(key).or_default().prefixes = prefixes;
+    if let Some(member) = channel.member_or_insert(key) {
+        member.prefixes = prefixes;
+    }
     Some(Vec::new())
 }
 
@@ -901,7 +904,7 @@ fn apply_named<'a>(
             let (name, param) = rest.split_once('=').map_or((rest, None), |(name, param)| {
                 (name, Some(param.to_string()))
             });
-            channel.named_modes.insert(name.to_string(), param);
+            insert_within(&mut channel.named_modes, MAX_MODES, name.to_string(), param);
         } else if let Some(name) = entry.strip_prefix('-') {
             // a removal may still carry the parameter it is removing, which is not part of the name
             let name = name.split('=').next().unwrap_or(name);
@@ -916,8 +919,9 @@ fn mode(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     if !ctx.isupport.is_channel(target) {
         for change in obby_proto::parse_user_modes(line.param(1).unwrap_or_default()) {
             if change.set {
-                if !ctx.model.me.modes.contains(change.mode) {
-                    ctx.model.me.modes.push(change.mode);
+                let modes = &mut ctx.model.me.modes;
+                if !modes.contains(change.mode) && modes.chars().count() < MAX_MODES {
+                    modes.push(change.mode);
                 }
             } else {
                 ctx.model.me.modes.retain(|m| m != change.mode);
@@ -961,7 +965,7 @@ fn mode(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
         let channel = ctx.model.channel_mut(&folded)?;
         touched_modes = true;
         if change.set {
-            channel.modes.insert(change.mode, change.arg);
+            insert_within(&mut channel.modes, MAX_MODES, change.mode, change.arg);
         } else {
             channel.modes.remove(&change.mode);
         }
@@ -990,6 +994,7 @@ fn modes_reply(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
         .into_iter()
         .filter(|change| change.set && !change.membership && !is_list_mode(ctx, change.mode))
         .map(|change| (change.mode, change.arg))
+        .take(MAX_MODES)
         .collect();
     ctx.model.channel_mut(&folded)?.modes = modes;
     Some(ctx.modes_changed(&folded).into_iter().collect())

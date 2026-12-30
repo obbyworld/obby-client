@@ -24,6 +24,7 @@ crates/
     src/client/checks.rs    what stops a command before it reaches the wire
     src/client/commands.rs  each host command as the lines it becomes
     src/client/compose.rs   one text as the lines and batches a server takes
+    src/client/events.rs    what the host has not read yet, up to a limit
     src/client/history.rs   pages of history, for the host and for what we missed while away
     src/client/inbound.rs   where a parsed line goes: batches, the model, the host
     src/client/listings.rs  what a server lists line by line, reported whole

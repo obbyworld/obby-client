@@ -41,6 +41,43 @@ const LONGEST_SEND_MS: u64 = 2 * crate::timer::ANSWER_TIMEOUT_MS;
 const MAX_EMOJI: usize = 64;
 const MAX_REACTORS: usize = 256;
 
+/// How much of everything else we hold. A server and the people on it name all of these, so without
+/// a ceiling they decide how much memory we use.
+pub(crate) const MAX_CHANNELS: usize = 1_000;
+pub(crate) const MAX_CONVERSATIONS: usize = 1_000;
+pub(crate) const MAX_MODES: usize = 128;
+const MAX_PEOPLE: usize = 50_000;
+const MAX_MEMBERS: usize = 20_000;
+const MAX_TYPING: usize = 100;
+const MAX_METADATA: usize = 64;
+
+/// Set a metadata key, or drop it when it has no value. False when we hold too many to add one.
+pub(crate) fn set_metadata(
+    held: &mut BTreeMap<String, String>,
+    key: &str,
+    value: Option<&str>,
+) -> bool {
+    let Some(value) = value else {
+        held.remove(key);
+        return true;
+    };
+    insert_within(held, MAX_METADATA, key.to_string(), value.to_string())
+}
+
+/// Insert, unless the map is full and does not have the key yet.
+pub(crate) fn insert_within<K: Ord, V>(
+    map: &mut BTreeMap<K, V>,
+    limit: usize,
+    key: K,
+    value: V,
+) -> bool {
+    let fits = map.len() < limit || map.contains_key(&key);
+    if fits {
+        map.insert(key, value);
+    }
+    fits
+}
+
 /// The longest reaction we take for an emoji.
 pub(crate) const MAX_EMOJI_BYTES: usize = 64;
 
@@ -859,6 +896,16 @@ pub struct Channel {
     pub named_modes: BTreeMap<String, Option<String>>,
 }
 
+impl Channel {
+    /// What someone is here, from now on if they were not. `None` when the channel is full.
+    pub(crate) fn member_or_insert(&mut self, key: CaseFolded) -> Option<&mut Membership> {
+        if self.members.len() >= MAX_MEMBERS && !self.members.contains_key(&key) {
+            return None;
+        }
+        Some(self.members.entry(key).or_default())
+    }
+}
+
 /// A private conversation with one other person.
 #[derive(Debug, Clone, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -1027,8 +1074,16 @@ impl Model {
         self.conversations.get(key)
     }
 
-    /// A private conversation, created if we have not seen it.
+    /// A private conversation, created if we have not seen it. When we hold too many, the one we
+    /// heard from the longest ago makes room.
     pub fn conversation_or_insert(&mut self, key: CaseFolded, nick: &str) -> &mut Conversation {
+        if self.conversations.len() >= MAX_CONVERSATIONS && !self.conversations.contains_key(&key) {
+            let heard = |chat: &(&CaseFolded, &Conversation)| chat.1.log.heard_ms;
+            let stale = self.conversations.iter().min_by_key(heard);
+            if let Some(stale) = stale.map(|(key, _)| key.clone()) {
+                self.conversations.remove(&stale);
+            }
+        }
         let retention = self.retention;
         self.conversations
             .entry(key)
@@ -1058,7 +1113,7 @@ impl Model {
             },
         };
         if typing {
-            set.insert(who)
+            set.len() < MAX_TYPING && set.insert(who)
         } else {
             set.remove(&who)
         }
@@ -1111,6 +1166,9 @@ impl Model {
 
     /// Someone we know about, remembered from now on if we did not already.
     pub fn person_or_insert(&mut self, key: CaseFolded, nick: &str) -> &mut Person {
+        if self.people.len() >= MAX_PEOPLE && !self.people.contains_key(&key) {
+            self.people.pop_first();
+        }
         self.people.entry(key).or_insert_with(|| Person {
             nick: nick.to_string(),
             ..Person::default()
@@ -1520,6 +1578,19 @@ mod tests {
         assert_eq!(channel.log.len(), 2);
         channel.log.insert(message(9, 200, "a", "x"));
         assert_eq!(channel.log.len(), 2);
+    }
+
+    #[test]
+    fn someone_new_still_has_a_place_when_we_hold_too_many_people() {
+        let map = Casemapping::Rfc1459;
+        let mut model = Model::default();
+        for n in 0..=MAX_PEOPLE {
+            let nick = alloc::format!("n{n:05}");
+            model.person_or_insert(map.fold(&nick), &nick);
+        }
+        assert_eq!(model.people.len(), MAX_PEOPLE);
+        assert!(model.person(&map.fold("n00000")).is_none());
+        assert!(model.person(&map.fold("n50000")).is_some());
     }
 
     #[test]

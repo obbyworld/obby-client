@@ -32,7 +32,7 @@ pub(super) enum Lane {
 }
 
 /// The most lines [`Pacer::queue_once`] keeps waiting in one lane.
-const MAX_WAITING_ONCE: usize = 500;
+const MAX_WAITING_ONCE: usize = crate::model::MAX_CHANNELS;
 
 /// Who waits to hear that these lines went out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

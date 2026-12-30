@@ -44,10 +44,11 @@ impl WatchList {
         self.online.clear();
     }
 
-    /// Record that someone is online.
+    /// Record that someone we watch is online.
     pub fn mark_online(&mut self, folded: CaseFolded) {
-        self.watching.insert(folded.clone());
-        self.online.insert(folded);
+        if self.watching.contains(&folded) {
+            self.online.insert(folded);
+        }
     }
 
     /// Record that someone is offline.
@@ -126,11 +127,17 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_server_deciding_someone_is_online_also_means_we_watch_them() {
+    /// Alice, whom we watch and who is here.
+    fn alice_online() -> WatchList {
         let mut monitor = WatchList::new();
+        monitor.watch([fold("alice")]);
         monitor.mark_online(fold("alice"));
-        assert!(monitor.is_watching(&fold("alice")));
+        monitor
+    }
+
+    #[test]
+    fn going_offline_keeps_someone_on_the_list() {
+        let mut monitor = alice_online();
         assert!(monitor.is_online(&fold("alice")));
 
         monitor.mark_offline(&fold("alice"));
@@ -143,8 +150,7 @@ mod tests {
 
     #[test]
     fn dropping_someone_forgets_both_facts() {
-        let mut monitor = WatchList::new();
-        monitor.mark_online(fold("alice"));
+        let mut monitor = alice_online();
         monitor.unwatch(&[fold("alice")]);
         assert!(!monitor.is_watching(&fold("alice")));
         assert!(!monitor.is_online(&fold("alice")));
@@ -153,7 +159,8 @@ mod tests {
     #[test]
     fn folding_means_one_person_however_they_are_spelled() {
         let mut monitor = WatchList::new();
-        monitor.mark_online(fold("[alice]"));
+        monitor.watch([fold("[alice]")]);
+        monitor.mark_online(fold("[Alice]"));
         assert!(
             monitor.is_online(&fold("{ALICE}")),
             "rfc1459 folds braces onto brackets, so this is the same person"
@@ -163,8 +170,7 @@ mod tests {
 
     #[test]
     fn a_dropped_link_forgets_who_was_here_but_not_who_we_watch() {
-        let mut monitor = WatchList::new();
-        monitor.mark_online(fold("alice"));
+        let mut monitor = alice_online();
         monitor.forget_presence();
         assert!(monitor.is_watching(&fold("alice")));
         assert!(

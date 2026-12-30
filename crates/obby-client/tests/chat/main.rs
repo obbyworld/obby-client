@@ -2,6 +2,7 @@
 
 mod channels;
 mod history;
+mod limits;
 mod messages;
 mod moderation;
 mod sending;

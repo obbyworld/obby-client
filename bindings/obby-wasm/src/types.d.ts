@@ -1784,7 +1784,11 @@ tags: { [key in string]?: string },
 /**
  * True when it arrived inside history rather than live.
  */
-historical: boolean, };
+historical: boolean, } | { "type": "events_lost", 
+/**
+ * How many.
+ */
+count: number, };
 
 /**
  * The two states an intent frame like `mic` or `hand` toggles between.

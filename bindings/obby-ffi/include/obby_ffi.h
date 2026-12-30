@@ -198,6 +198,11 @@ typedef enum obby_event_kind {
      * Something for a person whose chat is encrypted was not sent, or may not have arrived.
      */
     OBBY_EVENT_KIND_MESSAGE_WITHHELD,
+    /**
+     * The host fell too far behind and has to read its chats again. The count of the events we
+     * dropped is in [`obby_event_json`].
+     */
+    OBBY_EVENT_KIND_EVENTS_LOST,
 } obby_event_kind;
 
 /**
