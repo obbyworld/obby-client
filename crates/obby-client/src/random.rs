@@ -13,7 +13,7 @@ use zeroize::Zeroizing;
 const NEXT_KEY: u8 = 0;
 const OUTPUT: u8 = 1;
 
-/// A generator seeded once by the host.
+/// A generator the host seeds.
 ///
 /// Every request ends by replacing the key with a value derived from it, so reading the state later
 /// does not reveal bytes already handed out.
@@ -29,6 +29,14 @@ impl Random {
         Self {
             key: Zeroizing::new(seed),
         }
+    }
+
+    /// Mix in 32 more bytes of the platform's randomness.
+    ///
+    /// The state so far stays part of the next one, so a host that hands over the same seed twice
+    /// never gets the same bytes twice.
+    pub fn reseed(&mut self, seed: [u8; 32]) {
+        self.key = self.mac(&[&seed]);
     }
 
     /// Fill `out` with random bytes.
@@ -50,11 +58,16 @@ impl Random {
     }
 
     fn derive(&self, purpose: u8, index: u64) -> Zeroizing<[u8; 32]> {
+        self.mac(&[&[purpose], &index.to_be_bytes()])
+    }
+
+    fn mac(&self, parts: &[&[u8]]) -> Zeroizing<[u8; 32]> {
         let mut out = Zeroizing::new([0u8; 32]);
         // HMAC takes a key of any length, so this always runs
         if let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(self.key.as_slice()) {
-            mac.update(&[purpose]);
-            mac.update(&index.to_be_bytes());
+            for part in parts {
+                mac.update(part);
+            }
             out.copy_from_slice(&mac.finalize().into_bytes());
         }
         out
@@ -87,6 +100,27 @@ mod tests {
             Random::seeded([7; 32]).bytes::<32>(),
             Random::seeded([8; 32]).bytes::<32>()
         );
+    }
+
+    #[test]
+    fn seeding_again_with_the_same_seed_gives_other_bytes() {
+        let mut random = Random::seeded([7; 32]);
+        let first = random.bytes::<32>();
+        random.reseed([7; 32]);
+        let second = random.bytes::<32>();
+        random.reseed([7; 32]);
+        let third = random.bytes::<32>();
+        assert!(first != second && second != third && first != third);
+    }
+
+    #[test]
+    fn seeding_again_depends_on_the_new_seed() {
+        let reseeded = |seed| {
+            let mut random = Random::seeded([7; 32]);
+            random.reseed(seed);
+            random.bytes::<32>()
+        };
+        assert_ne!(reseeded([1; 32]), reseeded([2; 32]));
     }
 
     #[test]

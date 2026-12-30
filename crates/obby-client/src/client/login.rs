@@ -135,7 +135,10 @@ impl Client {
     ///
     /// SCRAM logins need it, and stop with [`SaslFailure::NoRandomness`] without it.
     pub fn seed_random(&mut self, seed: [u8; 32]) {
-        self.random = Some(crate::random::Random::seeded(seed));
+        match &mut self.random {
+            Some(random) => random.reseed(seed),
+            None => self.random = Some(crate::random::Random::seeded(seed)),
+        }
     }
 
     /// Answer the question an [`Event::LoginStep`] asked.
@@ -976,6 +979,7 @@ mod tests {
         assert_eq!(nonce.len(), 48, "every random byte reaches the server");
 
         client.handle_disconnected();
+        client.seed_random([7; 32]);
         client.handle_connected(true);
         hears(&mut client, ":s CAP * LS :sasl=SCRAM-SHA-256,PLAIN");
         hears(&mut client, ":s CAP * ACK :sasl");
