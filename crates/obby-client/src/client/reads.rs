@@ -80,6 +80,11 @@ pub struct TargetSummary {
     pub named_modes: BTreeMap<String, Option<String>>,
     /// Metadata the server holds about the channel or the person.
     pub metadata: BTreeMap<String, String>,
+    /// Who a private chat is with, as far as we know them.
+    pub person: Option<Person>,
+    /// Whether the person of a private chat is here, or `None` when we cannot know. Watch their
+    /// nick to know it, on a server that offers `MONITOR`.
+    pub online: Option<bool>,
     /// How many people are in the channel.
     pub member_count: usize,
     /// Messages from others after the read marker, among the ones we hold. It stops at
@@ -154,9 +159,14 @@ impl Client {
         }
         #[cfg(feature = "e2ee")]
         let state_of = self.chats.states(self.isupport.casemapping());
+        let hears_presence = self.phase == Phase::Registered && self.isupport.has("MONITOR");
         for (key, summary) in &mut people {
             if let Some(person) = self.model.person(key) {
                 summary.metadata.clone_from(&person.metadata);
+                summary.person = Some(person.clone());
+            }
+            if hears_presence && self.monitor.is_watching(key) {
+                summary.online = Some(self.monitor.is_online(key));
             }
             #[cfg(feature = "e2ee")]
             {
@@ -278,6 +288,8 @@ fn channel_summary(channel: &Channel) -> TargetSummary {
         modes: channel.modes.clone(),
         named_modes: channel.named_modes.clone(),
         metadata: channel.metadata.clone(),
+        person: None,
+        online: None,
         member_count: channel.members.len(),
         unread: channel.unread,
         mentions: channel.mentions,
@@ -347,6 +359,30 @@ mod tests {
         assert_eq!(names, [("#obby", true), ("bob", false)]);
         assert_eq!(targets.first().map(|t| t.member_count), Some(3));
         assert_eq!(targets.last().map(|t| t.unread), Some(1));
+    }
+
+    #[test]
+    fn a_private_chat_in_the_list_says_who_it_is_with_and_whether_they_are_here() {
+        let mut client = connected();
+        client.handle_bytes(b":s 005 me MONITOR=100 :are supported\r\n");
+        client.handle_bytes(b":bob!b@host PRIVMSG me :psst\r\n");
+        let bob = |client: &Client| client.targets().remove(1);
+        let known = bob(&client).person;
+        assert!(known.is_some() && known.as_ref() == client.person("bob"));
+        assert_eq!(bob(&client).online, None, "nobody watches them");
+
+        client.command(crate::command::Command::WatchNicks {
+            nicks: alloc::vec!["BOB".to_string()],
+        });
+        client.handle_bytes(b":s 730 me :bob!b@host\r\n");
+        assert_eq!(bob(&client).online, Some(true));
+        client.handle_bytes(b":s 731 me :bob\r\n");
+        assert_eq!(bob(&client).online, Some(false));
+        client.handle_disconnected();
+        assert_eq!(bob(&client).online, None);
+
+        let channel = client.targets().remove(0);
+        assert_eq!((channel.person, channel.online), (None, None));
     }
 
     #[cfg(feature = "voice")]

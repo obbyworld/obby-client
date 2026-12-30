@@ -1303,6 +1303,8 @@ class TargetSummary(TypedDict):
     modes: dict[str, str | None]
     named_modes: dict[str, str | None]
     metadata: dict[str, str]
+    person: Person | None
+    online: bool | None
     member_count: int
     unread: int
     mentions: int

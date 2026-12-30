@@ -2175,6 +2175,15 @@ named_modes: { [key in string]?: string | null },
  */
 metadata: { [key in string]?: string }, 
 /**
+ * Who a private chat is with, as far as we know them.
+ */
+person: Person | null, 
+/**
+ * Whether the person of a private chat is here, or `None` when we cannot know. Watch their
+ * nick to know it, on a server that offers `MONITOR`.
+ */
+online: boolean | null, 
+/**
  * How many people are in the channel.
  */
 member_count: number, 

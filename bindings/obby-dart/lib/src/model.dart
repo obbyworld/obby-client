@@ -6150,6 +6150,8 @@ class TargetSummary {
     required this.modes,
     required this.namedModes,
     required this.metadata,
+    this.person,
+    this.online,
     required this.memberCount,
     required this.unread,
     required this.mentions,
@@ -6170,6 +6172,8 @@ class TargetSummary {
     modes: (json['modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
     namedModes: (json['named_modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
     metadata: (json['metadata'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
+    person: json['person'] == null ? null : Person.fromJson(json['person'] as Map<String, dynamic>),
+    online: json['online'] == null ? null : json['online'] as bool? ?? false,
     memberCount: json['member_count'] as int,
     unread: json['unread'] as int,
     mentions: json['mentions'] as int,
@@ -6190,6 +6194,8 @@ class TargetSummary {
     'modes': modes.map((k, v) => MapEntry(k, v)),
     'named_modes': namedModes.map((k, v) => MapEntry(k, v)),
     'metadata': metadata.map((k, v) => MapEntry(k, v)),
+    'person': person?.toJson(),
+    'online': online,
     'member_count': memberCount,
     'unread': unread,
     'mentions': mentions,
@@ -6226,6 +6232,13 @@ class TargetSummary {
 
   /// Metadata the server holds about the channel or the person.
   final Map<String, String> metadata;
+
+  /// Who a private chat is with, as far as we know them.
+  final Person? person;
+
+  /// Whether the person of a private chat is here, or `None` when we cannot know. Watch their
+  /// nick to know it, on a server that offers `MONITOR`.
+  final bool? online;
 
   /// How many people are in the channel.
   final int memberCount;
