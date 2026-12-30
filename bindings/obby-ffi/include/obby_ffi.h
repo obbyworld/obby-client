@@ -552,6 +552,21 @@ char *obby_client_person_json(struct obby_client_t *client, const char *nick);
 char *obby_client_call_json(struct obby_client_t *client);
 
 /**
+ * Apply an edit to a message the caller stored, and return the edited message as JSON.
+ *
+ * `message_json` is a message as this library wrote it, `edit_json` the `edit` of a
+ * `message_edited` change, and `casemapping` the server's `CASEMAPPING` token, or null when it sent
+ * none. Returns null when either one does not parse. Freed with [`obby_client_free_string`].
+ *
+ * # Safety
+ * Each string must be null or a NUL-terminated, valid UTF-8 C string, valid for reads for the
+ * duration of this call. It takes no handle, so any thread may call it at any time.
+ */
+char *obby_client_edited_json(const char *message_json,
+                              const char *edit_json,
+                              const char *casemapping);
+
+/**
  * The crate version, as a static, NUL-terminated string.
  *
  * This pointer is owned by the library and lives for the process's lifetime: never pass it to

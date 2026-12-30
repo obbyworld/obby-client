@@ -498,6 +498,26 @@ impl Client {
     fn person(&self, py: Python<'_>, nick: &str) -> PyResult<Py<PyAny>> {
         self.read(py, |inner| serde_json::to_string(&inner.person(nick)))
     }
+
+    /// A message you stored, with the `edit` of a `message_edited` change applied to it.
+    ///
+    /// `casemapping` is the server's `CASEMAPPING` token, which decides which reactions are by the
+    /// same person.
+    #[staticmethod]
+    #[pyo3(signature = (message, edit, casemapping=""))]
+    fn edited(
+        message: &Bound<'_, PyAny>,
+        edit: &Bound<'_, PyAny>,
+        casemapping: &str,
+    ) -> PyResult<Py<PyAny>> {
+        let edited = convert::edited_json(
+            &python_to_json(message)?,
+            &python_to_json(edit)?,
+            casemapping,
+        )
+        .map_err(|err| PyValueError::new_err(format!("invalid message or edit: {err}")))?;
+        json_to_python(message.py(), &edited)
+    }
 }
 
 impl Client {

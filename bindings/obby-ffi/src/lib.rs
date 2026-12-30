@@ -37,6 +37,7 @@ use std::ffi::{CStr, CString, c_char};
 use std::ptr;
 use std::sync::OnceLock;
 
+use obby_client::proto::Casemapping;
 use obby_client::{Client, Command, Config, Event, MessageKey, Now, SendFailure, SendOptions};
 
 /// One connection's engine state.
@@ -473,6 +474,36 @@ pub unsafe extern "C" fn obby_client_person_json(
     };
     client.person(nick).map_or(ptr::null_mut(), |person| {
         json_out(serde_json::to_string(person))
+    })
+}
+
+/// Apply an edit to a message the caller stored, and return the edited message as JSON.
+///
+/// `message_json` is a message as this library wrote it, `edit_json` the `edit` of a
+/// `message_edited` change, and `casemapping` the server's `CASEMAPPING` token, or null when it sent
+/// none. Returns null when either one does not parse. Freed with [`obby_client_free_string`].
+///
+/// # Safety
+/// Each string must be null or a NUL-terminated, valid UTF-8 C string, valid for reads for the
+/// duration of this call. It takes no handle, so any thread may call it at any time.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_edited_json(
+    message_json: *const c_char,
+    edit_json: *const c_char,
+    casemapping: *const c_char,
+) -> *mut c_char {
+    let edited = || {
+        let message = serde_json::from_str(unsafe { str_from_ptr(message_json) }?).ok()?;
+        let edit = serde_json::from_str(unsafe { str_from_ptr(edit_json) }?).ok()?;
+        let casemapping = unsafe { str_from_ptr(casemapping) }.unwrap_or_default();
+        Some(Client::edited(
+            message,
+            &edit,
+            Casemapping::parse(casemapping),
+        ))
+    };
+    edited().map_or(ptr::null_mut(), |message| {
+        json_out(serde_json::to_string(&message))
     })
 }
 
@@ -1773,6 +1804,29 @@ mod tests {
                     .is_null()
             );
             assert!(obby_client_person_json(ptr::null_mut(), c"a".as_ptr()).is_null());
+        }
+    }
+
+    #[test]
+    fn a_stored_message_takes_an_edit_without_a_client() {
+        let stored: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../crates/obby-client/tests/stored/messages-0.4.1.json"
+        ))
+        .unwrap();
+        let message = CString::new(stored[0].to_string()).unwrap();
+        let edit = cr#"{"type":"unreact","by":"BOB","emoji":"👍"}"#;
+        unsafe {
+            let edited = json(obby_client_edited_json(
+                message.as_ptr(),
+                edit.as_ptr(),
+                c"ascii".as_ptr(),
+            ));
+            assert_eq!(edited["reactions"], serde_json::json!({}));
+            assert_eq!(edited["text"], "hello");
+            assert!(
+                obby_client_edited_json(message.as_ptr(), c"{}".as_ptr(), ptr::null()).is_null()
+            );
+            assert!(obby_client_edited_json(ptr::null(), edit.as_ptr(), ptr::null()).is_null());
         }
     }
 

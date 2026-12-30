@@ -68,5 +68,9 @@ console.log(client.state().phase, client.targets().map((target) => target.unread
 console.log(client.members("#obby").map((member) => member.prefixes + member.person.nick));
 const page = client.messages("#obby", null, 50);
 console.log(client.messages("#obby", page[0]?.key, 50).length, client.person("alice")?.account);
+for (const message of page) {
+  const edited = ObbyClient.edited(message, { type: "react", by: "bob", emoji: "👍" }, "ascii");
+  console.log(edited.reactions["👍"]);
+}
 
 client.free();

@@ -130,7 +130,9 @@ fn every_command_has_a_method_in_every_binding() {
 }
 
 /// The reads a host uses in place of the whole model, which every binding offers by these names.
-const READS: [&str; 5] = ["state", "targets", "members", "messages", "person"];
+const READS: [&str; 6] = [
+    "state", "targets", "members", "messages", "person", "edited",
+];
 
 #[test]
 fn every_read_is_in_every_binding() {

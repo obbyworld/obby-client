@@ -107,6 +107,14 @@ void main() {
     expect(messages.first.tags, isEmpty);
     expect(messages.first.mentionsMe, isFalse);
     expect(messages.last.kind, isA<MessageKindTagmsg>());
+
+    final edited = ObbyClient.edited(
+      messages.first,
+      const MessageEditUnreact(by: 'BOB', emoji: '👍'),
+      casemapping: 'ascii',
+    );
+    expect(edited.reactions, isEmpty);
+    expect(edited.text, 'hello');
   });
 
   test('join sends a JOIN', () {

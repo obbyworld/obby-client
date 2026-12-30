@@ -5,6 +5,7 @@
 //! in as a JS value, every pending [`Event`] comes out at once as a JS array, and bytes come out
 //! separately from events, matching `poll_transmit` versus `poll_event` in the wrapped API.
 
+use obby_client::proto::Casemapping;
 use obby_client::{Client, Command, Config, Event, MessageKey, Now, SendOptions, Signal, Typing};
 use wasm_bindgen::JsCast as _;
 use wasm_bindgen::JsValue;
@@ -66,6 +67,14 @@ unsafe extern "C" {
     /// A page of [`obby_client::ChatMessage`], as TypeScript sees it.
     #[wasm_bindgen(typescript_type = "ChatMessage[]")]
     pub type MessagesValue;
+
+    /// One [`obby_client::ChatMessage`], as TypeScript sees it.
+    #[wasm_bindgen(typescript_type = "ChatMessage")]
+    pub type MessageValue;
+
+    /// A [`obby_client::MessageEdit`], as TypeScript sees it.
+    #[wasm_bindgen(typescript_type = "MessageEdit")]
+    pub type MessageEditValue;
 
     /// A [`MessageKey`], as TypeScript sees it.
     #[wasm_bindgen(typescript_type = "MessageKey")]
@@ -545,6 +554,23 @@ impl ObbyClient {
     /// What we know about someone, or `null` when we know nothing.
     pub fn person(&self, nick: &str) -> Result<PersonValue, JsValue> {
         Ok(to_js(&self.inner.person(nick))?.unchecked_into())
+    }
+
+    /// A message you stored, with the `edit` of a `message_edited` change applied to it.
+    ///
+    /// `casemapping` is the server's `CASEMAPPING` token, which decides which reactions are by the
+    /// same person.
+    pub fn edited(
+        message: MessageValue,
+        edit: MessageEditValue,
+        casemapping: Option<String>,
+    ) -> Result<MessageValue, JsValue> {
+        let edited = Client::edited(
+            serde_wasm_bindgen::from_value(message.into())?,
+            &serde_wasm_bindgen::from_value(edit.into())?,
+            Casemapping::parse(&casemapping.unwrap_or_default()),
+        );
+        Ok(to_js(&edited)?.unchecked_into())
     }
 }
 

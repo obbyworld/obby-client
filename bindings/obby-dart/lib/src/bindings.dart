@@ -64,6 +64,8 @@ typedef _Messages =
       Pointer<ObbyMessageKey>,
       int,
     );
+typedef _EditedNative =
+    Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>);
 typedef _VersionNative = Pointer<Utf8> Function();
 
 /// The C functions, looked up once.
@@ -125,6 +127,9 @@ class Bindings {
           .lookupFunction<_StringOnStringNative, _StringOnStringNative>(
             'obby_client_person_json',
           ),
+      editedJson = library.lookupFunction<_EditedNative, _EditedNative>(
+        'obby_client_edited_json',
+      ),
       freeString = library.lookupFunction<_FreeStringNative, _FreeString>(
         'obby_client_free_string',
       ),
@@ -163,6 +168,8 @@ class Bindings {
   messagesJson;
   final Pointer<Utf8> Function(Pointer<ObbyClientHandle>, Pointer<Utf8>)
   personJson;
+  final Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>)
+  editedJson;
   final void Function(Pointer<Utf8>) freeString;
   final void Function(Pointer<ObbyClientHandle>, int, int) tick;
   final bool Function(Pointer<ObbyClientHandle>, Pointer<Uint64>) pollTimeout;

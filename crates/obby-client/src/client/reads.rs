@@ -4,9 +4,12 @@ use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
+use obby_proto::Casemapping;
+
 use super::{Client, Phase};
 use crate::caps::Capability;
 use crate::model::{Channel, ChatMessage, Conversation, LocalUser, Member, MessageKey, Person};
+use crate::session::MessageEdit;
 
 /// Someone we watch, and whether they are here.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,6 +165,19 @@ impl Client {
     pub fn person(&self, nick: &str) -> Option<&Person> {
         self.model.person(&self.isupport.fold(nick))
     }
+
+    /// A message a host stored, with an edit applied the way we apply it to the ones we hold.
+    ///
+    /// `casemapping` is the server's, because it decides which reactions are by the same person.
+    #[must_use]
+    pub fn edited(
+        mut message: ChatMessage,
+        edit: &MessageEdit,
+        casemapping: Casemapping,
+    ) -> ChatMessage {
+        message.apply(edit, casemapping);
+        message
+    }
 }
 
 fn channel_summary(channel: &Channel) -> TargetSummary {
@@ -200,8 +216,9 @@ fn names(typing: &alloc::collections::BTreeSet<obby_proto::CaseFolded>) -> Vec<S
 
 #[cfg(test)]
 mod tests {
-    use super::super::Config;
+    use super::super::{Config, Event};
     use super::*;
+    use crate::session::Change;
 
     fn connected() -> Client {
         let mut client = Client::new(Config::new("me"));
@@ -267,6 +284,42 @@ mod tests {
         let before = newest.first().map(|message| message.key);
         assert_eq!(texts(&client.messages("#obby", before, 2)), ["1", "2"]);
         assert_eq!(client.messages("nobody", None, 2), [] as [&ChatMessage; 0]);
+    }
+
+    #[test]
+    fn a_stored_message_takes_an_edit_the_way_the_held_one_does() {
+        let mut client = connected();
+        let mut feed = |line: &str| {
+            client.handle_bytes(alloc::format!("{line}\r\n").as_bytes());
+            core::iter::from_fn(|| client.poll_event()).last()
+        };
+        feed(":s 005 me CASEMAPPING=rfc1459 :are supported by this server");
+        let Some(Event::ModelChanged {
+            change:
+                Change::MessageAdded {
+                    message: mut stored,
+                    ..
+                },
+        }) = feed("@msgid=m1 :bob!u@h PRIVMSG #obby :hi")
+        else {
+            panic!("the message was not added");
+        };
+        for line in [
+            "@+draft/reply=m1;+draft/react=👍 :[a]!u@h TAGMSG #obby",
+            "@+draft/reply=m1;+draft/react=👍 :alice!u@h TAGMSG #obby",
+            "@+draft/reply=m1;+draft/unreact=👍 :{A}!u@h TAGMSG #obby",
+            ":alice!u@h REDACT #obby m1 :oops",
+        ] {
+            let Some(Event::ModelChanged {
+                change: Change::MessageEdited { edit, .. },
+            }) = feed(line)
+            else {
+                panic!("no edit came from {line}");
+            };
+            *stored = Client::edited(*stored, &edit, Casemapping::Rfc1459);
+        }
+        assert_eq!(stored.reactions["👍"], ["alice"]);
+        assert_eq!(client.messages("#obby", None, 1), [&*stored]);
     }
 
     #[test]

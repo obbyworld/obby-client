@@ -311,6 +311,32 @@ class ObbyClient {
     });
   }
 
+  /// A message you stored, with the edit of an [ModelChangeMessageEdited] applied to it.
+  ///
+  /// [casemapping] is the server's `CASEMAPPING` token, which decides which reactions are by the
+  /// same person. It needs no client, so any isolate may call it.
+  static ChatMessage edited(
+    ChatMessage message,
+    MessageEdit edit, {
+    String casemapping = '',
+    String? libraryPath,
+  }) {
+    final bindings = Bindings(_load(libraryPath));
+    return using((arena) {
+      final result = bindings.editedJson(
+        jsonEncode(message.toJson()).toNativeUtf8(allocator: arena),
+        jsonEncode(edit.toJson()).toNativeUtf8(allocator: arena),
+        casemapping.toNativeUtf8(allocator: arena),
+      );
+      if (result == nullptr) {
+        throw ArgumentError.value(edit, 'edit', 'the engine refused it');
+      }
+      final json = result.toDartString();
+      bindings.freeString(result);
+      return ChatMessage.fromJson(jsonDecode(json) as Map<String, dynamic>);
+    });
+  }
+
   /// Advance the clock. [monotonicMs] drives every deadline; [unixMs] only stamps a message the
   /// server did not stamp itself.
   void tick(int monotonicMs, int unixMs) {

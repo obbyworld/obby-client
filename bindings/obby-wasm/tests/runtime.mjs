@@ -56,5 +56,13 @@ assert.equal(call.participants.runtime.mic, "off");
 
 assert.equal(typeof client.pollTimeout(), "number", "milliseconds cross as plain numbers");
 
+const [stored] = JSON.parse(
+  readFileSync(
+    new URL("../../../crates/obby-client/tests/stored/messages-0.4.1.json", import.meta.url),
+  ),
+);
+const edited = ObbyClient.edited(stored, { type: "react", by: "carol", emoji: "👍" }, "ascii");
+assert.deepEqual(edited.reactions, { "👍": ["bob", "carol"] }, "an edit applies to a stored message");
+
 client.free();
 console.log("the runtime shapes match the definitions");
