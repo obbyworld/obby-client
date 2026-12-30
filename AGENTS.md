@@ -45,6 +45,7 @@ crates/
     src/session/whois.rs     what a WHOIS says, for the person and for each connection
     src/batch.rs       batch tracking, nesting, in-batch dedup
     src/timer.rs       deadlines and reconnect backoff, no clock of its own
+    src/wall_clock.rs  what time it is, and which times of a server cannot be true
     src/command.rs     what a host asks the connection to do
     src/monitor.rs     watching who is online
     src/input.rs       the JSON a host hands over, with errors that name the field

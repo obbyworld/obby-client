@@ -51,7 +51,7 @@ impl Client {
             let key = self.isupport.fold(&target.name);
             let newest = target.messages.iter().map(|message| message.key).max();
             let newest_ms = newest.map_or(0, |key| key.time_ms);
-            self.latest_ms = self.latest_ms.max(newest_ms);
+            self.wall_clock.saw(newest_ms);
             for message in &target.messages {
                 self.model.reserve_message_key(message.key);
             }

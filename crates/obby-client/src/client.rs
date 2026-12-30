@@ -16,6 +16,7 @@ use crate::sasl::{Credentials, SaslFailure};
 use crate::secret::Secret;
 use crate::session::{self, Change, HistoryEdit};
 use crate::timer::{DEAD_LINK_MS, Deadline, Now, Timers};
+use crate::wall_clock::WallClock;
 
 mod abilities;
 mod account;
@@ -657,8 +658,7 @@ pub struct Client {
     markers: Markers,
     link: Link,
     monotonic_ms: u64,
-    /// The latest instant seen, which stamps a line the server did not stamp itself.
-    latest_ms: u64,
+    wall_clock: WallClock,
     /// True while we are skipping the remainder of a line that grew past what we will hold.
     discarding: bool,
     dropped_lines: u64,
@@ -719,7 +719,7 @@ impl Client {
         model.me.nick.clone_from(&config.nick);
         Self {
             model,
-            latest_ms: 0,
+            wall_clock: WallClock::default(),
             discarding: false,
             dropped_lines: 0,
             config,

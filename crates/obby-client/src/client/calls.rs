@@ -15,7 +15,7 @@ impl Client {
         let around = Surroundings {
             isupport: &self.isupport,
             model: &self.model,
-            unix_ms: self.latest_ms,
+            unix_ms: self.wall_clock.latest_ms(),
             registered: self.phase == Phase::Registered,
             has_calls: self.caps.has("obsidianirc/voice"),
         };

@@ -489,10 +489,19 @@ impl MessageLog {
     /// When we last heard from this chat, remembering that we may have missed what came after.
     ///
     /// When an earlier drop left something missing we still start from there, because what we heard
-    /// after it does not fill the hole.
-    pub(crate) fn missed_from(&mut self) -> Option<u64> {
+    /// after it does not fill the hole. A message from after `horizon_ms` has a time that cannot be
+    /// true, so we go by the others.
+    pub(crate) fn missed_from(&mut self, horizon_ms: u64) -> Option<u64> {
         if self.is_empty() {
             return None;
+        }
+        if self.heard_ms > horizon_ms {
+            let theirs = self.iter().filter(|message| !message.own);
+            let times = theirs.map(|message| message.key.time_ms);
+            self.heard_ms = times
+                .filter(|at_ms| *at_ms <= horizon_ms)
+                .max()
+                .unwrap_or(0);
         }
         let after_ms = self.missed.map_or(self.heard_ms, |missed| missed.after_ms);
         self.missed = Some(Missed {

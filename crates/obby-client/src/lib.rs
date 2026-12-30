@@ -57,6 +57,7 @@ mod timer;
 mod turn;
 #[cfg(feature = "voice")]
 mod voice;
+mod wall_clock;
 
 #[cfg(feature = "voice")]
 pub use call::CallEnd;

@@ -201,14 +201,14 @@ impl Client {
 
     pub(super) fn set_clocks(&mut self, now: Now) {
         self.monotonic_ms = now.monotonic_ms;
-        self.latest_ms = self.latest_ms.max(now.unix_ms);
+        self.wall_clock.set(now.unix_ms);
     }
 
     /// The time the host told us last.
     pub(super) fn clock(&self) -> Now {
         Now {
             monotonic_ms: self.monotonic_ms,
-            unix_ms: self.latest_ms,
+            unix_ms: self.wall_clock.latest_ms(),
         }
     }
 

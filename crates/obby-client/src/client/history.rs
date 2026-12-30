@@ -19,15 +19,13 @@ use super::{Client, Event, Phase, SendFailure, checks};
 use crate::batch::ClosedBatch;
 use crate::command::{At, HistoryRange};
 use crate::session::{self, Page};
+use crate::wall_clock::CLOCK_SKEW_MS;
 
 /// How many messages we ask for in each chat after a reconnect.
 const CATCH_UP_LIMIT: u16 = 100;
 
 /// How many requests may wait before we stop asking who else wrote to us.
 const MAX_CATCHING_UP: usize = 1_000;
-
-/// How far ahead of ours a server's clock may run.
-const CLOCK_SKEW_MS: u64 = 24 * 60 * 60 * 1_000;
 
 /// The tag on a page of history that holds everything there was to send.
 const END_TAG: &str = "draft/chathistory-end";
@@ -312,13 +310,14 @@ impl Client {
     /// A page starts at the newest message, so when we missed more than one we get the part the
     /// user sees first and know that something is missing before it.
     pub(super) fn catch_up(&mut self) {
+        let horizon_ms = self.wall_clock.horizon_ms();
         let mut channels = Vec::new();
         for (_, channel) in self.model.channels_mut() {
-            let missed_from = channel.log.missed_from();
+            let missed_from = channel.log.missed_from(horizon_ms);
             channels.extend(missed_from.map(|heard_ms| (channel.name.clone(), heard_ms)));
         }
         for (_, query) in self.model.conversations_mut() {
-            query.log.missed_from();
+            query.log.missed_from(horizon_ms);
         }
         if !self.caps.has("draft/chathistory") {
             return;
@@ -334,7 +333,7 @@ impl Client {
     }
 
     fn ask_people(&mut self, since_ms: u64) {
-        let ask = Ask::targets(since_ms, self.latest_ms);
+        let ask = Ask::targets(since_ms, self.wall_clock.latest_ms());
         self.ask_history(None, None, ask, CATCH_UP_LIMIT);
     }
 
@@ -458,9 +457,11 @@ impl Client {
         let (after_ms, before_ms) = match &request {
             Some(request) => {
                 let is_full = self.is_full(batch, request.limit);
-                request.ask.covered(batch, is_full, self.latest_ms)
+                request
+                    .ask
+                    .covered(batch, is_full, self.wall_clock.latest_ms())
             }
-            None => times(batch, self.latest_ms).unwrap_or_default(),
+            None => times(batch, self.wall_clock.latest_ms()).unwrap_or_default(),
         };
         if is_latest && request.is_some() {
             self.tell_gap(&name, after_ms, true);

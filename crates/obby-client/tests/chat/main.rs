@@ -4,6 +4,7 @@ mod abilities;
 #[cfg(feature = "obby")]
 mod bot_commands;
 mod channels;
+mod clocks;
 mod edits;
 mod history;
 mod limits;

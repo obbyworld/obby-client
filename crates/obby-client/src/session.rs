@@ -13,6 +13,7 @@ use crate::model::{
     Channel, Chat, ChatMessage, MAX_CHANNELS, MAX_MODES, Member, Model, Person, ReadMarker, Whois,
     insert_within, set_metadata,
 };
+use crate::wall_clock::WallClock;
 
 mod messages;
 pub(crate) mod whois;
@@ -236,8 +237,7 @@ pub(crate) const WHOX_FIELDS: &str = "%tcuhnfar";
 pub(crate) struct Context<'a> {
     pub(crate) model: &'a mut Model,
     pub(crate) isupport: &'a Isupport,
-    /// The latest timestamp seen, which stamps a line the server did not stamp itself.
-    pub(crate) latest_ms: &'a mut u64,
+    pub(crate) wall_clock: &'a mut WallClock,
     /// The page of history being read, or `None` for live traffic.
     pub(crate) history: Option<&'a mut Page>,
     /// The bots we know, which say what of an invocation is a password.
@@ -265,8 +265,8 @@ impl Context<'_> {
         let stamped = line
             .tag("time")
             .and_then(obby_proto::parse_server_time)
-            .unwrap_or(*self.latest_ms);
-        *self.latest_ms = (*self.latest_ms).max(stamped);
+            .unwrap_or(self.wall_clock.latest_ms());
+        self.wall_clock.saw(stamped);
         stamped
     }
 
@@ -1012,7 +1012,7 @@ mod tests {
     pub(super) struct Harness {
         pub(super) model: Model,
         pub(super) isupport: Isupport,
-        latest_ms: u64,
+        wall_clock: WallClock,
     }
 
     impl Harness {
@@ -1023,10 +1023,12 @@ mod tests {
             isupport.apply("CHANMODES=beI,k,l,imnpst");
             let mut model = Model::default();
             model.me.nick = "me".to_string();
+            let mut wall_clock = WallClock::default();
+            wall_clock.saw(1000);
             Self {
                 model,
                 isupport,
-                latest_ms: 1000,
+                wall_clock,
             }
         }
 
@@ -1045,7 +1047,7 @@ mod tests {
                 bots: &bots,
                 model: &mut self.model,
                 isupport: &self.isupport,
-                latest_ms: &mut self.latest_ms,
+                wall_clock: &mut self.wall_clock,
                 history: None,
                 #[cfg(feature = "e2ee")]
                 encryption: None,

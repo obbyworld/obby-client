@@ -114,7 +114,7 @@ impl Client {
         session::Context {
             model: &mut self.model,
             isupport: &self.isupport,
-            latest_ms: &mut self.latest_ms,
+            wall_clock: &mut self.wall_clock,
             history,
             #[cfg(feature = "obby")]
             bots: &self.bots,

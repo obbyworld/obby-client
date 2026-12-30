@@ -13,14 +13,15 @@ use alloc::vec::Vec;
 /// engine: a new connection, bytes, a command, a tick.
 ///
 /// Monotonic time drives every deadline, because it only ever moves forward; wall clock can jump
-/// when a user resets their system clock or NTP steps it. Wall clock exists only to stamp a message
-/// the server did not stamp itself with `server-time`, so this module never reads `unix_ms` at all.
+/// when a user resets their system clock or NTP steps it. Wall clock stamps a message the server did
+/// not stamp itself with `server-time`, and tells us which times of a server cannot be true. This
+/// module never reads `unix_ms` at all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Now {
     /// Milliseconds on a clock that never goes backward.
     pub monotonic_ms: u64,
-    /// Milliseconds since the Unix epoch.
+    /// Milliseconds since the Unix epoch, or 0 when the host does not know.
     pub unix_ms: u64,
 }
 
