@@ -1,61 +1,29 @@
 //! Python bindings for `obby-client`, packaged with maturin.
 //!
-//! [`Client`] wraps [`obby_client::Client`] and mirrors its poll/drain shape, the same one
-//! `bindings/obby-wasm` binds into JavaScript: a command goes in, every pending event comes out at
-//! once as a batch, and bytes come out separately from events, matching `poll_transmit` versus
-//! `poll_event` in the wrapped API.
+//! [`Client`] wraps [`obby_client::Client`] and mirrors its poll/drain shape: a command goes in,
+//! every pending event comes out at once as a list, and bytes come out on their own.
 //!
-//! `pythonize` is not part of this build. We turn a command and the config into JSON text with the
-//! standard library's `json.dumps`: without `pythonize`, the only other way to turn an arbitrary
-//! Python object into a `serde_json::Value` is a hand-written recursive walk of it, which is exactly
-//! the class of code `pythonize` exists to replace, and which is expensive to get right under the
-//! "never panic" rule (nested containers, non-string keys, an int that does not fit an `i64`). A
-//! JSON string sidesteps all of that: `serde_json::from_str` either parses or turns into a
-//! `ValueError`, and it is also what lets the parser be exercised by `cargo test` with no
-//! interpreter attached.
-//!
-//! Events and the model cross the other direction, from an owned Rust value out to Python, where
-//! the natural shape is a real `dict`/`list` rather than a string the caller has to parse again.
-//! The standard library's `json.loads` builds that from the JSON text `serde_json` already
-//! produces, which is far less code than a hand-written `serde_json::Value` to `PyObject` walker
-//! and just as correct.
+//! Values cross as JSON text, through the standard library's `json` on the Python side. It is
+//! written in C, it agrees with `serde_json` on what JSON is, and it saves us a walk over arbitrary
+//! Python objects that must never panic.
 
 use ::obby_client::proto::Casemapping;
-use ::obby_client::{Client as CoreClient, Config, MessageKey, Now};
+use ::obby_client::{Client as CoreClient, MessageKey, Now, SavedKeys, from_json};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyType};
-
-mod convert;
+use pyo3::types::{PyBytes, PyDict};
+use serde::de::DeserializeOwned;
 
 /// One connection, wrapped for Python.
 ///
 /// No method here can panic: a bad argument becomes a `ValueError` with a message, because a panic
 /// that unwinds into CPython aborts the interpreter instead of raising an exception.
 ///
-/// ```python
-/// import socket, time
-/// from obby_client import Client
-///
-/// sock = socket.create_connection(("irc.example.org", 6667))
-///
-/// def now():
-///     return int(time.monotonic() * 1000), int(time.time() * 1000)
-///
-/// client = Client("mynick")
-/// client.handle_connected(False, *now())
-///
-/// while True:
-///     while (out := client.poll_transmit()) is not None:
-///         sock.sendall(out)
-///
-///     client.handle_bytes(sock.recv(4096), *now())
-///     client.tick(*now())
-///
-///     for event in client.poll_events():
-///         if event["type"] == "registered":
-///             client.send({"type": "join", "channel": "#obby", "key": None}, *now())
-/// ```
+/// Call `handle_connected` when your socket opened and `handle_bytes` with what it read. After every
+/// call, write out what `poll_transmit` returns until it returns `None`, read `poll_events`, and
+/// call `tick` when the time of `poll_timeout` has come. Close the socket on a `link_dead` event,
+/// call `handle_disconnected` whenever it closed, and connect again when a `reconnect_after` event
+/// says so. The README has the whole program.
 #[pyclass(module = "obby_client")]
 pub struct Client {
     inner: CoreClient,
@@ -63,64 +31,15 @@ pub struct Client {
 
 #[pymethods]
 impl Client {
-    /// Build an engine that has not connected yet. Nothing is written until [`Self::handle_connected`].
-    ///
-    /// Only `nick` is required; every other setting keeps the core's default when it is omitted.
-    /// `sasl` is the one argument that is not a scalar, so it crosses as a dict, or as JSON text,
-    /// in the shape `obby_client::Credentials` serialises to: a `mechanism` of `"password"`,
-    /// `"external"` or `"scram"`, alongside that mechanism's own fields.
+    /// Build an engine that has not connected yet. Only the `nick` in `config` is required.
     ///
     /// ```python
-    /// client = Client("mynick", retention=200)
-    /// client = Client("mynick", sasl={"type": "password", "username": "me", "password": "pw"})
+    /// client = Client({"nick": "mynick"})
     /// ```
     #[new]
-    #[pyo3(signature = (nick, *, username=None, realname=None, password=None, sasl=None, retention=None, alt_nicks=None))]
-    fn new(
-        nick: String,
-        username: Option<String>,
-        realname: Option<String>,
-        password: Option<String>,
-        sasl: Option<&Bound<'_, PyAny>>,
-        retention: Option<usize>,
-        alt_nicks: Option<Vec<String>>,
-    ) -> PyResult<Self> {
-        let mut config = Config::new(nick);
-        if let Some(username) = username {
-            config.username = username;
-        }
-        if let Some(realname) = realname {
-            config.realname = realname;
-        }
-        config.password = password.map(Into::into);
-        if let Some(sasl) = sasl {
-            let sasl = convert::credentials_from_json(&python_to_json(sasl)?)
-                .map_err(|why| PyValueError::new_err(format!("sasl: {why}")))?;
-            config.sasl = Some(sasl);
-        }
-        if let Some(retention) = retention {
-            config.retention = retention;
-        }
-        if let Some(alt_nicks) = alt_nicks {
-            config.alt_nicks = alt_nicks;
-        }
+    fn new(config: &Bound<'_, PyDict>) -> PyResult<Self> {
         Ok(Self {
-            inner: CoreClient::new(config),
-        })
-    }
-
-    /// Build an engine from a whole config at once, for a host that already holds one as a dict or
-    /// as JSON text, rather than as separate arguments.
-    ///
-    /// `config` has the same shape as `obby_client::Config`. Only `nick` is required.
-    #[classmethod]
-    #[pyo3(text_signature = "(config)")]
-    fn from_config(_cls: &Bound<'_, PyType>, config: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let config = python_to_json(config)?;
-        let config = convert::config_from_json(&config)
-            .map_err(|why| PyValueError::new_err(format!("config: {why}")))?;
-        Ok(Self {
-            inner: CoreClient::new(config),
+            inner: CoreClient::new(from_python(config)?),
         })
     }
 
@@ -136,9 +55,9 @@ impl Client {
     /// `{"version": 1, "identity": None, "peers": []}` on a first run. Anything unreadable is
     /// reported as `keys_rejected`, and nothing private is sent until the user decides.
     fn load_keys(&mut self, saved: &Bound<'_, PyAny>) {
-        // a value json cannot write reads as damaged keys, the same as text that is no JSON
-        let json = python_to_json(saved).unwrap_or_default();
-        self.inner.load_keys(convert::saved_keys_from_json(&json));
+        let saved = from_python(saved);
+        self.inner
+            .load_keys(saved.unwrap_or_else(|_| SavedKeys::malformed()));
     }
 
     /// The number others compare to be sure they encrypt with us, or `None` before the first
@@ -147,18 +66,22 @@ impl Client {
         self.inner.safety_number()
     }
 
-    /// Encrypt a file with a key of its own. Returns the key, the nonce and the bytes to upload.
-    fn encrypt_file(
+    /// Encrypt a file with a key of its own. Returns a dict with the `key`, the `nonce` and the
+    /// bytes to `upload`.
+    fn encrypt_file<'py>(
         &mut self,
-        py: Python<'_>,
+        py: Python<'py>,
         file: Vec<u8>,
-    ) -> PyResult<(String, String, Py<PyBytes>)> {
+    ) -> PyResult<Bound<'py, PyDict>> {
         let inner = &mut self.inner;
         let sealed = py
             .detach(move || inner.encrypt_file(&file))
             .map_err(|err| PyValueError::new_err(format!("could not encrypt the file: {err:?}")))?;
-        let upload = PyBytes::new(py, &sealed.upload).unbind();
-        Ok((sealed.key.expose().to_owned(), sealed.nonce, upload))
+        let file = PyDict::new(py);
+        file.set_item("key", sealed.key.expose())?;
+        file.set_item("nonce", sealed.nonce)?;
+        file.set_item("upload", PyBytes::new(py, &sealed.upload))?;
+        Ok(file)
     }
 
     /// Tell the engine the transport is up. `secure` is true when it is encrypted to a server whose
@@ -182,14 +105,9 @@ impl Client {
         py.detach(move || inner.handle_disconnected());
     }
 
-    /// Replace the settings, from a dict or JSON text in the shape of `obby_client::Config`. They
-    /// apply from the next connection on.
-    #[pyo3(text_signature = "(config)")]
-    fn update_config(&mut self, config: &Bound<'_, PyAny>) -> PyResult<()> {
-        let config = python_to_json(config)?;
-        let config = convert::config_from_json(&config)
-            .map_err(|why| PyValueError::new_err(format!("config: {why}")))?;
-        self.inner.update_config(config);
+    /// Replace the settings. They apply from the next connection on.
+    fn update_config(&mut self, config: &Bound<'_, PyDict>) -> PyResult<()> {
+        self.inner.update_config(from_python(config)?);
         Ok(())
     }
 
@@ -245,8 +163,7 @@ impl Client {
         unix_ms: u64,
     ) -> PyResult<()> {
         let py = command.py();
-        let command = convert::command_from_json(&python_to_json(command)?)
-            .map_err(|why| PyValueError::new_err(format!("command: {why}")))?;
+        let command = from_python(command)?;
         let inner = &mut self.inner;
         let now = Now {
             monotonic_ms,
@@ -258,9 +175,7 @@ impl Client {
 
     /// Hand a new client the chats the host stored, before it connects.
     fn restore(&mut self, saved: &Bound<'_, PyAny>) -> PyResult<()> {
-        let saved = convert::saved_from_json(&python_to_json(saved)?)
-            .map_err(|err| PyValueError::new_err(format!("saved: {err}")))?;
-        self.inner.restore(saved);
+        self.inner.restore(from_python(saved)?);
         Ok(())
     }
 
@@ -304,7 +219,10 @@ impl Client {
     fn poll_events(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let inner = &mut self.inner;
         let json = py
-            .detach(move || convert::events_to_json(&convert::drain_events(inner)))
+            .detach(move || {
+                let events: Vec<_> = std::iter::from_fn(|| inner.poll_event()).collect();
+                serde_json::to_string(&events)
+            })
             .map_err(|err| PyValueError::new_err(format!("could not encode events: {err}")))?;
         json_to_python(py, &json)
     }
@@ -325,22 +243,21 @@ impl Client {
     }
 
     /// Up to `limit` messages, oldest first: the newest ones older than `before`, or the newest
-    /// of all without it. `before` is the `(time_ms, seq)` of a message's `key`.
+    /// of all without it. `before` is the `key` of a message.
     ///
     /// ```python
     /// page = client.messages("#obby")
-    /// key = page[0]["key"]
-    /// older = client.messages("#obby", before=(key["time_ms"], key["seq"]))
+    /// older = client.messages("#obby", before=page[0]["key"])
     /// ```
     #[pyo3(signature = (target, before=None, limit=50))]
     fn messages(
         &self,
         py: Python<'_>,
         target: &str,
-        before: Option<(u64, u64)>,
+        before: Option<&Bound<'_, PyDict>>,
         limit: usize,
     ) -> PyResult<Py<PyAny>> {
-        let before = before.map(|(time_ms, seq)| MessageKey { time_ms, seq });
+        let before: Option<MessageKey> = before.map(|key| from_python(key)).transpose()?;
         self.read(py, |inner| {
             serde_json::to_string(&inner.messages(target, before, limit))
         })
@@ -370,13 +287,15 @@ impl Client {
         edit: &Bound<'_, PyAny>,
         casemapping: &str,
     ) -> PyResult<Py<PyAny>> {
-        let edited = convert::edited_json(
-            &python_to_json(message)?,
-            &python_to_json(edit)?,
-            casemapping,
+        let edited = CoreClient::edited(
+            from_python(message)?,
+            &from_python(edit)?,
+            Casemapping::parse(casemapping),
+        );
+        json_to_python(
+            message.py(),
+            &serde_json::to_string(&edited).unwrap_or_default(),
         )
-        .map_err(PyValueError::new_err)?;
-        json_to_python(message.py(), &edited)
     }
 
     /// Fold a nick or a channel name the way the server does, so two spellings of one name compare
@@ -403,29 +322,19 @@ impl Client {
     }
 }
 
-/// Parse JSON text into a native Python object, through the standard library's own decoder.
-///
-/// Going through `json.loads` here keeps this file free of a hand-written `serde_json::Value` to
-/// `PyObject` walker: CPython's decoder already exists, is implemented in C, and agrees with
-/// `serde_json` on what JSON is.
 fn json_to_python(py: Python<'_>, json: &str) -> PyResult<Py<PyAny>> {
     PyModule::import(py, "json")?
         .call_method1("loads", (json,))
         .map(Bound::unbind)
 }
 
-/// Turn a Python value into JSON text.
-///
-/// A string is taken as JSON already, so a caller may pass either a dict or the encoded form.
-/// Anything else goes through `json.dumps`, for the same reason the decoder does: CPython's is in C
-/// and already agrees with `serde_json` on what JSON is.
-fn python_to_json(value: &Bound<'_, PyAny>) -> PyResult<String> {
-    if let Ok(text) = value.extract::<String>() {
-        return Ok(text);
-    }
-    PyModule::import(value.py(), "json")?
+/// Read a Python value as one of the engine's types. The error names the field and leaves out its
+/// value.
+fn from_python<T: DeserializeOwned>(value: &Bound<'_, PyAny>) -> PyResult<T> {
+    let json: String = PyModule::import(value.py(), "json")?
         .call_method1("dumps", (value,))?
-        .extract()
+        .extract()?;
+    from_json(&json).map_err(|why| PyValueError::new_err(why.to_string()))
 }
 
 /// Open the bytes of an encrypted file after downloading them, with the key and nonce its message
@@ -447,5 +356,6 @@ fn decrypt_file(
 fn obby_client(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Client>()?;
     m.add_function(wrap_pyfunction!(decrypt_file, m)?)?;
+    m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }

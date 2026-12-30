@@ -2,6 +2,8 @@
 
 # a Rust staticlib carries no dependencies of its own, so the platform's libraries come last
 FFI_SYSTEM_LIBS := $(if $(filter Darwin,$(shell uname -s)),-framework CoreFoundation -framework Security,-lpthread -ldl -lm)
+# a fresh environment for each command, holding the wheel we just built and nothing else
+WITH_WHEEL = uv run --quiet --no-project --isolated --with target/python/*.whl
 .PHONY: help install fix precommit check test live snap snap-accept doc lint fmt-check features wasm-check header msrv deny dupes machete \
         wasm python dart c-smoke ts-types types ts-check site standalone ci release-patch release-minor release-major
 
@@ -131,8 +133,11 @@ ts-check: ## typecheck a consumer and the driver, then run each against the buil
 site: ## build the documentation site into target/site
 	scripts/build-docs.sh
 
-python: ## cpython wheel
-	maturin build --release --manifest-path bindings/obby-python/Cargo.toml
+python: ## cpython wheel, and its tests against the built one
+	rm -rf target/python
+	uvx maturin@1 build --manifest-path bindings/obby-python/Cargo.toml --out target/python
+	$(WITH_WHEEL) python bindings/obby-python/tests/test_client.py
+	$(WITH_WHEEL) --with mypy mypy --strict bindings/obby-python/tests/test_client.py
 
 dart: ## dart package, which builds the C ABI through its build hook
 	cd bindings/obby-dart && dart pub get && dart analyze && dart test
