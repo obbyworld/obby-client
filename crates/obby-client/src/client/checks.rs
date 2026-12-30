@@ -9,6 +9,9 @@ use crate::extensions::is_safe_service_url;
 use crate::model::MAX_EMOJI_BYTES;
 use crate::secret::Secret;
 
+/// The longest name, address or setting we keep from a server.
+pub(super) const MAX_VALUE: usize = 400;
+
 /// True for a nick, channel or message id that fits in one parameter.
 ///
 /// A space or a leading colon would move everything after it into another parameter, and a comma

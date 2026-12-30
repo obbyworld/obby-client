@@ -4,7 +4,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use obby_proto::{Message, Tag, Tags};
 
-use super::checks::is_name;
+use super::checks::{MAX_VALUE, is_name};
 use super::{Client, Event, Phase, Refusal};
 use crate::command::Command;
 use crate::secret::Secret;
@@ -14,7 +14,7 @@ const NOTIFY: &str = "soju.im/bouncer-networks-notify";
 
 /// How many networks, and how many attributes of each, we keep for one bouncer.
 const MAX_NETWORKS: usize = 500;
-const MAX_ATTRIBUTES: usize = 50;
+const MAX_ATTRIBUTES: usize = 20;
 
 /// A network the bouncer connects to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,23 +157,25 @@ impl Client {
     }
 
     fn merge_bouncer_network(&mut self, id: &str, update: &str) {
-        if !self.bouncer_networks.contains_key(id) && self.bouncer_networks.len() >= MAX_NETWORKS {
+        let known = self.bouncer_networks.contains_key(id);
+        if id.len() > MAX_VALUE || (!known && self.bouncer_networks.len() >= MAX_NETWORKS) {
             return;
         }
         let attributes = self.bouncer_networks.entry(id.to_string()).or_default();
         for tag in &Tags::parse(update) {
-            match &tag.value {
-                None => {
-                    attributes.remove(&tag.key);
-                }
-                Some(value)
-                    if attributes.len() < MAX_ATTRIBUTES || attributes.contains_key(&tag.key) =>
-                {
-                    attributes.insert(tag.key.clone(), value.clone());
-                }
-                Some(_) => {}
+            // each value replaces the one before it, so a value we refuse leaves nothing behind
+            attributes.remove(&tag.key);
+            if let Some(value) = &tag.value
+                && tag.key.len().max(value.len()) <= MAX_VALUE
+                && attributes.len() < MAX_ATTRIBUTES
+            {
+                attributes.insert(tag.key.clone(), value.clone());
             }
         }
+        // each event has the whole network, so a host needs only the newest
+        self.events.retain(
+            |event| !matches!(event, Event::BouncerNetworkChanged { network } if network.id == id),
+        );
         self.events.push_back(Event::BouncerNetworkChanged {
             network: BouncerNetwork {
                 id: id.to_string(),
@@ -283,11 +285,6 @@ mod tests {
         assert_eq!(
             events(&mut client),
             [
-                network(&[
-                    ("name", "My net"),
-                    ("state", "connecting"),
-                    ("error", "gone")
-                ]),
                 network(&[("name", "My net"), ("state", "connected")]),
                 Event::BouncerNetworkRemoved { id: "42".into() },
             ]
@@ -349,5 +346,21 @@ mod tests {
         }
         assert_eq!(client.bouncer_networks.len(), MAX_NETWORKS);
         assert_eq!(client.bouncer_networks["1"].len(), MAX_ATTRIBUTES);
+        assert_eq!(events(&mut client).len(), MAX_NETWORKS, "one for each");
+    }
+
+    #[test]
+    fn a_text_too_long_to_be_real_is_left_out() {
+        let mut client = welcomed(Config::new("me"), BOTH);
+        let long = "x".repeat(MAX_VALUE + 1);
+        for network in [
+            alloc::format!("{long} a=1"),
+            "42 a=1;b=2".into(),
+            alloc::format!("42 a={long};{long}=1"),
+        ] {
+            hears(&mut client, &alloc::format!(":s BOUNCER NETWORK {network}"));
+        }
+        assert_eq!(client.bouncer_networks.len(), 1);
+        assert_eq!(client.bouncer_networks["42"], attributes(&[("b", "2")]));
     }
 }

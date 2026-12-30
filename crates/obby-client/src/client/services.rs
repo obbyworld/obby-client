@@ -5,11 +5,12 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use obby_proto::Message;
 
+use super::checks::MAX_VALUE;
 use super::{Client, Event};
 use crate::extensions::is_safe_service_url;
 
 /// How many addresses of each kind we keep.
-const MAX_SERVICES: usize = 32;
+const MAX_SERVICES: usize = 8;
 /// The length of a web push key, a P-256 point in base64.
 const PUSH_KEY_LEN: usize = 87;
 
@@ -31,7 +32,7 @@ pub struct Services {
 }
 
 fn safe(url: &str) -> Option<String> {
-    is_safe_service_url(url).then(|| url.to_string())
+    (url.len() <= MAX_VALUE && is_safe_service_url(url)).then(|| url.to_string())
 }
 
 fn is_push_key(key: &str) -> bool {
@@ -52,6 +53,9 @@ impl Client {
         let before = self.services.clone();
         update(&mut self.services);
         if self.services != before {
+            // each event has every address, so a host needs only the newest
+            self.events
+                .retain(|event| !matches!(event, Event::ServicesChanged { .. }));
             self.events.push_back(Event::ServicesChanged {
                 services: self.services.clone(),
             });
@@ -110,6 +114,7 @@ impl Client {
             ("SERVICE", _) => self.update_services(|services| {
                 services.token_services.remove(service);
                 if let Some(address) = safe(address)
+                    && service.len() <= MAX_VALUE
                     && services.token_services.len() < MAX_SERVICES
                 {
                     services.token_services.insert(service.to_string(), address);
@@ -197,7 +202,7 @@ mod tests {
             supports(&mut client, "obby.world/FILEHOST=https://a.example");
             supports(&mut client, bad);
             assert_eq!(client.services().file_host, None, "{bad}");
-            assert_eq!(told(&mut client), 2, "{bad}");
+            assert_eq!(told(&mut client), 1, "{bad}");
         }
 
         let mut client = client();
@@ -233,13 +238,21 @@ mod tests {
     #[test]
     fn a_server_cannot_fill_our_memory_with_services() {
         let mut client = client();
+        let long = "x".repeat(MAX_VALUE);
         for id in 0..MAX_SERVICES + 5 {
-            hears(
-                &mut client,
-                &format!(":s TOKEN SERVICE s{id} https://e.example :"),
-            );
+            for line in [
+                format!(":s TOKEN SERVICE s{id} https://e.example :"),
+                format!(":s TOKEN SERVICE {long}{id} https://e.example :"),
+                format!(":s TOKEN SERVICE long{id} https://{long} :"),
+                ":s 901 me :Logged out".into(),
+            ] {
+                hears(&mut client, &line);
+            }
         }
-        assert_eq!(client.services().token_services.len(), MAX_SERVICES);
+        let services = &client.services().token_services;
+        assert_eq!(services.len(), MAX_SERVICES);
+        assert!(services.keys().all(|name| name.len() < 4));
+        assert_eq!(told(&mut client), 1, "only the newest is of any use");
     }
 
     #[test]

@@ -520,8 +520,7 @@ pub struct Whois {
     /// How the server describes their operator privileges, from `313`, when they have any.
     pub operator: Option<String>,
     /// How long they have been idle, from `317`.
-    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
-    pub idle_secs: Option<u64>,
+    pub idle_secs: Option<u32>,
     /// When they connected, in milliseconds since the Unix epoch, from `317`.
     #[cfg_attr(feature = "ts", ts(type = "number | null"))]
     pub signon_ms: Option<u64>,

@@ -471,8 +471,8 @@ fn whois(ctx: &mut Context<'_>, line: &Line, command: &str) -> Option<Vec<Change
             record.idle_secs = line.param(2).and_then(|secs| secs.parse().ok());
             record.signon_ms = line
                 .param(3)
-                .and_then(|at| at.parse::<u64>().ok())
-                .map(|seconds| seconds.saturating_mul(1000));
+                .and_then(|at| at.parse::<u32>().ok())
+                .map(|seconds| u64::from(seconds) * 1000);
         }
         "319" => {
             record.channels = line
@@ -1024,6 +1024,16 @@ mod tests {
         assert_eq!(whois.signon_ms, Some(1_787_477_054_000));
         assert!(whois.secure);
         assert!(whois.complete);
+    }
+
+    #[test]
+    fn a_time_no_host_can_count_is_left_out() {
+        let mut h = Harness::new();
+        h.feed(
+            ":s 317 me bob 18446744073709551615 18446744073709551615 :seconds idle, signon time",
+        );
+        let whois = h.whois("bob");
+        assert_eq!((whois.idle_secs, whois.signon_ms), (None, None));
     }
 
     #[test]
