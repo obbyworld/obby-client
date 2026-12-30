@@ -309,6 +309,7 @@ fn insert(ctx: &mut Context<'_>, chat: &Chat, message: ChatMessage) -> Option<Ve
         target: chat.name.clone(),
         key: message.key,
         message: Box::new(message),
+        send_id: None,
         unread,
         mentions,
     }])

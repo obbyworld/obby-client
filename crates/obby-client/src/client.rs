@@ -9,7 +9,7 @@ use crate::batch::Batches;
 use crate::caps::Capabilities;
 use crate::command::{Command, HistoryRange, SendOptions};
 use crate::label::{DEFAULT_TIMEOUT_MS, Labels};
-use crate::model::{ChatMessage, MessageKey, Model};
+use crate::model::{ChatMessage, Model};
 use crate::monitor::WatchList;
 use crate::random::Random;
 use crate::sasl::{Credentials, SaslFailure};
@@ -393,15 +393,15 @@ pub enum Event {
         /// The human-readable description.
         text: String,
     },
-    /// A message sent with [`Command::Send`] arrived, and it is in the model.
+    /// A message sent with [`Command::Send`] arrived. Each row it left in its chat came before this
+    /// as a [`Change::MessageAdded`] with the same id.
     SendConfirmed {
         /// The host's id for it.
         #[cfg_attr(feature = "ts", ts(type = "number"))]
         id: u64,
-        /// Where it sits in its chat. A message the server took in several parts goes by its first.
-        key: MessageKey,
     },
-    /// A message sent with [`Command::Send`] did not arrive, or not all of it.
+    /// A message sent with [`Command::Send`] did not arrive, or not all of it. The parts that did
+    /// came before this as a [`Change::MessageAdded`] with the same id.
     SendFailed {
         /// The host's id for it.
         #[cfg_attr(feature = "ts", ts(type = "number"))]
@@ -1107,8 +1107,12 @@ impl Client {
     /// A line holding a CR, LF or NUL is refused with [`Event::LineRefused`] and returns false,
     /// because the server would read whatever follows the break as a command of its own.
     pub fn send_line(&mut self, message: &Message) -> bool {
-        self.pacer.spend(1, self.monotonic_ms);
-        self.write_line(message)
+        let is_out = self.write_line(message);
+        if is_out {
+            let bytes = self.outbox.back().map_or(0, Vec::len);
+            self.pacer.spend(bytes, self.monotonic_ms);
+        }
+        is_out
     }
 
     fn write_line(&mut self, message: &Message) -> bool {
@@ -1209,8 +1213,8 @@ impl Client {
         if message.is("ACK") {
             if let Some(label) = message.tag("label") {
                 self.settle_empty_history(label);
+                self.settle_label(label);
             }
-            self.settle_answered(message, None);
             return;
         }
         if message.is("PING") {
@@ -1270,8 +1274,7 @@ impl Client {
         if self.handle_login_reply(message) {
             return;
         }
-        let key = self.fold(message);
-        self.settle_answered(message, key);
+        self.fold_and_settle(message);
     }
 
     fn handle_isupport(&mut self, message: &Message) {

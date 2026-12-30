@@ -11,6 +11,9 @@ use obby_proto::Message;
 const LINE_MS: u64 = 1_000;
 const BURST_MS: u64 = 10_000;
 
+/// A line costs the same again for every so many bytes, the way `UnrealIRCd` counts them.
+const BYTES_AT_ONE_COST: usize = 90;
+
 /// Which queue a line waits in. The first one here goes out first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Lane {
@@ -65,10 +68,10 @@ impl Pacer {
         self.next += 1;
     }
 
-    /// Count lines that went out. What we send directly is bounded, so it can only delay the rest
-    /// for a while.
-    pub(super) fn spend(&mut self, lines: usize, now_ms: u64) {
-        let cost = LINE_MS.saturating_mul(lines as u64);
+    /// Count a line of this many bytes that went out. However much we send directly, it only delays
+    /// the rest for a while.
+    pub(super) fn spend(&mut self, bytes: usize, now_ms: u64) {
+        let cost = LINE_MS.saturating_mul(1 + (bytes / BYTES_AT_ONE_COST) as u64);
         self.caught_up_at_ms = self
             .caught_up_at_ms
             .max(now_ms)
@@ -119,10 +122,22 @@ mod tests {
     fn release(pacer: &mut Pacer, now_ms: u64) -> Vec<alloc::string::String> {
         let mut out = Vec::new();
         while let Some(paced) = pacer.pop_due(now_ms) {
-            pacer.spend(paced.lines.len(), now_ms);
-            out.extend(paced.lines.into_iter().map(|line| line.command));
+            for line in paced.lines {
+                pacer.spend(alloc::format!("{line}").len(), now_ms);
+                out.push(line.command);
+            }
         }
         out
+    }
+
+    #[test]
+    fn a_long_line_costs_more_than_a_short_one() {
+        let mut pacer = Pacer::default();
+        for _ in 0..5 {
+            let text = "x".repeat(400);
+            pacer.queue(Lane::Send, Message::new("PRIVMSG", ["#c", &text]).into());
+        }
+        assert_eq!(release(&mut pacer, 0).len(), 2);
     }
 
     #[test]
@@ -150,7 +165,7 @@ mod tests {
     #[test]
     fn lines_sent_directly_never_hold_the_queue_back_for_long() {
         let mut pacer = Pacer::default();
-        pacer.spend(10_000, 0);
+        pacer.spend(1_000_000, 0);
         pacer.queue(Lane::Send, line("PRIVMSG"));
         assert!(pacer.next_at().is_some_and(|at| at <= BURST_MS + 1));
     }

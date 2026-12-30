@@ -291,7 +291,7 @@ fn every_request_ends_once_whatever_the_server_does() {
         client.tick(at(31_000));
         assert_eq!(
             ends(&hear(&mut client, &[])),
-            [(Some(3), Err(SendFailure::TimedOut))]
+            [(Some(3), Err(SendFailure::Unanswered))]
         );
 
         client.history(4, "#obby", HistoryRange::Latest, 50);

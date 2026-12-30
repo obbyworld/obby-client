@@ -81,6 +81,6 @@ void main() {
 
     final failed = (await events).whereType<ObbyEventSendFailed>().single;
     expect(failed.id, 7);
-    expect(failed.reason, isA<SendFailureDisconnected>());
+    expect(failed.reason, isA<SendFailureUnanswered>());
   });
 }

@@ -1046,6 +1046,11 @@ key: MessageKey,
  */
 message: ChatMessage, 
 /**
+ * The host's id for the [`Command::Send`](crate::Command::Send) this came from, when it is
+ * ours and we sent it on this connection.
+ */
+send_id: number | null, 
+/**
  * How many messages there are unread now.
  */
 unread: number, 
@@ -1354,11 +1359,7 @@ text: string, } | { "type": "send_confirmed",
 /**
  * The host's id for it.
  */
-id: number, 
-/**
- * Where it sits in its chat. A message the server took in several parts goes by its first.
- */
-key: MessageKey, } | { "type": "send_failed", 
+id: number, } | { "type": "send_failed", 
 /**
  * The host's id for it.
  */
@@ -1676,7 +1677,7 @@ capability: string, } | { "type": "invalid",
 /**
  * Which argument.
  */
-argument: string, } | { "type": "timed_out" } | { "type": "disconnected" };
+argument: string, } | { "type": "unanswered" } | { "type": "disconnected" };
 
 /**
  * How a message reads to the people who get it.

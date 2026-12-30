@@ -8,7 +8,6 @@ use super::pacing::Lane;
 use super::{Client, Event, Phase, Severity};
 use crate::batch::{ClosedBatch, is_history};
 use crate::label::DEFAULT_TIMEOUT_MS;
-use crate::model::MessageKey;
 use crate::monitor;
 use crate::sasl::SaslFailure;
 use crate::session::{self, Change};
@@ -139,19 +138,21 @@ impl Client {
         });
     }
 
-    /// Fold one live line into the model and surface whatever it changed. Returns where the message
-    /// sits when the line was one.
-    pub(super) fn fold(&mut self, message: &Message) -> Option<MessageKey> {
+    /// Fold one live line into the model and surface whatever it changed. `sent` is the host's id
+    /// for the message the line is an echo of.
+    pub(super) fn fold(&mut self, message: &Message, sent: Option<u64>) {
         #[cfg(feature = "voice")]
         self.watch_call(message);
-        let Some(changes) = session::apply(&mut self.context(None), message) else {
+        let Some(mut changes) = session::apply(&mut self.context(None), message) else {
             self.surface_unmodelled(message, None);
-            return None;
+            return;
         };
-        let mut added = None;
-        for change in &changes {
-            if let Change::MessageAdded { key, target, .. } = change {
-                added = Some(*key);
+        for change in &mut changes {
+            if let Change::MessageAdded {
+                target, send_id, ..
+            } = change
+            {
+                *send_id = sent;
                 if !self.isupport.is_channel(target) {
                     self.ask_marker(target);
                 }
@@ -174,7 +175,6 @@ impl Client {
         for change in changes {
             self.events.push_back(Event::ModelChanged { change });
         }
-        added
     }
 
     /// Ask who is in a channel, in the richest form the server supports.

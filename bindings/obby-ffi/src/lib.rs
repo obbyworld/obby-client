@@ -982,7 +982,7 @@ fn send_failure_out(out: &mut ObbyEvent, reason: &SendFailure) {
             out.text(ObbyEventField::Argument, argument);
             "invalid"
         }
-        SendFailure::TimedOut => "timed_out",
+        SendFailure::Unanswered => "unanswered",
         SendFailure::Disconnected => "disconnected",
         _ => "unknown",
     };

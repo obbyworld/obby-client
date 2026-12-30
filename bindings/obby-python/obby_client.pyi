@@ -680,6 +680,7 @@ class ModelChangeMessageAdded(TypedDict):
     target: str
     key: MessageKey
     message: ChatMessage
+    send_id: int | None
     unread: int
     mentions: int
 
@@ -887,7 +888,6 @@ class ObbyEventServerReply(TypedDict):
 class ObbyEventSendConfirmed(TypedDict):
     type: Literal["send_confirmed"]
     id: int
-    key: MessageKey
 
 class ObbyEventSendFailed(TypedDict):
     type: Literal["send_failed"]
@@ -1062,13 +1062,13 @@ class SendFailureInvalid(TypedDict):
     type: Literal["invalid"]
     argument: str
 
-class SendFailureTimedOut(TypedDict):
-    type: Literal["timed_out"]
+class SendFailureUnanswered(TypedDict):
+    type: Literal["unanswered"]
 
 class SendFailureDisconnected(TypedDict):
     type: Literal["disconnected"]
 
-SendFailure = Union[SendFailureRefused, SendFailureMissingCapability, SendFailureInvalid, SendFailureTimedOut, SendFailureDisconnected]
+SendFailure = Union[SendFailureRefused, SendFailureMissingCapability, SendFailureInvalid, SendFailureUnanswered, SendFailureDisconnected]
 
 
 SendKind = Literal["message", "notice", "action"]

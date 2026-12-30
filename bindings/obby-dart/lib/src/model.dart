@@ -2909,6 +2909,7 @@ class ModelChangeMessageAdded extends ModelChange {
     required this.target,
     required this.key,
     required this.message,
+    this.sendId,
     required this.unread,
     required this.mentions,
   });
@@ -2917,6 +2918,7 @@ class ModelChangeMessageAdded extends ModelChange {
     target: json['target'] as String,
     key: MessageKey.fromJson(json['key'] as Map<String, dynamic>),
     message: ChatMessage.fromJson(json['message'] as Map<String, dynamic>),
+    sendId: json['send_id'] == null ? null : json['send_id'] as int,
     unread: json['unread'] as int,
     mentions: json['mentions'] as int,
   );
@@ -2927,6 +2929,7 @@ class ModelChangeMessageAdded extends ModelChange {
     'target': target,
     'key': key.toJson(),
     'message': message.toJson(),
+    'send_id': sendId,
     'unread': unread,
     'mentions': mentions,
   };
@@ -2939,6 +2942,10 @@ class ModelChangeMessageAdded extends ModelChange {
 
   /// The message.
   final ChatMessage message;
+
+  /// The host's id for the [`Command::Send`](crate::Command::Send) this came from, when it is
+  /// ours and we sent it on this connection.
+  final int? sendId;
 
   /// How many messages there are unread now.
   final int unread;
@@ -3999,26 +4006,20 @@ class ObbyEventServerReply extends ObbyEvent {
 class ObbyEventSendConfirmed extends ObbyEvent {
   const ObbyEventSendConfirmed({
     required this.id,
-    required this.key,
   });
 
   factory ObbyEventSendConfirmed.fromJson(Map<String, dynamic> json) => ObbyEventSendConfirmed(
     id: json['id'] as int,
-    key: MessageKey.fromJson(json['key'] as Map<String, dynamic>),
   );
 
   @override
   Map<String, dynamic> toJson() => {
     'type': 'send_confirmed',
     'id': id,
-    'key': key.toJson(),
   };
 
   /// The host's id for it.
   final int id;
-
-  /// Where it sits in its chat. A message the server took in several parts goes by its first.
-  final MessageKey key;
 }
 
 class ObbyEventSendFailed extends ObbyEvent {
@@ -4797,7 +4798,7 @@ sealed class SendFailure {
       'refused' => SendFailureRefused.fromJson(json),
       'missing_capability' => SendFailureMissingCapability.fromJson(json),
       'invalid' => SendFailureInvalid.fromJson(json),
-      'timed_out' => SendFailureTimedOut.fromJson(json),
+      'unanswered' => SendFailureUnanswered.fromJson(json),
       'disconnected' => SendFailureDisconnected.fromJson(json),
       _ => throw ArgumentError.value(tag, 'type', 'unknown SendFailure variant'),
     };
@@ -4867,13 +4868,13 @@ class SendFailureInvalid extends SendFailure {
   final String argument;
 }
 
-class SendFailureTimedOut extends SendFailure {
-  const SendFailureTimedOut();
+class SendFailureUnanswered extends SendFailure {
+  const SendFailureUnanswered();
 
-  factory SendFailureTimedOut.fromJson(Map<String, dynamic> json) => const SendFailureTimedOut();
+  factory SendFailureUnanswered.fromJson(Map<String, dynamic> json) => const SendFailureUnanswered();
 
   @override
-  Map<String, dynamic> toJson() => {'type': 'timed_out'};
+  Map<String, dynamic> toJson() => {'type': 'unanswered'};
 }
 
 class SendFailureDisconnected extends SendFailure {

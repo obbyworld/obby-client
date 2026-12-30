@@ -358,7 +358,7 @@ impl Client {
             .history
             .take(|request| request.deadline_ms.is_some_and(|due| due <= now_ms))
         {
-            self.fail_history(request, SendFailure::TimedOut);
+            self.fail_history(request, SendFailure::Unanswered);
         }
     }
 

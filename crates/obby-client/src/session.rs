@@ -64,6 +64,9 @@ pub enum MessageEdit {
 #[non_exhaustive]
 pub enum Change {
     /// A message landed in a channel or a conversation.
+    ///
+    /// The engine keeps the newest messages of a chat only, so it says this again when a server
+    /// repeats one it no longer keeps. A host with its own store knows it by its `msgid`.
     MessageAdded {
         /// The channel or nick it belongs to, as the server spells it.
         target: String,
@@ -71,6 +74,10 @@ pub enum Change {
         key: crate::model::MessageKey,
         /// The message.
         message: Box<ChatMessage>,
+        /// The host's id for the [`Command::Send`](crate::Command::Send) this came from, when it is
+        /// ours and we sent it on this connection.
+        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        send_id: Option<u64>,
         /// How many messages there are unread now.
         unread: u32,
         /// How many of those mention us.
@@ -1913,6 +1920,7 @@ mod tests {
                 target,
                 key,
                 message,
+                send_id: None,
                 unread: 1,
                 mentions: 0,
             },

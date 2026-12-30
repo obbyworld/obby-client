@@ -18,7 +18,6 @@ use super::pacing::{Lane, Paced, Ticket};
 use super::{Client, Event, checks};
 use crate::command::{SendKind, SendOptions};
 use crate::label::DEFAULT_TIMEOUT_MS;
-use crate::model::MessageKey;
 
 /// Why a message did not arrive, or a page of history did not come.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,9 +43,10 @@ pub enum SendFailure {
         /// Which argument.
         argument: String,
     },
-    /// The server went past it without saying what became of it.
-    TimedOut,
-    /// The connection is down, or went down before the server answered.
+    /// We wrote it and never heard what became of it. A message may have arrived, so ask before
+    /// you send it again.
+    Unanswered,
+    /// The connection is down. A message never left, so it is safe to send again.
     Disconnected,
 }
 
@@ -61,11 +61,23 @@ const CONCAT_TAG: &str = "draft/multiline-concat";
 
 const PING_PREFIX: &str = "obby-sent-";
 
-/// The refusals that name the target of the message they answer, or nothing.
-const REFUSALS: [&str; 20] = [
-    "401", "402", "403", "404", "407", "411", "412", "413", "414", "415", "417", "477", "482",
-    "486", "489", "492", "494", "499", "531", "716",
-];
+/// The refusals of a message that name nobody.
+const NAMELESS_REFUSALS: [&str; 3] = ["411", "412", "417"];
+
+/// The errors that name a chat and are never about a message to it: a nick that is taken, and
+/// something only an operator may do.
+const OTHER_REFUSALS: [&str; 2] = ["433", "482"];
+
+/// What tells us that the server took a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Proof {
+    /// The server sends back everything we say.
+    Echo,
+    /// The server answers everything we label.
+    Answer,
+    /// The server does neither, and we go by its answer to the `PING` behind the message.
+    Pong,
+}
 
 /// One line or one batch of a message.
 #[derive(Debug)]
@@ -86,10 +98,7 @@ struct Outgoing {
     serial: u64,
     target: CaseFolded,
     parts: Vec<Part>,
-    /// The first part, once it has its place in the chat. It stands for the whole message.
-    key: Option<MessageKey>,
-    /// True when the server answers each part, and false when only a `PONG` can confirm them.
-    is_answered: bool,
+    proof: Proof,
     /// When to ask whether the server is past this message, unless it answers before.
     deadline_ms: Option<u64>,
 }
@@ -127,19 +136,26 @@ impl Sending {
         })
     }
 
+    /// The host's id for the message this part is of.
+    fn id_at(&self, (at, _): (usize, usize)) -> Option<u64> {
+        self.outgoing.get(at).map(|send| send.id)
+    }
+
     fn labelled(&self, label: &str) -> Option<(usize, usize)> {
         self.part(|_, part| part.label.as_deref() == Some(label))
     }
 
-    /// The part an unlabelled echo answers: the one saying the same, or else the oldest to that
-    /// target, because a server may strip formatting from what it relays.
+    /// The part an unlabelled echo answers, which is the oldest one that says the same.
+    ///
+    /// A server may take the formatting out of what it relays, so we compare without it.
     fn echoed(&self, message: &Message, isupport: &Isupport) -> Option<(usize, usize)> {
-        let target = isupport.fold(message.param(0)?);
-        let is_candidate = |send: &Outgoing, part: &Part| {
-            send.target == target && part.label.is_none() && part.echo.is(&message.command)
+        let said = |message: &Message| {
+            let target = message.param(0).map(|name| isupport.fold(name));
+            let text = obby_proto::strip_formatting(message.param(1).unwrap_or_default());
+            (target, text.trim_end().to_string())
         };
-        self.part(|send, part| is_candidate(send, part) && part.echo.param(1) == message.param(1))
-            .or_else(|| self.part(is_candidate))
+        let heard = said(message);
+        self.part(|_, part| part.echo.is(&message.command) && said(&part.echo) == heard)
     }
 
     /// The message a refusal is about.
@@ -150,6 +166,7 @@ impl Sending {
         if let Some(label) = message.tag("label") {
             return self.labelled(label).map(|(at, _)| at);
         }
+        let code = message.command.as_str();
         let found = if message.is("FAIL") {
             let command = message.param(0)?;
             let is_ours = |part: &Part| match command {
@@ -161,18 +178,25 @@ impl Sending {
                 is_ours(part)
                     && context
                         .iter()
-                        .any(|name| isupport.fold(name) == send.target)
+                        .any(|name| chat_key(name, isupport) == send.target)
             })
             .or_else(|| self.part(|_, part| is_ours(part)))
-        } else if REFUSALS.contains(&message.command.as_str()) {
-            let names_none = matches!(message.command.as_str(), "411" | "412" | "417");
-            let named = message.param(1).map(|name| isupport.fold(name));
-            self.part(|send, _| names_none || named.as_ref() == Some(&send.target))
-        } else {
+        } else if NAMELESS_REFUSALS.contains(&code) {
+            self.part(|_, _| true)
+        } else if OTHER_REFUSALS.contains(&code) {
             None
+        } else {
+            let named = chat_key(message.param(1)?, isupport);
+            self.part(|send, _| send.target == named)
         };
         found.map(|(at, _)| at)
     }
+}
+
+/// The chat a target names. `@#channel` reaches the operators of `#channel`, and a refusal may name
+/// either.
+fn chat_key(target: &str, isupport: &Isupport) -> CaseFolded {
+    isupport.fold(target.trim_start_matches(|c| isupport.is_statusmsg(c)))
 }
 
 /// The code and the explanation of a line that says no.
@@ -214,11 +238,9 @@ impl Client {
         if self.phase != super::Phase::Registered {
             return Err(SendFailure::Disconnected);
         }
-        if text.contains('\0') {
-            return Err(invalid("text"));
-        }
         let lines = lines_of(text);
-        if lines.is_empty() {
+        // a text between two \x01 would be a request to the other client
+        if lines.is_empty() || text.contains(['\0', '\u{1}']) {
             return Err(invalid("text"));
         }
         let tags = client_tags(options).ok_or_else(|| invalid("tags"))?;
@@ -301,6 +323,13 @@ impl Client {
         let serial = self.sending.next_serial;
         self.sending.next_serial += 1;
         let has_labels = self.caps.has("labeled-response");
+        let proof = if self.caps.has("echo-message") {
+            Proof::Echo
+        } else if has_labels {
+            Proof::Answer
+        } else {
+            Proof::Pong
+        };
         let mut waiting = Vec::with_capacity(parts.len());
         for (index, (mut lines, echo)) in parts.into_iter().enumerate() {
             let label = has_labels.then(|| self.labels.generate());
@@ -326,13 +355,12 @@ impl Client {
         let send = Outgoing {
             id,
             serial,
-            target: self.isupport.fold(target),
+            target: chat_key(target, &self.isupport),
             parts: waiting,
-            key: None,
-            is_answered: has_labels || self.caps.has("echo-message"),
+            proof,
             deadline_ms: None,
         };
-        if !send.is_answered {
+        if proof == Proof::Pong {
             self.pacer.queue(Lane::Send, send.ping().into());
         }
         self.sending.outgoing.push_back(send);
@@ -365,7 +393,7 @@ impl Client {
             return;
         }
         if let Some(send) = self.sending.outgoing.get_mut(at) {
-            send.deadline_ms = send.is_answered.then_some(deadline_ms);
+            send.deadline_ms = (send.proof != Proof::Pong).then_some(deadline_ms);
             if let Some(part) = send.parts.get_mut(index) {
                 part.is_sent = true;
             }
@@ -385,30 +413,41 @@ impl Client {
         true
     }
 
-    /// Settle the part this line answers, once the line itself is in the model.
-    pub(super) fn settle_answered(&mut self, message: &Message, key: Option<MessageKey>) {
+    /// Fold a line into the model and settle the part of a message it answers.
+    pub(super) fn fold_and_settle(&mut self, message: &Message) {
         let is_echo = (message.is("PRIVMSG") || message.is("NOTICE"))
             && message
                 .source
                 .as_ref()
                 .is_some_and(|source| self.isupport.fold(&source.name) == self.our_key());
-        let found = match message.tag("label") {
-            // a reply of several lines settles when its batch closes, unless this is the echo
-            Some(label) if is_echo || !message.tags.contains("batch") => {
-                self.sending.labelled(label)
-            }
-            None if is_echo => self.sending.echoed(message, &self.isupport),
-            _ => None,
+        let label = message.tag("label");
+        let echoed = match label {
+            _ if !is_echo => None,
+            Some(label) => self.sending.labelled(label),
+            None => self.sending.echoed(message, &self.isupport),
         };
-        if let Some(found) = found {
-            self.finish_part(found, key.filter(|_| is_echo));
+        if let Some(found) = echoed {
+            self.fold(message, self.sending.id_at(found));
+            self.finish_part(found);
+            return;
+        }
+        self.fold(message, None);
+        // a reply of several lines settles when its batch closes
+        if let Some(label) = label.filter(|_| !message.tags.contains("batch")) {
+            self.settle_label(label);
         }
     }
 
-    /// The reply to a labelled command is complete, and it held no refusal.
+    /// The reply to a labelled command is complete, and it held neither an echo nor a refusal.
     pub(super) fn settle_label(&mut self, label: &str) {
-        if let Some(found) = self.sending.labelled(label) {
-            self.finish_part(found, None);
+        let Some(found) = self.sending.labelled(label) else {
+            return;
+        };
+        let send = self.sending.outgoing.get(found.0);
+        if send.is_some_and(|send| send.proof == Proof::Echo) {
+            self.fail_send(found.0, SendFailure::Unanswered);
+        } else {
+            self.record_part(found);
         }
     }
 
@@ -418,16 +457,16 @@ impl Client {
         let Some(Ok(serial)) = serial else { return };
         // a deadline still running means another part went out behind this `PING`
         let lost = self.sending.part(|send, _| {
-            send.serial == serial && send.is_answered && send.deadline_ms.is_none()
+            send.serial == serial && send.proof != Proof::Pong && send.deadline_ms.is_none()
         });
         if let Some((at, _)) = lost {
-            self.fail_send(at, SendFailure::TimedOut);
+            self.fail_send(at, SendFailure::Unanswered);
         }
         while let Some(found) = self
             .sending
-            .part(|send, _| send.serial == serial && !send.is_answered)
+            .part(|send, _| send.serial == serial && send.proof == Proof::Pong)
         {
-            self.finish_part(found, None);
+            self.record_part(found);
         }
     }
 
@@ -435,33 +474,41 @@ impl Client {
         self.isupport.fold(self.nick())
     }
 
-    /// Mark one part as delivered, recording it ourselves when no echo did.
-    fn finish_part(&mut self, (at, index): (usize, usize), key: Option<MessageKey>) {
-        let part = self
-            .sending
-            .outgoing
-            .get_mut(at)
-            .and_then(|send| send.parts.get_mut(index));
-        let Some(part) = part else { return };
-        part.is_done = true;
-        let mut echo = part.echo.clone();
-        // our nick may have changed since we wrote it
-        echo.source = Some(obby_proto::Source {
-            name: self.nick().to_string(),
-            user: None,
-            host: None,
-        });
-        let key = key
-            .or_else(|| self.fold(&echo))
-            .unwrap_or_else(|| self.model.next_message_key(self.latest_ms));
+    /// Put a part that arrived in its chat ourselves, because no echo will.
+    fn record_part(&mut self, found: (usize, usize)) {
+        let send = self.sending.outgoing.get(found.0);
+        if let Some(part) = send.and_then(|send| send.parts.get(found.1)) {
+            let mut echo = part.echo.clone();
+            // our nick may have changed since we wrote it
+            echo.source = Some(obby_proto::Source {
+                name: self.nick().to_string(),
+                user: None,
+                host: None,
+            });
+            self.fold(&echo, self.sending.id_at(found));
+        }
+        self.finish_part(found);
+    }
+
+    /// Mark one part as delivered, and the message with its last one.
+    fn finish_part(&mut self, (at, index): (usize, usize)) {
+        // the server is working through what we sent, so what we sent after this gets more time
+        let deadline_ms = self.monotonic_ms.saturating_add(DEFAULT_TIMEOUT_MS);
+        for send in self.sending.outgoing.iter_mut().skip(at) {
+            if let Some(due) = &mut send.deadline_ms {
+                *due = deadline_ms;
+            }
+        }
         let Some(send) = self.sending.outgoing.get_mut(at) else {
             return;
         };
-        let key = *send.key.get_or_insert(key);
+        if let Some(part) = send.parts.get_mut(index) {
+            part.is_done = true;
+        }
         if send.parts.iter().all(|part| part.is_done) {
             let id = send.id;
             self.sending.outgoing.remove(at);
-            self.events.push_back(Event::SendConfirmed { id, key });
+            self.events.push_back(Event::SendConfirmed { id });
         }
     }
 
@@ -497,8 +544,13 @@ impl Client {
 
     /// End every message still waiting, because nothing will answer any of them now.
     pub(super) fn abandon_sends(&mut self) {
-        while !self.sending.outgoing.is_empty() {
-            self.fail_send(0, SendFailure::Disconnected);
+        while let Some(send) = self.sending.outgoing.front() {
+            let reason = if send.parts.iter().any(|part| part.is_sent) {
+                SendFailure::Unanswered
+            } else {
+                SendFailure::Disconnected
+            };
+            self.fail_send(0, reason);
         }
     }
 }
