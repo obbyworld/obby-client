@@ -113,10 +113,10 @@ impl Pacer {
     }
 
     /// Drop what is left of a message that failed, and the line that asks about it.
-    pub(super) fn forget_send(&mut self, serial: u64, ping: &Message) {
+    pub(super) fn forget_send(&mut self, serial: u64, ping: Option<&Message>) {
         self.waiting.retain(|_, paced| {
             !matches!(paced.ticket, Some(Ticket::Part { serial: of, .. }) if of == serial)
-                && paced.lines.first() != Some(ping)
+                && paced.lines.first() != ping
         });
     }
 

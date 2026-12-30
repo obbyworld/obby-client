@@ -143,23 +143,48 @@ fn where_the_server_echoes_only_the_echo_confirms() {
 }
 
 #[test]
-fn a_refusal_names_the_chat_whatever_its_code_and_prefix() {
+fn a_refusal_is_about_the_message_when_its_code_and_chat_say_so() {
     let mut client = connected("echo-message");
-    client.send(1, "@#obby", "hi", SendOptions::default());
-    let events = hear(
-        &mut client,
-        &[
-            ":s 482 me #obby :You're not a channel operator",
-            ":s 499 me #other :No",
-        ],
-    );
-    assert_eq!(ends(&events), [], "neither is about the message");
-    let events = hear(&mut client, &[":s 508 me #obby :Not allowed"]);
-    let reason = SendFailure::Refused {
-        code: "508".into(),
-        text: "Not allowed".into(),
+    client.send(1, "#obby", "hi", SendOptions::default());
+    client.send(2, "@#obby", "hi", SendOptions::default());
+    let others = [
+        ":s 404 me #other :No",
+        ":s 402 me #obby :No such server",
+        ":s 442 me #obby :You're not on that channel",
+        ":s 461 me #obby :Not enough parameters",
+    ];
+    assert_eq!(ends(&hear(&mut client, &others)), []);
+    let not_operator = ":s 482 me #obby :No";
+    let events = hear(&mut client, &[not_operator, ":s 404 me #obby :No"]);
+    let refused = |code: &str| {
+        let (code, text) = (code.into(), "No".into());
+        Some(SendFailure::Refused { code, text })
     };
-    assert_eq!(ends(&events), [(1, Some(reason))]);
+    assert_eq!(ends(&events), [(2, refused("482")), (1, refused("404"))]);
+    assert_eq!(ends(&hear(&mut client, &[not_operator])), []);
+}
+
+#[test]
+fn each_refusal_is_for_one_part_and_never_for_a_later_message() {
+    for caps in ["echo-message", "server-time"] {
+        let mut client = connected(caps);
+        client.send(1, "#obby", "one\ntwo", SendOptions::default());
+        client.send(2, "#obby", "three", SendOptions::default());
+        let refused = ":s 404 me #obby :Muted";
+        let events = hear(
+            &mut client,
+            &[
+                refused,
+                refused,
+                ":s PONG s :obby-sent-0",
+                ":me!u@h PRIVMSG #obby :three",
+                ":s PONG s :obby-sent-1",
+            ],
+        );
+        let ends = ends(&events);
+        assert_eq!(ends.len(), 2, "{caps} {ends:?}");
+        assert_eq!(ends[1], (2, None), "{caps}");
+    }
 }
 
 #[test]
@@ -322,6 +347,20 @@ fn a_refusal_of_something_else_leaves_the_message_waiting() {
 }
 
 #[test]
+fn a_message_nobody_answers_ends_after_the_ping_behind_it() {
+    for caps in [EVERYTHING, "echo-message", "server-time"] {
+        let mut client = connected(caps);
+        client.tick(at(1_000));
+        say(&mut client, 1, "hello");
+        for second in 1..=61 {
+            client.tick(at(second * 1_000));
+        }
+        let end = (1, Some(SendFailure::Unanswered));
+        assert_eq!(ends(&hear(&mut client, &[])), [end], "{caps}");
+    }
+}
+
+#[test]
 fn a_silent_server_fails_a_message_only_once_it_went_past_it() {
     for is_late in [true, false] {
         let mut client = connected(EVERYTHING);
@@ -331,7 +370,7 @@ fn a_silent_server_fails_a_message_only_once_it_went_past_it() {
         client.tick(at(31_000));
         let asked = written(&mut client);
         let token = asked.last().unwrap().strip_prefix("PING ").unwrap();
-        client.tick(at(200_000));
+        client.tick(at(60_000));
         assert_eq!(
             ends(&hear(&mut client, &[])),
             [],

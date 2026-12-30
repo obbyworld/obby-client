@@ -72,9 +72,31 @@ const PING_PREFIX: &str = "obby-sent-";
 /// The refusals of a message that name nobody.
 const NAMELESS_REFUSALS: [&str; 3] = ["411", "412", "417"];
 
-/// The errors that name a chat and are never about a message to it: a nick that is taken, and
-/// something only an operator may do.
-const OTHER_REFUSALS: [&str; 2] = ["433", "482"];
+/// The refusals of a message that name the chat it was for. Every other error that names one is
+/// about something else we did there.
+const NAMED_REFUSALS: [&str; 18] = [
+    "401", // no such nick
+    "403", // no such channel
+    "404", // the channel takes nothing from us
+    "407", // too many targets
+    "408", // no colours there, or no such service
+    "413", // no top level domain in a mask
+    "414", // a wildcard in the top level domain
+    "415", // a bad mask
+    "439", // too many new targets too fast
+    "440", // services are down
+    "477", // only for people with an account
+    "486", // they only hear people with an account
+    "487", // only the network's own services
+    "489", // only over a secure link, or with a voice
+    "492", // no CTCP
+    "505", // they hear nobody
+    "531", // they do not want to hear us
+    "716", // they only hear who they accept
+];
+
+/// Only operators may do that, which is about a message when it was for a rank such as `@#channel`.
+const NOT_OPERATOR: &str = "482";
 
 /// What tells us that the server took a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,8 +132,13 @@ struct Outgoing {
     /// Set when only its reader may read it.
     #[cfg(feature = "e2ee")]
     private: Option<Private>,
-    /// When to ask whether the server is past this message, unless it answers before.
+    /// How long the server has for its next answer.
     deadline_ms: Option<u64>,
+    /// The `PING` is out behind everything we sent of this.
+    is_chased: bool,
+    /// The host knows that this failed. We wait for the answers to the parts that went out with the
+    /// refused one, so that no later message gets them.
+    is_over: bool,
 }
 
 impl Outgoing {
@@ -152,9 +179,10 @@ impl Sending {
         self.part(|_, _| true).is_some()
     }
 
-    /// The host's id for the message this part is of.
+    /// The host's id for the message this part is of, while the host waits for it.
     fn id_at(&self, (at, _): (usize, usize)) -> Option<u64> {
-        self.outgoing.get(at).map(|send| send.id)
+        let send = self.outgoing.get(at)?;
+        (!send.is_over).then_some(send.id)
     }
 
     fn labelled(&self, label: &str) -> Option<(usize, usize)> {
@@ -174,16 +202,16 @@ impl Sending {
         self.part(|_, part| part.echo.is(&message.command) && said(&part.echo) == heard)
     }
 
-    /// The message a refusal is about.
+    /// The part a refusal is about.
     ///
     /// A server that labels its replies still leaves the label off some refusals, so we fall back
     /// to the target it names, and for a refusal that names none to the oldest message.
-    fn refused(&self, message: &Message, isupport: &Isupport) -> Option<usize> {
+    fn refused(&self, message: &Message, isupport: &Isupport) -> Option<(usize, usize)> {
         if let Some(label) = message.tag("label") {
-            return self.labelled(label).map(|(at, _)| at);
+            return self.labelled(label);
         }
         let code = message.command.as_str();
-        let found = if message.is("FAIL") {
+        if message.is("FAIL") {
             let command = message.param(0)?;
             let is_ours = |part: &Part| match command {
                 "BATCH" => part.is_batch,
@@ -199,13 +227,17 @@ impl Sending {
             .or_else(|| self.part(|_, part| is_ours(part)))
         } else if NAMELESS_REFUSALS.contains(&code) {
             self.part(|_, _| true)
-        } else if OTHER_REFUSALS.contains(&code) {
-            None
         } else {
             let named = chat_key(message.param(1)?, isupport);
-            self.part(|send, _| send.target == named)
-        };
-        found.map(|(at, _)| at)
+            let to_rank = |part: &Part| {
+                let target = part.echo.param(0).unwrap_or_default();
+                target.starts_with(|c| isupport.is_statusmsg(c))
+            };
+            self.part(|send, part| {
+                send.target == named
+                    && (NAMED_REFUSALS.contains(&code) || code == NOT_OPERATOR && to_rank(part))
+            })
+        }
     }
 }
 
@@ -401,6 +433,8 @@ impl Client {
             #[cfg(feature = "e2ee")]
             private: None,
             deadline_ms: None,
+            is_chased: false,
+            is_over: false,
         };
         if proof == Proof::Pong {
             self.pacer.queue(Lane::Send, send.ping().into());
@@ -454,7 +488,8 @@ impl Client {
             return;
         }
         if let Some(send) = self.sending.outgoing.get_mut(at) {
-            send.deadline_ms = (send.proof != Proof::Pong).then_some(deadline_ms);
+            send.deadline_ms = Some(deadline_ms);
+            send.is_chased = send.proof == Proof::Pong;
             if let Some(part) = send.parts.get_mut(index) {
                 part.is_sent = true;
             }
@@ -467,10 +502,19 @@ impl Client {
         let Some((code, text)) = refusal(message) else {
             return false;
         };
-        let Some(at) = self.sending.refused(message, &self.isupport) else {
+        let Some(found) = self.sending.refused(message, &self.isupport) else {
             return false;
         };
-        self.fail_send(at, SendFailure::Refused { code, text });
+        if let Some(id) = self.sending.id_at(found) {
+            let reason = SendFailure::Refused { code, text };
+            self.events.push_back(Event::SendFailed { id, reason });
+        }
+        if let Some(send) = self.sending.outgoing.get_mut(found.0) {
+            self.pacer.forget_send(send.serial, None);
+            send.parts.retain(|part| part.is_sent);
+            send.is_over = true;
+        }
+        self.finish_part(found);
         true
     }
 
@@ -516,17 +560,14 @@ impl Client {
     pub(super) fn settle_pong(&mut self, token: &str) {
         let serial = token.strip_prefix(PING_PREFIX).map(str::parse::<u64>);
         let Some(Ok(serial)) = serial else { return };
-        // a deadline still running means another part went out behind this `PING`
-        let lost = self.sending.part(|send, _| {
-            send.serial == serial && send.proof != Proof::Pong && send.deadline_ms.is_none()
-        });
+        let past = |send: &Outgoing| send.serial == serial && send.is_chased;
+        let lost = self
+            .sending
+            .part(|send, _| past(send) && (send.is_over || send.proof != Proof::Pong));
         if let Some((at, _)) = lost {
             self.fail_send(at, SendFailure::Unanswered);
         }
-        while let Some(found) = self
-            .sending
-            .part(|send, _| send.serial == serial && send.proof == Proof::Pong)
-        {
+        while let Some(found) = self.sending.part(|send, _| past(send)) {
             self.record_part(found);
         }
     }
@@ -573,38 +614,43 @@ impl Client {
             part.is_done = true;
         }
         if send.parts.iter().all(|part| part.is_done) {
-            let id = send.id;
+            let id = self.sending.id_at((at, index));
             self.sending.outgoing.remove(at);
-            self.events.push_back(Event::SendConfirmed { id });
+            self.events.extend(id.map(|id| Event::SendConfirmed { id }));
         }
     }
 
     fn fail_send(&mut self, at: usize, reason: SendFailure) {
         if let Some(send) = self.sending.outgoing.remove(at) {
-            self.pacer.forget_send(send.serial, &send.ping());
-            self.events.push_back(Event::SendFailed {
-                id: send.id,
-                reason,
-            });
+            self.pacer.forget_send(send.serial, Some(&send.ping()));
+            if !send.is_over {
+                let id = send.id;
+                self.events.push_back(Event::SendFailed { id, reason });
+            }
         }
     }
 
-    /// Ask about every message the server has been silent about for too long.
+    /// Ask about every message the server has been silent about for too long, and give up on the
+    /// ones we asked about.
     ///
     /// Silence alone says nothing: a server holds back a client that sends a lot, so the message
     /// may still be waiting its turn.
     pub(super) fn chase_sends(&mut self) {
         let now_ms = self.monotonic_ms;
-        let overdue: Vec<Message> = self
-            .sending
-            .outgoing
-            .iter_mut()
-            .filter_map(|send| {
-                send.deadline_ms.take_if(|due| *due <= now_ms)?;
-                Some(send.ping())
-            })
-            .collect();
-        for ping in overdue {
+        let is_overdue = |send: &Outgoing| send.deadline_ms.is_some_and(|due| due <= now_ms);
+        let is_lost = |send: &Outgoing| is_overdue(send) && send.is_chased;
+        while let Some(at) = self.sending.outgoing.iter().position(is_lost) {
+            self.fail_send(at, SendFailure::Unanswered);
+        }
+        let mut pings = Vec::new();
+        for send in &mut self.sending.outgoing {
+            if is_overdue(send) {
+                send.is_chased = true;
+                send.deadline_ms = Some(now_ms.saturating_add(DEFAULT_TIMEOUT_MS));
+                pings.push(send.ping());
+            }
+        }
+        for ping in pings {
             self.send_line(&ping);
         }
     }
