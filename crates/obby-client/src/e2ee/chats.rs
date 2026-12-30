@@ -315,11 +315,6 @@ impl Chats {
             .map(|(index, _)| index)
     }
 
-    fn peer(&mut self, nick: &str, casemapping: Casemapping) -> Option<&mut Peer> {
-        let index = self.position(nick, casemapping)?;
-        self.peers.get_mut(index)
-    }
-
     /// Take somebody out to work on them. [`Chats::put`] brings them back.
     fn take(&mut self, nick: &str, casemapping: Casemapping) -> Peer {
         match self.position(nick, casemapping) {
@@ -489,10 +484,8 @@ impl Chats {
     /// The old nick keeps its key and stays encrypted, because whoever takes it next must not get
     /// the plain text that was meant for its last owner.
     pub(crate) fn renamed(&mut self, from: &str, to: &str, env: &Env<'_>) {
+        // the next connection may tell the two spellings apart, so we keep the one the user chose
         if env.casemapping.eq(from, to) {
-            if let Some(peer) = self.peer(from, env.casemapping) {
-                peer.nick = to.to_string();
-            }
             return;
         }
         let Some(index) = self.position(from, env.casemapping) else {

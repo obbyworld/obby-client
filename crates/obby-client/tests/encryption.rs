@@ -1456,3 +1456,16 @@ fn our_echo_in_another_chat_is_not_the_text_we_sent() {
             .all(|message| message.text.is_empty())
     );
 }
+
+#[test]
+fn a_rename_between_two_spellings_leaves_the_one_we_encrypt_with_encrypted() {
+    let mut alice = Person::new("alice", 1, SavedKeys::default());
+    alice.connect_with(ECHO, "rfc1459");
+    alice.act("{bob}", EncryptionAction::Start);
+    alice.feed(":{bob}!u@h NICK [bob]");
+    say_it_every_way(&mut alice, "[bob]");
+    alice.client.handle_disconnected();
+    alice.connect(ECHO);
+    say_it_every_way(&mut alice, "{bob}");
+    alice.assert_never_sent(SECRET);
+}
