@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:obby_client/obby_client.dart';
@@ -309,6 +310,19 @@ void main() {
     final client = open();
     addTearDown(client.close);
     expect(() => client.seedRandom(Uint8List(31)), throwsArgumentError);
+  });
+
+  test('a client stays in its isolate', () {
+    final client = open();
+    addTearDown(client.close);
+    expect(() => ReceivePort().sendPort.send(client), throwsArgumentError);
+  });
+
+  test('an empty read changes nothing', () {
+    final client = open();
+    addTearDown(client.close);
+    client.handleBytes(Uint8List(0));
+    expect(client.pollEvents(), isEmpty);
   });
 
   test('using a closed client is an error rather than a crash', () {

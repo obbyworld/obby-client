@@ -6,24 +6,23 @@ library;
 
 import 'dart:convert';
 import 'dart:ffi';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
-import 'src/bindings.dart';
+import 'src/bindings.dart' as native;
 import 'types.dart';
 
 export 'types.dart';
 
 /// One connection.
 ///
-/// Call [close] when finished. The engine holds native memory that Dart's collector knows nothing
-/// about, so nothing releases it on your behalf.
+/// Call [close] when finished, so the native memory is free at once. A client you forget is freed
+/// when Dart collects it.
 ///
 /// One client belongs to one isolate. The native handle is not synchronised, so sending its address
-/// to another isolate and rebuilding it there is undefined behaviour, not merely a race. Give each
-/// isolate its own client.
+/// to another isolate and rebuilding it there is undefined behaviour, not merely a race. Dart
+/// refuses to send a client to another isolate. Give each isolate its own client.
 ///
 /// ```dart
 /// final client = ObbyClient(const Config(nick: 'me'));
@@ -44,43 +43,29 @@ export 'types.dart';
 ///   }
 /// });
 /// ```
-class ObbyClient {
-  ObbyClient._(this._bindings, this._handle);
+class ObbyClient implements Finalizable {
+  ObbyClient._(this._handle) {
+    _finalizer.attach(this, _handle.cast(), detach: this);
+  }
 
-  final Bindings _bindings;
-  Pointer<ObbyClientHandle> _handle;
+  static final _finalizer = NativeFinalizer(
+    Native.addressOf<NativeFunction<Void Function(native.Handle)>>(native.freeClient).cast(),
+  );
+
+  native.Handle _handle;
 
   /// Open a connection's engine.
-  factory ObbyClient(Config config, {String? libraryPath}) {
-    final bindings = Bindings(_load(libraryPath));
+  factory ObbyClient(Config config) {
     final json = jsonEncode(config.toJson()).toNativeUtf8();
     try {
-      final handle = bindings.newClient(json);
+      final handle = native.newClient(json);
       if (handle == nullptr) {
         throw ArgumentError.value(config, 'config', 'the engine refused it');
       }
-      return ObbyClient._(bindings, handle);
+      return ObbyClient._(handle);
     } finally {
       calloc.free(json);
     }
-  }
-
-  static DynamicLibrary _load(String? path) {
-    if (path != null) {
-      return DynamicLibrary.open(path);
-    }
-    final name = Platform.isWindows
-        ? 'obby_ffi.dll'
-        : Platform.isMacOS
-        ? 'libobby_ffi.dylib'
-        : 'libobby_ffi.so';
-    for (final profile in ['release', 'debug']) {
-      final candidate = '../../target/$profile/$name';
-      if (File(candidate).existsSync()) {
-        return DynamicLibrary.open(candidate);
-      }
-    }
-    return DynamicLibrary.open(name);
   }
 
   void _alive() {
@@ -96,7 +81,7 @@ class ObbyClient {
   void restore(List<SavedTarget> saved) {
     _alive();
     final json = jsonEncode([for (final target in saved) target.toJson()]);
-    if (!_withString(json, (json) => _bindings.restore(_handle, json))) {
+    if (!_withString(json, (json) => native.restore(_handle, json))) {
       throw ArgumentError.value(saved, 'saved', 'the engine refused it');
     }
   }
@@ -105,14 +90,8 @@ class ObbyClient {
   /// needs them.
   void seedRandom(Uint8List seed) {
     _alive();
-    final buffer = calloc<Uint8>(seed.length);
-    try {
-      buffer.asTypedList(seed.length).setAll(0, seed);
-      if (!_bindings.seedRandom(_handle, buffer, seed.length)) {
-        throw ArgumentError.value(seed.length, 'seed', 'the seed is 32 bytes long');
-      }
-    } finally {
-      calloc.free(buffer);
+    if (!native.seedRandom(_handle, seed.address, seed.length)) {
+      throw ArgumentError.value(seed.length, 'seed', 'the seed is 32 bytes long');
     }
   }
 
@@ -120,13 +99,13 @@ class ObbyClient {
   /// certificate was checked.
   void handleConnected({required bool secure}) {
     _alive();
-    _bindings.handleConnected(_handle, secure);
+    native.handleConnected(_handle, secure);
   }
 
   /// Tell the engine its transport died. The model survives, so a reconnect resumes from it.
   void handleDisconnected() {
     _alive();
-    _bindings.handleDisconnected(_handle);
+    native.handleDisconnected(_handle);
   }
 
   /// Replace the settings. They apply from the next connection on, so call [reconnectNow] to use
@@ -140,7 +119,7 @@ class ObbyClient {
     _alive();
     final json = jsonEncode(config.toJson()).toNativeUtf8();
     try {
-      if (!_bindings.updateConfig(_handle, json)) {
+      if (!native.updateConfig(_handle, json)) {
         throw ArgumentError.value(config, 'config', 'the engine refused it');
       }
     } finally {
@@ -152,41 +131,32 @@ class ObbyClient {
   /// [ObbyEventLinkDead] first when a link is still open.
   void reconnectNow() {
     _alive();
-    _bindings.reconnectNow(_handle);
+    native.reconnectNow(_handle);
   }
 
   /// Ask the server for a sign of life now, and send [ObbyEventLinkDead] within seconds if none
   /// comes. Call it when the app resumes or the network changes.
   void checkLink(int monotonicMs, int unixMs) {
     _alive();
-    _bindings.checkLink(_handle, monotonicMs, unixMs);
+    native.checkLink(_handle, monotonicMs, unixMs);
   }
 
   /// Feed whatever the transport read. Partial lines are held until the rest arrives.
   void handleBytes(Uint8List data) {
     _alive();
-    if (data.isEmpty) {
-      return;
-    }
-    final buffer = calloc<Uint8>(data.length);
-    try {
-      buffer.asTypedList(data.length).setAll(0, data);
-      _bindings.handleBytes(_handle, buffer, data.length);
-    } finally {
-      calloc.free(buffer);
-    }
+    native.handleBytes(_handle, data.address, data.length);
   }
 
   /// Bytes to write to the transport, or null when there are none.
   Uint8List? pollTransmit() {
     _alive();
-    final bytes = _bindings.pollTransmit(_handle);
+    final bytes = native.pollTransmit(_handle);
     if (bytes.ptr == nullptr || bytes.len == 0) {
       return null;
     }
     // copy before freeing: the returned list would otherwise view memory we are about to release
     final copy = Uint8List.fromList(bytes.ptr.asTypedList(bytes.len));
-    _bindings.freeBytes(bytes);
+    native.freeBytes(bytes);
     return copy;
   }
 
@@ -218,7 +188,7 @@ class ObbyClient {
   /// An event's `type` names it, in `snake_case`, and the rest of the map is that event's fields.
   List<Map<String, dynamic>> pollEventsJson() {
     _alive();
-    final decoded = _takeString(_bindings.pollEvents(_handle));
+    final decoded = _takeString(native.pollEvents(_handle));
     if (decoded == null) {
       return const [];
     }
@@ -236,21 +206,21 @@ class ObbyClient {
   /// hatch rather than the typed [model].
   Map<String, dynamic> modelJson() {
     _alive();
-    return _takeJson(_bindings.modelJson(_handle)) as Map<String, dynamic>;
+    return _takeJson(native.modelJson(_handle)) as Map<String, dynamic>;
   }
 
   /// The connection itself: phase, nick, capabilities, server settings, bots and calls.
   ClientState state() {
     _alive();
     return ClientState.fromJson(
-      _takeJson(_bindings.stateJson(_handle)) as Map<String, dynamic>,
+      _takeJson(native.stateJson(_handle)) as Map<String, dynamic>,
     );
   }
 
   /// Every channel and private conversation, without members and messages.
   List<TargetSummary> targets() {
     _alive();
-    return _takeList(_bindings.targetsJson(_handle), TargetSummary.fromJson);
+    return _takeList(native.targetsJson(_handle), TargetSummary.fromJson);
   }
 
   /// Everyone in a channel we are in.
@@ -258,7 +228,7 @@ class ObbyClient {
     _alive();
     return _withString(
       channel,
-      (channel) => _takeList(_bindings.membersJson(_handle, channel), Member.fromJson),
+      (channel) => _takeList(native.membersJson(_handle, channel), Member.fromJson),
     );
   }
 
@@ -271,7 +241,7 @@ class ObbyClient {
   /// ```
   List<ChatMessage> messages(String target, {MessageKey? before, int limit = 50}) {
     _alive();
-    final key = before == null ? nullptr : calloc<ObbyMessageKey>();
+    final key = before == null ? nullptr : calloc<native.ObbyMessageKey>();
     try {
       if (before != null) {
         key.ref
@@ -281,7 +251,7 @@ class ObbyClient {
       return _withString(
         target,
         (target) => _takeList(
-          _bindings.messagesJson(_handle, target, key, limit),
+          native.messagesJson(_handle, target, key, limit),
           ChatMessage.fromJson,
         ),
       );
@@ -296,7 +266,7 @@ class ObbyClient {
   Person? person(String nick) {
     _alive();
     return _withString(nick, (nick) {
-      final json = _takeJson(_bindings.personJson(_handle, nick));
+      final json = _takeJson(native.personJson(_handle, nick));
       return json == null ? null : Person.fromJson(json as Map<String, dynamic>);
     });
   }
@@ -309,11 +279,9 @@ class ObbyClient {
     ChatMessage message,
     MessageEdit edit, {
     String casemapping = '',
-    String? libraryPath,
   }) {
-    final bindings = _bindingsOf(libraryPath);
     return using((arena) {
-      final result = bindings.editedJson(
+      final result = native.editedJson(
         jsonEncode(message.toJson()).toNativeUtf8(allocator: arena),
         jsonEncode(edit.toJson()).toNativeUtf8(allocator: arena),
         casemapping.toNativeUtf8(allocator: arena),
@@ -322,7 +290,7 @@ class ObbyClient {
         throw ArgumentError.value(edit, 'edit', 'the engine refused it');
       }
       final json = result.toDartString();
-      bindings.freeString(result);
+      native.freeString(result);
       return ChatMessage.fromJson(jsonDecode(json) as Map<String, dynamic>);
     });
   }
@@ -332,41 +300,30 @@ class ObbyClient {
   ///
   /// [casemapping] is the server's `CASEMAPPING` token, from [ClientState.isupport]. It needs no
   /// client, so any isolate may call it.
-  static String fold(String name, {String casemapping = '', String? libraryPath}) {
-    final bindings = _bindingsOf(libraryPath);
+  static String fold(String name, {String casemapping = ''}) {
     return using((arena) {
-      final folded = bindings.fold(
+      final folded = native.fold(
         name.toNativeUtf8(allocator: arena),
         casemapping.toNativeUtf8(allocator: arena),
       );
       final text = folded.toDartString();
-      bindings.freeString(folded);
+      native.freeString(folded);
       return text;
     });
   }
-
-  static final _opened = <String?, Bindings>{};
-
-  /// The functions that need no client are called often, so we look the library up once.
-  static Bindings _bindingsOf(String? libraryPath) =>
-      _opened[libraryPath] ??= Bindings(_load(libraryPath));
 
   /// Advance the clock. [monotonicMs] drives every deadline; [unixMs] only stamps a message the
   /// server did not stamp itself.
   void tick(int monotonicMs, int unixMs) {
     _alive();
-    _bindings.tick(_handle, monotonicMs, unixMs);
+    native.tick(_handle, monotonicMs, unixMs);
   }
 
   /// When [tick] next has something to do, or null when nothing is scheduled.
   int? pollTimeout() {
     _alive();
-    final out = calloc<Uint64>();
-    try {
-      return _bindings.pollTimeout(_handle, out) ? out.value : null;
-    } finally {
-      calloc.free(out);
-    }
+    final out = Uint64List(1);
+    return native.pollTimeout(_handle, out.address) ? out.single : null;
   }
 
   /// Do something on this connection.
@@ -379,7 +336,7 @@ class ObbyClient {
     _alive();
     final json = jsonEncode(command.toJson()).toNativeUtf8();
     try {
-      if (!_bindings.command(_handle, json)) {
+      if (!native.command(_handle, json)) {
         throw ArgumentError.value(command, 'command', 'the engine refused it');
       }
     } finally {
@@ -388,12 +345,13 @@ class ObbyClient {
   }
 
   /// The engine's version.
-  String get version => _bindings.version().toDartString();
+  String get version => native.version().toDartString();
 
   /// Release the engine. Safe to call more than once.
   void close() {
     if (_handle != nullptr) {
-      _bindings.freeClient(_handle);
+      _finalizer.detach(this);
+      native.freeClient(_handle);
       _handle = nullptr;
     }
   }
@@ -406,7 +364,7 @@ class ObbyClient {
       return null;
     }
     final value = pointer.toDartString();
-    _bindings.freeString(pointer);
+    native.freeString(pointer);
     return value;
   }
 

@@ -132,8 +132,7 @@ site: ## build the documentation site into target/site
 python: ## cpython wheel
 	maturin build --release --manifest-path bindings/obby-python/Cargo.toml
 
-dart: ## dart package, over the freshly built C ABI
-	cargo build -p obby-ffi --release
+dart: ## dart package, which builds the C ABI through its build hook
 	cd bindings/obby-dart && dart pub get && dart analyze && dart test
 
 release-patch: ## bump the patch version, tag it, and push, which publishes everywhere

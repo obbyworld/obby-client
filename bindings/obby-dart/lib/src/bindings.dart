@@ -1,3 +1,6 @@
+/// The C functions, in one file, so the unsafe surface of the package is easy to see.
+library;
+
 import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
@@ -24,181 +27,104 @@ final class ObbyMessageKey extends Struct {
 /// The opaque engine handle. Mirrors `obby_client_t`.
 final class ObbyClientHandle extends Opaque {}
 
-typedef _NewNative = Pointer<ObbyClientHandle> Function(Pointer<Utf8>);
-typedef _FreeNative = Void Function(Pointer<ObbyClientHandle>);
-typedef _Free = void Function(Pointer<ObbyClientHandle>);
-typedef _VoidOnClientNative = Void Function(Pointer<ObbyClientHandle>);
-typedef _VoidOnClient = void Function(Pointer<ObbyClientHandle>);
-typedef _HandleConnectedNative = Void Function(Pointer<ObbyClientHandle>, Bool);
-typedef _HandleConnected = void Function(Pointer<ObbyClientHandle>, bool);
-typedef _SeedRandomNative =
-    Bool Function(Pointer<ObbyClientHandle>, Pointer<Uint8>, Size);
-typedef _SeedRandom =
-    bool Function(Pointer<ObbyClientHandle>, Pointer<Uint8>, int);
-typedef _HandleBytesNative =
-    Void Function(Pointer<ObbyClientHandle>, Pointer<Uint8>, Size);
-typedef _HandleBytes =
-    void Function(Pointer<ObbyClientHandle>, Pointer<Uint8>, int);
-typedef _PollTransmitNative = ObbyBytes Function(Pointer<ObbyClientHandle>);
-typedef _FreeBytesNative = Void Function(ObbyBytes);
-typedef _FreeBytes = void Function(ObbyBytes);
-typedef _StringOnClientNative = Pointer<Utf8> Function(Pointer<ObbyClientHandle>);
-typedef _FreeStringNative = Void Function(Pointer<Utf8>);
-typedef _FreeString = void Function(Pointer<Utf8>);
-typedef _TickNative =
-    Void Function(Pointer<ObbyClientHandle>, Uint64, Uint64);
-typedef _Tick = void Function(Pointer<ObbyClientHandle>, int, int);
-typedef _PollTimeoutNative =
-    Bool Function(Pointer<ObbyClientHandle>, Pointer<Uint64>);
-typedef _PollTimeout =
-    bool Function(Pointer<ObbyClientHandle>, Pointer<Uint64>);
-typedef _CommandNative = Bool Function(Pointer<ObbyClientHandle>, Pointer<Utf8>);
-typedef _Command = bool Function(Pointer<ObbyClientHandle>, Pointer<Utf8>);
-typedef _StringOnStringNative =
-    Pointer<Utf8> Function(Pointer<ObbyClientHandle>, Pointer<Utf8>);
-typedef _MessagesNative =
-    Pointer<Utf8> Function(
-      Pointer<ObbyClientHandle>,
-      Pointer<Utf8>,
-      Pointer<ObbyMessageKey>,
-      Size,
-    );
-typedef _Messages =
-    Pointer<Utf8> Function(
-      Pointer<ObbyClientHandle>,
-      Pointer<Utf8>,
-      Pointer<ObbyMessageKey>,
-      int,
-    );
-typedef _EditedNative =
-    Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>);
-typedef _FoldNative = Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>);
-typedef _VersionNative= Pointer<Utf8> Function();
+typedef Handle = Pointer<ObbyClientHandle>;
 
-/// The C functions, looked up once.
-///
-/// Kept apart from the Dart API in `client.dart` so the unsafe surface is one file, mirroring how
-/// the Rust side keeps all its `unsafe` in `obby-ffi` alone.
-class Bindings {
-  Bindings(DynamicLibrary library)
-    : newClient = library.lookupFunction<_NewNative, _NewNative>(
-        'obby_client_new_from_json',
-      ),
-      freeClient = library.lookupFunction<_FreeNative, _Free>(
-        'obby_client_free',
-      ),
-      seedRandom = library.lookupFunction<_SeedRandomNative, _SeedRandom>(
-        'obby_client_seed_random',
-      ),
-      handleConnected = library.lookupFunction<_HandleConnectedNative, _HandleConnected>(
-        'obby_client_handle_connected',
-      ),
-      handleDisconnected = library.lookupFunction<_VoidOnClientNative, _VoidOnClient>(
-        'obby_client_handle_disconnected',
-      ),
-      updateConfig = library.lookupFunction<_CommandNative, _Command>(
-        'obby_client_update_config',
-      ),
-      reconnectNow = library.lookupFunction<_VoidOnClientNative, _VoidOnClient>(
-        'obby_client_reconnect_now',
-      ),
-      checkLink = library.lookupFunction<_TickNative, _Tick>(
-        'obby_client_check_link',
-      ),
-      handleBytes = library.lookupFunction<_HandleBytesNative, _HandleBytes>(
-        'obby_client_handle_bytes',
-      ),
-      pollTransmit = library
-          .lookupFunction<_PollTransmitNative, _PollTransmitNative>(
-            'obby_client_poll_transmit',
-          ),
-      freeBytes = library.lookupFunction<_FreeBytesNative, _FreeBytes>(
-        'obby_client_free_bytes',
-      ),
-      pollEvents = library
-          .lookupFunction<_StringOnClientNative, _StringOnClientNative>(
-            'obby_client_poll_events_json',
-          ),
-      modelJson = library
-          .lookupFunction<_StringOnClientNative, _StringOnClientNative>(
-            'obby_client_model_json',
-          ),
-      stateJson = library
-          .lookupFunction<_StringOnClientNative, _StringOnClientNative>(
-            'obby_client_state_json',
-          ),
-      targetsJson = library
-          .lookupFunction<_StringOnClientNative, _StringOnClientNative>(
-            'obby_client_targets_json',
-          ),
-      membersJson = library
-          .lookupFunction<_StringOnStringNative, _StringOnStringNative>(
-            'obby_client_members_json',
-          ),
-      messagesJson = library.lookupFunction<_MessagesNative, _Messages>(
-        'obby_client_messages_json',
-      ),
-      personJson = library
-          .lookupFunction<_StringOnStringNative, _StringOnStringNative>(
-            'obby_client_person_json',
-          ),
-      editedJson = library.lookupFunction<_EditedNative, _EditedNative>(
-        'obby_client_edited_json',
-      ),
-      fold = library.lookupFunction<_FoldNative, _FoldNative>(
-        'obby_client_fold',
-      ),
-      freeString = library.lookupFunction<_FreeStringNative, _FreeString>(
-        'obby_client_free_string',
-      ),
-      tick = library.lookupFunction<_TickNative, _Tick>('obby_client_tick'),
-      pollTimeout = library.lookupFunction<_PollTimeoutNative, _PollTimeout>(
-        'obby_client_poll_timeout',
-      ),
-      restore = library.lookupFunction<_CommandNative, _Command>(
-        'obby_client_restore',
-      ),
-      command = library.lookupFunction<_CommandNative, _Command>(
-        'obby_client_command_from_json',
-      ),
-      version = library.lookupFunction<_VersionNative, _VersionNative>(
-        'obby_client_version',
-      );
+@Native<Handle Function(Pointer<Utf8>)>(symbol: 'obby_client_new_from_json')
+external Handle newClient(Pointer<Utf8> config);
 
-  final Pointer<ObbyClientHandle> Function(Pointer<Utf8>) newClient;
-  final void Function(Pointer<ObbyClientHandle>) freeClient;
-  final bool Function(Pointer<ObbyClientHandle>, Pointer<Uint8>, int) seedRandom;
-  final void Function(Pointer<ObbyClientHandle>, bool) handleConnected;
-  final void Function(Pointer<ObbyClientHandle>) handleDisconnected;
-  final bool Function(Pointer<ObbyClientHandle>, Pointer<Utf8>) updateConfig;
-  final void Function(Pointer<ObbyClientHandle>) reconnectNow;
-  final void Function(Pointer<ObbyClientHandle>, int, int) checkLink;
-  final void Function(Pointer<ObbyClientHandle>, Pointer<Uint8>, int)
-  handleBytes;
-  final ObbyBytes Function(Pointer<ObbyClientHandle>) pollTransmit;
-  final void Function(ObbyBytes) freeBytes;
-  final Pointer<Utf8> Function(Pointer<ObbyClientHandle>) pollEvents;
-  final Pointer<Utf8> Function(Pointer<ObbyClientHandle>) modelJson;
-  final Pointer<Utf8> Function(Pointer<ObbyClientHandle>) stateJson;
-  final Pointer<Utf8> Function(Pointer<ObbyClientHandle>) targetsJson;
-  final Pointer<Utf8> Function(Pointer<ObbyClientHandle>, Pointer<Utf8>)
-  membersJson;
-  final Pointer<Utf8> Function(
-    Pointer<ObbyClientHandle>,
-    Pointer<Utf8>,
-    Pointer<ObbyMessageKey>,
-    int,
-  )
-  messagesJson;
-  final Pointer<Utf8> Function(Pointer<ObbyClientHandle>, Pointer<Utf8>)
-  personJson;
-  final Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>)
-  editedJson;
-  final Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>) fold;
-  final void Function(Pointer<Utf8>) freeString;
-  final void Function(Pointer<ObbyClientHandle>, int, int) tick;
-  final bool Function(Pointer<ObbyClientHandle>, Pointer<Uint64>) pollTimeout;
-  final bool Function(Pointer<ObbyClientHandle>, Pointer<Utf8>) restore;
-  final bool Function(Pointer<ObbyClientHandle>, Pointer<Utf8>) command;
-  final Pointer<Utf8> Function() version;
-}
+@Native<Void Function(Handle)>(symbol: 'obby_client_free')
+external void freeClient(Handle client);
+
+@Native<Bool Function(Handle, Pointer<Uint8>, Size)>(
+  symbol: 'obby_client_seed_random',
+  isLeaf: true,
+)
+external bool seedRandom(Handle client, Pointer<Uint8> seed, int len);
+
+@Native<Void Function(Handle, Bool)>(symbol: 'obby_client_handle_connected')
+external void handleConnected(Handle client, bool secure);
+
+@Native<Void Function(Handle)>(symbol: 'obby_client_handle_disconnected')
+external void handleDisconnected(Handle client);
+
+@Native<Bool Function(Handle, Pointer<Utf8>)>(symbol: 'obby_client_update_config')
+external bool updateConfig(Handle client, Pointer<Utf8> config);
+
+@Native<Void Function(Handle)>(symbol: 'obby_client_reconnect_now')
+external void reconnectNow(Handle client);
+
+@Native<Void Function(Handle, Uint64, Uint64)>(symbol: 'obby_client_check_link')
+external void checkLink(Handle client, int monotonicMs, int unixMs);
+
+@Native<Void Function(Handle, Pointer<Uint8>, Size)>(
+  symbol: 'obby_client_handle_bytes',
+  isLeaf: true,
+)
+external void handleBytes(Handle client, Pointer<Uint8> data, int len);
+
+@Native<ObbyBytes Function(Handle)>(symbol: 'obby_client_poll_transmit')
+external ObbyBytes pollTransmit(Handle client);
+
+@Native<Void Function(ObbyBytes)>(symbol: 'obby_client_free_bytes')
+external void freeBytes(ObbyBytes bytes);
+
+@Native<Pointer<Utf8> Function(Handle)>(symbol: 'obby_client_poll_events_json')
+external Pointer<Utf8> pollEvents(Handle client);
+
+@Native<Pointer<Utf8> Function(Handle)>(symbol: 'obby_client_model_json')
+external Pointer<Utf8> modelJson(Handle client);
+
+@Native<Pointer<Utf8> Function(Handle)>(symbol: 'obby_client_state_json')
+external Pointer<Utf8> stateJson(Handle client);
+
+@Native<Pointer<Utf8> Function(Handle)>(symbol: 'obby_client_targets_json')
+external Pointer<Utf8> targetsJson(Handle client);
+
+@Native<Pointer<Utf8> Function(Handle, Pointer<Utf8>)>(symbol: 'obby_client_members_json')
+external Pointer<Utf8> membersJson(Handle client, Pointer<Utf8> channel);
+
+@Native<Pointer<Utf8> Function(Handle, Pointer<Utf8>, Pointer<ObbyMessageKey>, Size)>(
+  symbol: 'obby_client_messages_json',
+)
+external Pointer<Utf8> messagesJson(
+  Handle client,
+  Pointer<Utf8> target,
+  Pointer<ObbyMessageKey> before,
+  int limit,
+);
+
+@Native<Pointer<Utf8> Function(Handle, Pointer<Utf8>)>(symbol: 'obby_client_person_json')
+external Pointer<Utf8> personJson(Handle client, Pointer<Utf8> nick);
+
+@Native<Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>)>(
+  symbol: 'obby_client_edited_json',
+)
+external Pointer<Utf8> editedJson(
+  Pointer<Utf8> message,
+  Pointer<Utf8> edit,
+  Pointer<Utf8> casemapping,
+);
+
+@Native<Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>)>(symbol: 'obby_client_fold')
+external Pointer<Utf8> fold(Pointer<Utf8> name, Pointer<Utf8> casemapping);
+
+@Native<Void Function(Pointer<Utf8>)>(symbol: 'obby_client_free_string')
+external void freeString(Pointer<Utf8> string);
+
+@Native<Void Function(Handle, Uint64, Uint64)>(symbol: 'obby_client_tick')
+external void tick(Handle client, int monotonicMs, int unixMs);
+
+@Native<Bool Function(Handle, Pointer<Uint64>)>(
+  symbol: 'obby_client_poll_timeout',
+  isLeaf: true,
+)
+external bool pollTimeout(Handle client, Pointer<Uint64> outMs);
+
+@Native<Bool Function(Handle, Pointer<Utf8>)>(symbol: 'obby_client_restore')
+external bool restore(Handle client, Pointer<Utf8> saved);
+
+@Native<Bool Function(Handle, Pointer<Utf8>)>(symbol: 'obby_client_command_from_json')
+external bool command(Handle client, Pointer<Utf8> command);
+
+@Native<Pointer<Utf8> Function()>(symbol: 'obby_client_version')
+external Pointer<Utf8> version();

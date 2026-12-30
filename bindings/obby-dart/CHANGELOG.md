@@ -1,3 +1,11 @@
+## 0.5.0
+
+- The package includes the engine for Android, iOS, macOS, Linux and Windows. Remove `libraryPath`
+  from your code, and the library you shipped yourself.
+- A client you forget to close is freed when Dart collects it.
+- Dart refuses to send a client to another isolate.
+- Needs Dart 3.10 or newer.
+
 ## 0.4.1
 
 ## 0.4.0

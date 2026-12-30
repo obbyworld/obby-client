@@ -5,10 +5,13 @@ repository: https://github.com/obbyworld/obby-client
 homepage: https://obbyworld.github.io/obby-client
 
 environment:
-  sdk: ">=3.4.0 <4.0.0"
+  sdk: ^3.10.0
 
 dependencies:
+  code_assets: ^2.2.0
   ffi: ^2.1.0
+  hooks: ^2.2.0
+  native_toolchain_rust: ^1.2.0
 
 dev_dependencies:
   test: ^1.25.0

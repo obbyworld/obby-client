@@ -60,6 +60,7 @@ bindings/
   obby-wasm/           one wasm-pack artifact for the browser and for Bun, plus driver.ts
   obby-python/         PyO3, packaged by maturin
   obby-dart/           a Dart package over the C ABI, plus obby_client_async.dart
+    hook/build.dart    bundles the library in prebuilt/, which only a release has, or builds it
 ```
 
 ## Commands

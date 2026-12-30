@@ -40,9 +40,8 @@ class ObbyAsyncClient {
     Stream<List<int>> incoming,
     void Function(List<int> data) send, {
     required bool secure,
-    String? libraryPath,
   }) : this.withClient(
-         ObbyClient(config, libraryPath: libraryPath),
+         ObbyClient(config),
          incoming,
          send,
          secure: secure,

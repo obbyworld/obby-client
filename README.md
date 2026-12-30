@@ -95,9 +95,8 @@ pip install obby-client
 dart pub add obby_client
 ```
 
-The package calls the engine through its C ABI, so your application ships `libobby_ffi` and points
-the client at it: `ObbyClient(config, libraryPath: "...")`. Every GitHub release includes a build
-for Linux, macOS and Windows.
+The package includes the native engine for Android, iOS, macOS, Linux and Windows, so there is
+nothing else to install.
 
 </details>
 

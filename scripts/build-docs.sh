@@ -42,7 +42,6 @@ else
 fi
 
 echo "building the dart reference"
-cargo build -p obby-ffi --release >/dev/null
 (cd bindings/obby-dart && dart pub get >/dev/null && dart doc --output "$repo_root/$out/dart")
 
 echo "collecting the c header"

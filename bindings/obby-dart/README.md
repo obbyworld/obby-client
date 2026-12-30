@@ -11,14 +11,14 @@ send.
 dart pub add obby_client
 ```
 
-The engine is a native library reached through its C ABI, so your application ships `libobby_ffi`
-and points the client at it. Every release includes a build for Linux, macOS and Windows:
-<https://github.com/obbyworld/obby-client/releases>.
+The package includes the native engine for Android, iOS, macOS, Linux and Windows, and Dart puts the
+right one into your app when you build or run it. There is nothing else to install. For a command
+line app, use `dart build cli`, because `dart compile exe` leaves the engine out.
 
 ```dart
 import 'package:obby_client/obby_client.dart';
 
-final client = ObbyClient(const Config(nick: 'mynick'), libraryPath: 'libobby_ffi.so');
+final client = ObbyClient(const Config(nick: 'mynick'));
 client.handleConnected(secure: true); // socket is a SecureSocket
 
 socket.listen((data) {
@@ -33,9 +33,8 @@ client.send(const CommandJoin(channel: '#obby'));
 client.close();
 ```
 
-Call `close` when finished. The engine holds native memory that Dart's collector knows nothing
-about. One client belongs to one isolate: the native handle is not synchronised, so give each
-isolate its own.
+Call `close` when finished, so the native memory is free at once. One client belongs to one isolate,
+and Dart refuses to send it to another, so give each isolate its own.
 
 ## The async driver
 
@@ -60,7 +59,11 @@ a replacement for it.
 
 ## Build from source
 
+In a checkout of <https://github.com/obbyworld/obby-client>, or with a git dependency on it, Dart
+builds the engine from source. Install [rustup](https://rustup.rs) first, and the Android NDK or
+Xcode when you build for a phone. The first build downloads the Rust toolchain.
+
 ```sh
-cargo build -p obby-ffi --release
+cd bindings/obby-dart
 dart pub get && dart test
 ```
