@@ -416,6 +416,7 @@ dependencies = [
  "insta",
  "obby-proto",
  "pbkdf2",
+ "proptest",
  "rustls",
  "serde",
  "serde_json",
