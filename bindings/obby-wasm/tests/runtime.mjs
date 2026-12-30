@@ -14,9 +14,11 @@ const wasm = fileURLToPath(new URL("../pkg/obby_wasm_bg.wasm", import.meta.url))
 await init({ module_or_path: readFileSync(wasm) });
 
 const client = new ObbyClient({ nick: "runtime" });
-client.handleConnected(true);
+client.handleConnected(true, 0, 0);
 client.handleBytes(
   new TextEncoder().encode(":server 001 runtime :Welcome\r\n:runtime JOIN #obby\r\n"),
+  0,
+  0,
 );
 
 const events = client.pollEvents();
@@ -36,19 +38,26 @@ assert.equal(channel.name, "#obby");
 assert.equal(channel.members instanceof Map, false);
 assert.ok(Array.isArray(channel.log.messages), "the log is a list");
 
-client.send({ type: "send", id: 1, target: "#obby", text: "hello" });
+client.send({ type: "send", id: 1, target: "#obby", text: "hello" }, 0, 0);
 const sent = new TextDecoder().decode(client.pollTransmit());
 assert.ok(sent.length > 0);
+
+client.handleBytes(new TextEncoder().encode(":bob PRIVMSG runtime :hi\r\n"), 1000, 1788688800123);
+assert.equal(client.messages("bob", undefined, 1)[0].key.time_ms, 1788688800123);
 
 assert.equal(client.state().call, null, "no call crosses as null");
 client.handleBytes(
   new TextEncoder().encode(
     ":server CAP runtime ACK :obsidianirc/voice\r\n:runtime JOIN ^general\r\n",
   ),
+  0,
+  0,
 );
-client.send({ type: "send_voice_signal", channel: "^general", signal: { type: "join" } });
+client.send({ type: "send_voice_signal", channel: "^general", signal: { type: "join" } }, 0, 0);
 client.handleBytes(
   new TextEncoder().encode('@obsidianirc/rtc={"type":"joined"} :server TAGMSG runtime\r\n'),
+  0,
+  0,
 );
 const call = client.state().call;
 assert.equal(call.joined, true);
@@ -68,14 +77,15 @@ assert.equal(ObbyClient.fold("[Bob]"), "{bob}", "names fold as RFC 1459 says by 
 client.seedRandom(new Uint8Array(32).fill(7));
 client.loadKeys({ version: 1, identity: null, peers: [] });
 while (client.pollTransmit());
-client.send({ type: "encryption", nick: "bob", action: { type: "start" } });
-assert.throws(() => client.send({ type: "encryption", nick: "bob", action: { type: "accept" } }));
-client.send({ type: "send_raw_line", line: "PRIVMSG bob :a secret" });
+client.send({ type: "encryption", nick: "bob", action: { type: "start" } }, 0, 0);
+const incomplete = { type: "encryption", nick: "bob", action: { type: "accept" } };
+assert.throws(() => client.send(incomplete, 0, 0));
+client.send({ type: "send_raw_line", line: "PRIVMSG bob :a secret" }, 0, 0);
 assert.equal(client.pollTransmit(), undefined, "plain text stays here");
 const refused = client.pollEvents().find((event) => event.type === "message_withheld");
 assert.deepEqual([refused.nick, refused.text], ["bob", "a secret"]);
 
-client.send({ type: "reset_encryption_identity" });
+client.send({ type: "reset_encryption_identity" }, 0, 0);
 assert.match(client.safetyNumber(), /^[0-9A-F ]+$/i);
 const { saved } = client.pollEvents().findLast((event) => event.type === "keys_changed");
 assert.equal(typeof saved.identity.signing_key, "string", "a key crosses as text to store");

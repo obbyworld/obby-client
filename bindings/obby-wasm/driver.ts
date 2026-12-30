@@ -1,9 +1,9 @@
 // The manual drain loop, written once.
 //
-// `ObbyClient` is sans-io: something has to call `pollTransmit` after every input, tick the clock,
-// and schedule the next `tick` from `pollTimeout()`. That loop is the same in every host, so this
-// writes it once for every consumer. The manual loop in the package README keeps working; this is
-// an optional convenience over it.
+// `ObbyClient` is sans-io: something has to tell it the time with every input, call `pollTransmit`
+// after it, and schedule the next `tick` from `pollTimeout()`. That loop is the same in every host,
+// so this writes it once for every consumer. The manual loop in the package README keeps working;
+// this is an optional convenience over it.
 
 import { ObbyClient, type Command, type Config, type ObbyEvent } from "./pkg/obby_wasm.js";
 
@@ -51,9 +51,9 @@ function toBytes(data: unknown): Uint8Array {
 
 /**
  * Drive an `ObbyClient` off a socket that is already open (or about to open). Owns the poll loop:
- * flushes `pollTransmit` after every input, ticks the clock on every message, and schedules the
- * next `tick` from `pollTimeout()` with `setTimeout`, so the loop sleeps until the engine has
- * something to do.
+ * tells the engine the time, flushes `pollTransmit` after every input, and schedules the next
+ * `tick` from `pollTimeout()` with `setTimeout`, so the loop sleeps until the engine has something
+ * to do.
  *
  * @example
  * ```ts
@@ -75,7 +75,6 @@ export function connect(socket: SocketLike, config: Config): DriverHandle {
 
   const pump = () => {
     if (isFreed) return;
-    client.tick(performance.now(), Date.now());
     // a browser throws when we write to a socket that is still opening
     if (state === "open") {
       for (let bytes = client.pollTransmit(); bytes; bytes = client.pollTransmit()) {
@@ -87,14 +86,20 @@ export function connect(socket: SocketLike, config: Config): DriverHandle {
     clearTimeout(timer);
     const deadline = client.pollTimeout();
     if (deadline !== undefined && state === "open") {
-      timer = setTimeout(pump, Math.max(0, deadline - performance.now()));
+      timer = setTimeout(tick, Math.max(0, deadline - performance.now()));
     }
+  };
+
+  const tick = () => {
+    client.tick(performance.now(), Date.now());
+    pump();
   };
 
   const start = () => {
     state = "open";
     client.seedRandom(crypto.getRandomValues(new Uint8Array(32)));
-    client.handleConnected(socket.url?.startsWith("wss:") ?? false);
+    const isSecure = socket.url?.startsWith("wss:") ?? false;
+    client.handleConnected(isSecure, performance.now(), Date.now());
     pump();
   };
 
@@ -102,7 +107,7 @@ export function connect(socket: SocketLike, config: Config): DriverHandle {
 
   socket.onmessage = (event) => {
     if (state === "closed") return;
-    client.handleBytes(toBytes(event.data));
+    client.handleBytes(toBytes(event.data), performance.now(), Date.now());
     pump();
   };
 
@@ -134,7 +139,7 @@ export function connect(socket: SocketLike, config: Config): DriverHandle {
     events,
     send: (command) => {
       if (isFreed) return;
-      client.send(command);
+      client.send(command, performance.now(), Date.now());
       pump();
     },
     checkLink: () => {

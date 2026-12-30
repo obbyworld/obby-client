@@ -131,15 +131,20 @@ impl Client {
     /// until the host loads others or sends [`Command::ResetEncryptionIdentity`](crate::Command).
     ///
     /// ```
-    /// use obby_client::{Client, Command, Config, EncryptionAction, Event, SavedKeys};
+    /// use obby_client::{Client, Command, Config, EncryptionAction, Event, Now, SavedKeys};
     ///
     /// let mut client = Client::new(Config::new("mynick"));
     /// client.seed_random([7; 32]); // from the platform's secure generator
     /// client.load_keys(SavedKeys::default());
-    /// client.command(Command::Encryption {
+    /// let encrypt = Command::Encryption {
     ///     nick: "bob".into(),
     ///     action: EncryptionAction::Start,
-    /// });
+    /// };
+    /// let now = Now {
+    ///     monotonic_ms: 0,
+    ///     unix_ms: 1_788_688_770_000,
+    /// };
+    /// client.command(encrypt, now);
     ///
     /// let changed = core::iter::from_fn(|| client.poll_event())
     ///     .find_map(|event| match event {
@@ -567,7 +572,9 @@ impl Client {
             .and_then(|index| self.awaited.remove(index))
         {
             Some(sent) => opened_as(sent.text.expose(), sent.encryption),
-            None => self.chats.receive_own(nick, value, casemapping),
+            None => self
+                .chats
+                .receive_own(nick, value, self.monotonic_ms, casemapping),
         }
     }
 

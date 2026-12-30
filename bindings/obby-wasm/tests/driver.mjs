@@ -78,6 +78,26 @@ const age = Date.now() - clocked.client.messages("bob", undefined, 1)[0].key.tim
 assert.ok(age < 60_000, "the first message has the time it came");
 clocked.close();
 
+// nothing arrives on a dead link, so only the timer can end it
+const silent = new FakeSocket();
+const waiting = connect(silent, { nick: "silent" });
+silent.onopen();
+silent.onmessage({ data: ":server 001 silent :Welcome\r\n" });
+const { now } = performance;
+const { setTimeout: later } = globalThis;
+let alarm;
+globalThis.setTimeout = (callback, delay) => (alarm = { callback, delay });
+waiting.checkLink();
+const due = now.call(performance) + alarm.delay + 1;
+performance.now = () => due;
+alarm.callback();
+performance.now = now;
+globalThis.setTimeout = later;
+const heard = waiting.events();
+assert.equal((await heard.next()).value.type, "registered");
+assert.equal((await heard.next()).value.type, "link_dead", "the driver ticks when it is time");
+waiting.close();
+
 // a socket handed over already open never fires onopen again
 class OpenSocket extends FakeSocket {
   readyState = 1;

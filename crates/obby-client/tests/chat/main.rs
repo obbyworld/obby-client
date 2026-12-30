@@ -8,7 +8,12 @@ mod moderation;
 mod sending;
 mod unread;
 
-use obby_client::{Client, Config, Event};
+use obby_client::{Client, Config, Event, Now};
+
+const NOW: Now = Now {
+    monotonic_ms: 0,
+    unix_ms: 0,
+};
 
 /// A client that holds these capabilities, with nothing left to read or write.
 fn registered(caps: &str) -> Client {
@@ -19,7 +24,7 @@ fn registered(caps: &str) -> Client {
 }
 
 fn register(client: &mut Client, caps: &str) {
-    client.handle_connected(true);
+    client.handle_connected(true, NOW);
     hear(
         client,
         &[
@@ -32,8 +37,12 @@ fn register(client: &mut Client, caps: &str) {
 }
 
 fn hear(client: &mut Client, lines: &[&str]) -> Vec<Event> {
+    hear_at(client, NOW, lines)
+}
+
+fn hear_at(client: &mut Client, now: Now, lines: &[&str]) -> Vec<Event> {
     for line in lines {
-        client.handle_bytes(format!("{line}\r\n").as_bytes());
+        client.handle_bytes(format!("{line}\r\n").as_bytes(), now);
     }
     core::iter::from_fn(|| client.poll_event()).collect()
 }

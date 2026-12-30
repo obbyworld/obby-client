@@ -614,12 +614,15 @@ mod tests {
     fn offered(config: Config, secure: bool, caps: &str) -> Client {
         let mut client = Client::new(config);
         client.seed_random([7; 32]);
-        client.handle_connected(secure);
+        client.handle_connected(secure, client.clock());
         assert_eq!(sent(&mut client), "CAP LS 302\r\n");
-        client.command(Command::Join {
-            channel: "#held".into(),
-            key: None,
-        });
+        client.command(
+            Command::Join {
+                channel: "#held".into(),
+                key: None,
+            },
+            client.clock(),
+        );
         hears(&mut client, &alloc::format!(":s CAP * LS :{caps}"));
         if caps.contains("sasl") {
             hears(&mut client, ":s CAP * ACK :sasl");
@@ -632,7 +635,7 @@ mod tests {
     fn invited(config: Config, caps: &str) -> Client {
         let mut client = Client::new(config);
         client.seed_random([7; 32]);
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         hears(&mut client, &alloc::format!(":s CAP * LS :{caps}"));
         hears(&mut client, ":s CAP * ACK :sasl");
         sent(&mut client);
@@ -657,16 +660,22 @@ mod tests {
             "got: {seen:?}"
         );
         hears(client, ":s 001 me :Welcome");
-        client.command(Command::Join {
-            channel: "#late".into(),
-            key: None,
-        });
-        client.command(Command::Send {
-            id: 1,
-            target: "#late".into(),
-            text: "hello".into(),
-            options: SendOptions::default(),
-        });
+        client.command(
+            Command::Join {
+                channel: "#late".into(),
+                key: None,
+            },
+            client.clock(),
+        );
+        client.command(
+            Command::Send {
+                id: 1,
+                target: "#late".into(),
+                text: "hello".into(),
+                options: SendOptions::default(),
+            },
+            client.clock(),
+        );
         let line = sent(client);
         for refused in ["JOIN", "PRIVMSG", "NICK", "CAP END"] {
             assert!(!line.contains(refused), "got: {line}");
@@ -686,10 +695,13 @@ mod tests {
     fn nothing_but_the_login_goes_out_before_the_login_succeeds() {
         let mut client = invited(with(password()), "sasl=PLAIN");
         assert_eq!(answered(&mut client), "\0alice\0hunter2");
-        client.command(Command::Join {
-            channel: "#chat".into(),
-            key: None,
-        });
+        client.command(
+            Command::Join {
+                channel: "#chat".into(),
+                key: None,
+            },
+            client.clock(),
+        );
 
         hears(&mut client, ":s 900 me me!u@h alice :You are now logged in");
         assert_eq!(sent(&mut client), "");
@@ -710,7 +722,7 @@ mod tests {
     #[test]
     fn without_a_login_registration_waits_for_nothing() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected(false);
+        client.handle_connected(false, client.clock());
         assert_eq!(
             sent(&mut client),
             "CAP LS 302\r\nNICK me\r\nUSER me 0 * me\r\n"
@@ -757,10 +769,13 @@ mod tests {
         ];
         for (verdict, reason) in cases {
             let mut client = invited(with(password()), "sasl=PLAIN");
-            client.command(Command::Join {
-                channel: "#held".into(),
-                key: None,
-            });
+            client.command(
+                Command::Join {
+                    channel: "#held".into(),
+                    key: None,
+                },
+                client.clock(),
+            );
             hears(&mut client, verdict);
             assert_stopped(&mut client, reason);
         }
@@ -769,7 +784,7 @@ mod tests {
     #[test]
     fn a_server_without_capabilities_has_no_login() {
         let mut client = Client::new(with(password()));
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         hears(&mut client, ":s 421 * CAP :Unknown command");
         assert_given_up(&mut client, SaslFailure::NotOffered);
         assert_comes_back(&mut client);
@@ -778,7 +793,7 @@ mod tests {
     #[test]
     fn a_silent_server_is_tried_again() {
         let mut silent = Client::new(with(password()));
-        silent.handle_connected(true);
+        silent.handle_connected(true, silent.clock());
         for mut client in [silent, invited(with(password()), "sasl=PLAIN")] {
             tick(&mut client, 0);
             tick(&mut client, LOGIN_STEP_MS);
@@ -793,7 +808,7 @@ mod tests {
     #[test]
     fn a_server_that_wants_an_account_stops_a_guest() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         sent(&mut client);
         hears(
             &mut client,
@@ -807,7 +822,7 @@ mod tests {
         let mut config = Config::new("me");
         config.password = Some("wrong".into());
         let mut client = Client::new(config);
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         assert!(sent(&mut client).contains("PASS wrong\r\nNICK me\r\n"));
         hears(&mut client, ":s 464 me :Password incorrect");
         assert_stopped(&mut client, SaslFailure::ServerPasswordRejected);
@@ -897,7 +912,7 @@ mod tests {
         config.password = Some("server".into());
         config.allow_insecure_login = true;
         let mut client = Client::new(config);
-        client.handle_connected(false);
+        client.handle_connected(false, client.clock());
         hears(&mut client, ":s CAP * LS :sasl=PLAIN");
         hears(&mut client, ":s CAP * ACK :sasl");
         sent(&mut client);
@@ -913,7 +928,7 @@ mod tests {
         trusting.allow_insecure_login = true;
         for config in [with(password()), trusting] {
             let mut client = Client::new(config);
-            client.handle_connected(false);
+            client.handle_connected(false, client.clock());
             sent(&mut client);
             hears(
                 &mut client,
@@ -941,7 +956,7 @@ mod tests {
     #[test]
     fn a_policy_holds_no_longer_than_every_host_can_count() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         hears(
             &mut client,
             ":s CAP * LS :sts=duration=18446744073709551615",
@@ -958,7 +973,7 @@ mod tests {
     #[test]
     fn a_policy_over_tls_only_says_how_long_it_holds() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         sent(&mut client);
         hears(&mut client, ":s CAP * LS :sts=port=6697,duration=60");
         assert_eq!(
@@ -975,7 +990,7 @@ mod tests {
     fn a_policy_that_makes_no_sense_changes_nothing() {
         for policy in ["sts=port=0", "sts=port=99999", "sts=duration=60", "sts"] {
             let mut client = Client::new(Config::new("me"));
-            client.handle_connected(false);
+            client.handle_connected(false, client.clock());
             sent(&mut client);
             hears(&mut client, &alloc::format!(":s CAP * LS :{policy}"));
             assert_eq!(events(&mut client), [] as [Event; 0]);
@@ -994,7 +1009,7 @@ mod tests {
 
         client.handle_disconnected();
         client.seed_random([7; 32]);
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         hears(&mut client, ":s CAP * LS :sasl=SCRAM-SHA-256,PLAIN");
         hears(&mut client, ":s CAP * ACK :sasl");
         sent(&mut client);
@@ -1043,7 +1058,7 @@ mod tests {
     #[test]
     fn scram_without_randomness_stops() {
         let mut client = Client::new(with(password()));
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         hears(&mut client, ":s CAP * LS :sasl=SCRAM-SHA-256,PLAIN");
         hears(&mut client, ":s CAP * ACK :sasl");
         sent(&mut client);
@@ -1067,11 +1082,14 @@ mod tests {
         assert_eq!(events(&mut client), [] as [Event; 0], "a person takes time");
         sent(&mut client);
 
-        client.command(Command::AnswerLogin {
-            answer: LoginAnswer::Code {
-                code: "123456".into(),
+        client.command(
+            Command::AnswerLogin {
+                answer: LoginAnswer::Code {
+                    code: "123456".into(),
+                },
             },
-        });
+            client.clock(),
+        );
         assert_eq!(sent(&mut client), "AUTHENTICATE TOTP\r\n");
         hears(&mut client, ":s AUTHENTICATE +");
         assert_eq!(answered(&mut client), "123456");
@@ -1083,11 +1101,14 @@ mod tests {
     fn a_wrong_code_is_told_apart_from_a_wrong_password() {
         let mut client = invited(with(password()), "sasl=PLAIN");
         hears(&mut client, ":s AUTHENTICATE 2FA-REQUIRED");
-        client.command(Command::AnswerLogin {
-            answer: LoginAnswer::Code {
-                code: "000000".into(),
+        client.command(
+            Command::AnswerLogin {
+                answer: LoginAnswer::Code {
+                    code: "000000".into(),
+                },
             },
-        });
+            client.clock(),
+        );
         hears(&mut client, ":s AUTHENTICATE +");
         hears(&mut client, ":s 904 me :Failed");
         assert_stopped(&mut client, SaslFailure::CodeRejected);
@@ -1098,13 +1119,16 @@ mod tests {
         let mut client = invited(with(password()), "sasl=PLAIN");
         sent(&mut client);
         hears(&mut client, ":s AUTHENTICATE 2FA-REQUIRED");
-        client.command(Command::AnswerLogin {
-            answer: LoginAnswer::Bearer {
-                token: "tok".into(),
-                kind: TokenKind::Opaque,
-                provider: Some("github".into()),
+        client.command(
+            Command::AnswerLogin {
+                answer: LoginAnswer::Bearer {
+                    token: "tok".into(),
+                    kind: TokenKind::Opaque,
+                    provider: Some("github".into()),
+                },
             },
-        });
+            client.clock(),
+        );
         assert_eq!(sent(&mut client), "AUTHENTICATE IRCV3BEARER\r\n");
         hears(&mut client, ":s AUTHENTICATE +");
         assert_eq!(answered(&mut client), "github\0opaque\0tok");
@@ -1115,9 +1139,12 @@ mod tests {
         let mut client = invited(with(password()), "sasl=PLAIN");
         sent(&mut client);
         hears(&mut client, ":s AUTHENTICATE 2FA-REQUIRED");
-        client.command(Command::AnswerLogin {
-            answer: LoginAnswer::Cancel,
-        });
+        client.command(
+            Command::AnswerLogin {
+                answer: LoginAnswer::Cancel,
+            },
+            client.clock(),
+        );
         assert_eq!(sent(&mut client), "AUTHENTICATE *\r\n");
         assert_stopped(&mut client, SaslFailure::Aborted);
     }
@@ -1145,11 +1172,14 @@ mod tests {
             }]
         );
 
-        client.command(Command::AnswerLogin {
-            answer: LoginAnswer::Passkey {
-                response: "{\"signature\":\"s\"}".into(),
+        client.command(
+            Command::AnswerLogin {
+                answer: LoginAnswer::Passkey {
+                    response: "{\"signature\":\"s\"}".into(),
+                },
             },
-        });
+            client.clock(),
+        );
         assert_eq!(answered(&mut client), "{\"signature\":\"s\"}");
         hears(&mut client, ":s 903 me :ok");
         assert_eq!(sent(&mut client), BURST);
@@ -1208,11 +1238,14 @@ mod tests {
     fn an_answer_nobody_asked_for_sends_nothing() {
         let mut client = invited(with(password()), "sasl=PLAIN");
         sent(&mut client);
-        client.command(Command::AnswerLogin {
-            answer: LoginAnswer::Code {
-                code: "123456".into(),
+        client.command(
+            Command::AnswerLogin {
+                answer: LoginAnswer::Code {
+                    code: "123456".into(),
+                },
             },
-        });
+            client.clock(),
+        );
         assert_eq!(sent(&mut client), "");
     }
 
@@ -1224,16 +1257,22 @@ mod tests {
         });
         config.password = Some("swordfish".into());
         let mut client = Client::new(config.clone());
-        client.handle_connected(true);
-        client.command(Command::Join {
-            channel: "#staff".into(),
-            key: Some("opensesame".into()),
-        });
-        client.command(Command::AnswerLogin {
-            answer: LoginAnswer::Code {
-                code: "123456".into(),
+        client.handle_connected(true, client.clock());
+        client.command(
+            Command::Join {
+                channel: "#staff".into(),
+                key: Some("opensesame".into()),
             },
-        });
+            client.clock(),
+        );
+        client.command(
+            Command::AnswerLogin {
+                answer: LoginAnswer::Code {
+                    code: "123456".into(),
+                },
+            },
+            client.clock(),
+        );
         let rendered = alloc::format!("{config:?} {client:?}");
         for secret in ["hunter2", "swordfish", "opensesame", "123456"] {
             assert!(!rendered.contains(secret), "got: {rendered}");
@@ -1245,7 +1284,7 @@ mod tests {
         let mut config = Config::new("me");
         config.password = Some("sword\r\nfish".into());
         let mut client = Client::new(config);
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         assert_eq!(
             events(&mut client),
             [Event::LineRefused {

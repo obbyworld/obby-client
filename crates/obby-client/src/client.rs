@@ -619,8 +619,6 @@ pub struct Client {
     markers: Markers,
     link: Link,
     monotonic_ms: u64,
-    /// True from connecting until the first tick on that connection.
-    clock_is_stale: bool,
     /// The latest instant seen, which stamps a line the server did not stamp itself.
     latest_ms: u64,
     /// True while we are skipping the remainder of a line that grew past what we will hold.
@@ -710,7 +708,6 @@ impl Client {
             markers: Markers::default(),
             link: Link::default(),
             monotonic_ms: 0,
-            clock_is_stale: false,
             login: Login::default(),
             account: AccountRequests::default(),
             bouncer_networks: BTreeMap::new(),
@@ -734,20 +731,20 @@ impl Client {
         }
     }
 
-    /// Advance the clock. Whatever has fallen due happens here.
+    /// Do whatever has fallen due. Call it when [`Client::poll_timeout`] says so.
     ///
-    /// The host supplies both clocks because the engine has neither: the monotonic one drives every
-    /// deadline, and the wall clock only stamps a message the server did not stamp itself.
+    /// After the machine slept, read what the socket holds first, or call [`Client::check_link`], so
+    /// a link that lives is not taken for dead.
     ///
     /// ```
     /// # use obby_client::{Client, Config, Now};
     /// let mut client = Client::new(Config::new("mynick"));
-    /// client.handle_connected(true);
-    /// while client.poll_transmit().is_some() {}
-    /// client.tick(Now {
+    /// let connected_at = Now {
     ///     monotonic_ms: 0,
-    ///     unix_ms: 1_788_688_770_000,
-    /// });
+    ///     unix_ms: 1_788_688_740_000,
+    /// };
+    /// client.handle_connected(true, connected_at);
+    /// while client.poll_transmit().is_some() {}
     ///
     /// // sleeping until exactly the next deadline is all a host's loop has to do
     /// let due_ms = client.poll_timeout().expect("the keepalive is armed by now");
@@ -785,12 +782,9 @@ impl Client {
 
     /// When [`Client::tick`] next has something to do, as a monotonic instant.
     ///
-    /// A host can sleep until exactly then rather than waking on a fixed interval. A new connection
-    /// is due at once, because its deadlines count from the first tick on it.
+    /// A host sleeps until exactly then, or until it has something else to tell the engine. A moment
+    /// that has passed is due now.
     pub fn poll_timeout(&self) -> Option<u64> {
-        if self.clock_is_stale {
-            return Some(self.monotonic_ms);
-        }
         [
             self.timers.next(),
             self.pending_joins.next_deadline(),
@@ -823,17 +817,22 @@ impl Client {
     /// Feed whatever the transport read. Partial lines are held until the rest arrives.
     ///
     /// ```
-    /// # use obby_client::{Client, Config};
+    /// # use obby_client::{Client, Config, Now};
     /// let mut client = Client::new(Config::new("mynick"));
+    /// let now = Now {
+    ///     monotonic_ms: 0,
+    ///     unix_ms: 1_788_688_770_000,
+    /// };
     ///
     /// // a socket read splits wherever it likes, and the engine holds the remainder
-    /// client.handle_bytes(b"PING :ab");
+    /// client.handle_bytes(b"PING :ab", now);
     /// assert!(client.poll_transmit().is_none());
     ///
-    /// client.handle_bytes(b"c\r\n");
+    /// client.handle_bytes(b"c\r\n", now);
     /// assert_eq!(client.poll_transmit(), Some(b"PONG abc\r\n".to_vec()));
     /// ```
-    pub fn handle_bytes(&mut self, data: &[u8]) {
+    pub fn handle_bytes(&mut self, data: &[u8], now: Now) {
+        self.set_clocks(now);
         if self.link.halted {
             return;
         }
@@ -878,9 +877,13 @@ impl Client {
     /// Bytes the host should write to the transport, or `None` when there are none.
     ///
     /// ```
-    /// # use obby_client::{Client, Config};
+    /// # use obby_client::{Client, Config, Now};
     /// let mut client = Client::new(Config::new("mynick"));
-    /// client.handle_connected(true);
+    /// let now = Now {
+    ///     monotonic_ms: 0,
+    ///     unix_ms: 1_788_688_770_000,
+    /// };
+    /// client.handle_connected(true, now);
     ///
     /// let mut socket = Vec::new();
     /// while let Some(bytes) = client.poll_transmit() {
@@ -900,9 +903,13 @@ impl Client {
     /// The next thing that happened, or `None` when the host is caught up.
     ///
     /// ```
-    /// # use obby_client::{Client, Config, Event};
+    /// # use obby_client::{Client, Config, Event, Now};
     /// let mut client = Client::new(Config::new("mynick"));
-    /// client.handle_bytes(b":irc.example.org 001 mynick :Welcome\r\n");
+    /// let now = Now {
+    ///     monotonic_ms: 0,
+    ///     unix_ms: 1_788_688_770_000,
+    /// };
+    /// client.handle_bytes(b":irc.example.org 001 mynick :Welcome\r\n", now);
     ///
     /// let mut registered_as = None;
     /// while let Some(event) = client.poll_event() {
@@ -1224,7 +1231,7 @@ mod tests {
     #[test]
     fn registration_starts_with_cap_ls_then_nick_and_user() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         assert_eq!(
             drain(&mut client),
             "CAP LS 302\r\nNICK me\r\nUSER me 0 * me\r\n"
@@ -1236,7 +1243,7 @@ mod tests {
         let mut config = Config::new("me");
         config.password = Some("hunter2".into());
         let mut client = Client::new(config);
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         let sent = drain(&mut client);
         let pass = sent.find("PASS").expect("pass is sent");
         let nick = sent.find("NICK").expect("nick is sent");
@@ -1246,24 +1253,24 @@ mod tests {
     #[test]
     fn answers_ping_with_the_same_token() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b"PING :abc123\r\n");
+        client.handle_bytes(b"PING :abc123\r\n", client.clock());
         assert_eq!(drain(&mut client), "PONG abc123\r\n");
     }
 
     #[test]
     fn holds_a_partial_line_until_the_rest_arrives() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b"PING :ab");
+        client.handle_bytes(b"PING :ab", client.clock());
         assert_eq!(drain(&mut client), "");
-        client.handle_bytes(b"c\r\n");
+        client.handle_bytes(b"c\r\n", client.clock());
         assert_eq!(drain(&mut client), "PONG abc\r\n");
     }
 
     #[test]
     fn ends_a_line_at_a_lone_cr_or_lf() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b"PING :a\rPING :b\nPING :c\r");
-        client.handle_bytes(b"\n");
+        client.handle_bytes(b"PING :a\rPING :b\nPING :c\r", client.clock());
+        client.handle_bytes(b"\n", client.clock());
         assert_eq!(drain(&mut client), "PONG a\r\nPONG b\r\nPONG c\r\n");
         assert_eq!(client.dropped_lines(), 0, "an empty line is not a bad one");
     }
@@ -1271,13 +1278,19 @@ mod tests {
     #[test]
     fn refuses_to_send_a_line_with_a_break_or_nul() {
         let mut client = Client::new(Config::new("me"));
-        client.command(Command::SendRawLine {
-            line: "PRIVMSG #c :hi\nQUIT".into(),
-        });
-        client.command(Command::Part {
-            channel: "#c".into(),
-            reason: Some("bye\0".to_string()),
-        });
+        client.command(
+            Command::SendRawLine {
+                line: "PRIVMSG #c :hi\nQUIT".into(),
+            },
+            client.clock(),
+        );
+        client.command(
+            Command::Part {
+                channel: "#c".into(),
+                reason: Some("bye\0".to_string()),
+            },
+            client.clock(),
+        );
         assert_eq!(drain(&mut client), "");
         assert_eq!(
             events(&mut client),
@@ -1295,13 +1308,16 @@ mod tests {
     #[test]
     fn escapes_every_outgoing_tag_value() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s CAP * ACK :message-tags\r\n");
+        client.handle_bytes(b":s CAP * ACK :message-tags\r\n", client.clock());
         drain(&mut client);
-        client.command(Command::AddReaction {
-            target: "#c".into(),
-            msgid: "m1".into(),
-            emoji: "a b;c\\d\r\n".into(),
-        });
+        client.command(
+            Command::AddReaction {
+                target: "#c".into(),
+                msgid: "m1".into(),
+                emoji: "a b;c\\d\r\n".into(),
+            },
+            client.clock(),
+        );
         assert_eq!(
             drain(&mut client),
             "@+draft/react=a\\sb\\:c\\\\d\\r\\n;+draft/reply=m1 TAGMSG #c\r\n"
@@ -1311,10 +1327,13 @@ mod tests {
     #[test]
     fn a_topic_is_one_line_whatever_was_typed() {
         let mut client = Client::new(Config::new("me"));
-        client.command(Command::SetTopic {
-            channel: "#c".into(),
-            topic: Some("new\n\ntopic\r".to_string()),
-        });
+        client.command(
+            Command::SetTopic {
+                channel: "#c".into(),
+                topic: Some("new\n\ntopic\r".to_string()),
+            },
+            client.clock(),
+        );
         assert_eq!(drain(&mut client), "TOPIC #c :new topic\r\n");
     }
 
@@ -1327,7 +1346,7 @@ mod tests {
             "its target could pass for a command"
         );
         for line in ["", ":me", "@+typing=active"] {
-            client.command(Command::SendRawLine { line: line.into() });
+            client.command(Command::SendRawLine { line: line.into() }, client.clock());
         }
         assert_eq!(drain(&mut client), "");
         let refused = Event::LineRefused {
@@ -1339,27 +1358,27 @@ mod tests {
     #[test]
     fn survives_a_line_that_is_not_utf8() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b"PING :\xff\xfe\r\n");
+        client.handle_bytes(b"PING :\xff\xfe\r\n", client.clock());
         assert!(drain(&mut client).starts_with("PONG"));
     }
 
     #[test]
     fn does_not_end_negotiation_until_every_request_is_answered() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         drain(&mut client);
 
-        client.handle_bytes(b":s CAP * LS :multi-prefix away-notify\r\n");
+        client.handle_bytes(b":s CAP * LS :multi-prefix away-notify\r\n", client.clock());
         assert_eq!(
             drain(&mut client),
             "CAP REQ :multi-prefix away-notify\r\n",
             "a server slows down a client that sends a line for each name"
         );
 
-        client.handle_bytes(b":s CAP * ACK :multi-prefix\r\n");
+        client.handle_bytes(b":s CAP * ACK :multi-prefix\r\n", client.clock());
         assert_eq!(client.phase(), Phase::Negotiating);
 
-        client.handle_bytes(b":s CAP * NAK :away-notify\r\n");
+        client.handle_bytes(b":s CAP * NAK :away-notify\r\n", client.clock());
         assert_eq!(client.phase(), Phase::Registering);
         assert_eq!(drain(&mut client), "CAP END\r\n");
     }
@@ -1367,16 +1386,22 @@ mod tests {
     #[test]
     fn one_refused_capability_takes_no_other_down_with_it() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
-        client.handle_bytes(b":s CAP * LS :multi-prefix away-notify\r\n");
+        client.handle_connected(true, client.clock());
+        client.handle_bytes(b":s CAP * LS :multi-prefix away-notify\r\n", client.clock());
         drain(&mut client);
 
-        client.handle_bytes(b":s CAP * NAK :multi-prefix away-notify never-asked\r\n");
+        client.handle_bytes(
+            b":s CAP * NAK :multi-prefix away-notify never-asked\r\n",
+            client.clock(),
+        );
         assert_eq!(
             drain(&mut client),
             "CAP REQ multi-prefix\r\nCAP REQ away-notify\r\n"
         );
-        client.handle_bytes(b":s CAP * NAK :multi-prefix\r\n:s CAP * ACK :away-notify\r\n");
+        client.handle_bytes(
+            b":s CAP * NAK :multi-prefix\r\n:s CAP * ACK :away-notify\r\n",
+            client.clock(),
+        );
         assert!(client.capabilities().has("away-notify"));
         assert_eq!(drain(&mut client), "CAP END\r\n");
     }
@@ -1384,10 +1409,13 @@ mod tests {
     #[test]
     fn a_long_request_is_cut_into_lines_a_server_can_repeat() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         drain(&mut client);
         let all = crate::WANTED_CAPS.join(" ");
-        client.handle_bytes(alloc::format!(":s CAP * LS :{all}\r\n").as_bytes());
+        client.handle_bytes(
+            alloc::format!(":s CAP * LS :{all}\r\n").as_bytes(),
+            client.clock(),
+        );
 
         let sent = drain(&mut client);
         let names: Vec<&str> = sent
@@ -1402,17 +1430,17 @@ mod tests {
     #[test]
     fn waits_for_the_last_line_of_a_multiline_cap_ls() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         drain(&mut client);
 
-        client.handle_bytes(b":s CAP * LS * :multi-prefix\r\n");
+        client.handle_bytes(b":s CAP * LS * :multi-prefix\r\n", client.clock());
         assert_eq!(
             drain(&mut client),
             "",
             "a continuation must not trigger a request"
         );
 
-        client.handle_bytes(b":s CAP * LS :away-notify\r\n");
+        client.handle_bytes(b":s CAP * LS :away-notify\r\n", client.clock());
         let requested = drain(&mut client);
         assert!(requested.contains("multi-prefix"));
         assert!(requested.contains("away-notify"));
@@ -1421,27 +1449,27 @@ mod tests {
     #[test]
     fn ends_negotiation_when_the_server_offers_nothing_we_want() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         drain(&mut client);
-        client.handle_bytes(b":s CAP * LS :some-cap-we-do-not-know\r\n");
+        client.handle_bytes(b":s CAP * LS :some-cap-we-do-not-know\r\n", client.clock());
         assert_eq!(drain(&mut client), "CAP END\r\n");
     }
 
     #[test]
     fn cap_new_requests_a_late_capability() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         drain(&mut client);
-        client.handle_bytes(b":s CAP * LS :\r\n");
+        client.handle_bytes(b":s CAP * LS :\r\n", client.clock());
         drain(&mut client);
-        client.handle_bytes(b":s CAP * NEW :away-notify\r\n");
+        client.handle_bytes(b":s CAP * NEW :away-notify\r\n", client.clock());
         assert!(drain(&mut client).contains("CAP REQ away-notify"));
     }
 
     #[test]
     fn takes_the_nick_the_server_gives_us() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s 001 me_ :Welcome\r\n");
+        client.handle_bytes(b":s 001 me_ :Welcome\r\n", client.clock());
         assert_eq!(client.nick(), "me_");
         assert_eq!(client.phase(), Phase::Registered);
         assert_eq!(
@@ -1458,6 +1486,7 @@ mod tests {
         assert_eq!(client.casemapping(), Casemapping::Rfc1459);
         client.handle_bytes(
             b":s 005 me CASEMAPPING=ascii CHANTYPES=#^$ PREFIX=(qaohv)~&@%+ :are supported\r\n",
+            client.clock(),
         );
         assert_eq!(client.casemapping(), Casemapping::Ascii);
         assert!(
@@ -1484,9 +1513,12 @@ mod tests {
     #[test]
     fn a_negated_isupport_token_restores_the_default() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s 005 me CASEMAPPING=ascii :are supported\r\n");
+        client.handle_bytes(
+            b":s 005 me CASEMAPPING=ascii :are supported\r\n",
+            client.clock(),
+        );
         assert_eq!(client.casemapping(), Casemapping::Ascii);
-        client.handle_bytes(b":s 005 me -CASEMAPPING :are supported\r\n");
+        client.handle_bytes(b":s 005 me -CASEMAPPING :are supported\r\n", client.clock());
         assert_eq!(client.casemapping(), Casemapping::Rfc1459);
     }
 
@@ -1495,14 +1527,23 @@ mod tests {
         let mut config = Config::new("me");
         config.alt_nicks = alloc::vec!["me2".to_string(), "me3".to_string()];
         let mut client = Client::new(config);
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         drain(&mut client);
 
-        client.handle_bytes(b":s 433 * me :Nickname is already in use\r\n");
+        client.handle_bytes(
+            b":s 433 * me :Nickname is already in use\r\n",
+            client.clock(),
+        );
         assert_eq!(drain(&mut client), "NICK me2\r\n");
-        client.handle_bytes(b":s 433 * me2 :Nickname is already in use\r\n");
+        client.handle_bytes(
+            b":s 433 * me2 :Nickname is already in use\r\n",
+            client.clock(),
+        );
         assert_eq!(drain(&mut client), "NICK me3\r\n");
-        client.handle_bytes(b":s 433 * me3 :Nickname is already in use\r\n");
+        client.handle_bytes(
+            b":s 433 * me3 :Nickname is already in use\r\n",
+            client.clock(),
+        );
         assert_eq!(drain(&mut client), "NICK me_\r\n", "the list is exhausted");
         assert_eq!(client.nick(), "me_");
     }
@@ -1510,9 +1551,12 @@ mod tests {
     #[test]
     fn a_rename_refused_after_registration_is_the_hosts_problem() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s 001 me :Welcome\r\n");
+        client.handle_bytes(b":s 001 me :Welcome\r\n", client.clock());
         events(&mut client);
-        client.handle_bytes(b":s 433 me taken :Nickname is already in use\r\n");
+        client.handle_bytes(
+            b":s 433 me taken :Nickname is already in use\r\n",
+            client.clock(),
+        );
         assert_eq!(
             drain(&mut client),
             "",
@@ -1524,7 +1568,7 @@ mod tests {
     #[test]
     fn surfaces_a_line_it_does_not_model() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s 375 me :- message of the day -\r\n");
+        client.handle_bytes(b":s 375 me :- message of the day -\r\n", client.clock());
         let Some(Event::RawLine { message }) = client.poll_event() else {
             panic!("an unmodelled line must still reach the host");
         };
@@ -1534,10 +1578,13 @@ mod tests {
     #[test]
     fn a_message_reaches_the_model_through_the_whole_path() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s 001 me :Welcome\r\n");
-        client.handle_bytes(b":s 005 me CHANTYPES=# :are supported\r\n");
-        client.handle_bytes(b":me!u@h JOIN #obby\r\n");
-        client.handle_bytes(b"@msgid=x1 :bob!u@h PRIVMSG #obby :hello\r\n");
+        client.handle_bytes(b":s 001 me :Welcome\r\n", client.clock());
+        client.handle_bytes(b":s 005 me CHANTYPES=# :are supported\r\n", client.clock());
+        client.handle_bytes(b":me!u@h JOIN #obby\r\n", client.clock());
+        client.handle_bytes(
+            b"@msgid=x1 :bob!u@h PRIVMSG #obby :hello\r\n",
+            client.clock(),
+        );
 
         let folded = client.isupport().fold("#obby");
         let channel = client.model().channel(&folded).expect("we joined it");
@@ -1557,7 +1604,7 @@ mod tests {
     #[test]
     fn registering_tells_the_model_who_we_are() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s 001 me_ :Welcome\r\n");
+        client.handle_bytes(b":s 001 me_ :Welcome\r\n", client.clock());
         assert_eq!(
             client.model().me.nick,
             "me_",
@@ -1572,9 +1619,9 @@ mod batch_tests {
 
     fn registered() -> Client {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s 001 me :Welcome\r\n");
-        client.handle_bytes(b":s 005 me CHANTYPES=# :are supported\r\n");
-        client.handle_bytes(b":me!u@h JOIN #obby\r\n");
+        client.handle_bytes(b":s 001 me :Welcome\r\n", client.clock());
+        client.handle_bytes(b":s 005 me CHANTYPES=# :are supported\r\n", client.clock());
+        client.handle_bytes(b":me!u@h JOIN #obby\r\n", client.clock());
         while client.poll_event().is_some() {}
         client
     }
@@ -1594,10 +1641,16 @@ mod batch_tests {
     #[test]
     fn a_multiline_message_arrives_as_one_message() {
         let mut client = registered();
-        client.handle_bytes(b":s BATCH +m draft/multiline #obby\r\n");
-        client.handle_bytes(b"@batch=m :bob!u@h PRIVMSG #obby :first line\r\n");
-        client.handle_bytes(b"@batch=m :bob!u@h PRIVMSG #obby :second line\r\n");
-        client.handle_bytes(b":s BATCH -m\r\n");
+        client.handle_bytes(b":s BATCH +m draft/multiline #obby\r\n", client.clock());
+        client.handle_bytes(
+            b"@batch=m :bob!u@h PRIVMSG #obby :first line\r\n",
+            client.clock(),
+        );
+        client.handle_bytes(
+            b"@batch=m :bob!u@h PRIVMSG #obby :second line\r\n",
+            client.clock(),
+        );
+        client.handle_bytes(b":s BATCH -m\r\n", client.clock());
 
         assert_eq!(
             texts(&client),
@@ -1609,11 +1662,16 @@ mod batch_tests {
     #[test]
     fn a_concat_tagged_line_continues_the_one_before_it() {
         let mut client = registered();
-        client.handle_bytes(b":s BATCH +m draft/multiline #obby\r\n");
-        client.handle_bytes(b"@batch=m :bob!u@h PRIVMSG #obby :one long \r\n");
-        client
-            .handle_bytes(b"@batch=m;draft/multiline-concat :bob!u@h PRIVMSG #obby :sentence\r\n");
-        client.handle_bytes(b":s BATCH -m\r\n");
+        client.handle_bytes(b":s BATCH +m draft/multiline #obby\r\n", client.clock());
+        client.handle_bytes(
+            b"@batch=m :bob!u@h PRIVMSG #obby :one long \r\n",
+            client.clock(),
+        );
+        client.handle_bytes(
+            b"@batch=m;draft/multiline-concat :bob!u@h PRIVMSG #obby :sentence\r\n",
+            client.clock(),
+        );
+        client.handle_bytes(b":s BATCH -m\r\n", client.clock());
 
         assert_eq!(texts(&client), vec!["one long sentence".to_string()]);
     }
@@ -1621,10 +1679,16 @@ mod batch_tests {
     #[test]
     fn a_line_of_another_kind_inside_a_multiline_batch_stays_its_own_message() {
         let mut client = registered();
-        client.handle_bytes(b":s BATCH +m draft/multiline #obby\r\n");
-        client.handle_bytes(b"@batch=m :bob!u@h PRIVMSG #obby :spoken\r\n");
-        client.handle_bytes(b"@batch=m :bob!u@h NOTICE #obby :noticed\r\n");
-        client.handle_bytes(b":s BATCH -m\r\n");
+        client.handle_bytes(b":s BATCH +m draft/multiline #obby\r\n", client.clock());
+        client.handle_bytes(
+            b"@batch=m :bob!u@h PRIVMSG #obby :spoken\r\n",
+            client.clock(),
+        );
+        client.handle_bytes(
+            b"@batch=m :bob!u@h NOTICE #obby :noticed\r\n",
+            client.clock(),
+        );
+        client.handle_bytes(b":s BATCH -m\r\n", client.clock());
 
         assert_eq!(
             texts(&client),
@@ -1635,14 +1699,17 @@ mod batch_tests {
     #[test]
     fn a_batched_line_is_held_until_the_batch_closes() {
         let mut client = registered();
-        client.handle_bytes(b":s BATCH +h chathistory #obby\r\n");
-        client.handle_bytes(b"@batch=h;msgid=1 :bob!u@h PRIVMSG #obby :held\r\n");
+        client.handle_bytes(b":s BATCH +h chathistory #obby\r\n", client.clock());
+        client.handle_bytes(
+            b"@batch=h;msgid=1 :bob!u@h PRIVMSG #obby :held\r\n",
+            client.clock(),
+        );
         assert!(
             texts(&client).is_empty(),
             "history must land as one block, not trickle in"
         );
 
-        client.handle_bytes(b":s BATCH -h\r\n");
+        client.handle_bytes(b":s BATCH -h\r\n", client.clock());
         assert_eq!(texts(&client), ["held"]);
     }
 
@@ -1655,7 +1722,7 @@ mod batch_tests {
             "@batch=i;msgid=1 :s 005 me WHOX MONITOR=100 :are supported",
             ":s BATCH -i",
         ] {
-            client.handle_bytes(alloc::format!("{line}\r\n").as_bytes());
+            client.handle_bytes(alloc::format!("{line}\r\n").as_bytes(), client.clock());
         }
         assert!(client.isupport().has("NETWORK") && client.isupport().has("WHOX"));
         assert_eq!(client.isupport().number("MONITOR"), Some(100));
@@ -1664,10 +1731,16 @@ mod batch_tests {
     #[test]
     fn history_is_marked_as_replayed_and_live_traffic_is_not() {
         let mut client = registered();
-        client.handle_bytes(b"@msgid=live :bob!u@h PRIVMSG #obby :now\r\n");
-        client.handle_bytes(b":s BATCH +h chathistory #obby\r\n");
-        client.handle_bytes(b"@batch=h;msgid=old :bob!u@h PRIVMSG #obby :before\r\n");
-        client.handle_bytes(b":s BATCH -h\r\n");
+        client.handle_bytes(
+            b"@msgid=live :bob!u@h PRIVMSG #obby :now\r\n",
+            client.clock(),
+        );
+        client.handle_bytes(b":s BATCH +h chathistory #obby\r\n", client.clock());
+        client.handle_bytes(
+            b"@batch=h;msgid=old :bob!u@h PRIVMSG #obby :before\r\n",
+            client.clock(),
+        );
+        client.handle_bytes(b":s BATCH -h\r\n", client.clock());
 
         let folded = client.isupport().fold("#obby");
         let channel = client.model().channel(&folded).expect("channel");
@@ -1678,11 +1751,17 @@ mod batch_tests {
     #[test]
     fn a_batch_nested_inside_history_is_still_history() {
         let mut client = registered();
-        client.handle_bytes(b":s BATCH +outer chathistory #obby\r\n");
-        client.handle_bytes(b"@batch=outer :s BATCH +inner netsplit a.net b.net\r\n");
-        client.handle_bytes(b"@batch=inner;msgid=n1 :bob!u@h PRIVMSG #obby :inside\r\n");
-        client.handle_bytes(b":s BATCH -inner\r\n");
-        client.handle_bytes(b":s BATCH -outer\r\n");
+        client.handle_bytes(b":s BATCH +outer chathistory #obby\r\n", client.clock());
+        client.handle_bytes(
+            b"@batch=outer :s BATCH +inner netsplit a.net b.net\r\n",
+            client.clock(),
+        );
+        client.handle_bytes(
+            b"@batch=inner;msgid=n1 :bob!u@h PRIVMSG #obby :inside\r\n",
+            client.clock(),
+        );
+        client.handle_bytes(b":s BATCH -inner\r\n", client.clock());
+        client.handle_bytes(b":s BATCH -outer\r\n", client.clock());
 
         let folded = client.isupport().fold("#obby");
         let channel = client.model().channel(&folded).expect("channel");
@@ -1696,7 +1775,10 @@ mod batch_tests {
     #[test]
     fn a_line_tagged_for_an_unknown_batch_is_still_delivered() {
         let mut client = registered();
-        client.handle_bytes(b"@batch=never-opened;msgid=x :bob!u@h PRIVMSG #obby :orphan\r\n");
+        client.handle_bytes(
+            b"@batch=never-opened;msgid=x :bob!u@h PRIVMSG #obby :orphan\r\n",
+            client.clock(),
+        );
         assert_eq!(
             texts(&client),
             ["orphan"],
@@ -1708,9 +1790,12 @@ mod batch_tests {
     fn history_replayed_twice_is_stored_once() {
         let mut client = registered();
         for _ in 0..2 {
-            client.handle_bytes(b":s BATCH +h chathistory #obby\r\n");
-            client.handle_bytes(b"@batch=h;msgid=dup :bob!u@h PRIVMSG #obby :again\r\n");
-            client.handle_bytes(b":s BATCH -h\r\n");
+            client.handle_bytes(b":s BATCH +h chathistory #obby\r\n", client.clock());
+            client.handle_bytes(
+                b"@batch=h;msgid=dup :bob!u@h PRIVMSG #obby :again\r\n",
+                client.clock(),
+            );
+            client.handle_bytes(b":s BATCH -h\r\n", client.clock());
         }
         assert_eq!(texts(&client), ["again"]);
     }
@@ -1746,7 +1831,7 @@ mod time_tests {
 
     fn connected() -> Client {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         client.tick(at(0));
         sent(&mut client);
         client
@@ -1782,7 +1867,7 @@ mod time_tests {
         client.tick(at(PING_KEEPALIVE_MS));
         sent(&mut client);
 
-        client.handle_bytes(b":s PONG me :me\r\n");
+        client.handle_bytes(b":s PONG me :me\r\n", client.clock());
         client.tick(at(PING_KEEPALIVE_MS + DEAD_LINK_MS));
         assert!(
             !events(&mut client).contains(&Event::LinkDead),
@@ -1796,7 +1881,7 @@ mod time_tests {
         client.tick(at(PING_KEEPALIVE_MS));
         sent(&mut client);
 
-        client.handle_bytes(b"@only-tags\r\n:half a line");
+        client.handle_bytes(b"@only-tags\r\n:half a line", client.clock());
         client.tick(at(PING_KEEPALIVE_MS + DEAD_LINK_MS));
         assert!(!events(&mut client).contains(&Event::LinkDead));
         assert_eq!(client.dropped_lines(), 1);
@@ -1816,10 +1901,13 @@ mod time_tests {
     #[test]
     fn a_dropped_link_keeps_the_model_and_backs_off() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s 001 me :Welcome\r\n");
-        client.handle_bytes(b":s 005 me CHANTYPES=# :are supported\r\n");
-        client.handle_bytes(b":me!u@h JOIN #obby\r\n");
-        client.handle_bytes(b"@msgid=x :bob!u@h PRIVMSG #obby :hello\r\n");
+        client.handle_bytes(b":s 001 me :Welcome\r\n", client.clock());
+        client.handle_bytes(b":s 005 me CHANTYPES=# :are supported\r\n", client.clock());
+        client.handle_bytes(b":me!u@h JOIN #obby\r\n", client.clock());
+        client.handle_bytes(
+            b"@msgid=x :bob!u@h PRIVMSG #obby :hello\r\n",
+            client.clock(),
+        );
         events(&mut client);
 
         client.handle_disconnected();
@@ -1859,8 +1947,11 @@ mod hostile_input_tests {
 
     fn registered() -> Client {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s 001 me :Welcome\r\n");
-        client.handle_bytes(b":s 005 me CHANTYPES=# STATUSMSG=@+ PREFIX=(ov)@+ :are supported\r\n");
+        client.handle_bytes(b":s 001 me :Welcome\r\n", client.clock());
+        client.handle_bytes(
+            b":s 005 me CHANTYPES=# STATUSMSG=@+ PREFIX=(ov)@+ :are supported\r\n",
+            client.clock(),
+        );
         while client.poll_event().is_some() {}
         client
     }
@@ -1869,14 +1960,14 @@ mod hostile_input_tests {
     fn a_stream_with_no_newline_does_not_grow_without_bound() {
         let mut client = Client::new(Config::new("me"));
         for _ in 0..32 {
-            client.handle_bytes(&[b'A'; 8192]);
+            client.handle_bytes(&[b'A'; 8192], client.clock());
         }
         assert!(
             client.dropped_lines() > 0,
             "an oversized line has to be given up on, not accumulated"
         );
 
-        client.handle_bytes(b"\r\n:s 001 me :Welcome\r\n");
+        client.handle_bytes(b"\r\n:s 001 me :Welcome\r\n", client.clock());
         assert_eq!(
             client.phase(),
             Phase::Registered,
@@ -1889,6 +1980,7 @@ mod hostile_input_tests {
         let mut client = registered();
         client.handle_bytes(
             b"@time=99999999999999999-01-01T00:00:00.000Z :bob!u@h PRIVMSG me :hi\r\n",
+            client.clock(),
         );
         let folded = client.isupport().fold("bob");
         assert_eq!(
@@ -1901,11 +1993,11 @@ mod hostile_input_tests {
     #[test]
     fn a_channel_we_never_joined_is_never_invented() {
         let mut client = registered();
-        client.handle_bytes(b":bob!u@h JOIN #ghost\r\n");
-        client.handle_bytes(b":bob!u@h TOPIC #ghost :not ours\r\n");
-        client.handle_bytes(b":s 353 me = #ghost :@bob\r\n");
-        client.handle_bytes(b":s 332 me #ghost :still not ours\r\n");
-        client.handle_bytes(b":bob!u@h MODE #ghost +m\r\n");
+        client.handle_bytes(b":bob!u@h JOIN #ghost\r\n", client.clock());
+        client.handle_bytes(b":bob!u@h TOPIC #ghost :not ours\r\n", client.clock());
+        client.handle_bytes(b":s 353 me = #ghost :@bob\r\n", client.clock());
+        client.handle_bytes(b":s 332 me #ghost :still not ours\r\n", client.clock());
+        client.handle_bytes(b":bob!u@h MODE #ghost +m\r\n", client.clock());
         assert_eq!(
             client.model().channels().count(),
             0,
@@ -1916,8 +2008,11 @@ mod hostile_input_tests {
     #[test]
     fn a_status_message_still_belongs_to_its_channel() {
         let mut client = registered();
-        client.handle_bytes(b":me!u@h JOIN #obby\r\n");
-        client.handle_bytes(b"@msgid=s1 :bob!u@h PRIVMSG @#obby :ops only\r\n");
+        client.handle_bytes(b":me!u@h JOIN #obby\r\n", client.clock());
+        client.handle_bytes(
+            b"@msgid=s1 :bob!u@h PRIVMSG @#obby :ops only\r\n",
+            client.clock(),
+        );
 
         let channel = client.isupport().fold("#obby");
         assert_eq!(
@@ -1943,13 +2038,16 @@ mod command_tests {
 
     fn ready(caps: &[u8]) -> Client {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
-        client.handle_bytes(b":s CAP * LS :echo-message labeled-response\r\n");
-        client.handle_bytes(caps);
-        client.handle_bytes(b":s CAP * ACK :message-tags draft/message-redaction draft/metadata-2 draft/channel-rename obby.world/invitation draft/authtoken draft/chathistory draft/read-marker\r\n");
-        client.handle_bytes(b":s 001 me :Welcome\r\n");
-        client.handle_bytes(b":s 005 me CHANTYPES=# :are supported\r\n");
-        client.handle_bytes(b":me!u@h JOIN #obby\r\n");
+        client.handle_connected(true, client.clock());
+        client.handle_bytes(
+            b":s CAP * LS :echo-message labeled-response\r\n",
+            client.clock(),
+        );
+        client.handle_bytes(caps, client.clock());
+        client.handle_bytes(b":s CAP * ACK :message-tags draft/message-redaction draft/metadata-2 draft/channel-rename obby.world/invitation draft/authtoken draft/chathistory draft/read-marker\r\n", client.clock());
+        client.handle_bytes(b":s 001 me :Welcome\r\n", client.clock());
+        client.handle_bytes(b":s 005 me CHANTYPES=# :are supported\r\n", client.clock());
+        client.handle_bytes(b":me!u@h JOIN #obby\r\n", client.clock());
         while client.poll_event().is_some() {}
         while client.poll_transmit().is_some() {}
         client
@@ -1974,14 +2072,20 @@ mod command_tests {
     #[test]
     fn joining_and_parting_go_out_as_written() {
         let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.command(Command::Join {
-            channel: "#secret".to_string(),
-            key: Some("hunter2".into()),
-        });
-        client.command(Command::Part {
-            channel: "#obby".to_string(),
-            reason: Some("see you".to_string()),
-        });
+        client.command(
+            Command::Join {
+                channel: "#secret".to_string(),
+                key: Some("hunter2".into()),
+            },
+            client.clock(),
+        );
+        client.command(
+            Command::Part {
+                channel: "#obby".to_string(),
+                reason: Some("see you".to_string()),
+            },
+            client.clock(),
+        );
         let sent = sent(&mut client);
         assert!(sent.contains("JOIN #secret hunter2"));
         assert!(
@@ -1993,10 +2097,13 @@ mod command_tests {
     #[test]
     fn clearing_a_topic_is_distinguishable_from_asking_for_one() {
         let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.command(Command::SetTopic {
-            channel: "#obby".to_string(),
-            topic: None,
-        });
+        client.command(
+            Command::SetTopic {
+                channel: "#obby".to_string(),
+                topic: None,
+            },
+            client.clock(),
+        );
         assert!(
             sent(&mut client).contains("TOPIC #obby :"),
             "an empty trailing parameter clears the topic; omitting it would only ask what it is"
@@ -2006,11 +2113,14 @@ mod command_tests {
     #[test]
     fn a_reaction_names_the_message_it_reacts_to() {
         let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.command(Command::AddReaction {
-            target: "#obby".to_string(),
-            msgid: "m1".to_string(),
-            emoji: "👍".to_string(),
-        });
+        client.command(
+            Command::AddReaction {
+                target: "#obby".to_string(),
+                msgid: "m1".to_string(),
+                emoji: "👍".to_string(),
+            },
+            client.clock(),
+        );
         let sent = sent(&mut client);
         assert!(sent.contains("+draft/react=👍"));
         assert!(sent.contains("+draft/reply=m1"));
@@ -2020,56 +2130,80 @@ mod command_tests {
     #[test]
     fn typing_says_how_far_along_we_are() {
         let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.command(Command::SetTyping {
-            target: "#obby".to_string(),
-            state: Typing::Active,
-        });
+        client.command(
+            Command::SetTyping {
+                target: "#obby".to_string(),
+                state: Typing::Active,
+            },
+            client.clock(),
+        );
         assert!(sent(&mut client).contains("+typing=active"));
     }
 
     #[test]
     fn an_invitation_to_the_network_still_carries_its_description() {
         let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.command(Command::CreateInviteLink {
-            channel: None,
-            description: Some("for the team".to_string()),
-        });
+        client.command(
+            Command::CreateInviteLink {
+                channel: None,
+                description: Some("for the team".to_string()),
+            },
+            client.clock(),
+        );
         assert!(
             sent(&mut client).contains("INVITELINK CREATE * :for the team"),
             "the channel is positional, so the network needs the star the server itself uses"
         );
 
-        client.command(Command::CreateInviteLink {
-            channel: None,
-            description: None,
-        });
+        client.command(
+            Command::CreateInviteLink {
+                channel: None,
+                description: None,
+            },
+            client.clock(),
+        );
         assert!(sent(&mut client).contains("INVITELINK CREATE\r\n"));
 
-        client.command(Command::CreateInviteLink {
-            channel: Some("#obby".to_string()),
-            description: None,
-        });
+        client.command(
+            Command::CreateInviteLink {
+                channel: Some("#obby".to_string()),
+                description: None,
+            },
+            client.clock(),
+        );
         assert!(sent(&mut client).contains("INVITELINK CREATE #obby"));
     }
 
     #[test]
     fn the_rest_of_the_invitation_commands_travel_whole() {
         let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.command(Command::ListInviteLinks);
-        client.command(Command::DeleteInviteLink {
-            share_id: "abc123".to_string(),
-        });
-        client.command(Command::RedeemInviteCode {
-            code: "abc123".to_string(),
-        });
-        client.command(Command::Whois {
-            nick: "bob".to_string(),
-        });
-        client.command(Command::RenameChannel {
-            channel: "#obby".to_string(),
-            new_name: "#obby-world".to_string(),
-            reason: Some("tidying up".to_string()),
-        });
+        client.command(Command::ListInviteLinks, client.clock());
+        client.command(
+            Command::DeleteInviteLink {
+                share_id: "abc123".to_string(),
+            },
+            client.clock(),
+        );
+        client.command(
+            Command::RedeemInviteCode {
+                code: "abc123".to_string(),
+            },
+            client.clock(),
+        );
+        client.command(
+            Command::Whois {
+                nick: "bob".to_string(),
+            },
+            client.clock(),
+        );
+        client.command(
+            Command::RenameChannel {
+                channel: "#obby".to_string(),
+                new_name: "#obby-world".to_string(),
+                reason: Some("tidying up".to_string()),
+            },
+            client.clock(),
+        );
         let sent = sent(&mut client);
         assert!(sent.contains("INVITELINK LIST"));
         assert!(sent.contains("INVITELINK DELETE abc123"));
@@ -2081,7 +2215,7 @@ mod command_tests {
     #[test]
     fn a_token_line_we_cannot_read_still_reaches_the_host_raw() {
         let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.handle_bytes(b":s TOKEN REVOKED filehost\r\n");
+        client.handle_bytes(b":s TOKEN REVOKED filehost\r\n", client.clock());
         assert!(
             events(&mut client)
                 .iter()
@@ -2092,9 +2226,12 @@ mod command_tests {
     #[test]
     fn a_raw_line_that_will_not_parse_is_not_sent() {
         let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.command(Command::SendRawLine {
-            line: Secret::default(),
-        });
+        client.command(
+            Command::SendRawLine {
+                line: Secret::default(),
+            },
+            client.clock(),
+        );
         assert_eq!(
             sent(&mut client),
             "",
@@ -2119,15 +2256,18 @@ mod resume_tests {
     /// A client that has been around: registered, in two channels, with history.
     fn established() -> Client {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
-        client.handle_bytes(b":s CAP * LS :draft/chathistory\r\n");
-        client.handle_bytes(b":s CAP * ACK :draft/chathistory\r\n");
-        client.handle_bytes(b":s 001 me :Welcome\r\n");
-        client.handle_bytes(b":s 005 me CHANTYPES=# :are supported\r\n");
-        client.handle_bytes(b":me!u@h JOIN #obby\r\n");
-        client.handle_bytes(b":me!u@h JOIN #other\r\n");
-        client.handle_bytes(b":bob!u@h JOIN #obby\r\n");
-        client.handle_bytes(b"@msgid=last :bob!u@h PRIVMSG #obby :before the drop\r\n");
+        client.handle_connected(true, client.clock());
+        client.handle_bytes(b":s CAP * LS :draft/chathistory\r\n", client.clock());
+        client.handle_bytes(b":s CAP * ACK :draft/chathistory\r\n", client.clock());
+        client.handle_bytes(b":s 001 me :Welcome\r\n", client.clock());
+        client.handle_bytes(b":s 005 me CHANTYPES=# :are supported\r\n", client.clock());
+        client.handle_bytes(b":me!u@h JOIN #obby\r\n", client.clock());
+        client.handle_bytes(b":me!u@h JOIN #other\r\n", client.clock());
+        client.handle_bytes(b":bob!u@h JOIN #obby\r\n", client.clock());
+        client.handle_bytes(
+            b"@msgid=last :bob!u@h PRIVMSG #obby :before the drop\r\n",
+            client.clock(),
+        );
         while client.poll_event().is_some() {}
         sent(&mut client);
         client
@@ -2137,12 +2277,12 @@ mod resume_tests {
     fn a_reconnect_rejoins_every_channel() {
         let mut client = established();
         client.handle_disconnected();
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         sent(&mut client);
 
-        client.handle_bytes(b":s CAP * LS :draft/chathistory\r\n");
-        client.handle_bytes(b":s CAP * ACK :draft/chathistory\r\n");
-        client.handle_bytes(b":s 001 me :Welcome back\r\n");
+        client.handle_bytes(b":s CAP * LS :draft/chathistory\r\n", client.clock());
+        client.handle_bytes(b":s CAP * ACK :draft/chathistory\r\n", client.clock());
+        client.handle_bytes(b":s 001 me :Welcome back\r\n", client.clock());
         let replay = sent(&mut client);
 
         assert!(replay.contains("JOIN #obby"));
@@ -2153,35 +2293,56 @@ mod resume_tests {
     fn a_reconnect_joins_each_channel_once() {
         let mut client = established();
         client.handle_disconnected();
-        client.handle_connected(true);
-        client.handle_bytes(b":s CAP * LS :\r\n:s 001 me :Welcome back\r\n");
+        client.handle_connected(true, client.clock());
+        client.handle_bytes(
+            b":s CAP * LS :\r\n:s 001 me :Welcome back\r\n",
+            client.clock(),
+        );
         sent(&mut client);
 
-        client.command(Command::Join {
-            channel: "#OBBY".into(),
-            key: None,
-        });
-        client.command(Command::Join {
-            channel: "#new".into(),
-            key: None,
-        });
-        client.command(Command::Join {
-            channel: "#new".into(),
-            key: None,
-        });
+        client.command(
+            Command::Join {
+                channel: "#OBBY".into(),
+                key: None,
+            },
+            client.clock(),
+        );
+        client.command(
+            Command::Join {
+                channel: "#new".into(),
+                key: None,
+            },
+            client.clock(),
+        );
+        client.command(
+            Command::Join {
+                channel: "#new".into(),
+                key: None,
+            },
+            client.clock(),
+        );
         assert_eq!(sent(&mut client), "JOIN #new\r\n");
 
-        client.handle_bytes(b":s 474 me #other :Cannot join channel (+b)\r\n");
-        client.handle_bytes(b":me!u@h JOIN #obby\r\n");
+        client.handle_bytes(
+            b":s 474 me #other :Cannot join channel (+b)\r\n",
+            client.clock(),
+        );
+        client.handle_bytes(b":me!u@h JOIN #obby\r\n", client.clock());
         sent(&mut client);
-        client.command(Command::Join {
-            channel: "#other".into(),
-            key: None,
-        });
-        client.command(Command::Join {
-            channel: "#obby".into(),
-            key: None,
-        });
+        client.command(
+            Command::Join {
+                channel: "#other".into(),
+                key: None,
+            },
+            client.clock(),
+        );
+        client.command(
+            Command::Join {
+                channel: "#obby".into(),
+                key: None,
+            },
+            client.clock(),
+        );
         assert_eq!(
             sent(&mut client),
             "JOIN #other\r\nJOIN #obby\r\n",
@@ -2193,26 +2354,44 @@ mod resume_tests {
     fn a_join_stops_waiting_on_a_fail_a_link_or_its_deadline() {
         let mut client = established();
         for channel in ["#fail", "#linked", "#silent"] {
-            client.command(Command::Join {
-                channel: channel.into(),
-                key: None,
-            });
+            client.command(
+                Command::Join {
+                    channel: channel.into(),
+                    key: None,
+                },
+                client.clock(),
+            );
         }
-        client.handle_bytes(b":s FAIL JOIN CHANNEL_CLOSED #fail :closed\r\n");
-        client.handle_bytes(b":s 470 me #linked #overflow :Forwarding\r\n");
+        client.handle_bytes(
+            b":s FAIL JOIN CHANNEL_CLOSED #fail :closed\r\n",
+            client.clock(),
+        );
+        client.handle_bytes(
+            b":s 470 me #linked #overflow :Forwarding\r\n",
+            client.clock(),
+        );
         sent(&mut client);
-        client.command(Command::Join {
-            channel: "#fail".into(),
-            key: None,
-        });
-        client.command(Command::Join {
-            channel: "#linked".into(),
-            key: None,
-        });
-        client.command(Command::Join {
-            channel: "#silent".into(),
-            key: None,
-        });
+        client.command(
+            Command::Join {
+                channel: "#fail".into(),
+                key: None,
+            },
+            client.clock(),
+        );
+        client.command(
+            Command::Join {
+                channel: "#linked".into(),
+                key: None,
+            },
+            client.clock(),
+        );
+        client.command(
+            Command::Join {
+                channel: "#silent".into(),
+                key: None,
+            },
+            client.clock(),
+        );
         assert_eq!(sent(&mut client), "JOIN #fail\r\nJOIN #linked\r\n");
 
         client.tick(Now {
@@ -2220,26 +2399,38 @@ mod resume_tests {
             unix_ms: 0,
         });
         sent(&mut client);
-        client.command(Command::Join {
-            channel: "#silent".into(),
-            key: None,
-        });
+        client.command(
+            Command::Join {
+                channel: "#silent".into(),
+                key: None,
+            },
+            client.clock(),
+        );
         assert_eq!(sent(&mut client), "JOIN #silent\r\n");
     }
 
     #[test]
     fn a_join_for_a_channel_we_are_in_never_waits() {
         let mut client = established();
-        client.handle_bytes(b":s 353 me = #obby :me bob\r\n:s 366 me #obby :End\r\n");
+        client.handle_bytes(
+            b":s 353 me = #obby :me bob\r\n:s 366 me #obby :End\r\n",
+            client.clock(),
+        );
         sent(&mut client);
-        client.command(Command::Join {
-            channel: "#obby".into(),
-            key: None,
-        });
-        client.command(Command::Join {
-            channel: "#obby".into(),
-            key: None,
-        });
+        client.command(
+            Command::Join {
+                channel: "#obby".into(),
+                key: None,
+            },
+            client.clock(),
+        );
+        client.command(
+            Command::Join {
+                channel: "#obby".into(),
+                key: None,
+            },
+            client.clock(),
+        );
         assert_eq!(sent(&mut client), "JOIN #obby\r\nJOIN #obby\r\n");
     }
 
@@ -2271,9 +2462,9 @@ mod resume_tests {
     #[test]
     fn a_first_connection_replays_nothing() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         sent(&mut client);
-        client.handle_bytes(b":s 001 me :Welcome\r\n");
+        client.handle_bytes(b":s 001 me :Welcome\r\n", client.clock());
         assert_eq!(sent(&mut client), "", "there is nothing to resume into");
     }
 
@@ -2295,7 +2486,7 @@ mod standard_reply_tests {
 
     fn first_reply(raw: &[u8]) -> Event {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(raw);
+        client.handle_bytes(raw, client.clock());
         client.poll_event().expect("a reply reaches the host")
     }
 
@@ -2339,7 +2530,7 @@ mod standard_reply_tests {
     #[test]
     fn a_reply_missing_its_code_is_dropped_rather_than_half_reported() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s FAIL\r\n");
+        client.handle_bytes(b":s FAIL\r\n", client.clock());
         assert!(matches!(client.poll_event(), Some(Event::RawLine { .. })));
     }
 }
@@ -2358,9 +2549,9 @@ mod typing_tests {
 
     fn joined() -> Client {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s 001 me :Welcome\r\n");
-        client.handle_bytes(b":s 005 me CHANTYPES=# :are supported\r\n");
-        client.handle_bytes(b":me!u@h JOIN #obby\r\n");
+        client.handle_bytes(b":s 001 me :Welcome\r\n", client.clock());
+        client.handle_bytes(b":s 005 me CHANTYPES=# :are supported\r\n", client.clock());
+        client.handle_bytes(b":me!u@h JOIN #obby\r\n", client.clock());
         while client.poll_event().is_some() {}
         client
     }
@@ -2375,7 +2566,7 @@ mod typing_tests {
     #[test]
     fn a_typing_indicator_is_not_a_message() {
         let mut client = joined();
-        client.handle_bytes(b"@+typing=active :bob!u@h TAGMSG #obby\r\n");
+        client.handle_bytes(b"@+typing=active :bob!u@h TAGMSG #obby\r\n", client.clock());
         assert_eq!(
             client
                 .model()
@@ -2390,15 +2581,15 @@ mod typing_tests {
     #[test]
     fn typing_stops_when_they_say_so() {
         let mut client = joined();
-        client.handle_bytes(b"@+typing=active :bob!u@h TAGMSG #obby\r\n");
-        client.handle_bytes(b"@+typing=done :bob!u@h TAGMSG #obby\r\n");
+        client.handle_bytes(b"@+typing=active :bob!u@h TAGMSG #obby\r\n", client.clock());
+        client.handle_bytes(b"@+typing=done :bob!u@h TAGMSG #obby\r\n", client.clock());
         assert_eq!(typing_in(&client, "#obby"), 0);
     }
 
     #[test]
     fn typing_goes_stale_on_its_own() {
         let mut client = joined();
-        client.handle_bytes(b"@+typing=active :bob!u@h TAGMSG #obby\r\n");
+        client.handle_bytes(b"@+typing=active :bob!u@h TAGMSG #obby\r\n", client.clock());
         while client.poll_event().is_some() {}
 
         client.tick(at(TYPING_EXPIRY_MS - 1));
@@ -2420,9 +2611,9 @@ mod typing_tests {
     #[test]
     fn a_repeated_indicator_does_not_report_twice() {
         let mut client = joined();
-        client.handle_bytes(b"@+typing=active :bob!u@h TAGMSG #obby\r\n");
+        client.handle_bytes(b"@+typing=active :bob!u@h TAGMSG #obby\r\n", client.clock());
         while client.poll_event().is_some() {}
-        client.handle_bytes(b"@+typing=active :bob!u@h TAGMSG #obby\r\n");
+        client.handle_bytes(b"@+typing=active :bob!u@h TAGMSG #obby\r\n", client.clock());
         assert!(
             client.poll_event().is_none(),
             "the indicator repeats on a timer, and reporting each repeat makes it flicker"
@@ -2432,8 +2623,8 @@ mod typing_tests {
     #[test]
     fn typing_at_us_belongs_to_the_conversation_with_the_sender() {
         let mut client = joined();
-        client.handle_bytes(b":bob!u@h PRIVMSG me :hi\r\n");
-        client.handle_bytes(b"@+typing=active :bob!u@h TAGMSG me\r\n");
+        client.handle_bytes(b":bob!u@h PRIVMSG me :hi\r\n", client.clock());
+        client.handle_bytes(b"@+typing=active :bob!u@h TAGMSG me\r\n", client.clock());
         assert_eq!(
             client
                 .model()
@@ -2451,9 +2642,12 @@ mod bot_tests {
 
     fn joined() -> Client {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s 001 me :Welcome\r\n");
-        client.handle_bytes(b":s 005 me CHANTYPES=# CASEMAPPING=ascii :are supported\r\n");
-        client.handle_bytes(b":me!u@h JOIN #obby\r\n");
+        client.handle_bytes(b":s 001 me :Welcome\r\n", client.clock());
+        client.handle_bytes(
+            b":s 005 me CHANTYPES=# CASEMAPPING=ascii :are supported\r\n",
+            client.clock(),
+        );
+        client.handle_bytes(b":me!u@h JOIN #obby\r\n", client.clock());
         while client.poll_event().is_some() {}
         client
     }
@@ -2468,14 +2662,14 @@ mod bot_tests {
     #[test]
     fn a_discovery_batch_fills_the_registry_without_filling_the_conversation() {
         let mut client = joined();
-        client.handle_bytes(b":s BATCH +b obby.world/channel-bots\r\n");
+        client.handle_bytes(b":s BATCH +b obby.world/channel-bots\r\n", client.clock());
         client.handle_bytes(&tagged(
             "batch=b;",
             "obby.world/bot-info",
             r#"{"event":"add","bot_id":"b1","nick":"WeatherBot","from_config":false,"commands":[{"name":"forecast"},{"name":"identify"}]}"#,
             "s",
-        ));
-        client.handle_bytes(b":s BATCH -b\r\n");
+        ), client.clock());
+        client.handle_bytes(b":s BATCH -b\r\n", client.clock());
 
         let bot = client.bots().get("weatherbot").expect("the bot");
         assert_eq!(bot.nick, "WeatherBot");
@@ -2498,30 +2692,39 @@ mod bot_tests {
     #[test]
     fn a_withdrawal_forgets_the_bot() {
         let mut client = joined();
-        client.handle_bytes(&tagged(
-            "",
-            "obby.world/bot-info",
-            r#"{"event":"add","nick":"weatherbot"}"#,
-            "s",
-        ));
-        client.handle_bytes(&tagged(
-            "",
-            "obby.world/bot-info",
-            r#"{"event":"remove","nick":"weatherbot"}"#,
-            "s",
-        ));
+        client.handle_bytes(
+            &tagged(
+                "",
+                "obby.world/bot-info",
+                r#"{"event":"add","nick":"weatherbot"}"#,
+                "s",
+            ),
+            client.clock(),
+        );
+        client.handle_bytes(
+            &tagged(
+                "",
+                "obby.world/bot-info",
+                r#"{"event":"remove","nick":"weatherbot"}"#,
+                "s",
+            ),
+            client.clock(),
+        );
         assert!(client.bots().is_empty());
     }
 
     #[test]
     fn a_command_list_from_a_nick_we_were_never_told_about_is_refused() {
         let mut client = joined();
-        client.handle_bytes(&tagged(
-            "",
-            "+draft/bot-cmds",
-            r#"{"commands":[{"name":"forecast"}]}"#,
-            "stranger!u@h",
-        ));
+        client.handle_bytes(
+            &tagged(
+                "",
+                "+draft/bot-cmds",
+                r#"{"commands":[{"name":"forecast"}]}"#,
+                "stranger!u@h",
+            ),
+            client.clock(),
+        );
         assert!(
             client.bots().is_empty(),
             "anyone could otherwise put entries in the command menu"
@@ -2531,18 +2734,24 @@ mod bot_tests {
     #[test]
     fn a_command_list_from_an_announced_bot_is_kept() {
         let mut client = joined();
-        client.handle_bytes(&tagged(
-            "",
-            "obby.world/bot-info",
-            r#"{"event":"add","nick":"weatherbot","from_config":true}"#,
-            "s",
-        ));
-        client.handle_bytes(&tagged(
-            "",
-            "+draft/bot-cmds",
-            r#"{"prefix":"/","commands":[{"name":"identify"}]}"#,
-            "WeatherBot!u@bot.obby.world",
-        ));
+        client.handle_bytes(
+            &tagged(
+                "",
+                "obby.world/bot-info",
+                r#"{"event":"add","nick":"weatherbot","from_config":true}"#,
+                "s",
+            ),
+            client.clock(),
+        );
+        client.handle_bytes(
+            &tagged(
+                "",
+                "+draft/bot-cmds",
+                r#"{"prefix":"/","commands":[{"name":"identify"}]}"#,
+                "WeatherBot!u@bot.obby.world",
+            ),
+            client.clock(),
+        );
         let bot = client.bots().get("weatherbot").expect("the bot");
         assert_eq!(
             bot.commands.len(),
@@ -2554,7 +2763,10 @@ mod bot_tests {
     #[test]
     fn an_announcement_we_cannot_read_is_counted_rather_than_shown() {
         let mut client = joined();
-        client.handle_bytes(b"@obby.world/bot-info=not-base64-$$$ :s TAGMSG me\r\n");
+        client.handle_bytes(
+            b"@obby.world/bot-info=not-base64-$$$ :s TAGMSG me\r\n",
+            client.clock(),
+        );
         assert!(client.bots().is_empty());
         assert!(client.dropped_lines() > 0);
     }
@@ -2578,7 +2790,7 @@ mod config_tests {
     fn a_blank_username_is_filled_in_from_the_nick() {
         let config: Config = serde_json::from_str(r#"{"nick":"me"}"#).expect("deserialise");
         let mut client = Client::new(config);
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         let mut sent = String::new();
         while let Some(bytes) = client.poll_transmit() {
             sent.push_str(&String::from_utf8_lossy(&bytes));
@@ -2598,19 +2810,25 @@ mod live_view_tests {
     #[test]
     fn a_renamed_channel_keeps_the_key_a_reconnect_needs() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s 001 me :Welcome\r\n");
-        client.command(Command::Join {
-            channel: "#obby".into(),
-            key: Some("hunter2".into()),
-        });
-        client.handle_bytes(b":me!u@h JOIN #obby\r\n");
+        client.handle_bytes(b":s 001 me :Welcome\r\n", client.clock());
+        client.command(
+            Command::Join {
+                channel: "#obby".into(),
+                key: Some("hunter2".into()),
+            },
+            client.clock(),
+        );
+        client.handle_bytes(b":me!u@h JOIN #obby\r\n", client.clock());
         while client.poll_transmit().is_some() {}
 
-        client.handle_bytes(b":s RENAME #obby #obby-world :spring clean\r\n");
+        client.handle_bytes(
+            b":s RENAME #obby #obby-world :spring clean\r\n",
+            client.clock(),
+        );
         client.handle_disconnected();
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         // the rejoin rides on registration finishing, not on the socket coming up
-        client.handle_bytes(b":s 001 me :Welcome\r\n");
+        client.handle_bytes(b":s 001 me :Welcome\r\n", client.clock());
 
         let mut sent = alloc::string::String::new();
         while let Some(bytes) = client.poll_transmit() {
@@ -2626,9 +2844,12 @@ mod live_view_tests {
     #[test]
     fn a_dead_link_forgets_what_only_held_while_connected() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s 001 me :Welcome\r\n");
-        client.handle_bytes(b":s 311 me alice ident host.example * :Alice\r\n");
-        client.handle_bytes(b":s 318 me alice :End of /WHOIS\r\n");
+        client.handle_bytes(b":s 001 me :Welcome\r\n", client.clock());
+        client.handle_bytes(
+            b":s 311 me alice ident host.example * :Alice\r\n",
+            client.clock(),
+        );
+        client.handle_bytes(b":s 318 me alice :End of /WHOIS\r\n", client.clock());
         assert!(
             client
                 .model()
@@ -2650,10 +2871,10 @@ mod live_view_tests {
     #[test]
     fn a_server_naming_endless_nicks_cannot_grow_the_model_without_bound() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s 001 me :Welcome\r\n");
+        client.handle_bytes(b":s 001 me :Welcome\r\n", client.clock());
         for index in 0..500 {
             let line = alloc::format!(":s 311 me nick{index} ident host * :Someone\r\n");
-            client.handle_bytes(line.as_bytes());
+            client.handle_bytes(line.as_bytes(), client.clock());
         }
 
         assert!(

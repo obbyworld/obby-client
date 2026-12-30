@@ -91,6 +91,14 @@ fn describe_whois(client: &Client, nick: &str) -> Option<String> {
     ))
 }
 
+/// The vendor WHOIS batch and the token mint only exist on a real `ObbyIRCd`, so this is the only
+/// place either handler meets the wire it was written against.
+fn ask_about_us(client: &mut Client, nick: &str, now: Now) {
+    client.command(Command::Whois { nick: nick.into() }, now);
+    let service = "FILEHOST".into();
+    client.command(Command::GenerateToken { service }, now);
+}
+
 fn outbound(client: &mut Client) -> Vec<u8> {
     core::iter::from_fn(|| client.poll_transmit())
         .flatten()
@@ -107,8 +115,7 @@ fn registers_joins_and_speaks_to_a_real_server() -> Result<(), Box<dyn std::erro
     let mut client = Client::new(config);
     let mut transport = Transport::open()?;
     let started = Instant::now();
-    client.handle_connected(true);
-    client.tick(now(started));
+    client.handle_connected(true, now(started));
 
     let mut joined = false;
     let mut said = false;
@@ -117,42 +124,42 @@ fn registers_joins_and_speaks_to_a_real_server() -> Result<(), Box<dyn std::erro
 
     while started.elapsed() < DEADLINE {
         let inbound = transport.pump(&outbound(&mut client))?;
-        if !inbound.is_empty() {
-            client.handle_bytes(&inbound);
-        }
-        client.tick(now(started));
+        let now = now(started);
+        client.handle_bytes(&inbound, now);
+        client.tick(now);
 
         while let Some(event) = client.poll_event() {
             match event {
                 Event::CapabilitiesAcknowledged { names } => caps.extend(names),
                 Event::Registered { nick } => {
                     println!("registered as {nick}");
-                    client.command(Command::Join {
-                        channel: CHANNEL.into(),
-                        key: None,
-                    });
+                    client.command(
+                        Command::Join {
+                            channel: CHANNEL.into(),
+                            key: None,
+                        },
+                        now,
+                    );
                 }
                 Event::ModelChanged {
                     change: obby_client::Change::ChannelJoined { channel },
                 } if channel == CHANNEL => {
                     joined = true;
-                    client.command(Command::Send {
-                        id: 1,
-                        target: CHANNEL.into(),
-                        text: "obby-client smoke test".into(),
-                        options: SendOptions::default(),
-                    });
+                    client.command(
+                        Command::Send {
+                            id: 1,
+                            target: CHANNEL.into(),
+                            text: "obby-client smoke test".into(),
+                            options: SendOptions::default(),
+                        },
+                        now,
+                    );
                 }
                 Event::ModelChanged {
                     change: obby_client::Change::MessageAdded { target, .. },
                 } if target == CHANNEL && !said => {
                     said = true;
-                    // the vendor WHOIS batch and the token mint only exist on a real ObbyIRCd, so
-                    // this is the only place either handler meets the wire it was written against
-                    client.command(Command::Whois { nick: nick.clone() });
-                    client.command(Command::GenerateToken {
-                        service: "FILEHOST".into(),
-                    });
+                    ask_about_us(&mut client, &nick, now);
                 }
                 Event::ModelChanged {
                     change: obby_client::Change::WhoisReceived { .. },
@@ -204,9 +211,8 @@ fn registers_joins_and_speaks_to_a_real_server() -> Result<(), Box<dyn std::erro
         channel.log.len()
     );
 
-    client.command(Command::Quit {
-        reason: Some("smoke test done".to_string()),
-    });
+    let reason = Some("smoke test done".to_string());
+    client.command(Command::Quit { reason }, now(started));
     let _ = transport.pump(&outbound(&mut client));
     Ok(())
 }

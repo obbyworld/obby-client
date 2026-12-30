@@ -18,7 +18,7 @@ pub(super) fn events(client: &mut Client) -> Vec<Event> {
 }
 
 pub(super) fn hears(client: &mut Client, line: &str) {
-    client.handle_bytes(alloc::format!("{line}\r\n").as_bytes());
+    client.handle_bytes(alloc::format!("{line}\r\n").as_bytes(), client.clock());
 }
 
 /// Connect to a server that offers these capabilities and acknowledges every one we ask for.
@@ -29,7 +29,7 @@ pub(super) fn negotiated(config: Config, secure: bool, caps: &str) -> Client {
 }
 
 pub(super) fn negotiate(client: &mut Client, secure: bool, caps: &str) {
-    client.handle_connected(secure);
+    client.handle_connected(secure, client.clock());
     hears(client, &alloc::format!(":s CAP * LS :{caps}"));
     let asked: Vec<String> = sent(client)
         .lines()

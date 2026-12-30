@@ -23,25 +23,25 @@ client.restore([
   { name: "#obby", is_channel: true, key: null, topic: null, read_marker: { type: "not_told" }, messages: [] },
 ]);
 
-client.handleConnected(true);
+client.handleConnected(true, 0, 0);
 
 // one method takes every command, with the fields it actually has
 const join: Command = { type: "join", channel: "#obby", key: null };
-client.send(join);
-client.send({ type: "send", id: 1, target: "#obby", text: "hello" });
-client.send({ type: "set_typing", target: "#obby", state: "active" });
+client.send(join, 0, 0);
+client.send({ type: "send", id: 1, target: "#obby", text: "hello" }, 0, 0);
+client.send({ type: "set_typing", target: "#obby", state: "active" }, 0, 0);
 client.send({
   type: "history",
   id: 2,
   target: "#obby",
   range: { type: "before", at: { msgid: "m1", time_ms: 1767268800000 } },
   limit: 50,
-});
-client.send({ type: "mark_read", target: "#obby", at_ms: Date.now() });
-client.send({ type: "send_voice_signal", channel: "^general", signal: { type: "join" } });
-client.send({ type: "watch_nicks", nicks: ["alice", "bob"] });
+}, 0, 0);
+client.send({ type: "mark_read", target: "#obby", at_ms: Date.now() }, 0, 0);
+client.send({ type: "send_voice_signal", channel: "^general", signal: { type: "join" } }, 0, 0);
+client.send({ type: "watch_nicks", nicks: ["alice", "bob"] }, 0, 0);
 // @ts-expect-error a command that lacks a field does not compile
-client.send({ type: "request_call_offer" });
+client.send({ type: "request_call_offer" }, 0, 0);
 
 const call: VoiceRoom | null = client.state().call;
 for (const person of Object.values(call?.participants ?? {})) {
@@ -51,7 +51,7 @@ for (const person of Object.values(call?.participants ?? {})) {
 // keys come from the last run, and what changed goes back to the store
 const stored: SavedKeys = { version: 1, identity: null, peers: [] };
 client.loadKeys(stored);
-client.send({ type: "encryption", nick: "alice", action: { type: "start" } });
+client.send({ type: "encryption", nick: "alice", action: { type: "start" } }, 0, 0);
 const safetyNumber: string | undefined = client.safetyNumber();
 const sealed = client.encryptFile(new Uint8Array([1, 2, 3]));
 const opened: Uint8Array = decryptFile(sealed.upload, sealed.key, sealed.nonce);
@@ -76,7 +76,7 @@ for (const event of events) {
       }
       if (event.state.type === "offer_received" && event.safety_number) {
         const action = { type: "accept", safety_number: event.safety_number } as const;
-        client.send({ type: "encryption", nick: event.nick, action });
+        client.send({ type: "encryption", nick: event.nick, action }, 0, 0);
       }
       break;
     case "keys_changed":
@@ -97,7 +97,7 @@ for (const event of events) {
 }
 
 const bytes: Uint8Array | undefined = client.pollTransmit();
-client.handleBytes(bytes ?? new Uint8Array());
+client.handleBytes(bytes ?? new Uint8Array(), 0, 0);
 client.tick(performance.now(), Date.now());
 
 const timeout: number | undefined = client.pollTimeout();

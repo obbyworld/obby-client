@@ -260,9 +260,12 @@ mod tests {
         hears(&mut client, reply);
         assert!(!token(&mut client));
 
-        client.command(Command::GenerateToken {
-            service: "filehost".into(),
-        });
+        client.command(
+            Command::GenerateToken {
+                service: "filehost".into(),
+            },
+            client.clock(),
+        );
         assert_eq!(sent(&mut client), "TOKEN GENERATE filehost\r\n");
         hears(
             &mut client,
@@ -282,9 +285,12 @@ mod tests {
             ("http://a.example", None),
         ] {
             let mut client = client();
-            client.command(Command::GenerateToken {
-                service: "FILEHOST".into(),
-            });
+            client.command(
+                Command::GenerateToken {
+                    service: "FILEHOST".into(),
+                },
+                client.clock(),
+            );
             hears(
                 &mut client,
                 &format!(":s TOKEN GENERATE filehost {address} tok3n"),
@@ -307,9 +313,12 @@ mod tests {
             ":s FAIL TOKEN ACCOUNT_REQUIRED :Log in first",
         ] {
             let mut client = client();
-            client.command(Command::GenerateToken {
-                service: "filehost".into(),
-            });
+            client.command(
+                Command::GenerateToken {
+                    service: "filehost".into(),
+                },
+                client.clock(),
+            );
             hears(&mut client, refusal);
             assert!(client.tokens_asked.is_empty(), "{refusal}");
         }
@@ -318,9 +327,12 @@ mod tests {
     #[test]
     fn a_token_never_prints_itself() {
         let mut client = client();
-        client.command(Command::GenerateToken {
-            service: "filehost".into(),
-        });
+        client.command(
+            Command::GenerateToken {
+                service: "filehost".into(),
+            },
+            client.clock(),
+        );
         hears(
             &mut client,
             ":s TOKEN GENERATE filehost https://a.example tok3n",

@@ -202,7 +202,8 @@ impl World {
     }
 
     fn command(&mut self, me: usize, command: Command) {
-        self.people[me].client.command(command);
+        let now = self.now();
+        self.people[me].client.command(command, now);
         self.settle(me, None);
     }
 
@@ -317,9 +318,10 @@ impl World {
             2 => target.push_str("!u@h"),
             3 | 4 => {
                 let line = format!("PRIVMSG {target} :{text}").into();
+                let now = self.now();
                 self.people[me]
                     .client
-                    .command(Command::SendRawLine { line });
+                    .command(Command::SendRawLine { line }, now);
                 self.settle(me, Some(id));
                 let said = &self.said[id];
                 assert!(said.is_settled || said.keys.is_some(), "C: {id} never left");
@@ -343,12 +345,16 @@ impl World {
             _ => {}
         }
         self.people[me].queued.push_back((id, lines));
-        self.people[me].client.command(Command::Send {
-            id: id as u64,
-            target,
-            text: text.into(),
-            options,
-        });
+        let now = self.now();
+        self.people[me].client.command(
+            Command::Send {
+                id: id as u64,
+                target,
+                text: text.into(),
+                options,
+            },
+            now,
+        );
         self.settle(me, None);
     }
 
@@ -484,7 +490,8 @@ impl World {
 // the network
 impl World {
     fn receive(&mut self, me: usize, lines: &str) {
-        self.people[me].client.handle_bytes(lines.as_bytes());
+        let now = self.now();
+        self.people[me].client.handle_bytes(lines.as_bytes(), now);
         self.settle(me, None);
     }
 
@@ -520,8 +527,9 @@ impl World {
         // a server that takes two nicks for one must not take us for one of them
         let is_loose = self.is_hostile && me == 0 && self.below(3) == 0;
         let casemapping = if is_loose { "rfc1459" } else { "ascii" };
+        let now = self.now();
         let person = &mut self.people[me];
-        person.client.handle_connected(true);
+        person.client.handle_connected(true, now);
         person.is_online = true;
         let nick = person.nick.clone();
         self.receive(
@@ -673,17 +681,18 @@ impl World {
         }
     }
 
+    fn now(&self) -> Now {
+        Now {
+            monotonic_ms: self.now_ms,
+            unix_ms: 1_788_688_800_000 + self.now_ms,
+        }
+    }
+
     fn tick(&mut self, ms: u64) {
         self.now_ms += ms;
         for me in 0..PEOPLE {
-            let now = Now {
-                monotonic_ms: self.now_ms,
-                unix_ms: 1_788_688_800_000 + self.now_ms,
-            };
-            // a line that waited its turn can start a wait of its own, which the next tick arms
-            for _ in 0..2 {
-                self.people[me].client.tick(now);
-            }
+            let now = self.now();
+            self.people[me].client.tick(now);
             let next = self.people[me].client.poll_timeout();
             let is_later = next.is_none_or(|due_ms| due_ms > self.now_ms);
             assert!(is_later, "the engine wakes the host without end");

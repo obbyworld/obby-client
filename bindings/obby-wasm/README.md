@@ -19,29 +19,28 @@ import init, { ObbyClient, type Command, type ObbyEvent } from "obby-client";
 
 await init();
 const client = new ObbyClient({ nick: "mynick" });
-client.handleConnected(true);
-client.tick(performance.now(), Date.now());
+client.handleConnected(true, performance.now(), Date.now());
 
 socket.onmessage = (message) => {
-  client.handleBytes(new Uint8Array(message.data));
+  client.handleBytes(new Uint8Array(message.data), performance.now(), Date.now());
   for (const event of client.pollEvents()) render(event);
   for (let bytes; (bytes = client.pollTransmit()); ) socket.send(bytes);
 };
 
-client.send({ type: "join", channel: "#obby", key: null });
+client.send({ type: "join", channel: "#obby", key: null }, performance.now(), Date.now());
 ```
 
 `client.send()` takes every command, as an object of the type `Command`.
 
 `client.model()` returns everything the connection knows: channels, members, conversations and
-their messages. `client.pollTimeout()` says when `client.tick(performance.now(), Date.now())` next matters,
-so a host can sleep until then.
+their messages. `client.pollTimeout()` says when to call `client.tick(performance.now(), Date.now())`,
+so you can sleep until then.
 
 ## The driver
 
 `obby-client/driver` owns the loop above, so you don't have to write it: it flushes
-`pollTransmit`, ticks the clock, schedules the next `tick` from `pollTimeout()`, and hands you the
-events as an async iterator.
+`pollTransmit`, tells the engine the time, schedules the next `tick` from `pollTimeout()`, and hands
+you the events as an async iterator.
 
 ```ts
 import { connect } from "obby-client/driver";

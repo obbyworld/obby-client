@@ -31,13 +31,13 @@ int main(void) {
     const uint8_t seed[32] = {7};
     assert(obby_client_seed_random(client, seed, sizeof seed));
     assert(!obby_client_seed_random(client, seed, 31));
-    obby_client_handle_connected(client, true);
+    obby_client_handle_connected(client, true, 0, 0);
     expect_sent(client, "CAP LS 302");
 
     const char *welcome = ":server CAP * LS :message-tags draft/chathistory draft/read-marker\r\n"
                           ":server CAP * ACK :message-tags draft/chathistory draft/read-marker\r\n"
                           ":server 001 ctest :Welcome\r\n";
-    obby_client_handle_bytes(client, (const uint8_t *)welcome, strlen(welcome));
+    obby_client_handle_bytes(client, (const uint8_t *)welcome, strlen(welcome), 0, 0);
 
     obby_event_t *event = obby_client_poll_event(client);
     assert(event != NULL);
@@ -52,59 +52,59 @@ int main(void) {
     assert(obby_event_json(event) != NULL);
     obby_event_free(event);
 
-    assert(obby_client_command_from_json(client, "{\"type\":\"join\",\"channel\":\"#obby\"}"));
+    assert(obby_client_command_from_json(client, "{\"type\":\"join\",\"channel\":\"#obby\"}", 0, 0));
     expect_sent(client, "JOIN #obby");
 
     assert(obby_client_command_from_json(client,
-        "{\"type\":\"send\",\"id\":6,\"target\":\"#obby\",\"text\":\"hello from C\"}"));
+        "{\"type\":\"send\",\"id\":6,\"target\":\"#obby\",\"text\":\"hello from C\"}", 0, 0));
     expect_sent(client, "PRIVMSG #obby :hello from C");
 
     assert(obby_client_command_from_json(client,
         "{\"type\":\"send\",\"id\":7,\"target\":\"#obby\",\"text\":\"agreed\","
-        "\"reply_to\":\"msg123\"}"));
+        "\"reply_to\":\"msg123\"}", 0, 0));
     expect_sent(client, "@+draft/reply=msg123 PRIVMSG #obby agreed");
-    assert(!obby_client_command_from_json(client, "not a command"));
+    assert(!obby_client_command_from_json(client, "not a command", 0, 0));
 
     assert(obby_client_command_from_json(client,
-        "{\"type\":\"set_typing\",\"target\":\"#obby\",\"state\":\"active\"}"));
+        "{\"type\":\"set_typing\",\"target\":\"#obby\",\"state\":\"active\"}", 0, 0));
     expect_sent(client, "+typing=active");
 
     assert(obby_client_command_from_json(client,
         "{\"type\":\"add_reaction\",\"target\":\"#obby\",\"msgid\":\"msg123\","
-        "\"emoji\":\"\xf0\x9f\x91\x8d\"}"));
+        "\"emoji\":\"\xf0\x9f\x91\x8d\"}", 0, 0));
     expect_sent(client, "TAGMSG #obby");
 
     assert(obby_client_command_from_json(client,
         "{\"type\":\"history\",\"id\":9,\"target\":\"#obby\",\"limit\":50,"
-        "\"range\":{\"type\":\"before\",\"at\":{\"msgid\":\"m1\",\"time_ms\":1}}}"));
+        "\"range\":{\"type\":\"before\",\"at\":{\"msgid\":\"m1\",\"time_ms\":1}}}", 0, 0));
     expect_sent(client, "CHATHISTORY BEFORE #obby msgid=m1 50");
 
     const char *logged_in = ":server 900 ctest ctest!u@h ctest :Logged in\r\n";
-    obby_client_handle_bytes(client, (const uint8_t *)logged_in, strlen(logged_in));
+    obby_client_handle_bytes(client, (const uint8_t *)logged_in, strlen(logged_in), 0, 0);
     assert(obby_client_command_from_json(client,
-        "{\"type\":\"mark_read\",\"target\":\"#obby\",\"at_ms\":1788688800123}"));
+        "{\"type\":\"mark_read\",\"target\":\"#obby\",\"at_ms\":1788688800123}", 0, 0));
     expect_sent(client, "MARKREAD #obby timestamp=2026-09-06T10:00:00.123Z");
 
     const char *in_channel = ":server CAP ctest ACK :obsidianirc/voice\r\n"
                              ":ctest!u@h JOIN ^general\r\n";
-    obby_client_handle_bytes(client, (const uint8_t *)in_channel, strlen(in_channel));
+    obby_client_handle_bytes(client, (const uint8_t *)in_channel, strlen(in_channel), 0, 0);
     assert(obby_client_command_from_json(client,
         "{\"type\":\"send_voice_signal\",\"channel\":\"^general\","
-        "\"signal\":{\"type\":\"join\"}}"));
+        "\"signal\":{\"type\":\"join\"}}", 0, 0));
     expect_sent(client, "TAGMSG ^general");
 
     const char *in_call =
         "@obsidianirc/rtc={\"type\":\"joined\"} :server TAGMSG ctest\r\n";
-    obby_client_handle_bytes(client, (const uint8_t *)in_call, strlen(in_call));
+    obby_client_handle_bytes(client, (const uint8_t *)in_call, strlen(in_call), 0, 0);
     char *state = obby_client_state_json(client);
     assert(state != NULL && strstr(state, "\"channel\":\"^general\"") != NULL);
     obby_client_free_string(state);
     assert(obby_client_command_from_json(client,
-        "{\"type\":\"request_call_offer\",\"channel\":\"^general\"}"));
+        "{\"type\":\"request_call_offer\",\"channel\":\"^general\"}", 0, 0));
 
     bool offer_needed = false;
     const char *kicked = ":op!u@h KICK ^general ctest :bye\r\n";
-    obby_client_handle_bytes(client, (const uint8_t *)kicked, strlen(kicked));
+    obby_client_handle_bytes(client, (const uint8_t *)kicked, strlen(kicked), 0, 0);
     bool ended = false;
     while ((event = obby_client_poll_event(client)) != NULL) {
         if (obby_event_get_kind(event) == OBBY_EVENT_KIND_CALL_OFFER_NEEDED) {
@@ -122,7 +122,7 @@ int main(void) {
     const char *offer = ":server CAP * LS :draft/account-registration\r\n"
                         ":server CAP * ACK :draft/account-registration\r\n"
                         ":server REGISTER VERIFICATION_REQUIRED alice :Check your mail\r\n";
-    obby_client_handle_bytes(client, (const uint8_t *)offer, strlen(offer));
+    obby_client_handle_bytes(client, (const uint8_t *)offer, strlen(offer), 0, 0);
     event = obby_client_poll_event(client);
     while (event != NULL && obby_event_get_kind(event) != OBBY_EVENT_KIND_ACCOUNT) {
         obby_event_free(event);
@@ -134,11 +134,11 @@ int main(void) {
     obby_event_free(event);
 
     assert(obby_client_command_from_json(
-        client, "{\"type\":\"verify\",\"account\":\"alice\",\"code\":\"123456\"}"));
+        client, "{\"type\":\"verify\",\"account\":\"alice\",\"code\":\"123456\"}", 0, 0));
     expect_sent(client, "VERIFY alice 123456");
-    assert(!obby_client_command_from_json(client, "{\"type\":\"verify\"}"));
+    assert(!obby_client_command_from_json(client, "{\"type\":\"verify\"}", 0, 0));
     assert(obby_client_command_from_json(
-        client, "{\"type\":\"manage_two_factor\",\"request\":{\"type\":\"list\"}}"));
+        client, "{\"type\":\"manage_two_factor\",\"request\":{\"type\":\"list\"}}", 0, 0));
     event = obby_client_poll_event(client);
     assert(obby_event_get_kind(event) == OBBY_EVENT_KIND_COMMAND_REFUSED);
     assert(strcmp(obby_event_text(event, OBBY_EVENT_FIELD_COMMAND), "manage_two_factor") == 0);
@@ -147,14 +147,14 @@ int main(void) {
     obby_event_free(event);
 
     assert(obby_client_command_from_json(client,
-        "{\"type\":\"watch_nicks\",\"nicks\":[\"alice\",\"bob\"]}"));
+        "{\"type\":\"watch_nicks\",\"nicks\":[\"alice\",\"bob\"]}", 0, 0));
     expect_sent(client, "MONITOR + alice,bob");
 
     obby_client_check_link(client, 1000, 1788688800123);
     expect_sent(client, "PING ctest");
     assert(obby_client_update_config(client, "{\"nick\":\"other\"}"));
     assert(!obby_client_update_config(client, "not a config"));
-    assert(obby_client_command_from_json(client, "{\"type\":\"quit\",\"reason\":\"bye\"}"));
+    assert(obby_client_command_from_json(client, "{\"type\":\"quit\",\"reason\":\"bye\"}", 0, 0));
     expect_sent(client, "QUIT bye");
     obby_client_reconnect_now(client);
 
@@ -163,9 +163,9 @@ int main(void) {
     assert(!obby_client_load_keys(client, "{}"));
     assert(obby_client_load_keys(client, "{\"version\":1,\"peers\":[]}"));
     assert(obby_client_command_from_json(
-        client, "{\"type\":\"encryption\",\"nick\":\"bob\",\"action\":{\"type\":\"start\"}}"));
+        client, "{\"type\":\"encryption\",\"nick\":\"bob\",\"action\":{\"type\":\"start\"}}", 0, 0));
     assert(obby_client_command_from_json(
-        client, "{\"type\":\"send_raw_line\",\"line\":\"PRIVMSG bob :a secret\"}"));
+        client, "{\"type\":\"send_raw_line\",\"line\":\"PRIVMSG bob :a secret\"}", 0, 0));
     /* nobody can agree on keys without a connection, so nothing may go out */
     assert(obby_client_poll_transmit(client).len == 0);
     bool withheld = false;
@@ -182,7 +182,7 @@ int main(void) {
         obby_event_free(event);
     }
     assert(withheld);
-    assert(obby_client_command_from_json(client, "{\"type\":\"reset_encryption_identity\"}"));
+    assert(obby_client_command_from_json(client, "{\"type\":\"reset_encryption_identity\"}", 0, 0));
     char *number = obby_client_safety_number(client);
     assert(number != NULL);
     obby_client_free_string(number);
@@ -202,6 +202,13 @@ int main(void) {
     assert(!obby_decrypt_file(upload.ptr, upload.len - 1, key, nonce, &opened));
     obby_client_free_bytes(upload);
     obby_client_free_string(opener);
+
+    const char *untimed = ":bob!u@h PRIVMSG other :hi\r\n";
+    obby_client_handle_bytes(client, (const uint8_t *)untimed, strlen(untimed), 2000,
+                             1788688900456);
+    char *messages = obby_client_messages_json(client, "bob", NULL, 1);
+    assert(messages != NULL && strstr(messages, "\"time_ms\":1788688900456") != NULL);
+    obby_client_free_string(messages);
 
     uint64_t timeout = 0;
     obby_client_poll_timeout(client, &timeout);

@@ -19,18 +19,17 @@ line app with `dart build cli`, because `dart compile` refuses packages with a n
 import 'package:obby_client/obby_client.dart';
 
 final client = ObbyClient(const Config(nick: 'mynick'));
-client.handleConnected(secure: true); // socket is a SecureSocket
-client.tick(monotonicMs, unixMs);
+client.handleConnected(secure: true, monotonicMs, unixMs); // socket is a SecureSocket
 
 socket.listen((data) {
-  client.handleBytes(data);
+  client.handleBytes(data, monotonicMs, unixMs);
   for (final event in client.pollEvents()) render(event);
   for (var bytes = client.pollTransmit(); bytes != null; bytes = client.pollTransmit()) {
     socket.add(bytes);
   }
 });
 
-client.send(const CommandJoin(channel: '#obby'));
+client.send(const CommandJoin(channel: '#obby'), monotonicMs, unixMs);
 client.close();
 ```
 

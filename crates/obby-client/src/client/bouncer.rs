@@ -235,10 +235,13 @@ mod tests {
         assert!(heard.contains(&Event::LinkDead));
 
         let mut client = negotiated(bound(), true, BOTH);
-        client.command(Command::Join {
-            channel: "#held".into(),
-            key: None,
-        });
+        client.command(
+            Command::Join {
+                channel: "#held".into(),
+                key: None,
+            },
+            client.clock(),
+        );
         hears(
             &mut client,
             ":s FAIL BOUNCER INVALID_NETID BIND 42 :No such network",
@@ -289,20 +292,29 @@ mod tests {
     #[test]
     fn a_network_is_added_changed_and_removed() {
         let mut client = welcomed(Config::new("me"), BOTH);
-        client.command(Command::ManageBouncer {
-            request: BouncerRequest::Add {
-                attributes: attributes(&[("host", "irc.example.org"), ("name", "a; b")]),
+        client.command(
+            Command::ManageBouncer {
+                request: BouncerRequest::Add {
+                    attributes: attributes(&[("host", "irc.example.org"), ("name", "a; b")]),
+                },
             },
-        });
-        client.command(Command::ManageBouncer {
-            request: BouncerRequest::Change {
-                id: "42".into(),
-                attributes: attributes(&[("nickname", "")]),
+            client.clock(),
+        );
+        client.command(
+            Command::ManageBouncer {
+                request: BouncerRequest::Change {
+                    id: "42".into(),
+                    attributes: attributes(&[("nickname", "")]),
+                },
             },
-        });
-        client.command(Command::ManageBouncer {
-            request: BouncerRequest::Delete { id: "42".into() },
-        });
+            client.clock(),
+        );
+        client.command(
+            Command::ManageBouncer {
+                request: BouncerRequest::Delete { id: "42".into() },
+            },
+            client.clock(),
+        );
         assert_eq!(
             sent(&mut client).lines().collect::<Vec<_>>(),
             [
@@ -311,11 +323,14 @@ mod tests {
                 "BOUNCER DELNETWORK 42"
             ]
         );
-        client.command(Command::ManageBouncer {
-            request: BouncerRequest::Add {
-                attributes: attributes(&[("host=x;tls", "1")]),
+        client.command(
+            Command::ManageBouncer {
+                request: BouncerRequest::Add {
+                    attributes: attributes(&[("host=x;tls", "1")]),
+                },
             },
-        });
+            client.clock(),
+        );
         assert_eq!(sent(&mut client), "");
         assert_eq!(
             events(&mut client),

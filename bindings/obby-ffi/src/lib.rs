@@ -155,16 +155,30 @@ pub unsafe extern "C" fn obby_client_free(client: *mut ObbyClient) {
 }
 
 /// Tell the engine the transport is up. `secure` is true when it is encrypted to a server whose
-/// certificate was checked. Call [`obby_client_tick`] right after it, so the engine knows the time.
+/// certificate was checked.
+///
+/// Every input takes two times, because the engine has no clock: `monotonic_ms` drives every
+/// deadline, and `unix_ms` stamps a message the server did not stamp itself.
 ///
 /// # Safety
 /// `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
 ///
 /// The handle must not be in use on another thread while this call runs.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_handle_connected(client: *mut ObbyClient, secure: bool) {
+pub unsafe extern "C" fn obby_client_handle_connected(
+    client: *mut ObbyClient,
+    secure: bool,
+    monotonic_ms: u64,
+    unix_ms: u64,
+) {
     if let Some(client) = unsafe { as_client(client) } {
-        client.handle_connected(secure);
+        client.handle_connected(
+            secure,
+            Now {
+                monotonic_ms,
+                unix_ms,
+            },
+        );
     }
 }
 
@@ -279,18 +293,24 @@ pub unsafe extern "C" fn obby_client_handle_bytes(
     client: *mut ObbyClient,
     data: *const u8,
     len: usize,
+    monotonic_ms: u64,
+    unix_ms: u64,
 ) {
     let Some(client) = (unsafe { as_client(client) }) else {
         return;
     };
+    let now = Now {
+        monotonic_ms,
+        unix_ms,
+    };
     if len == 0 {
-        client.handle_bytes(&[]);
+        client.handle_bytes(&[], now);
         return;
     }
     if data.is_null() {
         return;
     }
-    client.handle_bytes(unsafe { std::slice::from_raw_parts(data, len) });
+    client.handle_bytes(unsafe { std::slice::from_raw_parts(data, len) }, now);
 }
 
 /// Drain one pending outbound buffer, or the empty [`ObbyBytes`] when there is none.
@@ -357,7 +377,8 @@ pub unsafe extern "C" fn obby_client_free_string(s: *mut c_char) {
     drop(unsafe { CString::from_raw(s) });
 }
 
-/// Advance the clock. See [`obby_client::Client::tick`].
+/// Do whatever has fallen due, when [`obby_client_poll_timeout`] says so. See
+/// [`obby_client::Client::tick`].
 ///
 /// # Safety
 /// `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
@@ -417,6 +438,8 @@ pub unsafe extern "C" fn obby_client_poll_timeout(
 pub unsafe extern "C" fn obby_client_command_from_json(
     client: *mut ObbyClient,
     command_json: *const c_char,
+    monotonic_ms: u64,
+    unix_ms: u64,
 ) -> bool {
     let Some(client) = (unsafe { as_client(client) }) else {
         return false;
@@ -427,7 +450,13 @@ pub unsafe extern "C" fn obby_client_command_from_json(
     let Ok(command) = serde_json::from_str::<Command>(json) else {
         return false;
     };
-    client.command(command);
+    client.command(
+        command,
+        Now {
+            monotonic_ms,
+            unix_ms,
+        },
+    );
     true
 }
 
@@ -1296,7 +1325,7 @@ mod tests {
         let client = unsafe { obby_client_new_from_json(config.as_ptr()) };
         assert!(!client.is_null());
 
-        unsafe { obby_client_handle_connected(client, true) };
+        unsafe { obby_client_handle_connected(client, true, 0, 0) };
         let sent = drain(client);
         assert!(sent.contains("CAP LS 302"));
         assert!(sent.contains("NICK tester"));
@@ -1304,7 +1333,13 @@ mod tests {
 
         let cap_ls = c":s CAP * LS :\r\n";
         unsafe {
-            obby_client_handle_bytes(client, cap_ls.to_bytes().as_ptr(), cap_ls.to_bytes().len());
+            obby_client_handle_bytes(
+                client,
+                cap_ls.to_bytes().as_ptr(),
+                cap_ls.to_bytes().len(),
+                0,
+                0,
+            );
         }
         assert_eq!(drain(client), "CAP END\r\n");
 
@@ -1314,6 +1349,8 @@ mod tests {
                 client,
                 welcome.to_bytes().as_ptr(),
                 welcome.to_bytes().len(),
+                0,
+                0,
             );
         }
 
@@ -1330,7 +1367,7 @@ mod tests {
         );
 
         let join = CString::new(r##"{"type":"join","channel":"#test","key":null}"##).unwrap();
-        assert!(unsafe { obby_client_command_from_json(client, join.as_ptr()) });
+        assert!(unsafe { obby_client_command_from_json(client, join.as_ptr(), 0, 0) });
         assert_eq!(drain(client), "JOIN #test\r\n");
 
         let model_raw = unsafe { obby_client_model_json(client) };
@@ -1359,10 +1396,10 @@ mod tests {
     fn every_function_survives_a_null_client() {
         unsafe {
             obby_client_free(ptr::null_mut());
-            obby_client_handle_connected(ptr::null_mut(), true);
+            obby_client_handle_connected(ptr::null_mut(), true, 0, 0);
             obby_client_handle_disconnected(ptr::null_mut());
-            obby_client_handle_bytes(ptr::null_mut(), ptr::null(), 0);
-            obby_client_handle_bytes(ptr::null_mut(), b"x".as_ptr(), 1);
+            obby_client_handle_bytes(ptr::null_mut(), ptr::null(), 0, 0, 0);
+            obby_client_handle_bytes(ptr::null_mut(), b"x".as_ptr(), 1, 0, 0);
             obby_client_tick(ptr::null_mut(), 0, 0);
 
             let bytes = obby_client_poll_transmit(ptr::null_mut());
@@ -1379,7 +1416,12 @@ mod tests {
             );
 
             let ok = CString::new(r#"{"type":"quit","reason":null}"#).unwrap();
-            assert!(!obby_client_command_from_json(ptr::null_mut(), ok.as_ptr()));
+            assert!(!obby_client_command_from_json(
+                ptr::null_mut(),
+                ok.as_ptr(),
+                0,
+                0
+            ));
 
             assert!(obby_client_model_json(ptr::null_mut()).is_null());
             assert!(obby_client_state_json(ptr::null_mut()).is_null());
@@ -1445,7 +1487,13 @@ mod tests {
         let client = unsafe { obby_client_new_from_json(config_json("me").as_ptr()) };
         let lines = c":s 001 me :Welcome\r\n:me!u@h JOIN #c\r\n:s 353 me = #c :me @bob\r\n:s 366 me #c :End\r\n:bob!u@h PRIVMSG #c :one\r\n:bob!u@h PRIVMSG #c :two\r\n";
         unsafe {
-            obby_client_handle_bytes(client, lines.to_bytes().as_ptr(), lines.to_bytes().len());
+            obby_client_handle_bytes(
+                client,
+                lines.to_bytes().as_ptr(),
+                lines.to_bytes().len(),
+                0,
+                0,
+            );
         }
 
         let state = json(unsafe { obby_client_state_json(client) });
@@ -1482,8 +1530,8 @@ mod tests {
         let config = config_json("nully");
         let client = unsafe { obby_client_new_from_json(config.as_ptr()) };
         unsafe {
-            obby_client_handle_bytes(client, ptr::null(), 10);
-            obby_client_handle_bytes(client, ptr::null(), 0);
+            obby_client_handle_bytes(client, ptr::null(), 10, 0, 0);
+            obby_client_handle_bytes(client, ptr::null(), 0, 0, 0);
             obby_client_free(client);
         }
     }
@@ -1515,7 +1563,7 @@ mod tests {
         let client = unsafe { obby_client_new(&raw const settings) };
         assert!(!client.is_null());
 
-        unsafe { obby_client_handle_connected(client, true) };
+        unsafe { obby_client_handle_connected(client, true, 0, 0) };
         assert!(drain(client).contains("NICK typed"));
 
         let welcome = c":s 001 typed :Welcome\r\n";
@@ -1524,6 +1572,8 @@ mod tests {
                 client,
                 welcome.to_bytes().as_ptr(),
                 welcome.to_bytes().len(),
+                0,
+                0,
             );
         }
 
@@ -1545,7 +1595,7 @@ mod tests {
     fn a_command_with_a_missing_string_is_refused_rather_than_sent() {
         let client = unsafe { obby_client_new_from_json(config_json("me").as_ptr()) };
         for command in [ptr::null(), cr#"{"type":"join"}"#.as_ptr()] {
-            assert!(!unsafe { obby_client_command_from_json(client, command) });
+            assert!(!unsafe { obby_client_command_from_json(client, command, 0, 0) });
         }
         assert_eq!(drain(client), "");
         unsafe { obby_client_free(client) };
@@ -1575,7 +1625,7 @@ mod tests {
         assert!(unsafe { obby_client_new_from_json(bad.as_ptr()) }.is_null());
 
         let client = unsafe { obby_client_new_from_json(config_json("badutf8").as_ptr()) };
-        assert!(!unsafe { obby_client_command_from_json(client, bad.as_ptr()) });
+        assert!(!unsafe { obby_client_command_from_json(client, bad.as_ptr(), 0, 0) });
         unsafe { obby_client_free(client) };
     }
 
@@ -1588,10 +1638,10 @@ mod tests {
         assert!(unsafe { obby_client_new_from_json(wrong_shape.as_ptr()) }.is_null());
 
         let client = unsafe { obby_client_new_from_json(config_json("badjson").as_ptr()) };
-        assert!(!unsafe { obby_client_command_from_json(client, not_json.as_ptr()) });
+        assert!(!unsafe { obby_client_command_from_json(client, not_json.as_ptr(), 0, 0) });
 
         let unknown_command = CString::new(r#"{"type":"not-a-real-command"}"#).unwrap();
-        assert!(!unsafe { obby_client_command_from_json(client, unknown_command.as_ptr()) });
+        assert!(!unsafe { obby_client_command_from_json(client, unknown_command.as_ptr(), 0, 0) });
 
         unsafe { obby_client_free(client) };
     }

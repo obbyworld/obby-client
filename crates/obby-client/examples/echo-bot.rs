@@ -26,8 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut client = Client::new(Config::new(nick));
     let started = SystemTime::now();
-    client.handle_connected(false);
-    client.tick(now(started));
+    client.handle_connected(false, now(started));
 
     let mut buffer = [0u8; 8192];
     let mut out = std::io::stdout().lock();
@@ -43,7 +42,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return Ok(());
             }
             Ok(read) => match buffer.get(..read) {
-                Some(chunk) => client.handle_bytes(chunk),
+                Some(chunk) => client.handle_bytes(chunk, now(started)),
                 None => return Err("the socket read more than it was given".into()),
             },
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
@@ -57,10 +56,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             match event {
                 Event::Registered { nick } => {
                     writeln!(out, "registered as {nick}")?;
-                    client.command(Command::Join {
-                        channel: (&channel).into(),
-                        key: None,
-                    });
+                    client.command(
+                        Command::Join {
+                            channel: (&channel).into(),
+                            key: None,
+                        },
+                        now(started),
+                    );
                 }
                 Event::ModelChanged {
                     change:
@@ -71,12 +73,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     writeln!(out, "<{}> {}", message.sender, message.text)?;
                     if message.text.contains("hello") && message.sender != client.nick() {
                         let text = format!("hello {}", message.sender);
-                        client.command(Command::Send {
-                            id: 1,
-                            target: (&target).into(),
-                            text: text.into(),
-                            options: SendOptions::default(),
-                        });
+                        client.command(
+                            Command::Send {
+                                id: 1,
+                                target: (&target).into(),
+                                text: text.into(),
+                                options: SendOptions::default(),
+                            },
+                            now(started),
+                        );
                     }
                 }
                 Event::LinkDead => {

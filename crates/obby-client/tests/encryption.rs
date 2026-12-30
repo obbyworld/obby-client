@@ -50,17 +50,22 @@ impl Person {
     }
 
     fn feed(&mut self, line: &str) {
-        self.client.handle_bytes(format!("{line}\r\n").as_bytes());
+        self.client
+            .handle_bytes(format!("{line}\r\n").as_bytes(), self.now());
         self.collect();
     }
 
     fn wait(&mut self, ms: u64) {
         self.now_ms += ms;
-        self.client.tick(Now {
+        self.client.tick(self.now());
+        self.collect();
+    }
+
+    fn now(&self) -> Now {
+        Now {
             monotonic_ms: self.now_ms,
             unix_ms: 1_788_688_800_000,
-        });
-        self.collect();
+        }
     }
 
     /// Let the pacing of long texts run, and nothing that waits for longer. Says whether it did.
@@ -99,7 +104,7 @@ impl Person {
     }
 
     fn connect_with(&mut self, caps: &str, casemapping: &str) {
-        self.client.handle_connected(true);
+        self.client.handle_connected(true, self.now());
         self.take_lines();
         let nick = self.nick.clone();
         self.feed(&format!(":srv CAP * LS :{caps}"));
@@ -112,10 +117,13 @@ impl Person {
     }
 
     fn act(&mut self, nick: &str, action: EncryptionAction) {
-        self.client.command(Command::Encryption {
-            nick: nick.to_owned(),
-            action,
-        });
+        self.client.command(
+            Command::Encryption {
+                nick: nick.to_owned(),
+                action,
+            },
+            self.now(),
+        );
         self.collect();
     }
 
@@ -153,18 +161,21 @@ impl Person {
     /// Each message gets the next id.
     fn send(&mut self, nick: &str, text: &str, options: SendOptions) {
         self.said += 1;
-        self.client.command(Command::Send {
-            id: self.said,
-            target: nick.into(),
-            text: text.into(),
-            options,
-        });
+        self.client.command(
+            Command::Send {
+                id: self.said,
+                target: nick.into(),
+                text: text.into(),
+                options,
+            },
+            self.now(),
+        );
         self.collect();
     }
 
     fn write(&mut self, line: impl Into<Secret>) {
         self.client
-            .command(Command::SendRawLine { line: line.into() });
+            .command(Command::SendRawLine { line: line.into() }, self.now());
         self.collect();
     }
 
@@ -371,7 +382,6 @@ fn say_it_every_way(person: &mut Person, to: &str) {
     }
     person.send(to, SECRET, of_kind(SendKind::Notice));
     person.act_out(to, SECRET);
-    let client = &mut person.client;
     for line in [
         format!("PRIVMSG {to} :{SECRET}"),
         format!("privmsg #room,{to} :{SECRET}"),
@@ -384,7 +394,7 @@ fn say_it_every_way(person: &mut Person, to: &str) {
         format!("MEMO SEND {to} :{SECRET}"),
         format!(":alice PRIVMSG {to} :{SECRET}"),
     ] {
-        client.command(Command::SendRawLine { line: line.into() });
+        person.write(line);
     }
     while person.catch_up() {}
     person.take_lines();
@@ -968,30 +978,45 @@ fn an_encrypted_chat_tells_the_server_neither_typing_nor_reasons() {
     let (mut alice, _) = pair(&format!("{ECHO} draft/message-redaction"));
     let earlier = alice.sent.len();
     for state in [Typing::Active, Typing::Done] {
-        alice.client.command(Command::SetTyping {
-            target: "bob".into(),
-            state,
-        });
-        alice.client.command(Command::SetTyping {
-            target: "#room".into(),
-            state,
-        });
+        alice.client.command(
+            Command::SetTyping {
+                target: "bob".into(),
+                state,
+            },
+            alice.now(),
+        );
+        alice.client.command(
+            Command::SetTyping {
+                target: "#room".into(),
+                state,
+            },
+            alice.now(),
+        );
     }
-    alice.client.command(Command::AddReaction {
-        target: "bob".into(),
-        msgid: "m1".into(),
-        emoji: "+1".into(),
-    });
-    alice.client.command(Command::RedactMessage {
-        target: "bob".into(),
-        msgid: "m1".into(),
-        reason: Some(SECRET.to_owned()),
-    });
-    alice.client.command(Command::RedactMessage {
-        target: "#room".into(),
-        msgid: "m1".into(),
-        reason: Some("spam".to_owned()),
-    });
+    alice.client.command(
+        Command::AddReaction {
+            target: "bob".into(),
+            msgid: "m1".into(),
+            emoji: "+1".into(),
+        },
+        alice.now(),
+    );
+    alice.client.command(
+        Command::RedactMessage {
+            target: "bob".into(),
+            msgid: "m1".into(),
+            reason: Some(SECRET.to_owned()),
+        },
+        alice.now(),
+    );
+    alice.client.command(
+        Command::RedactMessage {
+            target: "#room".into(),
+            msgid: "m1".into(),
+            reason: Some("spam".to_owned()),
+        },
+        alice.now(),
+    );
     alice.take_lines();
     let sent: Vec<&str> = alice.sent[earlier..]
         .iter()
@@ -1038,9 +1063,12 @@ fn printing_a_client_shows_no_private_text() {
     relay(&mut alice, &mut bob, ECHO);
     alice.client.handle_disconnected();
     alice.say("bob", SECRET);
-    alice.client.command(Command::SendRawLine {
-        line: format!("PRIVMSG bob :{SECRET}").into(),
-    });
+    alice.client.command(
+        Command::SendRawLine {
+            line: format!("PRIVMSG bob :{SECRET}").into(),
+        },
+        alice.now(),
+    );
     let refused = format!("{:?}", alice.client);
     alice.collect();
     let printed = format!("{:?} {:?} {:?}", alice.client, bob.client, alice.events);
@@ -1098,14 +1126,8 @@ fn an_offer_nobody_answers_wakes_the_host_when_it_runs_out() {
     let mut alice = Person::new("alice", 1, SavedKeys::default());
     alice.connect(ECHO);
     alice.act("bob", EncryptionAction::Start);
-    for expected_ms in [0, 25_000] {
-        assert_eq!(alice.client.poll_timeout(), Some(expected_ms));
-        alice.client.tick(Now {
-            monotonic_ms: expected_ms.max(5_000),
-            unix_ms: 1_788_688_800_000,
-        });
-    }
-    alice.collect();
+    assert_eq!(alice.client.poll_timeout(), Some(20_000));
+    alice.wait(20_000);
     assert_eq!(
         alice.state(),
         &EncryptionState::Stopped {
@@ -1322,7 +1344,7 @@ fn a_server_cannot_loosen_who_a_name_stands_for() {
         alice.connect_with(ECHO, "rfc1459");
         if !is_stated {
             alice = Person::new("alice", 1, SavedKeys::default());
-            alice.client.handle_connected(true);
+            alice.client.handle_connected(true, alice.now());
             alice.feed(":srv 001 alice :hi");
             alice.feed(":srv 376 alice :End of message of the day.");
         }
@@ -1458,7 +1480,7 @@ fn no_text_outlives_the_connection_it_was_written_for() {
     alice.client.handle_disconnected();
     alice.write(format!("PRIVMSG bob :{SECRET}"));
     alice.act("bob", EncryptionAction::Start);
-    alice.client.handle_connected(true);
+    alice.client.handle_connected(true, alice.now());
     let lines = alice.take_lines();
     assert!(lines.first().is_some_and(|line| line.is("CAP")));
     alice.assert_never_sent(SECRET);

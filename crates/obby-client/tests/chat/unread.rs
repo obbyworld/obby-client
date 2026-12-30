@@ -1,9 +1,7 @@
 //! What is unread follows from how far we read, whichever of the two arrives last.
 
-use super::{hear, register, registered, written};
-use obby_client::{
-    Change, Client, Command, Config, Event, Now, ReadMarker, SavedTarget, TargetSummary,
-};
+use super::{NOW, hear, register, registered, written};
+use obby_client::{Change, Client, Command, Config, Event, ReadMarker, SavedTarget, TargetSummary};
 
 const CAPS: &str = "server-time batch draft/chathistory draft/read-marker";
 
@@ -209,10 +207,13 @@ fn the_host_hears_which_chats_become_one_when_the_server_folds_names_another_way
 fn what_we_read_while_offline_reaches_the_server_on_the_next_link() {
     let mut client = connected(CAPS, Some("me"));
     client.handle_disconnected();
-    client.command(Command::MarkRead {
-        target: "#obby".into(),
-        at_ms: noon_and(5),
-    });
+    client.command(
+        Command::MarkRead {
+            target: "#obby".into(),
+            at_ms: noon_and(5),
+        },
+        NOW,
+    );
     client.handle_disconnected();
     register(&mut client, CAPS);
     log_in(&mut client, "me");
@@ -237,10 +238,13 @@ fn what_we_read_as_one_identity_is_never_told_for_another() {
         is_channel: true,
         ..SavedTarget::default()
     }]);
-    client.command(Command::MarkRead {
-        target: "#obby".into(),
-        at_ms: noon_and(5),
-    });
+    client.command(
+        Command::MarkRead {
+            target: "#obby".into(),
+            at_ms: noon_and(5),
+        },
+        NOW,
+    );
     client.update_config(Config::new("me"));
     register(&mut client, CAPS);
     log_in(&mut client, "other");
@@ -370,10 +374,6 @@ fn one_refusal_stops_us_from_asking_until_the_next_connection() {
 fn without_a_marker_on_the_server_we_keep_our_own() {
     for (caps, account) in [("server-time", Some("me")), (CAPS, None)] {
         let mut client = connected(caps, account);
-        client.tick(Now {
-            monotonic_ms: 1,
-            unix_ms: noon_and(1),
-        });
         hear(
             &mut client,
             &[
@@ -381,10 +381,13 @@ fn without_a_marker_on_the_server_we_keep_our_own() {
                 "@time=2026-01-01T12:02:00.000Z :bob!u@h PRIVMSG me :two",
             ],
         );
-        client.command(Command::MarkRead {
-            target: "bob".into(),
-            at_ms: noon_and(1),
-        });
+        client.command(
+            Command::MarkRead {
+                target: "bob".into(),
+                at_ms: noon_and(1),
+            },
+            NOW,
+        );
         assert_eq!(moved(&hear(&mut client, &[])), [(1, 0)]);
         assert_eq!(counts(&client, "bob"), (1, 0));
         assert_eq!(written(&mut client), [] as [String; 0]);
@@ -395,14 +398,20 @@ fn without_a_marker_on_the_server_we_keep_our_own() {
 fn a_marker_we_set_moves_at_once_and_is_told_until_the_server_confirms_it() {
     let mut client = connected(CAPS, Some("me"));
     let time_ms = noon_and(1) + 7;
-    client.command(Command::MarkRead {
-        target: "#obby".into(),
-        at_ms: time_ms,
-    });
-    client.command(Command::MarkRead {
-        target: "#obby".into(),
-        at_ms: time_ms,
-    });
+    client.command(
+        Command::MarkRead {
+            target: "#obby".into(),
+            at_ms: time_ms,
+        },
+        NOW,
+    );
+    client.command(
+        Command::MarkRead {
+            target: "#obby".into(),
+            at_ms: time_ms,
+        },
+        NOW,
+    );
     let line = "MARKREAD #obby timestamp=2026-01-01T12:01:00.007Z";
     assert_eq!(written(&mut client), [line]);
     assert_eq!(moved(&hear(&mut client, &[])), [(0, 0)]);

@@ -71,7 +71,14 @@ pub(crate) fn events_to_json(events: &[Event]) -> Result<String, serde_json::Err
 
 #[cfg(test)]
 mod tests {
+    use ::obby_client::Now;
+
     use super::*;
+
+    const NOW: Now = Now {
+        monotonic_ms: 0,
+        unix_ms: 0,
+    };
 
     #[test]
     fn config_from_json_needs_only_a_nick() {
@@ -147,8 +154,8 @@ mod tests {
     #[test]
     fn drain_events_collects_everything_queued_so_far() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s 001 me :Welcome\r\n");
-        client.handle_bytes(b":s 005 me CASEMAPPING=ascii :are supported\r\n");
+        client.handle_bytes(b":s 001 me :Welcome\r\n", NOW);
+        client.handle_bytes(b":s 005 me CASEMAPPING=ascii :are supported\r\n", NOW);
         let events = drain_events(&mut client);
         assert_eq!(events.len(), 2, "one call drains everything queued so far");
         assert!(
@@ -160,7 +167,7 @@ mod tests {
     #[test]
     fn events_to_json_produces_an_array() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s 001 me :Welcome\r\n");
+        client.handle_bytes(b":s 001 me :Welcome\r\n", NOW);
         let json = events_to_json(&drain_events(&mut client)).expect("events serialise");
         assert!(json.starts_with('[') && json.ends_with(']'));
         assert!(json.contains("registered"));

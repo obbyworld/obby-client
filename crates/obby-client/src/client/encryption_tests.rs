@@ -122,14 +122,17 @@ fn every_command_that_speaks_to_a_person_passes_the_gate() {
             let mut client = welcomed(Config::new("alice"), CAPS);
             client.seed_random([1; 32]);
             client.load_keys(keys.clone());
-            client.command(Command::Encryption {
-                nick: "bob".to_string(),
-                action: EncryptionAction::Start,
-            });
+            client.command(
+                Command::Encryption {
+                    nick: "bob".to_string(),
+                    action: EncryptionAction::Start,
+                },
+                client.clock(),
+            );
             sent(&mut client);
             let tried = alloc::format!("{command:?}");
             assert!(speaks_to_a_person(&command), "{tried}");
-            client.command(command);
+            client.command(command, client.clock());
             let sent = sent(&mut client);
             let is_harmless =
                 |line: &str| line == "REDACT bob m1" || line.starts_with("PING obby-sent-");

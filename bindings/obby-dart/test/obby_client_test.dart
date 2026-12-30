@@ -12,7 +12,7 @@ void main() {
   /// A client whose server granted these capabilities, with nothing left to write.
   ObbyClient granted(String capabilities) {
     final client = open();
-    client.handleBytes(Uint8List.fromList(utf8.encode(':s CAP * ACK :$capabilities\r\n')));
+    client.handleBytes(Uint8List.fromList(utf8.encode(':s CAP * ACK :$capabilities\r\n')), 0, 0);
     while (client.pollTransmit() != null) {}
     return client;
   }
@@ -30,7 +30,7 @@ void main() {
   test('connecting queues the registration burst', () {
     final client = open();
     addTearDown(client.close);
-    client.handleConnected(secure: true);
+    client.handleConnected(secure: true, 0, 0);
 
     final sent = <String>[];
     for (var chunk = client.pollTransmit(); chunk != null; chunk = client.pollTransmit()) {
@@ -45,12 +45,12 @@ void main() {
   test('a chat the user encrypts never sends plain text', () {
     final client = open();
     addTearDown(client.close);
-    client.handleBytes(Uint8List.fromList(utf8.encode(':s 001 me :Welcome\r\n')));
+    client.handleBytes(Uint8List.fromList(utf8.encode(':s 001 me :Welcome\r\n')), 0, 0);
     client.seedRandom(seed());
     client.loadKeys(jsonEncode(const SavedKeys(version: 1, peers: []).toJson()));
-    client.send(const CommandEncryption(nick: 'bob', action: EncryptionActionStart()));
-    client.send(const CommandSend(id: 1, target: 'bob', text: 'a secret'));
-    client.send(const CommandSendRawLine(line: 'PRIVMSG bob :a secret'));
+    client.send(const CommandEncryption(nick: 'bob', action: EncryptionActionStart()), 0, 0);
+    client.send(const CommandSend(id: 1, target: 'bob', text: 'a secret'), 0, 0);
+    client.send(const CommandSendRawLine(line: 'PRIVMSG bob :a secret'), 0, 0);
 
     expect(client.pollTransmit(), isNull);
     final events = client.pollEvents();
@@ -71,7 +71,7 @@ void main() {
     expect(client.pollEvents().single, isA<ObbyEventKeysRejected>());
     expect(client.safetyNumber, isNull);
     client.seedRandom(seed());
-    client.send(const CommandResetEncryptionIdentity());
+    client.send(const CommandResetEncryptionIdentity(), 0, 0);
     expect(client.safetyNumber, isNotNull);
   });
 
@@ -89,7 +89,7 @@ void main() {
   test('a ping is answered with the same token', () {
     final client = open();
     addTearDown(client.close);
-    client.handleBytes(Uint8List.fromList(utf8.encode('PING :abc\r\n')));
+    client.handleBytes(Uint8List.fromList(utf8.encode('PING :abc\r\n')), 0, 0);
     expect(utf8.decode(client.pollTransmit()!), 'PONG abc\r\n');
   });
 
@@ -98,6 +98,8 @@ void main() {
     addTearDown(client.close);
     client.handleBytes(
       Uint8List.fromList(utf8.encode(':s 001 me :Welcome\r\n:s 005 me CHANTYPES=# :ok\r\n')),
+      0,
+      0,
     );
 
     final events = client.pollEvents();
@@ -126,6 +128,8 @@ void main() {
           ':s 366 me #c :End\r\n:bob!u@h PRIVMSG #c :one\r\n:bob!u@h PRIVMSG #c :two\r\n',
         ),
       ),
+      0,
+      0,
     );
 
     expect(client.state().me.nick, 'me');
@@ -144,7 +148,7 @@ void main() {
     final client = open();
     client.close();
     expect(
-      () => client.send(const CommandSetNick(nick: 'other')),
+      () => client.send(const CommandSetNick(nick: 'other'), 0, 0),
       throwsStateError,
     );
   });
@@ -179,18 +183,27 @@ void main() {
     addTearDown(client.close);
     while (client.pollTransmit() != null) {}
 
-    client.send(const CommandJoin(channel: '#obby'));
+    client.send(const CommandJoin(channel: '#obby'), 0, 0);
     expect(utf8.decode(client.pollTransmit()!), 'JOIN #obby\r\n');
+  });
+
+  test('a line without a time has the time you read it', () {
+    final client = open();
+    addTearDown(client.close);
+    client.handleBytes(utf8.encode(':bob!u@h PRIVMSG me :hi\r\n'), 1000, 1788688800123);
+    expect(client.messages('bob').single.key.timeMs, 1788688800123);
   });
 
   test('a message sends a PRIVMSG', () {
     final client = open();
     addTearDown(client.close);
-    client.handleBytes(Uint8List.fromList(utf8.encode(':s 001 me :Welcome\r\n')));
+    client.handleBytes(Uint8List.fromList(utf8.encode(':s 001 me :Welcome\r\n')), 0, 0);
     while (client.pollTransmit() != null) {}
 
     client.send(
       const CommandSend(id: 1, target: '#obby', text: 'hello there'),
+      0,
+      0,
     );
     expect(utf8.decode(client.pollTransmit()!), 'PRIVMSG #obby :hello there\r\n');
   });
@@ -201,6 +214,8 @@ void main() {
 
     client.send(
       const CommandSetTyping(target: '#obby', state: TypingState.active),
+      0,
+      0,
     );
     expect(utf8.decode(client.pollTransmit()!), contains('+typing=active'));
   });
@@ -208,10 +223,12 @@ void main() {
   test('a read marker counts in milliseconds and the engine writes the server-time', () {
     final client = granted('draft/read-marker');
     addTearDown(client.close);
-    client.handleBytes(Uint8List.fromList(utf8.encode(':s 900 me me!u@h me :Logged in\r\n')));
+    client.handleBytes(Uint8List.fromList(utf8.encode(':s 900 me me!u@h me :Logged in\r\n')), 0, 0);
 
     client.send(
       const CommandMarkRead(target: '#obby', atMs: 1788688800123),
+      0,
+      0,
     );
     expect(
       utf8.decode(client.pollTransmit()!),
@@ -224,7 +241,7 @@ void main() {
     addTearDown(client.close);
     while (client.pollTransmit() != null) {}
 
-    void feed(String line) => client.handleBytes(Uint8List.fromList(utf8.encode('$line\r\n')));
+    void feed(String line) => client.handleBytes(utf8.encode('$line\r\n'), 0, 0);
     feed(':s 001 me :Welcome');
     feed(':s CAP me ACK :obsidianirc/voice');
     feed(':me!u@h JOIN ^general');
@@ -236,13 +253,15 @@ void main() {
         channel: '^general',
         signal: VoiceSignalJoin(),
       ),
+      0,
+      0,
     );
     expect(utf8.decode(client.pollTransmit()!), contains('TAGMSG ^general'));
 
     feed('@obsidianirc/rtc={"type":"joined","members":["alice"]} :s TAGMSG me');
     expect(client.state().call!.participants['me']!.mic, OnOff.off);
     expect(client.state().call!.participants['alice']!.mic, isNull);
-    client.send(const CommandRequestCallOffer(channel: '^general'));
+    client.send(const CommandRequestCallOffer(channel: '^general'), 0, 0);
 
     client.pollEvents();
     feed(':op!u@h KICK ^general me :bye');
@@ -253,7 +272,7 @@ void main() {
 
   test('chats you stored come back in a new client, and a page comes as one event', () {
     void feed(ObbyClient client, String line) =>
-        client.handleBytes(Uint8List.fromList(utf8.encode('$line\r\n')));
+        client.handleBytes(Uint8List.fromList(utf8.encode('$line\r\n')), 0, 0);
 
     final earlier = open();
     addTearDown(earlier.close);
@@ -284,6 +303,8 @@ void main() {
         ),
         limit: 50,
       ),
+      0,
+      0,
     );
     client.pollEvents();
     feed(client, ':s BATCH +h chathistory #obby');
@@ -297,7 +318,7 @@ void main() {
     addTearDown(client.close);
     while (client.pollTransmit() != null) {}
 
-    client.send(const CommandQuit(reason: 'see you later'));
+    client.send(const CommandQuit(reason: 'see you later'), 0, 0);
     expect(utf8.decode(client.pollTransmit()!), 'QUIT :see you later\r\n');
   });
 
@@ -305,14 +326,14 @@ void main() {
     final client = open();
     addTearDown(client.close);
     expect(client.pollTimeout(), isNull);
-    client.handleConnected(secure: true);
+    client.handleConnected(secure: true, 0, 0);
     expect(client.pollTimeout(), isNotNull);
   });
 
   test('a checked link that stays silent is reported dead', () {
     final client = open();
     addTearDown(client.close);
-    client.handleConnected(secure: true);
+    client.handleConnected(secure: true, 0, 0);
     client.checkLink(1000, 1788688800123);
     client.tick(60000, 1788688860123);
     expect(client.pollEvents(), contains(isA<ObbyEventLinkDead>()));
@@ -324,7 +345,7 @@ void main() {
     client.updateConfig(const Config(nick: 'other'));
     client.reconnectNow();
     expect(client.pollEvents().single, isA<ObbyEventReconnectAfter>());
-    client.handleConnected(secure: true);
+    client.handleConnected(secure: true, 0, 0);
     client.pollTransmit();
     expect(utf8.decode(client.pollTransmit()!), 'NICK other\r\n');
   });
@@ -338,19 +359,19 @@ void main() {
     );
     addTearDown(client.close);
     client.seedRandom(Uint8List(32));
-    client.handleConnected(secure: true);
+    client.handleConnected(secure: true, 0, 0);
     for (final line in [
       ':s CAP * LS :sasl=PLAIN',
       ':s CAP * ACK :sasl',
       ':s AUTHENTICATE +',
       ':s AUTHENTICATE 2FA-REQUIRED',
     ]) {
-      client.handleBytes(utf8.encode('$line\r\n'));
+      client.handleBytes(utf8.encode('$line\r\n'), 0, 0);
     }
     while (client.pollTransmit() != null) {}
 
     expect((client.pollEvents().last as ObbyEventLoginStep).step, isA<LoginStepTotp>());
-    client.send(const CommandAnswerLogin(answer: LoginAnswerCode(code: '123456')));
+    client.send(const CommandAnswerLogin(answer: LoginAnswerCode(code: '123456')), 0, 0);
     expect(utf8.decode(client.pollTransmit()!), 'AUTHENTICATE TOTP\r\n');
   });
 
@@ -369,7 +390,7 @@ void main() {
   test('an empty read changes nothing', () {
     final client = open();
     addTearDown(client.close);
-    client.handleBytes(Uint8List(0));
+    client.handleBytes(Uint8List(0), 0, 0);
     expect(client.pollEvents(), isEmpty);
   });
 
@@ -377,6 +398,6 @@ void main() {
     final client = open();
     client.close();
     client.close();
-    expect(() => client.handleConnected(secure: true), throwsStateError);
+    expect(() => client.handleConnected(secure: true, 0, 0), throwsStateError);
   });
 }

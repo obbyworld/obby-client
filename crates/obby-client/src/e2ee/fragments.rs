@@ -3,7 +3,6 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::since::Since;
 use super::wire::{Fragment, MAX_VALUE};
 
 /// The most fragments one value may take. The web client drops anything longer.
@@ -32,7 +31,7 @@ pub(super) struct Sender {
 struct Stream {
     sender: Sender,
     id: String,
-    grew: Since,
+    grew_ms: u64,
     slices: Vec<Option<String>>,
 }
 
@@ -52,9 +51,10 @@ impl Reassembler {
         &mut self,
         sender: &Sender,
         fragment: Fragment,
+        now_ms: u64,
         is_known: impl Fn(&str) -> bool,
     ) -> Option<String> {
-        let Some(index) = self.stream(sender, &fragment, is_known) else {
+        let Some(index) = self.stream(sender, &fragment, now_ms, is_known) else {
             // the first fragment speaks for the rest, so a refused message is reported once
             if fragment.index == 0 {
                 self.lose(sender.clone());
@@ -68,7 +68,7 @@ impl Reassembler {
         let slice = stream.slices.get_mut(fragment.index)?;
         if slice.is_none() {
             *slice = Some(fragment.slice);
-            stream.grew = Since::default();
+            stream.grew_ms = now_ms;
         }
         if stream.slices.iter().any(Option::is_none) {
             return None;
@@ -88,6 +88,7 @@ impl Reassembler {
         &mut self,
         sender: &Sender,
         fragment: &Fragment,
+        now_ms: u64,
         is_known: impl Fn(&str) -> bool,
     ) -> Option<usize> {
         if fragment.total > MAX_FRAGMENTS
@@ -116,7 +117,7 @@ impl Reassembler {
         self.streams.push(Stream {
             sender: sender.clone(),
             id: fragment.id.clone(),
-            grew: Since::default(),
+            grew_ms: now_ms,
             slices: alloc::vec![None; fragment.total],
         });
         Some(self.streams.len() - 1)
@@ -131,7 +132,9 @@ impl Reassembler {
     pub(super) fn expire(&mut self, now_ms: u64) {
         let given_up: Vec<Stream> = self
             .streams
-            .extract_if(.., |stream| stream.grew.is_over(STREAM_TTL_MS, now_ms))
+            .extract_if(.., |stream| {
+                now_ms.saturating_sub(stream.grew_ms) >= STREAM_TTL_MS
+            })
             .collect();
         for stream in given_up {
             self.lose(stream.sender);
@@ -141,7 +144,7 @@ impl Reassembler {
     pub(super) fn next_deadline(&self) -> Option<u64> {
         self.streams
             .iter()
-            .map(|stream| stream.grew.due_ms(STREAM_TTL_MS))
+            .map(|stream| stream.grew_ms.saturating_add(STREAM_TTL_MS))
             .min()
     }
 
@@ -181,11 +184,11 @@ mod tests {
         for index in [2, 0, 0] {
             let slice = ["a", "b", "c"][index];
             assert_eq!(
-                held.add(&from("bob"), piece("a", index, 3, slice), NOBODY),
+                held.add(&from("bob"), piece("a", index, 3, slice), 0, NOBODY),
                 None
             );
         }
-        let whole = held.add(&from("bob"), piece("a", 1, 3, "b"), NOBODY);
+        let whole = held.add(&from("bob"), piece("a", 1, 3, "b"), 0, NOBODY);
         assert_eq!(whole.as_deref(), Some("abc"));
         held.expire(1_000_000);
         assert_eq!((held.next_deadline(), held.take_lost().len()), (None, 0));
@@ -194,10 +197,10 @@ mod tests {
     #[test]
     fn nobody_can_add_to_another_senders_stream() {
         let mut held = Reassembler::default();
-        held.add(&from("bob"), piece("a", 0, 2, "real"), NOBODY);
-        let fake = held.add(&from("mallory"), piece("a", 1, 2, "fake"), NOBODY);
+        held.add(&from("bob"), piece("a", 0, 2, "real"), 0, NOBODY);
+        let fake = held.add(&from("mallory"), piece("a", 1, 2, "fake"), 0, NOBODY);
         assert_eq!(fake, None);
-        let whole = held.add(&from("bob"), piece("a", 1, 2, "!"), NOBODY);
+        let whole = held.add(&from("bob"), piece("a", 1, 2, "!"), 0, NOBODY);
         assert_eq!(whole.as_deref(), Some("real!"));
     }
 
@@ -205,24 +208,22 @@ mod tests {
     fn a_slow_server_does_not_cut_a_long_message_short() {
         let mut held = Reassembler::default();
         for index in 0..4 {
-            assert_eq!(held.next_deadline(), (index > 0).then_some(0));
-            held.expire(index as u64 * 29_000);
-            assert_eq!(
-                held.add(&from("bob"), piece("a", index, 5, "a"), NOBODY),
-                None
-            );
+            let now_ms = index as u64 * 29_000;
+            held.expire(now_ms);
+            let whole = held.add(&from("bob"), piece("a", index, 5, "a"), now_ms, NOBODY);
+            assert_eq!(whole, None);
+            assert_eq!(held.next_deadline(), Some(now_ms + STREAM_TTL_MS));
         }
-        let whole = held.add(&from("bob"), piece("a", 4, 5, "a"), NOBODY);
+        let whole = held.add(&from("bob"), piece("a", 4, 5, "a"), 0, NOBODY);
         assert_eq!(whole.as_deref(), Some("aaaaa"));
     }
 
     #[test]
     fn a_stream_that_stops_growing_is_reported_as_lost_once() {
         let mut held = Reassembler::default();
-        held.add(&from("bob"), piece("a", 0, 2, "a"), NOBODY);
-        held.expire(1_000);
+        held.add(&from("bob"), piece("a", 0, 2, "a"), 1_000, NOBODY);
         assert_eq!(held.next_deadline(), Some(31_000));
-        held.add(&from("bob"), piece("a", 0, 2, "a"), NOBODY);
+        held.add(&from("bob"), piece("a", 0, 2, "a"), 2_000, NOBODY);
         held.expire(30_999);
         assert_eq!(held.take_lost(), [""; 0]);
         held.expire(31_000);
@@ -237,8 +238,7 @@ mod tests {
             silent: true,
             ..from("bob")
         };
-        held.add(&silent, piece("a", 0, 2, "a"), NOBODY);
-        held.expire(0);
+        held.add(&silent, piece("a", 0, 2, "a"), 0, NOBODY);
         held.expire(STREAM_TTL_MS);
         assert_eq!((held.streams.len(), held.take_lost().len()), (0, 0));
     }
@@ -248,14 +248,14 @@ mod tests {
         for total in [MAX_FRAGMENTS + 1, usize::MAX] {
             let mut held = Reassembler::default();
             for index in 0..MAX_FRAGMENTS {
-                held.add(&from("bob"), piece("a", index, total, "a"), NOBODY);
+                held.add(&from("bob"), piece("a", index, total, "a"), 0, NOBODY);
             }
             assert_eq!((held.streams.len(), held.take_lost().len()), (0, 1));
         }
         let mut held = Reassembler::default();
-        held.add(&from("bob"), piece(&"i".repeat(65), 0, 2, "a"), NOBODY);
+        held.add(&from("bob"), piece(&"i".repeat(65), 0, 2, "a"), 0, NOBODY);
         let long = "x".repeat(MAX_VALUE + 1);
-        held.add(&from("bob"), piece("a", 0, 2, &long), NOBODY);
+        held.add(&from("bob"), piece("a", 0, 2, &long), 0, NOBODY);
         assert_eq!((held.streams.len(), held.take_lost().len()), (0, 2));
     }
 
@@ -263,12 +263,17 @@ mod tests {
     fn one_sender_takes_a_few_places_and_everybody_together_a_few_more() {
         let mut held = Reassembler::default();
         for stream in 0..100 {
-            held.add(&from("bob"), piece(&stream.to_string(), 0, 2, "a"), NOBODY);
+            held.add(
+                &from("bob"),
+                piece(&stream.to_string(), 0, 2, "a"),
+                0,
+                NOBODY,
+            );
         }
         assert_eq!(held.streams.len(), MAX_STREAMS_PER_SENDER);
         assert_eq!(held.take_lost().len(), 100 - MAX_STREAMS_PER_SENDER);
         for sender in 0..100 {
-            held.add(&from(&sender.to_string()), piece("a", 0, 2, "a"), NOBODY);
+            held.add(&from(&sender.to_string()), piece("a", 0, 2, "a"), 0, NOBODY);
         }
         assert_eq!(held.streams.len(), MAX_STREAMS);
     }
@@ -277,20 +282,20 @@ mod tests {
     fn strangers_cannot_push_out_somebody_we_encrypt_with() {
         let mut held = Reassembler::default();
         let is_bob = |nick: &str| nick == "bob";
-        held.add(&from("bob"), piece("a", 0, 2, "a"), is_bob);
+        held.add(&from("bob"), piece("a", 0, 2, "a"), 0, is_bob);
         for sender in 0..100 {
-            held.add(&from(&sender.to_string()), piece("a", 0, 2, "a"), is_bob);
+            held.add(&from(&sender.to_string()), piece("a", 0, 2, "a"), 0, is_bob);
         }
         let lost = held.take_lost();
         assert_eq!(lost.first().map(String::as_str), Some("0"), "oldest first");
         assert_eq!(lost.len(), 101 - MAX_STREAMS);
-        let whole = held.add(&from("bob"), piece("a", 1, 2, "b"), is_bob);
+        let whole = held.add(&from("bob"), piece("a", 1, 2, "b"), 0, is_bob);
         assert_eq!(whole.as_deref(), Some("ab"));
 
         let everybody = |_: &str| true;
-        held.add(&from("carol"), piece("a", 0, 2, "a"), everybody);
+        held.add(&from("carol"), piece("a", 0, 2, "a"), 0, everybody);
         held.take_lost();
-        held.add(&from("dave"), piece("a", 0, 2, "a"), everybody);
+        held.add(&from("dave"), piece("a", 0, 2, "a"), 0, everybody);
         assert_eq!(held.take_lost(), ["dave"], "nobody has to make room");
     }
 
@@ -298,7 +303,7 @@ mod tests {
     fn a_stream_whose_length_changes_never_completes() {
         let mut held = Reassembler::default();
         for (index, total) in [(0, 2), (1, 3), (0, 1)] {
-            let whole = held.add(&from("bob"), piece("a", index, total, "a"), NOBODY);
+            let whole = held.add(&from("bob"), piece("a", index, total, "a"), 0, NOBODY);
             assert_eq!(whole, None);
         }
     }

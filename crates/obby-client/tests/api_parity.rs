@@ -94,17 +94,17 @@ fn every_binding_can_send_every_command() {
         (
             "the WebAssembly binding",
             "bindings/obby-wasm/src/lib.rs",
-            "pub fn send(&mut self, command: CommandValue)",
+            "pub fn send(\n        &mut self,\n        command: CommandValue,",
         ),
         (
             "the Python binding",
             "bindings/obby-python/obby_client.pyi",
-            "def send(self, command: Command) ",
+            "def send(self, command: Command, monotonic_ms: int, unix_ms: int) ",
         ),
         (
             "the Dart binding",
             "bindings/obby-dart/lib/obby_client.dart",
-            "void send(Command command)",
+            "void send(Command command, int monotonicMs, int unixMs)",
         ),
     ] {
         assert!(

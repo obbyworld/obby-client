@@ -22,7 +22,6 @@ use super::peer::{
 };
 use super::ratchet::RatchetMessage;
 use super::saved::{KeysProblem, SAVED_KEYS_VERSION, SavedIdentity, SavedKeys};
-use super::since::Since;
 use super::wire::{self, Frame, Value};
 use crate::random::Random;
 
@@ -552,7 +551,7 @@ impl Chats {
             nick: nick.to_string(),
             silent: historical || carrier == Carrier::Control,
         };
-        let frame = match self.whole(&sender, value, env.casemapping) {
+        let frame = match self.whole(&sender, value, env.now_ms, env.casemapping) {
             Value::Fragment(_) => return Opened::Nothing,
             Value::Malformed => return unreadable,
             Value::OtherVersion => {
@@ -591,6 +590,7 @@ impl Chats {
         &mut self,
         nick: &str,
         value: &str,
+        now_ms: u64,
         casemapping: Casemapping,
     ) -> Opened {
         // our fragments must not take the places kept for theirs
@@ -598,14 +598,20 @@ impl Chats {
             nick: alloc::format!(">{nick}"),
             silent: true,
         };
-        match self.whole(&sender, value, casemapping) {
+        match self.whole(&sender, value, now_ms, casemapping) {
             Value::Frame(frame) if frame.is_message() => Opened::Unreadable,
             _ => Opened::Nothing,
         }
     }
 
     /// The value itself, or the one its fragment completes. A fragment holds no other fragment.
-    fn whole(&mut self, sender: &Sender, value: &str, casemapping: Casemapping) -> Value {
+    fn whole(
+        &mut self,
+        sender: &Sender,
+        value: &str,
+        now_ms: u64,
+        casemapping: Casemapping,
+    ) -> Value {
         let fragment = match Value::parse(value) {
             Value::Fragment(fragment) => fragment,
             whole => return whole,
@@ -616,7 +622,10 @@ impl Chats {
                 .iter()
                 .any(|peer| peer.is_withheld() && casemapping.eq(&peer.nick, nick))
         };
-        match self.fragments.add(sender, fragment.clone(), is_known) {
+        match self
+            .fragments
+            .add(sender, fragment.clone(), now_ms, is_known)
+        {
             None => Value::Fragment(fragment),
             Some(whole) => match Value::parse(&whole) {
                 Value::Fragment(_) => Value::Malformed,
@@ -652,7 +661,7 @@ impl Chats {
         let incoming = Incoming {
             bundle,
             key,
-            received: Since::default(),
+            received_ms: env.now_ms,
             overdue: false,
         };
         if peer.distrusts(key) {
@@ -703,7 +712,7 @@ impl Chats {
         };
         self.unsaved |= peer.pin.is_none();
         peer.pin_first(key);
-        peer.link.confirm(ratchet);
+        peer.link.confirm(ratchet, env.now_ms);
         self.send(peer, &Frame::Ack(proof), env);
     }
 
@@ -883,7 +892,7 @@ impl Chats {
         let (offer, bundle) = Offer::create(identity, random);
         peer.link.outgoing = Some(Outgoing {
             offer,
-            sent: Since::default(),
+            sent_ms: env.now_ms,
             overdue: false,
         });
         self.send(peer, &Frame::Init(bundle), env);
@@ -909,7 +918,7 @@ impl Chats {
         peer.link.unconfirmed = Some(Unconfirmed {
             ratchet,
             bundle: incoming.bundle,
-            answered: Since::default(),
+            answered_ms: env.now_ms,
         });
         self.send(peer, &Frame::Accept(response), env);
     }
@@ -946,7 +955,7 @@ fn read(
     let link = &mut peer.link;
     if let Some(mut unconfirmed) = link.unconfirmed.take() {
         if let Ok(text) = unconfirmed.ratchet.decrypt(message, random) {
-            link.confirm(unconfirmed.ratchet);
+            link.confirm(unconfirmed.ratchet, env.now_ms);
             return Some(text);
         }
         link.unconfirmed = Some(unconfirmed);

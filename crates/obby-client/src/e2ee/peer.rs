@@ -6,7 +6,6 @@ use super::handshake::{Bundle, Offer};
 use super::keys::Fingerprint;
 use super::ratchet::Ratchet;
 use super::saved::SavedPeer;
-use super::since::Since;
 
 /// How long the other side has to answer before we report that it did not.
 const ANSWER_TIMEOUT_MS: u64 = 20_000;
@@ -131,7 +130,7 @@ pub enum EncryptionProblem {
 /// An offer of ours that waits for its answer.
 pub(super) struct Outgoing {
     pub(super) offer: Offer,
-    pub(super) sent: Since,
+    pub(super) sent_ms: u64,
     /// We reported that no answer came. One that comes later still counts.
     pub(super) overdue: bool,
 }
@@ -141,7 +140,7 @@ pub(super) struct Outgoing {
 pub(super) struct Incoming {
     pub(super) bundle: Bundle,
     pub(super) key: Fingerprint,
-    pub(super) received: Since,
+    pub(super) received_ms: u64,
     /// Their side has stopped waiting for the answer.
     pub(super) overdue: bool,
 }
@@ -153,7 +152,7 @@ pub(super) struct Incoming {
 pub(super) struct Unconfirmed {
     pub(super) ratchet: Ratchet,
     pub(super) bundle: Bundle,
-    pub(super) answered: Since,
+    pub(super) answered_ms: u64,
 }
 
 /// A key that differs from the one we know.
@@ -191,7 +190,7 @@ pub(super) struct Link {
     /// The connection dropped, so the session reads what was in flight and sends nothing.
     pub(super) stale: bool,
     /// The session before this one, and when it was replaced. It only reads.
-    pub(super) replaced: Option<(Ratchet, Since)>,
+    pub(super) replaced: Option<(Ratchet, u64)>,
     pub(super) outgoing: Option<Outgoing>,
     pub(super) incoming: Option<Incoming>,
     pub(super) unconfirmed: Option<Unconfirmed>,
@@ -299,14 +298,11 @@ impl Peer {
 
 impl Link {
     /// Put a session that proved itself in the place of the one before it.
-    pub(super) fn confirm(&mut self, ratchet: Ratchet) {
+    pub(super) fn confirm(&mut self, ratchet: Ratchet, now_ms: u64) {
         let (answers_since_ms, answers) = (self.answers_since_ms, self.answers);
         *self = Self {
             session: Some(ratchet),
-            replaced: self
-                .session
-                .take()
-                .map(|session| (session, Since::default())),
+            replaced: self.session.take().map(|session| (session, now_ms)),
             answers_since_ms,
             answers,
             ..Self::default()
@@ -332,16 +328,17 @@ impl Link {
 
     /// Give up on whatever ran out of time.
     pub(super) fn expire(&mut self, now_ms: u64) {
-        let is_late = |since: &mut Since| since.is_over(ANSWER_TIMEOUT_MS, now_ms);
+        let is_over = |since_ms: u64, wait_ms| now_ms.saturating_sub(since_ms) >= wait_ms;
+        let is_late = |since_ms| is_over(since_ms, ANSWER_TIMEOUT_MS);
         if let Some(outgoing) = &mut self.outgoing
-            && is_late(&mut outgoing.sent)
+            && is_late(outgoing.sent_ms)
             && !outgoing.overdue
         {
             outgoing.overdue = true;
             self.answered.with_offer = false;
             self.problem = Some(EncryptionProblem::NoResponse);
         }
-        let unanswered = |held: &mut Unconfirmed| is_late(&mut held.answered);
+        let unanswered = |held: &mut Unconfirmed| is_late(held.answered_ms);
         if self.unconfirmed.take_if(unanswered).is_some() {
             self.problem = Some(EncryptionProblem::NoResponse);
         }
@@ -350,12 +347,12 @@ impl Link {
             .as_mut()
             .and_then(|review| review.offer.as_mut());
         for offer in self.incoming.iter_mut().chain(reviewed) {
-            offer.overdue = is_late(&mut offer.received);
+            offer.overdue = is_late(offer.received_ms);
         }
         self.replaced
-            .take_if(|(_, since)| since.is_over(REPLACED_LIFETIME_MS, now_ms));
+            .take_if(|(_, since_ms)| is_over(*since_ms, REPLACED_LIFETIME_MS));
         self.outgoing
-            .take_if(|outgoing| outgoing.sent.is_over(OFFER_LIFETIME_MS, now_ms));
+            .take_if(|outgoing| is_over(outgoing.sent_ms, OFFER_LIFETIME_MS));
     }
 
     pub(super) fn next_deadline(&self) -> Option<u64> {
@@ -363,8 +360,8 @@ impl Link {
             .outgoing
             .as_ref()
             .filter(|outgoing| !outgoing.overdue)
-            .map(|outgoing| outgoing.sent);
-        let answered = self.unconfirmed.as_ref().map(|held| held.answered);
+            .map(|outgoing| outgoing.sent_ms);
+        let answered = self.unconfirmed.as_ref().map(|held| held.answered_ms);
         let reviewed = self
             .review
             .as_ref()
@@ -374,12 +371,12 @@ impl Link {
             .iter()
             .chain(reviewed)
             .filter(|offer| !offer.overdue)
-            .map(|offer| offer.received);
+            .map(|offer| offer.received_ms);
         offered
             .into_iter()
             .chain(answered)
             .chain(received)
-            .map(|since| since.due_ms(ANSWER_TIMEOUT_MS))
+            .map(|since_ms| since_ms.saturating_add(ANSWER_TIMEOUT_MS))
             .min()
     }
 

@@ -200,7 +200,7 @@ mod tests {
         let mut config = Config::new("me");
         config.sasl = Some(crate::Credentials::Anonymous);
         let mut client = Client::new(config);
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         sent(&mut client);
         hears(&mut client, ":s 433 * me :Nickname is already in use");
         assert_eq!(sent(&mut client), "");
@@ -218,9 +218,12 @@ mod tests {
     #[test]
     fn a_nick_the_person_picks_ends_the_wait_for_the_wanted_one() {
         let mut client = renamed();
-        client.command(Command::SetNick {
-            nick: "chosen".into(),
-        });
+        client.command(
+            Command::SetNick {
+                nick: "chosen".into(),
+            },
+            client.clock(),
+        );
         sent(&mut client);
         hears(&mut client, ":s 433 me_ chosen :Nickname is already in use");
         assert!(matches!(

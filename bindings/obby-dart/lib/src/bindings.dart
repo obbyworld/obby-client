@@ -41,8 +41,8 @@ external void freeClient(Handle client);
 )
 external bool seedRandom(Handle client, Pointer<Uint8> seed, int len);
 
-@Native<Void Function(Handle, Bool)>(symbol: 'obby_client_handle_connected')
-external void handleConnected(Handle client, bool secure);
+@Native<Void Function(Handle, Bool, Uint64, Uint64)>(symbol: 'obby_client_handle_connected')
+external void handleConnected(Handle client, bool secure, int monotonicMs, int unixMs);
 
 @Native<Void Function(Handle)>(symbol: 'obby_client_handle_disconnected')
 external void handleDisconnected(Handle client);
@@ -56,11 +56,17 @@ external void reconnectNow(Handle client);
 @Native<Void Function(Handle, Uint64, Uint64)>(symbol: 'obby_client_check_link')
 external void checkLink(Handle client, int monotonicMs, int unixMs);
 
-@Native<Void Function(Handle, Pointer<Uint8>, Size)>(
+@Native<Void Function(Handle, Pointer<Uint8>, Size, Uint64, Uint64)>(
   symbol: 'obby_client_handle_bytes',
   isLeaf: true,
 )
-external void handleBytes(Handle client, Pointer<Uint8> data, int len);
+external void handleBytes(
+  Handle client,
+  Pointer<Uint8> data,
+  int len,
+  int monotonicMs,
+  int unixMs,
+);
 
 @Native<ObbyBytes Function(Handle)>(symbol: 'obby_client_poll_transmit')
 external ObbyBytes pollTransmit(Handle client);
@@ -126,8 +132,10 @@ external bool pollTimeout(Handle client, Pointer<Uint64> outMs);
 @Native<Bool Function(Handle, Pointer<Utf8>)>(symbol: 'obby_client_restore')
 external bool restore(Handle client, Pointer<Utf8> saved);
 
-@Native<Bool Function(Handle, Pointer<Utf8>)>(symbol: 'obby_client_command_from_json')
-external bool command(Handle client, Pointer<Utf8> command);
+@Native<Bool Function(Handle, Pointer<Utf8>, Uint64, Uint64)>(
+  symbol: 'obby_client_command_from_json',
+)
+external bool command(Handle client, Pointer<Utf8> command, int monotonicMs, int unixMs);
 
 @Native<Bool Function(Handle, Pointer<Utf8>)>(symbol: 'obby_client_load_keys')
 external bool loadKeys(Handle client, Pointer<Utf8> saved);

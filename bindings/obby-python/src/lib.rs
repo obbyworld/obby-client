@@ -38,22 +38,23 @@ mod convert;
 /// from obby_client import Client
 ///
 /// sock = socket.create_connection(("irc.example.org", 6667))
-/// started = time.monotonic()
+///
+/// def now():
+///     return int(time.monotonic() * 1000), int(time.time() * 1000)
+///
 /// client = Client("mynick")
-/// client.handle_connected(secure=False)
-/// client.tick(0, int(time.time() * 1000))
+/// client.handle_connected(False, *now())
 ///
 /// while True:
 ///     while (out := client.poll_transmit()) is not None:
 ///         sock.sendall(out)
 ///
-///     client.handle_bytes(sock.recv(4096))
-///     client.tick(int((time.monotonic() - started) * 1000), int(time.time() * 1000))
+///     client.handle_bytes(sock.recv(4096), *now())
+///     client.tick(*now())
 ///
 ///     for event in client.poll_events():
 ///         if event["type"] == "registered":
-///             client.send({"type": "join", "channel": "#obby", "key": None})
-///             client.send({"type": "send", "id": 1, "target": "#obby", "text": "hello"})
+///             client.send({"type": "join", "channel": "#obby", "key": None}, *now())
 /// ```
 #[pyclass(module = "obby_client")]
 pub struct Client {
@@ -162,10 +163,18 @@ impl Client {
     }
 
     /// Tell the engine the transport is up. `secure` is true when it is encrypted to a server whose
-    /// certificate was checked. Call `tick` right after it, so the engine knows the time.
-    fn handle_connected(&mut self, py: Python<'_>, secure: bool) {
+    /// certificate was checked.
+    ///
+    /// Every input takes two times, because the engine has no clock: `monotonic_ms` drives every
+    /// deadline, and `unix_ms` stamps a message the server did not stamp itself.
+    #[pyo3(text_signature = "(secure, monotonic_ms, unix_ms)")]
+    fn handle_connected(&mut self, py: Python<'_>, secure: bool, monotonic_ms: u64, unix_ms: u64) {
         let inner = &mut self.inner;
-        py.detach(move || inner.handle_connected(secure));
+        let now = Now {
+            monotonic_ms,
+            unix_ms,
+        };
+        py.detach(move || inner.handle_connected(secure, now));
     }
 
     /// Tell the engine its transport died. The model survives, so a reconnect can resume from it.
@@ -201,8 +210,8 @@ impl Client {
         });
     }
 
-    /// Advance the clock. `monotonic_ms` drives every deadline; `unix_ms` only stamps a message
-    /// the server did not stamp itself with `server-time`.
+    /// Do whatever has fallen due. Call it when [`Self::poll_timeout`] says so. After the machine
+    /// slept, read what the socket holds first, or call [`Self::check_link`].
     #[pyo3(text_signature = "(monotonic_ms, unix_ms)")]
     fn tick(&mut self, py: Python<'_>, monotonic_ms: u64, unix_ms: u64) {
         let inner = &mut self.inner;
@@ -226,16 +235,25 @@ impl Client {
     /// A message ends in exactly one `send_confirmed` or `send_failed` event with its `id`.
     ///
     /// ```python
-    /// client.send({"type": "join", "channel": "#obby", "key": None})
-    /// client.send({"type": "send", "id": 1, "target": "#obby", "text": "hello"})
+    /// hello = {"type": "send", "id": 1, "target": "#obby", "text": "hello"}
+    /// client.send(hello, monotonic_ms, unix_ms)
     /// ```
-    #[pyo3(text_signature = "(command)")]
-    fn send(&mut self, command: &Bound<'_, PyDict>) -> PyResult<()> {
+    #[pyo3(text_signature = "(command, monotonic_ms, unix_ms)")]
+    fn send(
+        &mut self,
+        command: &Bound<'_, PyDict>,
+        monotonic_ms: u64,
+        unix_ms: u64,
+    ) -> PyResult<()> {
         let py = command.py();
         let command = convert::command_from_json(&python_to_json(command)?)
             .map_err(|_| PyValueError::new_err("command does not match the type Command"))?;
         let inner = &mut self.inner;
-        py.detach(move || inner.command(command));
+        let now = Now {
+            monotonic_ms,
+            unix_ms,
+        };
+        py.detach(move || inner.command(command, now));
         Ok(())
     }
 
@@ -248,10 +266,14 @@ impl Client {
     }
 
     /// Feed whatever the transport read. Partial lines are held until the rest arrives.
-    #[pyo3(text_signature = "(data)")]
-    fn handle_bytes(&mut self, py: Python<'_>, data: Vec<u8>) {
+    #[pyo3(text_signature = "(data, monotonic_ms, unix_ms)")]
+    fn handle_bytes(&mut self, py: Python<'_>, data: Vec<u8>, monotonic_ms: u64, unix_ms: u64) {
         let inner = &mut self.inner;
-        py.detach(move || inner.handle_bytes(&data));
+        let now = Now {
+            monotonic_ms,
+            unix_ms,
+        };
+        py.detach(move || inner.handle_bytes(&data, now));
     }
 
     /// Bytes the host should write to the transport, or `None` when there are none.

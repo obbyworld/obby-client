@@ -63,9 +63,12 @@ mod tests {
     #[test]
     fn the_server_says_what_a_persistence_setting_comes_down_to() {
         let mut client = welcomed(Config::new("me"), "draft/persistence");
-        client.command(Command::SetPersistence {
-            setting: Persistence::ServerDefault,
-        });
+        client.command(
+            Command::SetPersistence {
+                setting: Persistence::ServerDefault,
+            },
+            client.clock(),
+        );
         assert_eq!(sent(&mut client), "PERSISTENCE SET DEFAULT\r\n");
 
         hears(&mut client, ":s PERSISTENCE STATUS DEFAULT ON");

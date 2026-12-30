@@ -140,7 +140,7 @@ enum Exchange {
 #[derive(Debug, Clone, Copy)]
 struct Wait {
     for_ms: u64,
-    /// Set by the first tick, because our clock is only as fresh as the host's last one.
+    /// Set by the first look at it, in the same step that started it.
     until: Option<u64>,
 }
 
@@ -150,6 +150,10 @@ impl Wait {
             for_ms,
             until: None,
         }
+    }
+
+    fn ends_at(&mut self, now_ms: u64) -> u64 {
+        *self.until.get_or_insert(now_ms.saturating_add(self.for_ms))
     }
 }
 
@@ -602,8 +606,7 @@ impl Calls {
         let Some(wait) = &mut call.wait else {
             return;
         };
-        let until = *wait.until.get_or_insert(now_ms.saturating_add(wait.for_ms));
-        if now_ms < until {
+        if now_ms < wait.ends_at(now_ms) {
             return;
         }
         if call.join_held {
@@ -614,9 +617,9 @@ impl Calls {
     }
 
     /// When the next tick has something to do for the call.
-    pub(crate) fn due(&self, now_ms: u64) -> Option<u64> {
-        let wait = self.call.as_ref()?.wait?;
-        Some(wait.until.unwrap_or(now_ms))
+    pub(crate) fn due(&mut self, now_ms: u64) -> Option<u64> {
+        let wait = self.call.as_mut()?.wait.as_mut()?;
+        Some(wait.ends_at(now_ms))
     }
 }
 

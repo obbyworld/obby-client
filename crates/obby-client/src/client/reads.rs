@@ -189,10 +189,15 @@ impl Client {
     /// Up to `limit` messages older than `before`, oldest first, or the newest without one.
     ///
     /// ```
-    /// # use obby_client::{Client, Config};
+    /// # use obby_client::{Client, Config, Now};
     /// let mut client = Client::new(Config::new("me"));
-    /// client.handle_bytes(b":me!u@h JOIN #obby\r\n");
-    /// client.handle_bytes(b":bob!u@h PRIVMSG #obby :one\r\n:bob!u@h PRIVMSG #obby :two\r\n");
+    /// let now = Now {
+    ///     monotonic_ms: 0,
+    ///     unix_ms: 1_788_688_770_000,
+    /// };
+    /// client.handle_bytes(b":me!u@h JOIN #obby\r\n", now);
+    /// client.handle_bytes(b":bob!u@h PRIVMSG #obby :one\r\n", now);
+    /// client.handle_bytes(b":bob!u@h PRIVMSG #obby :two\r\n", now);
     ///
     /// let newest = client.messages("#obby", None, 1);
     /// assert_eq!(newest[0].text, "two");
@@ -332,11 +337,15 @@ mod tests {
 
     fn connected() -> Client {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         client.handle_bytes(
             b":s 001 me :Welcome\r\n:s 005 me NETWORK=Test CASEMAPPING=ascii :are supported\r\n",
+            client.clock(),
         );
-        client.handle_bytes(b":me!u@h JOIN #obby\r\n:s 353 me = #obby :@alice bob\r\n");
+        client.handle_bytes(
+            b":me!u@h JOIN #obby\r\n:s 353 me = #obby :@alice bob\r\n",
+            client.clock(),
+        );
         client
     }
 
@@ -355,7 +364,7 @@ mod tests {
     #[test]
     fn targets_lists_channels_and_people_without_their_messages() {
         let mut client = connected();
-        client.handle_bytes(b":bob!u@h PRIVMSG me :psst\r\n");
+        client.handle_bytes(b":bob!u@h PRIVMSG me :psst\r\n", client.clock());
         let targets = client.targets();
         let names: Vec<(&str, bool)> = targets
             .iter()
@@ -369,19 +378,22 @@ mod tests {
     #[test]
     fn a_private_chat_in_the_list_says_who_it_is_with_and_whether_they_are_here() {
         let mut client = connected();
-        client.handle_bytes(b":s 005 me MONITOR=100 :are supported\r\n");
-        client.handle_bytes(b":bob!b@host PRIVMSG me :psst\r\n");
+        client.handle_bytes(b":s 005 me MONITOR=100 :are supported\r\n", client.clock());
+        client.handle_bytes(b":bob!b@host PRIVMSG me :psst\r\n", client.clock());
         let bob = |client: &Client| client.targets().remove(1);
         let known = bob(&client).person;
         assert!(known.is_some() && known.as_ref() == client.person("bob"));
         assert_eq!(bob(&client).online, None, "nobody watches them");
 
-        client.command(crate::command::Command::WatchNicks {
-            nicks: alloc::vec!["BOB".to_string()],
-        });
-        client.handle_bytes(b":s 730 me :bob!b@host\r\n");
+        client.command(
+            crate::command::Command::WatchNicks {
+                nicks: alloc::vec!["BOB".to_string()],
+            },
+            client.clock(),
+        );
+        client.handle_bytes(b":s 730 me :bob!b@host\r\n", client.clock());
         assert_eq!(bob(&client).online, Some(true));
-        client.handle_bytes(b":s 731 me :bob\r\n");
+        client.handle_bytes(b":s 731 me :bob\r\n", client.clock());
         assert_eq!(bob(&client).online, Some(false));
         client.handle_disconnected();
         assert_eq!(bob(&client).online, None);
@@ -396,8 +408,14 @@ mod tests {
         use crate::voice::RoomKind;
 
         let mut client = connected();
-        client.handle_bytes(b":s 005 me CHANTYPES=#^$ :are supported\r\n");
-        client.handle_bytes(b":me!u@h JOIN ^lobby\r\n:me!u@h JOIN $stage\r\n");
+        client.handle_bytes(
+            b":s 005 me CHANTYPES=#^$ :are supported\r\n",
+            client.clock(),
+        );
+        client.handle_bytes(
+            b":me!u@h JOIN ^lobby\r\n:me!u@h JOIN $stage\r\n",
+            client.clock(),
+        );
         let kinds: BTreeMap<String, Option<RoomKind>> = client
             .targets()
             .into_iter()
@@ -424,7 +442,10 @@ mod tests {
     fn messages_page_backwards_without_overlap() {
         let mut client = connected();
         for i in 0..5 {
-            client.handle_bytes(alloc::format!(":bob!u@h PRIVMSG #obby :{i}\r\n").as_bytes());
+            client.handle_bytes(
+                alloc::format!(":bob!u@h PRIVMSG #obby :{i}\r\n").as_bytes(),
+                client.clock(),
+            );
         }
         let texts = |page: &[&ChatMessage]| {
             page.iter()
@@ -441,9 +462,9 @@ mod tests {
     #[test]
     fn a_stored_message_takes_an_edit_the_way_the_held_one_does() {
         let mut client = connected();
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         let mut feed = |line: &str| {
-            client.handle_bytes(alloc::format!("{line}\r\n").as_bytes());
+            client.handle_bytes(alloc::format!("{line}\r\n").as_bytes(), client.clock());
             core::iter::from_fn(|| client.poll_event()).last()
         };
         feed(":s 001 me :Welcome");

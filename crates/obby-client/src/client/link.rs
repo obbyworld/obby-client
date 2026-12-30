@@ -202,14 +202,13 @@ impl Client {
     pub(super) fn set_clocks(&mut self, now: Now) {
         self.monotonic_ms = now.monotonic_ms;
         self.latest_ms = self.latest_ms.max(now.unix_ms);
-        if core::mem::take(&mut self.clock_is_stale) {
-            self.arm_keepalive();
-            if self.timers.is_set(&Deadline::Login) {
-                self.arm_login();
-            }
-            if self.timers.is_set(&Deadline::SteadyLink) {
-                self.arm_steady_link();
-            }
+    }
+
+    /// The time the host told us last.
+    pub(super) fn clock(&self) -> Now {
+        Now {
+            monotonic_ms: self.monotonic_ms,
+            unix_ms: self.latest_ms,
         }
     }
 
@@ -235,7 +234,6 @@ impl Client {
         #[cfg(feature = "voice")]
         self.end_call(crate::call::CallEnd::Disconnected);
         self.phase = Phase::Disconnected;
-        self.clock_is_stale = false;
         // a line written for one connection means something else to the next one, so none of them
         // outlives it
         self.outbox.clear();
@@ -314,8 +312,8 @@ mod tests {
 
     fn registered() -> Client {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
-        client.handle_bytes(b":s 001 me :Welcome\r\n");
+        client.handle_connected(true, client.clock());
+        client.handle_bytes(b":s 001 me :Welcome\r\n", client.clock());
         sent(&mut client);
         events(&mut client);
         client
@@ -324,22 +322,28 @@ mod tests {
     #[test]
     fn a_line_never_outlives_the_connection_it_was_written_for() {
         let mut client = registered();
-        client.command(Command::Send {
-            id: 1,
-            target: "#c".into(),
-            text: "said to the old link".into(),
-            options: SendOptions::default(),
-        });
+        client.command(
+            Command::Send {
+                id: 1,
+                target: "#c".into(),
+                text: "said to the old link".into(),
+                options: SendOptions::default(),
+            },
+            client.clock(),
+        );
         client.handle_disconnected();
         assert_eq!(sent(&mut client), "");
 
-        client.command(Command::Send {
-            id: 2,
-            target: "#c".into(),
-            text: "said while offline".into(),
-            options: SendOptions::default(),
-        });
-        client.handle_connected(true);
+        client.command(
+            Command::Send {
+                id: 2,
+                target: "#c".into(),
+                text: "said while offline".into(),
+                options: SendOptions::default(),
+            },
+            client.clock(),
+        );
+        client.handle_connected(true, client.clock());
         assert_eq!(
             sent(&mut client),
             "CAP LS 302\r\nNICK me\r\nUSER me 0 * me\r\n"
@@ -349,11 +353,11 @@ mod tests {
     #[test]
     fn half_a_line_never_joins_the_next_connection() {
         let mut client = registered();
-        client.handle_bytes(b"PING :old");
+        client.handle_bytes(b"PING :old", client.clock());
         client.handle_disconnected();
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         sent(&mut client);
-        client.handle_bytes(b"PING :new\r\n");
+        client.handle_bytes(b"PING :new\r\n", client.clock());
         assert_eq!(sent(&mut client), "PONG new\r\n");
     }
 
@@ -362,16 +366,16 @@ mod tests {
         let mut client = Client::new(Config::new("me"));
         let mut waits = Vec::new();
         for _ in 0..3 {
-            client.handle_connected(true);
+            client.handle_connected(true, client.clock());
             client.handle_disconnected();
             waits.extend(delays(&mut client));
         }
         assert_eq!(waits, [2_000, 4_000, 8_000]);
 
         let mut lasts = |ms| {
-            client.handle_connected(true);
+            client.handle_connected(true, client.clock());
             client.tick(at(0));
-            client.handle_bytes(b":s 001 me :Welcome\r\n");
+            client.handle_bytes(b":s 001 me :Welcome\r\n", client.clock());
             client.tick(at(ms));
             client.handle_disconnected();
             delays(&mut client)
@@ -403,7 +407,7 @@ mod tests {
     #[test]
     fn leaving_on_purpose_never_comes_back_by_itself() {
         let mut client = registered();
-        client.command(Command::Quit { reason: None });
+        client.command(Command::Quit { reason: None }, client.clock());
         client.handle_disconnected();
         assert_eq!(events(&mut client), [] as [Event; 0]);
 
@@ -415,14 +419,14 @@ mod tests {
     fn reconnecting_now_drops_a_live_link_first() {
         let mut client = registered();
         client.reconnect_now();
-        client.handle_bytes(b":s PONG s :me\r\n:s PING :late\r\n");
+        client.handle_bytes(b":s PONG s :me\r\n:s PING :late\r\n", client.clock());
         client.tick(at(PING_KEEPALIVE_MS));
         assert_eq!(events(&mut client), [Event::LinkDead]);
         assert_eq!(sent(&mut client), "", "the old link is over");
         client.handle_disconnected();
         assert_eq!(delays(&mut client), [0]);
 
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         client.handle_disconnected();
         assert_eq!(
             delays(&mut client),
@@ -437,7 +441,7 @@ mod tests {
         client.update_config(Config::new("other"));
         assert_eq!(client.nick(), "me", "the server still knows us as this");
         client.handle_disconnected();
-        client.handle_connected(true);
+        client.handle_connected(true, client.clock());
         assert_eq!(
             sent(&mut client),
             "CAP LS 302\r\nNICK other\r\nUSER other 0 * other\r\n"
@@ -449,11 +453,17 @@ mod tests {
         let mut client = registered();
         client.update_config(config);
         client.handle_disconnected();
-        client.command(Command::Join {
-            channel: "#staff".into(),
-            key: Some("opensesame".into()),
-        });
-        client.handle_bytes(b":me!u@h JOIN #staff\r\n:amy!u@h PRIVMSG me :just between us\r\n");
+        client.command(
+            Command::Join {
+                channel: "#staff".into(),
+                key: Some("opensesame".into()),
+            },
+            client.clock(),
+        );
+        client.handle_bytes(
+            b":me!u@h JOIN #staff\r\n:amy!u@h PRIVMSG me :just between us\r\n",
+            client.clock(),
+        );
         events(&mut client);
         client
     }
@@ -536,12 +546,15 @@ mod tests {
     fn a_checked_link_gets_its_full_wait_while_the_server_holds_back_our_messages() {
         let mut client = registered();
         client.tick(at(0));
-        client.command(Command::Send {
-            id: 1,
-            target: "bob".into(),
-            text: "hi".into(),
-            options: SendOptions::default(),
-        });
+        client.command(
+            Command::Send {
+                id: 1,
+                target: "bob".into(),
+                text: "hi".into(),
+                options: SendOptions::default(),
+            },
+            client.clock(),
+        );
         client.check_link(at(1_000));
         client.tick(at(DEAD_LINK_MS));
         assert!(!events(&mut client).contains(&Event::LinkDead));
@@ -550,23 +563,51 @@ mod tests {
     }
 
     #[test]
-    fn deadlines_count_from_the_connection_and_not_from_the_last_tick() {
+    fn deadlines_count_from_the_connection() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
-        sent(&mut client);
-        assert_eq!(client.poll_timeout(), Some(0), "the first tick is due now");
-
         let opened = 3_600_000;
-        client.tick(at(opened));
-        assert_eq!(sent(&mut client), "");
+        client.handle_connected(true, at(opened));
         assert_eq!(client.poll_timeout(), Some(opened + PING_KEEPALIVE_MS));
+    }
+
+    #[test]
+    fn a_line_without_a_time_has_the_time_it_arrived() {
+        let mut client = registered();
+        client.handle_bytes(b":bob!u@h PRIVMSG me :hi\r\n", at(60_000));
+        let times = client.messages("bob", None, 9).into_iter();
+        let times: Vec<u64> = times.map(|message| message.key.time_ms).collect();
+        assert_eq!(times, [at(60_000).unix_ms]);
+    }
+
+    #[test]
+    fn an_answer_read_after_the_deadline_keeps_the_link() {
+        let mut client = registered();
+        client.tick(at(PING_KEEPALIVE_MS));
+        assert_eq!(sent(&mut client), "PING me\r\n");
+        let woke = at(3_600_000);
+        client.handle_bytes(b":s PONG s :me\r\n", woke);
+        client.tick(woke);
+        assert_eq!(events(&mut client), [] as [Event; 0]);
+        let next = woke.monotonic_ms + PING_KEEPALIVE_MS;
+        assert_eq!(client.poll_timeout(), Some(next));
+    }
+
+    #[test]
+    fn a_deadline_that_passed_waits_for_the_tick() {
+        let mut client = registered();
+        let woke = at(3_600_000);
+        client.command(Command::SetNick { nick: "bob".into() }, woke);
+        assert_eq!(sent(&mut client), "NICK bob\r\n");
+        assert_eq!(client.poll_timeout(), Some(PING_KEEPALIVE_MS), "due now");
+        client.tick(woke);
+        assert_eq!(sent(&mut client), "PING me\r\n");
     }
 
     #[test]
     fn a_checked_link_that_answers_goes_on() {
         let mut client = registered();
         client.check_link(at(3_600_000));
-        client.handle_bytes(b":s PONG s :me\r\n");
+        client.handle_bytes(b":s PONG s :me\r\n", client.clock());
         client.tick(at(3_600_000 + CHECK_LINK_MS));
         assert_eq!(events(&mut client), [] as [Event; 0]);
     }
@@ -588,11 +629,11 @@ mod tests {
     fn checking_does_nothing_where_no_connection_is_wanted() {
         let fresh = Client::new(Config::new("me"));
         let mut left = registered();
-        left.command(Command::Quit { reason: None });
+        left.command(Command::Quit { reason: None }, left.clock());
         left.handle_disconnected();
         let mut gave_up = registered();
         gave_up.handle_disconnected();
-        gave_up.command(Command::Quit { reason: None });
+        gave_up.command(Command::Quit { reason: None }, gave_up.clock());
         for mut client in [fresh, left, gave_up] {
             events(&mut client);
             sent(&mut client);

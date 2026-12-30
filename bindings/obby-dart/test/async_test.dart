@@ -124,6 +124,14 @@ void main() {
     expect('${link.sent}', contains('PING'));
   });
 
+  test('a link that answers nothing ends when its time is over', () async {
+    await link.says(':server 001 me :Welcome');
+    driver.checkLink();
+    while (!events.any((event) => event is ObbyEventLinkDead)) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  });
+
   test('closing twice, or while bytes are waiting, is safe', () async {
     link._incoming.add(utf8.encode(':server 001 me :Welcome\r\n'));
     driver

@@ -118,24 +118,25 @@ The header is written to `bindings/obby-ffi/include/obby_ffi.h` and the librarie
 
 ## Usage
 
-You feed the engine and drain it. In: `handle_bytes` with whatever the socket read, `tick` with the
-time, and `send` with a command, which is `command` in Rust. Out: `poll_transmit` for bytes to send,
-`poll_event` for what happened, `poll_timeout` for when to call `tick` again, so you can sleep until
-then.
+You feed the engine and drain it. In: `handle_bytes` with whatever the socket read, and `send` with a
+command, which is `command` in Rust. Out: `poll_transmit` for bytes to send, `poll_event` for what
+happened, and `poll_timeout` for when to call `tick`, so you can sleep until then.
+
+The engine has no clock, so you pass the time with each input: a monotonic one for its deadlines, and
+the wall clock for messages that arrive without a time.
 
 ```rust
 use std::io::{Read, Write};
 use std::net::TcpStream;
 
-use obby_client::{Client, Command, Config, Event, Now, SendOptions};
+use obby_client::{Client, Command, Config, Event, Now};
 
 // the engine never dials, so the server, the port and the transport are yours. Wrap this in TLS
 // for 6697, which is what almost every network wants
 let mut socket = TcpStream::connect(("irc.libera.chat", 6667))?;
 
 let mut client = Client::new(Config::new("mynick"));
-client.handle_connected(false);
-client.tick(Now { monotonic_ms, unix_ms });
+client.handle_connected(false, now());
 
 let mut buf = [0u8; 8192];
 loop {
@@ -144,18 +145,12 @@ loop {
     }
 
     let read = socket.read(&mut buf)?;
-    client.handle_bytes(&buf[..read]);
-    client.tick(Now { monotonic_ms, unix_ms });
+    client.handle_bytes(&buf[..read], now());
+    client.tick(now());
 
     while let Some(event) = client.poll_event() {
         if let Event::Registered { .. } = event {
-            client.command(Command::Join { channel: "#obby".into(), key: None });
-            client.command(Command::Send {
-                id: 1,
-                target: "#obby".into(),
-                text: "hello".into(),
-                options: SendOptions::default(),
-            });
+            client.command(Command::Join { channel: "#obby".into(), key: None }, now());
         }
     }
 }
@@ -215,17 +210,16 @@ socket.binaryType = "arraybuffer";
 
 const client = new ObbyClient({ nick: "mynick" });
 socket.onopen = () => {
-  client.handleConnected(true);
-  client.tick(performance.now(), Date.now());
+  client.handleConnected(true, performance.now(), Date.now());
 };
 
 socket.onmessage = (message) => {
-  client.handleBytes(new Uint8Array(message.data));
+  client.handleBytes(new Uint8Array(message.data), performance.now(), Date.now());
   for (const event of client.pollEvents()) render(event);
   for (let bytes; (bytes = client.pollTransmit()); ) socket.send(bytes);
 };
 
-client.send({ type: "join", channel: "#obby", key: null });
+client.send({ type: "join", channel: "#obby", key: null }, performance.now(), Date.now());
 ```
 
 Events drain as a batch, because one call across the WebAssembly boundary costs the same for one
@@ -238,7 +232,7 @@ error and never as a surprise at runtime:
 for (const event of client.pollEvents()) {
   if (event.type === "registered") {
     console.log(`registered as ${event.nick}`);
-    client.send({ type: "join", channel: "#obby", key: null });
+    client.send({ type: "join", channel: "#obby", key: null }, performance.now(), Date.now());
   }
 }
 ```
@@ -261,18 +255,16 @@ from obby_client import Client
 sock = socketlib.create_connection(("irc.example.org", 6667))
 
 client = Client("mynick")
-client.handle_connected(secure=False)
-client.tick(monotonic_ms, unix_ms)
+client.handle_connected(False, monotonic_ms, unix_ms)
 
 while (out := client.poll_transmit()) is not None:
     sock.sendall(out)
 
-client.handle_bytes(sock.recv(4096))
+client.handle_bytes(sock.recv(4096), monotonic_ms, unix_ms)
 for event in client.poll_events():
     render(event)
 
-client.send({"type": "join", "channel": "#obby", "key": None})
-client.tick(monotonic_ms, unix_ms)
+client.send({"type": "join", "channel": "#obby", "key": None}, monotonic_ms, unix_ms)
 ```
 
 </details>
@@ -286,11 +278,10 @@ import 'package:obby_client/obby_client.dart';
 final socket = await Socket.connect('irc.example.org', 6667);
 
 final client = ObbyClient(const Config(nick: 'mynick'));
-client.handleConnected(secure: false);
-client.tick(monotonicMs, unixMs);
+client.handleConnected(secure: false, monotonicMs, unixMs);
 
 socket.listen((data) {
-  client.handleBytes(data);
+  client.handleBytes(data, monotonicMs, unixMs);
   for (final event in client.pollEvents()) render(event);
   for (var bytes = client.pollTransmit(); bytes != null; bytes = client.pollTransmit()) {
     socket.add(bytes);
@@ -316,19 +307,19 @@ int fd = connect_to("irc.example.org", 6667);
 
 obby_config_t config = {.nick = "mynick"};
 obby_client_t *client = obby_client_new(&config);
-obby_client_handle_connected(client, false);
-obby_client_tick(client, monotonic_ms, unix_ms);
+obby_client_handle_connected(client, false, monotonic_ms, unix_ms);
 
 obby_bytes_t out = obby_client_poll_transmit(client);
 write(fd, out.ptr, out.len);
 obby_client_free_bytes(out);
 
-obby_client_handle_bytes(client, buffer, length);
+obby_client_handle_bytes(client, buffer, length, monotonic_ms, unix_ms);
 
 obby_event_t *event = obby_client_poll_event(client);
 if (obby_event_get_kind(event) == OBBY_EVENT_KIND_REGISTERED) {
     printf("registered as %s\n", obby_event_text(event, OBBY_EVENT_FIELD_NICK));
-    obby_client_command_from_json(client, "{\"type\":\"join\",\"channel\":\"#obby\"}");
+    obby_client_command_from_json(client, "{\"type\":\"join\",\"channel\":\"#obby\"}",
+                                  monotonic_ms, unix_ms);
 }
 obby_event_free(event);
 

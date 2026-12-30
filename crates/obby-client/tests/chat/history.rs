@@ -1,6 +1,6 @@
 //! Asking for history, catching up after a dropped link, and starting from what a host stored.
 
-use super::{hear, register, registered, written};
+use super::{NOW, hear, hear_at, register, registered, written};
 use obby_client::{
     At, Change, ChatMessage, Client, Command, Config, Event, HistoryRange, MessageEdit, Now,
     ReadMarker, SavedTarget, SendFailure, SendOptions,
@@ -153,12 +153,15 @@ fn each_range_asks_for_its_side_of_a_message_or_a_moment() {
         ),
     ];
     for (range, wire) in ranges {
-        client.command(Command::History {
-            id: 1,
-            target: "#obby".into(),
-            range,
-            limit: 50,
-        });
+        client.command(
+            Command::History {
+                id: 1,
+                target: "#obby".into(),
+                range,
+                limit: 50,
+            },
+            NOW,
+        );
         assert_eq!(
             asked(&mut client),
             [format!("CHATHISTORY {wire} 50")],
@@ -171,25 +174,34 @@ fn each_range_asks_for_its_side_of_a_message_or_a_moment() {
 fn we_ask_for_no_more_than_the_server_serves_at_once() {
     let mut client = connected(CAPS);
     hear(&mut client, &[":s 005 me CHATHISTORY=20 :are supported"]);
-    client.command(Command::History {
-        id: 1,
-        target: "#obby".into(),
-        range: HistoryRange::Latest,
-        limit: 50,
-    });
-    client.command(Command::History {
-        id: 2,
-        target: "#obby".into(),
-        range: HistoryRange::Latest,
-        limit: 0,
-    });
+    client.command(
+        Command::History {
+            id: 1,
+            target: "#obby".into(),
+            range: HistoryRange::Latest,
+            limit: 50,
+        },
+        NOW,
+    );
+    client.command(
+        Command::History {
+            id: 2,
+            target: "#obby".into(),
+            range: HistoryRange::Latest,
+            limit: 0,
+        },
+        NOW,
+    );
     hear(&mut client, &[":s 005 me CHATHISTORY=0 :are supported"]);
-    client.command(Command::History {
-        id: 3,
-        target: "#obby".into(),
-        range: HistoryRange::Latest,
-        limit: 50,
-    });
+    client.command(
+        Command::History {
+            id: 3,
+            target: "#obby".into(),
+            range: HistoryRange::Latest,
+            limit: 50,
+        },
+        NOW,
+    );
     assert_eq!(
         asked(&mut client),
         [
@@ -206,12 +218,15 @@ fn a_page_is_one_event_and_an_older_one_stays_out_of_the_tail_we_hold() {
     let before = HistoryRange::Before {
         at: said("last", "12:00"),
     };
-    client.command(Command::History {
-        id: 7,
-        target: "#obby".into(),
-        range: before,
-        limit: 50,
-    });
+    client.command(
+        Command::History {
+            id: 7,
+            target: "#obby".into(),
+            range: before,
+            limit: 50,
+        },
+        NOW,
+    );
     let older = [
         ":s BATCH +h chathistory #obby",
         "@batch=h;time=2026-01-01T10:00:00.000Z;msgid=old :bob!u@h PRIVMSG #obby :older",
@@ -222,12 +237,15 @@ fn a_page_is_one_event_and_an_older_one_stays_out_of_the_tail_we_hold() {
     assert_eq!(ends(&events), [(Some(7), Ok(1))]);
     assert_eq!(held(&client, "#obby"), ["before"]);
 
-    client.command(Command::History {
-        id: 8,
-        target: "#obby".into(),
-        range: HistoryRange::Latest,
-        limit: 50,
-    });
+    client.command(
+        Command::History {
+            id: 8,
+            target: "#obby".into(),
+            range: HistoryRange::Latest,
+            limit: 50,
+        },
+        NOW,
+    );
     assert_eq!(
         ends(&hear_page(&mut client, "#obby", 0, 2)),
         [(Some(8), Ok(2))]
@@ -260,12 +278,15 @@ fn a_page_as_long_as_the_server_allows_is_full_even_when_it_says_so_after_we_ask
 fn a_message_we_hold_keeps_its_place_when_a_page_repeats_it() {
     let mut client = connected(CAPS);
     let key = client.messages("#obby", None, 1)[0].key;
-    client.command(Command::History {
-        id: 1,
-        target: "#obby".into(),
-        range: HistoryRange::Latest,
-        limit: 50,
-    });
+    client.command(
+        Command::History {
+            id: 1,
+            target: "#obby".into(),
+            range: HistoryRange::Latest,
+            limit: 50,
+        },
+        NOW,
+    );
     let events = hear(
         &mut client,
         &[
@@ -283,20 +304,26 @@ fn a_message_we_hold_keeps_its_place_when_a_page_repeats_it() {
 #[test]
 fn without_an_echo_history_gives_our_own_message_its_id_and_shows_it_once() {
     let mut client = connected(CAPS);
-    client.command(Command::Send {
-        id: 1,
-        target: "#obby".into(),
-        text: "hello".into(),
-        options: SendOptions::default(),
-    });
+    client.command(
+        Command::Send {
+            id: 1,
+            target: "#obby".into(),
+            text: "hello".into(),
+            options: SendOptions::default(),
+        },
+        NOW,
+    );
     hear(&mut client, &[":s PONG s :obby-sent-0"]);
     let key = client.messages("#obby", None, 1)[0].key;
-    client.command(Command::History {
-        id: 1,
-        target: "#obby".into(),
-        range: HistoryRange::Latest,
-        limit: 50,
-    });
+    client.command(
+        Command::History {
+            id: 1,
+            target: "#obby".into(),
+            range: HistoryRange::Latest,
+            limit: 50,
+        },
+        NOW,
+    );
     let events = hear(
         &mut client,
         &[
@@ -321,12 +348,15 @@ fn without_an_echo_history_gives_our_own_message_its_id_and_shows_it_once() {
 #[test]
 fn a_page_holds_its_own_edits_and_lists_the_ones_for_other_messages() {
     let mut client = connected(CAPS);
-    client.command(Command::History {
-        id: 1,
-        target: "#obby".into(),
-        range: HistoryRange::Latest,
-        limit: 50,
-    });
+    client.command(
+        Command::History {
+            id: 1,
+            target: "#obby".into(),
+            range: HistoryRange::Latest,
+            limit: 50,
+        },
+        NOW,
+    );
     let events = hear(
         &mut client,
         &[
@@ -366,12 +396,15 @@ fn only_a_reply_with_nothing_in_it_is_the_end_of_history() {
             _ => None,
         })
     };
-    client.command(Command::History {
-        id: 1,
-        target: "#obby".into(),
-        range: HistoryRange::Latest,
-        limit: 50,
-    });
+    client.command(
+        Command::History {
+            id: 1,
+            target: "#obby".into(),
+            range: HistoryRange::Latest,
+            limit: 50,
+        },
+        NOW,
+    );
     let hidden = [
         ":s BATCH +h chathistory #obby",
         "@batch=h;+draft/react=👍;+draft/reply=gone :amy!u@h TAGMSG #obby",
@@ -379,22 +412,28 @@ fn only_a_reply_with_nothing_in_it_is_the_end_of_history() {
     ];
     assert_eq!(is_empty(&hear(&mut client, &hidden)), Some(false));
 
-    client.command(Command::History {
-        id: 2,
-        target: "#obby".into(),
-        range: HistoryRange::Latest,
-        limit: 50,
-    });
+    client.command(
+        Command::History {
+            id: 2,
+            target: "#obby".into(),
+            range: HistoryRange::Latest,
+            limit: 50,
+        },
+        NOW,
+    );
     let nothing = [":s BATCH +h chathistory #obby", ":s BATCH -h"];
     assert_eq!(is_empty(&hear(&mut client, &nothing)), Some(true));
 
     written(&mut client);
-    client.command(Command::History {
-        id: 3,
-        target: "#obby".into(),
-        range: HistoryRange::Latest,
-        limit: 50,
-    });
+    client.command(
+        Command::History {
+            id: 3,
+            target: "#obby".into(),
+            range: HistoryRange::Latest,
+            limit: 50,
+        },
+        NOW,
+    );
     let label = asked(&mut client)[0]
         .split([' ', '='])
         .nth(1)
@@ -413,19 +452,24 @@ fn every_request_ends_once_whatever_the_server_does() {
     };
     for caps in [CAPS, LABELS] {
         let mut client = connected(caps);
-        client.tick(at(1_000));
-        client.command(Command::History {
-            id: 1,
-            target: "#obby".into(),
-            range: HistoryRange::Latest,
-            limit: 50,
-        });
-        client.command(Command::History {
-            id: 2,
-            target: "bob".into(),
-            range: HistoryRange::Latest,
-            limit: 50,
-        });
+        client.command(
+            Command::History {
+                id: 1,
+                target: "#obby".into(),
+                range: HistoryRange::Latest,
+                limit: 50,
+            },
+            at(1_000),
+        );
+        client.command(
+            Command::History {
+                id: 2,
+                target: "bob".into(),
+                range: HistoryRange::Latest,
+                limit: 50,
+            },
+            at(1_000),
+        );
         let named = ":s FAIL CHATHISTORY INVALID_TARGET LATEST BOB :no";
         assert_eq!(
             ends(&hear(&mut client, &[named])),
@@ -437,12 +481,15 @@ fn every_request_ends_once_whatever_the_server_does() {
             [(Some(1), Err(refused("NEED_MORE_PARAMS")))]
         );
 
-        client.command(Command::History {
-            id: 3,
-            target: "#obby".into(),
-            range: HistoryRange::Latest,
-            limit: 50,
-        });
+        client.command(
+            Command::History {
+                id: 3,
+                target: "#obby".into(),
+                range: HistoryRange::Latest,
+                limit: 50,
+            },
+            at(1_000),
+        );
         assert!(client.poll_timeout().unwrap_or_default() <= 31_000);
         client.tick(at(31_000));
         assert_eq!(
@@ -450,19 +497,25 @@ fn every_request_ends_once_whatever_the_server_does() {
             [(Some(3), Err(SendFailure::Unanswered))]
         );
 
-        client.command(Command::History {
-            id: 4,
-            target: "#obby".into(),
-            range: HistoryRange::Latest,
-            limit: 50,
-        });
+        client.command(
+            Command::History {
+                id: 4,
+                target: "#obby".into(),
+                range: HistoryRange::Latest,
+                limit: 50,
+            },
+            at(31_000),
+        );
         client.handle_disconnected();
-        client.command(Command::History {
-            id: 5,
-            target: "#obby".into(),
-            range: HistoryRange::Latest,
-            limit: 50,
-        });
+        client.command(
+            Command::History {
+                id: 5,
+                target: "#obby".into(),
+                range: HistoryRange::Latest,
+                limit: 50,
+            },
+            at(31_000),
+        );
         assert_eq!(
             ends(&hear(&mut client, &[])),
             [
@@ -472,12 +525,15 @@ fn every_request_ends_once_whatever_the_server_does() {
         );
     }
     let mut client = connected("server-time");
-    client.command(Command::History {
-        id: 1,
-        target: "#obby".into(),
-        range: HistoryRange::Latest,
-        limit: 50,
-    });
+    client.command(
+        Command::History {
+            id: 1,
+            target: "#obby".into(),
+            range: HistoryRange::Latest,
+            limit: 50,
+        },
+        NOW,
+    );
     let missing = SendFailure::MissingCapability {
         capability: "draft/chathistory".into(),
     };
@@ -538,7 +594,7 @@ fn a_reconnect_asks_each_channel_what_it_missed_and_the_server_who_wrote_to_us()
 #[test]
 fn a_new_client_asks_who_ever_wrote_to_us() {
     let mut client = Client::new(Config::new("me"));
-    client.handle_connected(true);
+    client.handle_connected(true, NOW);
     hear(
         &mut client,
         &[
@@ -555,16 +611,19 @@ fn a_new_client_asks_who_ever_wrote_to_us() {
 #[test]
 fn we_catch_up_by_the_clock_of_the_server() {
     let mut client = connected(CAPS);
-    client.tick(Now {
+    let now = Now {
         monotonic_ms: 0,
         unix_ms: time("12:30"),
-    });
-    client.command(Command::Send {
-        id: 1,
-        target: "#obby".into(),
-        text: "with our own time".into(),
-        options: SendOptions::default(),
-    });
+    };
+    client.command(
+        Command::Send {
+            id: 1,
+            target: "#obby".into(),
+            text: "with our own time".into(),
+            options: SendOptions::default(),
+        },
+        now,
+    );
     hear(&mut client, &[":s PONG s :obby-sent-0"]);
     assert_eq!(held(&client, "#obby"), ["before", "with our own time"]);
     reconnect(&mut client, CAPS);
@@ -651,17 +710,21 @@ fn a_chat_the_host_asks_about_goes_before_the_ones_we_catch_up() {
     let at_once = asked(&mut client).len();
     assert!(at_once < 31, "a burst this long gets us disconnected");
 
-    client.command(Command::History {
-        id: 1,
-        target: "#c29".into(),
-        range: HistoryRange::Latest,
-        limit: 50,
-    });
+    client.command(
+        Command::History {
+            id: 1,
+            target: "#c29".into(),
+            range: HistoryRange::Latest,
+            limit: 50,
+        },
+        NOW,
+    );
     let mut later = Vec::new();
     for second in 1..120 {
-        client.tick(at(second * 1_000));
+        let now = at(second * 1_000);
+        client.tick(now);
         later.extend(asked(&mut client));
-        hear(&mut client, &[":s PONG s :still here"]);
+        hear_at(&mut client, now, &[":s PONG s :still here"]);
     }
     assert_eq!(later[0], "CHATHISTORY LATEST #c29 * 50");
     assert_eq!(at_once + later.len(), 33, "each channel, bob, and the host");
@@ -679,12 +742,15 @@ fn more_missed_than_one_page_leaves_a_gap_the_host_can_fill() {
         from: moment("12:00"),
         to: moment("13:05"),
     };
-    client.command(Command::History {
-        id: 1,
-        target: "#obby".into(),
-        range: missing,
-        limit: 3,
-    });
+    client.command(
+        Command::History {
+            id: 1,
+            target: "#obby".into(),
+            range: missing,
+            limit: 3,
+        },
+        NOW,
+    );
     assert_eq!(gaps(&hear_page(&mut client, "#obby", 3, 2)), []);
     let whole = ["before", "page 3", "page 4", "page 5", "page 6", "page 7"];
     assert_eq!(held(&client, "#obby"), whole);
@@ -771,12 +837,15 @@ fn a_page_says_which_stretch_it_holds_everything_of() {
             let mut client = connected(CAPS);
             let live = "@time=2026-01-01T23:00:00.000Z :bob!u@h PRIVMSG #obby :live";
             hear(&mut client, &[live]);
-            client.command(Command::History {
-                id: 1,
-                target: "#obby".into(),
-                range: range.clone(),
-                limit,
-            });
+            client.command(
+                Command::History {
+                    id: 1,
+                    target: "#obby".into(),
+                    range: range.clone(),
+                    limit,
+                },
+                NOW,
+            );
             let events = hear_page(&mut client, "#obby", 0, 2);
             assert_eq!(covered(&events), [stretch], "{range:?} {limit}");
         }
@@ -786,49 +855,59 @@ fn a_page_says_which_stretch_it_holds_everything_of() {
 #[test]
 fn an_answer_goes_to_the_request_it_is_for() {
     let mut client = connected(LABELS);
-    client.tick(at(0));
-    client.command(Command::History {
-        id: 1,
-        target: "#obby".into(),
-        range: HistoryRange::Latest,
-        limit: 50,
-    });
+    client.command(
+        Command::History {
+            id: 1,
+            target: "#obby".into(),
+            range: HistoryRange::Latest,
+            limit: 50,
+        },
+        at(0),
+    );
     let label = asked(&mut client)[0]
         .split([' ', '='])
         .nth(1)
         .map(ToString::to_string)
         .unwrap_or_default();
     client.tick(at(30_000));
-    client.command(Command::History {
-        id: 2,
-        target: "#obby".into(),
-        range: HistoryRange::Latest,
-        limit: 50,
-    });
+    client.command(
+        Command::History {
+            id: 2,
+            target: "#obby".into(),
+            range: HistoryRange::Latest,
+            limit: 50,
+        },
+        at(30_000),
+    );
     let mut late = page("#obby", 0, 1);
     late[0] = format!("@label={label} {}", late[0]);
     let late: Vec<&str> = late.iter().map(String::as_str).collect();
     assert_eq!(
-        ends(&hear(&mut client, &late)),
+        ends(&hear_at(&mut client, at(30_000), &late)),
         [(Some(1), Err(SendFailure::Unanswered)), (None, Ok(1))],
         "we stopped waiting for the first one"
     );
 
     let mut client = connected(CAPS);
-    client.tick(at(0));
-    client.command(Command::History {
-        id: 1,
-        target: "#obby".into(),
-        range: HistoryRange::Latest,
-        limit: 1,
-    });
+    client.command(
+        Command::History {
+            id: 1,
+            target: "#obby".into(),
+            range: HistoryRange::Latest,
+            limit: 1,
+        },
+        at(0),
+    );
     client.tick(at(30_000));
-    client.command(Command::History {
-        id: 2,
-        target: "#obby".into(),
-        range: HistoryRange::Latest,
-        limit: 50,
-    });
+    client.command(
+        Command::History {
+            id: 2,
+            target: "#obby".into(),
+            range: HistoryRange::Latest,
+            limit: 50,
+        },
+        at(30_000),
+    );
     let mut events = hear_page(&mut client, "#obby", 1, 1);
     events.extend(hear_page(&mut client, "#obby", 0, 2));
     let failed = (Some(1), Err(SendFailure::Unanswered));
@@ -840,12 +919,15 @@ fn an_answer_goes_to_the_request_it_is_for() {
 
     let mut client = in_many_channels();
     reconnect(&mut client, CAPS);
-    client.command(Command::History {
-        id: 1,
-        target: "#c29".into(),
-        range: HistoryRange::Latest,
-        limit: 50,
-    });
+    client.command(
+        Command::History {
+            id: 1,
+            target: "#c29".into(),
+            range: HistoryRange::Latest,
+            limit: 50,
+        },
+        NOW,
+    );
     let mut second = 0;
     while !asked(&mut client)
         .iter()

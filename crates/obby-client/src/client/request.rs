@@ -228,7 +228,7 @@ mod tests {
         sent(&mut client);
         events(&mut client);
         for command in secret_commands() {
-            client.command(command.clone());
+            client.command(command.clone(), client.clock());
             assert_eq!(sent(&mut client), "", "{command:?}");
             assert_eq!(
                 events(&mut client),
@@ -247,7 +247,7 @@ mod tests {
         let mut client = negotiated(config, false, OFFERED);
         sent(&mut client);
         for command in secret_commands() {
-            client.command(command.clone());
+            client.command(command.clone(), client.clock());
             assert_ne!(sent(&mut client), "", "{command:?}");
         }
     }

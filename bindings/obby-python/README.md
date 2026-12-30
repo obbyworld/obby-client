@@ -15,18 +15,16 @@ pip install obby-client
 from obby_client import Client
 
 client = Client("mynick")
-client.handle_connected(secure=True)  # sock is a TLS socket
-client.tick(monotonic_ms, unix_ms)
+client.handle_connected(True, monotonic_ms, unix_ms)  # sock is a TLS socket
 
 while (out := client.poll_transmit()) is not None:
     sock.sendall(out)
 
-client.handle_bytes(sock.recv(4096))
+client.handle_bytes(sock.recv(4096), monotonic_ms, unix_ms)
 for event in client.poll_events():
     print(event)
 
-client.send({"type": "join", "channel": "#obby", "key": None})
-client.tick(monotonic_ms, unix_ms)
+client.send({"type": "join", "channel": "#obby", "key": None}, monotonic_ms, unix_ms)
 ```
 
 `send` takes every command as a dict. The package has a type for each one, so mypy and your editor

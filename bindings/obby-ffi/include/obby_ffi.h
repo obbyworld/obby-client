@@ -441,14 +441,20 @@ void obby_client_free(struct obby_client_t *client);
 
 /**
  * Tell the engine the transport is up. `secure` is true when it is encrypted to a server whose
- * certificate was checked. Call [`obby_client_tick`] right after it, so the engine knows the time.
+ * certificate was checked.
+ *
+ * Every input takes two times, because the engine has no clock: `monotonic_ms` drives every
+ * deadline, and `unix_ms` stamps a message the server did not stamp itself.
  *
  * # Safety
  * `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
  *
  * The handle must not be in use on another thread while this call runs.
  */
-void obby_client_handle_connected(struct obby_client_t *client, bool secure);
+void obby_client_handle_connected(struct obby_client_t *client,
+                                  bool secure,
+                                  uint64_t monotonic_ms,
+                                  uint64_t unix_ms);
 
 /**
  * Give the engine 32 bytes from the platform's secure generator, before every connection. A login
@@ -518,7 +524,11 @@ void obby_client_check_link(struct obby_client_t *client, uint64_t monotonic_ms,
  *
  * The handle must not be in use on another thread while this call runs.
  */
-void obby_client_handle_bytes(struct obby_client_t *client, const uint8_t *data, size_t len);
+void obby_client_handle_bytes(struct obby_client_t *client,
+                              const uint8_t *data,
+                              size_t len,
+                              uint64_t monotonic_ms,
+                              uint64_t unix_ms);
 
 /**
  * Drain one pending outbound buffer, or the empty [`ObbyBytes`] when there is none.
@@ -566,7 +576,8 @@ char *obby_client_poll_events_json(struct obby_client_t *client);
 void obby_client_free_string(char *s);
 
 /**
- * Advance the clock. See [`obby_client::Client::tick`].
+ * Do whatever has fallen due, when [`obby_client_poll_timeout`] says so. See
+ * [`obby_client::Client::tick`].
  *
  * # Safety
  * `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
@@ -605,7 +616,10 @@ bool obby_client_poll_timeout(struct obby_client_t *client, uint64_t *out_ms);
  *
  * The handle must not be in use on another thread while this call runs.
  */
-bool obby_client_command_from_json(struct obby_client_t *client, const char *command_json);
+bool obby_client_command_from_json(struct obby_client_t *client,
+                                   const char *command_json,
+                                   uint64_t monotonic_ms,
+                                   uint64_t unix_ms);
 
 /**
  * Hand a new client the chats the caller stored, before it connects.

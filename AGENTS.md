@@ -97,7 +97,7 @@ A changed snapshot is a behaviour change. Read the diff with `make snap`, and on
 
 ## Architecture and decisions
 
-**Sans-io, synchronous, poll-driven.** Bytes and time go in through `handle_bytes` and `tick`; bytes,
+**Sans-io, synchronous, poll-driven.** Bytes and time go in through `handle_bytes`; bytes,
 events and the next wake-up come out through `poll_transmit`, `poll_event` and `poll_timeout`. This
 is the `quinn-proto` and `rustls` shape. Callbacks are deliberately absent: a callback needs a
 different lifetime, threading and re-entrancy contract in each of the five languages this is bound
@@ -153,8 +153,8 @@ runs that consumer against the built module. That last step exists because `tsc`
 the generated file against itself: it cannot see that `serde_wasm_bindgen` hands JavaScript a `Map`
 where the definition says object.
 
-**No binding has a method per command.** Each has one function that takes any `Command`: `send` in
-TypeScript, Python and Dart, `obby_client_command_from_json` in C. The types of the commands are
+**Nothing has a method per command.** There is one function that takes any `Command`: `command` in
+Rust, `send` in TypeScript, Python and Dart, `obby_client_command_from_json` in C. The types of the commands are
 generated, so a new command needs no line of binding code, and `api_parity.rs` fails on one.
 
 **The Dart types are closed.** `scripts/generate-model-types.py` writes every command, event and

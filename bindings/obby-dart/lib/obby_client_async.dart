@@ -65,7 +65,7 @@ class ObbyAsyncClient {
     detach();
     _write = write;
     client.seedRandom(Uint8List.fromList(List.generate(32, (_) => _random.nextInt(256))));
-    client.handleConnected(secure: secure);
+    client.handleConnected(secure: secure, _monotonicMs, _unixMs);
     pump();
     late final StreamSubscription<List<int>> subscription;
     // An event can end this link while more of its bytes wait in the stream.
@@ -75,7 +75,7 @@ class ObbyAsyncClient {
 
     _incoming = subscription = incoming.listen(
       (chunk) => ifCurrent(() {
-        client.handleBytes(Uint8List.fromList(chunk));
+        client.handleBytes(Uint8List.fromList(chunk), _monotonicMs, _unixMs);
         pump();
       }),
       onDone: () => ifCurrent(detach),
@@ -104,21 +104,20 @@ class ObbyAsyncClient {
 
   /// Do something on this connection now.
   void send(Command command) {
-    client.send(command);
+    client.send(command, _monotonicMs, _unixMs);
     pump();
   }
 
   /// Ask the server for a sign of life now, or for the retry that waits. Call it when the app
   /// resumes or the network changes.
   void checkLink() {
-    client.checkLink(_clock.elapsedMilliseconds, DateTime.now().millisecondsSinceEpoch);
+    client.checkLink(_monotonicMs, _unixMs);
     pump();
   }
 
   /// Writes what the engine wants to send, hands out its events, and sets the next timer.
   void pump() {
     if (_isClosed) return;
-    client.tick(_clock.elapsedMilliseconds, DateTime.now().millisecondsSinceEpoch);
     // Without a transport the lines stay in the engine, which reports what it could not send.
     if (_write case final write?) {
       for (var bytes = client.pollTransmit(); bytes != null; bytes = client.pollTransmit()) {
@@ -129,9 +128,18 @@ class ObbyAsyncClient {
     if (events.isNotEmpty) _events.add(events);
     _timer?.cancel();
     if (client.pollTimeout() case final due?) {
-      _timer = Timer(Duration(milliseconds: max(0, due - _clock.elapsedMilliseconds)), pump);
+      _timer = Timer(Duration(milliseconds: max(0, due - _monotonicMs)), _tick);
     }
   }
+
+  void _tick() {
+    client.tick(_monotonicMs, _unixMs);
+    pump();
+  }
+
+  int get _monotonicMs => _clock.elapsedMilliseconds;
+
+  int get _unixMs => DateTime.now().millisecondsSinceEpoch;
 
   /// Ends the connection and [events], and frees the engine.
   void close() {

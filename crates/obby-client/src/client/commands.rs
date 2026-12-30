@@ -11,6 +11,7 @@ use crate::command::Command;
 use crate::monitor;
 use crate::secret::Secret;
 use crate::session::{Change, Parted};
+use crate::timer::Now;
 
 impl Client {
     /// Do something on this connection.
@@ -20,19 +21,25 @@ impl Client {
     /// the same line we sent, through the same path that would have handled the echo.
     ///
     /// ```
-    /// # use obby_client::{Client, Command, Config, SendOptions};
+    /// # use obby_client::{Client, Command, Config, Now, SendOptions};
     /// let mut client = Client::new(Config::new("mynick"));
-    /// client.handle_bytes(b":irc.example.org 001 mynick :Welcome\r\n");
-    /// client.command(Command::Join {
+    /// let now = Now {
+    ///     monotonic_ms: 0,
+    ///     unix_ms: 1_788_688_770_000,
+    /// };
+    /// client.handle_bytes(b":irc.example.org 001 mynick :Welcome\r\n", now);
+    /// let join = Command::Join {
     ///     channel: "#obby".into(),
     ///     key: None,
-    /// });
-    /// client.command(Command::Send {
+    /// };
+    /// client.command(join, now);
+    /// let say = Command::Send {
     ///     id: 1,
     ///     target: "#obby".into(),
     ///     text: "hello there".into(),
     ///     options: SendOptions::default(),
-    /// });
+    /// };
+    /// client.command(say, now);
     ///
     /// assert_eq!(client.poll_transmit(), Some(b"JOIN #obby\r\n".to_vec()));
     /// assert_eq!(
@@ -40,7 +47,8 @@ impl Client {
     ///     Some(b"PRIVMSG #obby :hello there\r\n".to_vec()),
     /// );
     /// ```
-    pub fn command(&mut self, command: Command) {
+    pub fn command(&mut self, command: Command, now: Now) {
+        self.set_clocks(now);
         if matches!(command, Command::Quit { .. }) {
             #[cfg(feature = "voice")]
             self.end_call(crate::call::CallEnd::Quit);

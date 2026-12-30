@@ -8,6 +8,7 @@ use super::link::{AfterLoss, Transport};
 use super::{Client, Event, Phase};
 use crate::command::Command;
 use crate::sasl::SaslFailure;
+use crate::timer::Now;
 
 /// How many bytes of names one `CAP REQ` carries, which leaves the server room to repeat them.
 const MAX_REQUEST: usize = 300;
@@ -18,10 +19,6 @@ impl Client {
     /// The host calls this once the socket is open and the TLS handshake, if any, has finished. The
     /// engine has no way to know that on its own.
     ///
-    /// Call [`Client::tick`] right after it, before the first [`Client::handle_bytes`]. The deadlines
-    /// of this connection count from that tick, and it gives the time to a message the server sends
-    /// without one.
-    ///
     /// `secure` says whether the link is encrypted and the server's certificate was checked. Without
     /// it no password leaves this engine, unless [`super::Config::allow_insecure_login`] says so. A
     /// link that never leaves the machine, such as a unix socket, counts as secure.
@@ -29,9 +26,13 @@ impl Client {
     /// The nick and the user name go out at once, or after the login when there is one.
     ///
     /// ```
-    /// # use obby_client::{Client, Config};
+    /// # use obby_client::{Client, Config, Now};
     /// let mut client = Client::new(Config::new("mynick"));
-    /// client.handle_connected(true);
+    /// let now = Now {
+    ///     monotonic_ms: 0,
+    ///     unix_ms: 1_788_688_770_000,
+    /// };
+    /// client.handle_connected(true, now);
     ///
     /// let mut sent = Vec::new();
     /// while let Some(bytes) = client.poll_transmit() {
@@ -40,7 +41,8 @@ impl Client {
     /// assert!(sent.starts_with(b"CAP LS 302\r\n"));
     /// assert!(sent.ends_with(b"USER mynick 0 * mynick\r\n"));
     /// ```
-    pub fn handle_connected(&mut self, secure: bool) {
+    pub fn handle_connected(&mut self, secure: bool, now: Now) {
+        self.set_clocks(now);
         self.forget_connection();
         self.link.transport = if secure {
             Transport::Encrypted
@@ -48,9 +50,6 @@ impl Client {
             Transport::InTheClear
         };
         self.link.after_loss = AfterLoss::Wait;
-        // the last time we heard may be hours old, or the host's clock may have started long before
-        // us, so the first tick on this link sets its deadlines again
-        self.clock_is_stale = true;
         self.phase = Phase::Negotiating;
         self.model.me.nick.clone_from(&self.config.nick);
         self.arm_keepalive();
@@ -114,7 +113,7 @@ impl Client {
     pub(super) fn enter_channels(&mut self) {
         self.resume();
         for (channel, key) in core::mem::take(&mut self.held_joins) {
-            self.command(Command::Join { channel, key });
+            self.command(Command::Join { channel, key }, self.clock());
         }
         #[cfg(feature = "e2ee")]
         self.encryption_connected();

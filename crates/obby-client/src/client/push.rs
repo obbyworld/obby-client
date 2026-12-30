@@ -38,11 +38,14 @@ mod tests {
     fn a_push_address_is_registered_and_removed() {
         for capability in ["draft/webpush", "soju.im/webpush"] {
             let mut client = welcomed(Config::new("me"), capability);
-            client.command(Command::RegisterPush {
-                endpoint: ENDPOINT.into(),
-                p256dh: "Bkey_-".into(),
-                auth: "secret".into(),
-            });
+            client.command(
+                Command::RegisterPush {
+                    endpoint: ENDPOINT.into(),
+                    p256dh: "Bkey_-".into(),
+                    auth: "secret".into(),
+                },
+                client.clock(),
+            );
             assert_eq!(
                 sent(&mut client),
                 "WEBPUSH REGISTER https://push.example/send/abc p256dh=Bkey_-;auth=secret\r\n"
@@ -52,9 +55,12 @@ mod tests {
                 &alloc::format!(":s WEBPUSH REGISTER {ENDPOINT}"),
             );
 
-            client.command(Command::UnregisterPush {
-                endpoint: ENDPOINT.into(),
-            });
+            client.command(
+                Command::UnregisterPush {
+                    endpoint: ENDPOINT.into(),
+                },
+                client.clock(),
+            );
             assert_eq!(
                 sent(&mut client),
                 "WEBPUSH UNREGISTER https://push.example/send/abc\r\n"
@@ -87,11 +93,14 @@ mod tests {
             (ENDPOINT, "", "p256dh"),
         ] {
             let mut client = welcomed(Config::new("me"), "draft/webpush");
-            client.command(Command::RegisterPush {
-                endpoint: endpoint.into(),
-                p256dh: p256dh.into(),
-                auth: "secret".into(),
-            });
+            client.command(
+                Command::RegisterPush {
+                    endpoint: endpoint.into(),
+                    p256dh: p256dh.into(),
+                    auth: "secret".into(),
+                },
+                client.clock(),
+            );
             assert_eq!(sent(&mut client), "", "{endpoint} {p256dh}");
             assert_eq!(
                 events(&mut client),

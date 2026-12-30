@@ -27,16 +27,20 @@ export 'types.dart';
 /// ```dart
 /// final client = ObbyClient(const Config(nick: 'me'));
 /// final socket = await SecureSocket.connect('irc.libera.chat', 6697);
-/// client.handleConnected(secure: true);
-/// client.tick(stopwatch.elapsedMilliseconds, DateTime.now().millisecondsSinceEpoch);
+/// client.handleConnected(
+///   secure: true,
+///   stopwatch.elapsedMilliseconds,
+///   DateTime.now().millisecondsSinceEpoch,
+/// );
 ///
 /// socket.listen((chunk) {
-///   client.handleBytes(chunk);
-///   client.tick(stopwatch.elapsedMilliseconds, DateTime.now().millisecondsSinceEpoch);
+///   final monotonicMs = stopwatch.elapsedMilliseconds;
+///   final unixMs = DateTime.now().millisecondsSinceEpoch;
+///   client.handleBytes(chunk, monotonicMs, unixMs);
 ///
 ///   for (final event in client.pollEvents()) {
 ///     if (event is ObbyEventRegistered) {
-///       client.send(const CommandJoin(channel: '#obby'));
+///       client.send(const CommandJoin(channel: '#obby'), monotonicMs, unixMs);
 ///     }
 ///   }
 ///   for (var out = client.pollTransmit(); out != null; out = client.pollTransmit()) {
@@ -154,10 +158,14 @@ class ObbyClient implements Finalizable {
   }
 
   /// Tell the engine the transport is up. [secure] says that it is encrypted to a server whose
-  /// certificate was checked. Call [tick] right after it, so the engine knows the time.
-  void handleConnected({required bool secure}) {
+  /// certificate was checked.
+  ///
+  /// Every input takes two times, because the engine has no clock: [monotonicMs], for instance from
+  /// a [Stopwatch], drives every deadline, and [unixMs] stamps a message the server did not stamp
+  /// itself.
+  void handleConnected(int monotonicMs, int unixMs, {required bool secure}) {
     _alive();
-    native.handleConnected(_handle, secure);
+    native.handleConnected(_handle, secure, monotonicMs, unixMs);
   }
 
   /// Tell the engine its transport died. The model survives, so a reconnect resumes from it.
@@ -200,9 +208,9 @@ class ObbyClient implements Finalizable {
   }
 
   /// Feed whatever the transport read. Partial lines are held until the rest arrives.
-  void handleBytes(Uint8List data) {
+  void handleBytes(Uint8List data, int monotonicMs, int unixMs) {
     _alive();
-    native.handleBytes(_handle, data.address, data.length);
+    native.handleBytes(_handle, data.address, data.length, monotonicMs, unixMs);
   }
 
   /// Bytes to write to the transport, or null when there are none.
@@ -372,8 +380,8 @@ class ObbyClient implements Finalizable {
     });
   }
 
-  /// Advance the clock. [monotonicMs] drives every deadline; [unixMs] only stamps a message the
-  /// server did not stamp itself.
+  /// Do whatever has fallen due. Call it when [pollTimeout] says so. After the machine slept, read
+  /// what the socket holds first, or call [checkLink].
   void tick(int monotonicMs, int unixMs) {
     _alive();
     native.tick(_handle, monotonicMs, unixMs);
@@ -389,14 +397,14 @@ class ObbyClient implements Finalizable {
   /// Do something on this connection.
   ///
   /// ```dart
-  /// client.send(const CommandJoin(channel: '#obby'));
-  /// client.send(const CommandSend(id: 1, target: '#obby', text: 'hello there'));
+  /// const hello = CommandSend(id: 1, target: '#obby', text: 'hello there');
+  /// client.send(hello, monotonicMs, unixMs);
   /// ```
-  void send(Command command) {
+  void send(Command command, int monotonicMs, int unixMs) {
     _alive();
     final json = jsonEncode(command.toJson()).toNativeUtf8();
     try {
-      if (!native.command(_handle, json)) {
+      if (!native.command(_handle, json, monotonicMs, unixMs)) {
         throw ArgumentError.value(command, 'command', 'the engine refused it');
       }
     } finally {

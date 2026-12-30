@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{hear, registered, written};
+use super::{NOW, hear, registered, written};
 use obby_client::{
     Change, Client, Command, Event, Now, Parted, SavedTarget, TargetSummary, Whois, WhoisSession,
 };
@@ -60,7 +60,7 @@ fn the_member_list_is_whole_with_and_without_the_names_a_join_implies() {
         ("", &[":s 353 me = #obby :me @bob", ":s 366 me #obby :End"]),
     ] {
         let mut client = Client::new(obby_client::Config::new("me"));
-        client.handle_connected(true);
+        client.handle_connected(true, NOW);
         written(&mut client);
         hear(&mut client, &[&format!(":s CAP * LS :batch {caps}")]);
         let requested = written(&mut client).concat();
@@ -85,19 +85,25 @@ fn the_member_list_is_whole_with_and_without_the_names_a_join_implies() {
 #[test]
 fn a_refused_join_says_why() {
     let mut client = registered("");
-    client.command(Command::Join {
-        channel: "#staff".into(),
-        key: None,
-    });
+    client.command(
+        Command::Join {
+            channel: "#staff".into(),
+            key: None,
+        },
+        NOW,
+    );
     let events = hear(&mut client, &[":s 475 me #staff :Cannot join channel (+k)"]);
     assert_eq!(events.len(), 1, "{events:?}");
     let why = refused("475", "Cannot join channel (+k)");
     assert_eq!(parted(events), [("#staff".to_string(), why)]);
 
-    client.command(Command::Join {
-        channel: "#gone".into(),
-        key: None,
-    });
+    client.command(
+        Command::Join {
+            channel: "#gone".into(),
+            key: None,
+        },
+        NOW,
+    );
     let events = hear(&mut client, &[":s FAIL JOIN CHANNEL_CLOSED #gone :closed"]);
     assert_eq!(events.len(), 1, "{events:?}");
     let why = refused("CHANNEL_CLOSED", "closed");
@@ -137,10 +143,13 @@ fn a_saved_channel_and_its_messages_survive_a_refused_join() {
 
     // nothing on the server says we were ever in it, so leaving it is ours alone
     written(&mut client);
-    client.command(Command::Part {
-        channel: "#obby".into(),
-        reason: None,
-    });
+    client.command(
+        Command::Part {
+            channel: "#obby".into(),
+            reason: None,
+        },
+        NOW,
+    );
     assert_eq!(written(&mut client), [] as [&str; 0]);
     let events = hear(&mut client, &[]);
     assert_eq!(parted(events), [("#obby".to_string(), Parted::Left)]);
@@ -156,7 +165,6 @@ fn a_saved_channel_is_asked_for_again_after_too_many_joins() {
     let mut client = in_channel();
     client.handle_disconnected();
     super::register(&mut client, "");
-    client.tick(at(0));
     hear(&mut client, &[":s 500 me #obby :Too many join requests"]);
     written(&mut client);
 
@@ -264,9 +272,12 @@ fn a_new_host_and_a_new_real_name_reach_the_person() {
 #[test]
 fn we_are_away_once_the_server_says_so() {
     let mut client = registered("");
-    client.command(Command::SetAway {
-        message: Some("lunch".into()),
-    });
+    client.command(
+        Command::SetAway {
+            message: Some("lunch".into()),
+        },
+        NOW,
+    );
     assert_eq!(client.state().me.away, None);
     let events = hear(
         &mut client,

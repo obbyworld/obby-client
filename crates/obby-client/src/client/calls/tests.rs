@@ -8,7 +8,7 @@ use crate::{
 const ROOM: &str = "^general";
 
 fn feed(client: &mut Client, line: &str) {
-    client.handle_bytes(format!("{line}\r\n").as_bytes());
+    client.handle_bytes(format!("{line}\r\n").as_bytes(), client.clock());
 }
 
 fn tick(client: &mut Client, monotonic_ms: u64) {
@@ -92,7 +92,7 @@ fn in_channel() -> Client {
 }
 
 fn connect(client: &mut Client) {
-    client.handle_connected(true);
+    client.handle_connected(true, client.clock());
     feed(client, ":s CAP * LS :message-tags obsidianirc/voice");
     feed(client, ":s CAP * ACK :message-tags obsidianirc/voice");
     feed(client, ":s 001 me :Welcome");
@@ -104,10 +104,13 @@ fn connect(client: &mut Client) {
 }
 
 fn start(client: &mut Client, channel: &str) {
-    client.command(Command::SendVoiceSignal {
-        channel: channel.into(),
-        signal: Signal::Join,
-    });
+    client.command(
+        Command::SendVoiceSignal {
+            channel: channel.into(),
+            signal: Signal::Join,
+        },
+        client.clock(),
+    );
 }
 
 /// A client in the call, with the first offer asked for and nothing else pending.
@@ -254,17 +257,13 @@ fn a_refused_join_ends_the_call_with_what_the_server_said() {
 }
 
 #[test]
-fn a_join_nobody_answers_ends_after_half_a_minute_from_the_next_tick() {
+fn a_join_nobody_answers_ends_after_half_a_minute() {
     let mut client = in_channel();
-    tick(&mut client, 1_000);
     start(&mut client, ROOM);
-    // the host went a while without telling us the time, which is not time the server spent
-    tick(&mut client, 40_000);
-    assert!(client.calls.room().is_some());
-    tick(&mut client, 69_999);
+    tick(&mut client, 29_999);
     assert!(client.calls.room().is_some());
     let _ = frames(&mut client);
-    tick(&mut client, 70_000);
+    tick(&mut client, 30_000);
     assert_eq!(ended(&mut client), CallEnd::Unanswered);
     assert_eq!(frames(&mut client)[0]["type"], "leave");
 }
@@ -364,20 +363,21 @@ fn a_call_that_cannot_start_leaves_the_one_we_are_in_alone() {
 #[test]
 fn a_leave_the_media_server_never_confirms_holds_the_next_join_for_a_moment_only() {
     let mut client = in_call();
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: Signal::Leave,
-    });
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: Signal::Leave,
+        },
+        client.clock(),
+    );
     start(&mut client, ROOM);
     assert_eq!(frame_types(&mut client), ["leave"]);
-    tick(&mut client, 1_000);
-    tick(&mut client, 2_999);
+    tick(&mut client, 1_999);
     assert_eq!(frames(&mut client), [""; 0]);
-    tick(&mut client, 3_000);
+    tick(&mut client, 2_000);
     assert_eq!(frame_types(&mut client), ["join"]);
     let _ = heard(&mut client);
-    tick(&mut client, 3_000);
-    tick(&mut client, 33_000);
+    tick(&mut client, 32_000);
     assert_eq!(ended(&mut client), CallEnd::Unanswered);
 }
 
@@ -727,7 +727,7 @@ fn a_dropped_connection_ends_the_call_and_nothing_rejoins_it() {
     client.handle_disconnected();
     assert_eq!(ended(&mut client), CallEnd::Disconnected);
 
-    client.handle_connected(true);
+    client.handle_connected(true, client.clock());
     feed(&mut client, ":s CAP * LS :obsidianirc/voice");
     feed(&mut client, ":s CAP * ACK :obsidianirc/voice");
     feed(&mut client, ":s 001 me :Welcome");
@@ -756,15 +756,18 @@ fn a_kill_ends_the_call_with_the_connection_it_cuts() {
 #[test]
 fn leaving_and_quitting_end_the_call_at_once() {
     let mut client = in_call();
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: Signal::Leave,
-    });
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: Signal::Leave,
+        },
+        client.clock(),
+    );
     assert_eq!(ended(&mut client), CallEnd::Left);
     assert_eq!(frames(&mut client)[0]["type"], "leave");
 
     let mut client = in_call();
-    client.command(Command::Quit { reason: None });
+    client.command(Command::Quit { reason: None }, client.clock());
     assert_eq!(ended(&mut client), CallEnd::Quit);
 }
 
@@ -789,17 +792,26 @@ fn a_call_that_ended_sends_nothing_more() {
     let mut client = in_call();
     feed(&mut client, ":op!u@h KICK ^General me :behave");
     let _ = heard(&mut client);
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: Signal::Mic { state: OnOff::On },
-    });
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: offer("v=0"),
-    });
-    client.command(Command::RequestCallOffer {
-        channel: ROOM.into(),
-    });
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: Signal::Mic { state: OnOff::On },
+        },
+        client.clock(),
+    );
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: offer("v=0"),
+        },
+        client.clock(),
+    );
+    client.command(
+        Command::RequestCallOffer {
+            channel: ROOM.into(),
+        },
+        client.clock(),
+    );
     assert_eq!(frames(&mut client), [""; 0]);
     assert_eq!(heard(&mut client), []);
 }
@@ -815,20 +827,32 @@ fn asks_for_an_offer(client: &mut Client) -> bool {
 #[test]
 fn one_offer_is_in_flight_at_a_time_and_the_next_waits_for_its_answer() {
     let mut client = in_call();
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: offer("first"),
-    });
-    client.command(Command::RequestCallOffer {
-        channel: ROOM.into(),
-    });
-    client.command(Command::RequestCallOffer {
-        channel: ROOM.into(),
-    });
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: offer("too early"),
-    });
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: offer("first"),
+        },
+        client.clock(),
+    );
+    client.command(
+        Command::RequestCallOffer {
+            channel: ROOM.into(),
+        },
+        client.clock(),
+    );
+    client.command(
+        Command::RequestCallOffer {
+            channel: ROOM.into(),
+        },
+        client.clock(),
+    );
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: offer("too early"),
+        },
+        client.clock(),
+    );
     let sent = frames(&mut client);
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["sdp"], "first");
@@ -846,26 +870,35 @@ fn one_offer_is_in_flight_at_a_time_and_the_next_waits_for_its_answer() {
             Event::CallOfferNeeded { .. }
         ]
     ));
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: offer("second"),
-    });
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: offer("second"),
+        },
+        client.clock(),
+    );
     assert_eq!(frames(&mut client)[0]["sdp"], "second");
     frame(&mut client, "me", r#"{"type":"answer","sdp":"v=0"}"#);
     assert!(!asks_for_an_offer(&mut client), "nothing else was waiting");
-    client.command(Command::RequestCallOffer {
-        channel: ROOM.into(),
-    });
+    client.command(
+        Command::RequestCallOffer {
+            channel: ROOM.into(),
+        },
+        client.clock(),
+    );
     assert!(asks_for_an_offer(&mut client));
 }
 
 #[test]
 fn when_both_sides_offer_ours_gives_way_and_goes_again() {
     let mut client = in_call();
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: offer("ours"),
-    });
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: offer("ours"),
+        },
+        client.clock(),
+    );
     let _ = frames(&mut client);
 
     frame(&mut client, "me", r#"{"type":"offer","sdp":"theirs"}"#);
@@ -885,16 +918,22 @@ fn when_both_sides_offer_ours_gives_way_and_goes_again() {
     );
     assert_eq!(heard(&mut client), []);
 
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: answer("our answer"),
-    });
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: answer("our answer"),
+        },
+        client.clock(),
+    );
     assert_eq!(frames(&mut client)[0]["type"], "answer");
     assert!(asks_for_an_offer(&mut client));
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: offer("again"),
-    });
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: offer("again"),
+        },
+        client.clock(),
+    );
     assert_eq!(frames(&mut client)[0]["sdp"], "again");
 }
 
@@ -902,15 +941,21 @@ fn when_both_sides_offer_ours_gives_way_and_goes_again() {
 fn an_offer_that_arrives_while_the_host_makes_one_goes_first() {
     let mut client = in_call();
     frame(&mut client, "me", r#"{"type":"offer","sdp":"theirs"}"#);
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: offer("made too late"),
-    });
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: offer("made too late"),
+        },
+        client.clock(),
+    );
     assert_eq!(frames(&mut client), [""; 0]);
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: answer("ours"),
-    });
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: answer("ours"),
+        },
+        client.clock(),
+    );
     assert_eq!(frames(&mut client).len(), 1);
     assert!(asks_for_an_offer(&mut client));
 }
@@ -920,23 +965,32 @@ fn an_answer_nobody_asked_for_goes_nowhere_in_either_direction() {
     let mut client = in_call();
     frame(&mut client, "me", r#"{"type":"answer","sdp":"v=0"}"#);
     assert_eq!(heard(&mut client), []);
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: answer("v=0"),
-    });
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: answer("v=0"),
+        },
+        client.clock(),
+    );
     assert_eq!(frames(&mut client), [""; 0]);
 }
 
 #[test]
 fn a_refused_offer_is_reported_and_frees_the_next_one() {
     let mut client = in_call();
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: offer("bad"),
-    });
-    client.command(Command::RequestCallOffer {
-        channel: ROOM.into(),
-    });
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: offer("bad"),
+        },
+        client.clock(),
+    );
+    client.command(
+        Command::RequestCallOffer {
+            channel: ROOM.into(),
+        },
+        client.clock(),
+    );
     frame(
         &mut client,
         "me",
@@ -957,10 +1011,13 @@ fn a_refused_offer_is_reported_and_frees_the_next_one() {
 #[test]
 fn a_call_the_media_server_forgot_is_over() {
     let mut client = in_call();
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: offer("v=0"),
-    });
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: offer("v=0"),
+        },
+        client.clock(),
+    );
     frame(
         &mut client,
         "me",
@@ -972,47 +1029,55 @@ fn a_call_the_media_server_forgot_is_over() {
 #[test]
 fn an_offer_nobody_answers_ends_the_call() {
     let mut client = in_call();
-    tick(&mut client, 1_000);
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: offer("v=0"),
-    });
-    tick(&mut client, 1_000);
-    tick(&mut client, 120_999);
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: offer("v=0"),
+        },
+        client.clock(),
+    );
+    tick(&mut client, 119_999);
     assert!(client.calls.room().is_some());
-    tick(&mut client, 121_000);
+    tick(&mut client, 120_000);
     assert_eq!(ended(&mut client), CallEnd::Unanswered);
 }
 
 #[test]
 fn an_offer_in_many_parts_has_as_long_for_each_of_them() {
     let mut client = in_call();
-    tick(&mut client, 1_000);
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: offer(&"x".repeat(20_000)),
-    });
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: offer(&"x".repeat(20_000)),
+        },
+        client.clock(),
+    );
     assert_eq!(frames(&mut client).len(), 3);
-    tick(&mut client, 1_000);
-    tick(&mut client, 360_999);
+    tick(&mut client, 359_999);
     assert!(client.calls.room().is_some());
-    tick(&mut client, 361_000);
+    tick(&mut client, 360_000);
     assert_eq!(ended(&mut client), CallEnd::Unanswered);
 }
 
 #[test]
 fn an_error_about_something_else_leaves_our_offer_waiting_for_its_answer() {
     let mut client = in_call();
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: offer("v=0"),
-    });
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: Signal::Promote {
-            target: "alice".to_string(),
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: offer("v=0"),
         },
-    });
+        client.clock(),
+    );
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: Signal::Promote {
+                target: "alice".to_string(),
+            },
+        },
+        client.clock(),
+    );
     frame(
         &mut client,
         "me",
@@ -1038,18 +1103,24 @@ fn candidates_wait_for_the_description_they_belong_to() {
         mlineidx: Some(0),
     };
     let mut client = in_call();
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: ours,
-    });
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: ours,
+        },
+        client.clock(),
+    );
     frame(&mut client, "me", candidate);
     assert_eq!(frames(&mut client), [""; 0]);
     assert_eq!(heard(&mut client), []);
 
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: offer("v=0"),
-    });
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: offer("v=0"),
+        },
+        client.clock(),
+    );
     let types: Vec<_> = frames(&mut client)
         .iter()
         .map(|frame| frame["type"].to_string())
@@ -1078,10 +1149,13 @@ fn candidates_wait_for_the_description_they_belong_to() {
 fn an_offer_larger_than_a_line_crosses_in_lines_the_server_takes() {
     let sdp = "a=fmtp:111 minptime=10; \\useinband \"fec\" 👍\r\n".repeat(900);
     let mut client = in_call();
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: offer(&sdp),
-    });
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: offer(&sdp),
+        },
+        client.clock(),
+    );
     let lines = sent(&mut client);
     assert!(lines.len() > 1);
     let mut joined = String::new();
@@ -1100,10 +1174,13 @@ fn an_offer_larger_than_a_line_crosses_in_lines_the_server_takes() {
 #[test]
 fn a_description_too_large_for_the_server_is_reported_and_never_half_sent() {
     let mut client = in_call();
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.into(),
-        signal: offer(&"x".repeat(600_000)),
-    });
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.into(),
+            signal: offer(&"x".repeat(600_000)),
+        },
+        client.clock(),
+    );
     assert_eq!(sent(&mut client), [""; 0]);
     assert!(matches!(
         &heard(&mut client)[..],
@@ -1121,10 +1198,13 @@ fn two_runs_never_give_their_parts_the_same_id() {
         .map(|started_at| {
             let mut client = in_call();
             tick(&mut client, started_at);
-            client.command(Command::SendVoiceSignal {
-                channel: ROOM.into(),
-                signal: offer(&"x".repeat(20_000)),
-            });
+            client.command(
+                Command::SendVoiceSignal {
+                    channel: ROOM.into(),
+                    signal: offer(&"x".repeat(20_000)),
+                },
+                client.clock(),
+            );
             frames(&mut client)[0]["id"].clone()
         })
         .collect();
@@ -1183,10 +1263,13 @@ fn parts_die_with_the_call_they_came_in() {
 #[test]
 fn a_command_object_reaches_the_same_call() {
     let mut client = in_call();
-    client.command(Command::SendVoiceSignal {
-        channel: ROOM.to_string(),
-        signal: Signal::Mic { state: OnOff::On },
-    });
+    client.command(
+        Command::SendVoiceSignal {
+            channel: ROOM.to_string(),
+            signal: Signal::Mic { state: OnOff::On },
+        },
+        client.clock(),
+    );
     assert_eq!(
         sent(&mut client),
         [r#"@obsidianirc/rtc={"type":"mic","state":"on"} TAGMSG ^General"#]

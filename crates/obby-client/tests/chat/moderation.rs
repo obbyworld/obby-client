@@ -1,6 +1,6 @@
 //! Running a channel: who may be in it, what its modes are, and who is invited.
 
-use super::{hear, registered, written};
+use super::{NOW, hear, registered, written};
 use obby_client::{
     Change, Client, Command, Event, Invitation, ListedChannel, ListedMask, NamedMode,
     NamedModeKind, Now, Refusal,
@@ -11,7 +11,7 @@ const EVERYTHING: &str = "message-tags batch labeled-response setname draft/name
 
 /// What a command puts on the wire, without the labels.
 fn wire(client: &mut Client, command: Command) -> Vec<String> {
-    client.command(command);
+    client.command(command, NOW);
     let unlabelled = |line: String| match line.split_once(' ') {
         Some((tags, rest)) if tags.starts_with('@') => rest.to_string(),
         _ => line,
@@ -180,9 +180,12 @@ fn a_mask_list_is_one_event_when_it_ends() {
 #[test]
 fn a_channel_list_is_one_event_when_it_ends() {
     let mut client = registered(EVERYTHING);
-    client.command(Command::ListChannels {
-        filters: vec![">5".into(), "*obby*".into()],
-    });
+    client.command(
+        Command::ListChannels {
+            filters: vec![">5".into(), "*obby*".into()],
+        },
+        NOW,
+    );
     assert_eq!(
         written(&mut client),
         ["LIST >5,*obby*"],
@@ -475,7 +478,7 @@ fn profiles_are_asked_for_once_each_and_as_fast_as_the_server_takes_them() {
     let fetch = || Command::FetchMetadata {
         targets: targets.clone(),
     };
-    client.command(fetch());
+    client.command(fetch(), NOW);
     let first = written(&mut client);
     assert_eq!(
         first.first().map(String::as_str),
@@ -483,9 +486,12 @@ fn profiles_are_asked_for_once_each_and_as_fast_as_the_server_takes_them() {
     );
     assert!(first.len() < 15, "{} at once", first.len());
 
-    client.command(Command::FetchMetadata {
-        targets: targets.get(20..).unwrap_or_default().to_vec(),
-    });
+    client.command(
+        Command::FetchMetadata {
+            targets: targets.get(20..).unwrap_or_default().to_vec(),
+        },
+        NOW,
+    );
     let mut rest = Vec::new();
     for second in 1..120 {
         client.tick(Now {

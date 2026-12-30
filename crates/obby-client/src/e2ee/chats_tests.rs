@@ -163,13 +163,7 @@ impl Side {
         }
     }
 
-    /// Let time pass for a host that ticks as soon as it is asked to.
     fn wait(&mut self, ms: u64) {
-        self.tick_after(0);
-        self.tick_after(ms);
-    }
-
-    fn tick_after(&mut self, ms: u64) {
         self.now_ms += ms;
         self.chats.expire(self.now_ms);
         self.settle();
@@ -481,17 +475,16 @@ fn the_higher_key_gives_up_its_offer_for_theirs() {
 }
 
 #[test]
-fn a_wait_starts_at_the_tick_after_it_and_not_at_the_one_before() {
+fn a_wait_starts_with_what_we_wait_for() {
     let (mut alice, mut bob) = (Side::new(1), Side::new(2));
     alice.start();
     exchange(&mut alice, &mut bob);
     bob.accept();
     for side in [&mut alice, &mut bob] {
-        assert_eq!(side.chats.next_deadline(), Some(0), "tick now");
-        side.tick_after(29_000);
-        assert_eq!(side.state, EncryptionState::Negotiating);
         assert_eq!(side.chats.next_deadline(), Some(side.now_ms + 20_000));
-        side.tick_after(20_000);
+        side.wait(19_999);
+        assert_eq!(side.state, EncryptionState::Negotiating);
+        side.wait(1);
         assert_eq!(side.state, stopped(EncryptionProblem::NoResponse));
         assert_eq!(side.chats.next_deadline(), None);
     }
@@ -977,7 +970,7 @@ fn a_long_message_whose_end_never_comes_is_reported() {
     bob.chats.disconnected();
     bob.wait(29_999);
     assert_eq!(bob.lost, 0);
-    bob.tick_after(1);
+    bob.wait(1);
     assert_eq!(bob.lost, 1);
 
     for value in &values[1..] {

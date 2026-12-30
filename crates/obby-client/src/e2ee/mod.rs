@@ -16,7 +16,6 @@ mod keys;
 mod peer;
 mod ratchet;
 mod saved;
-mod since;
 mod wire;
 
 #[cfg(test)]

@@ -167,11 +167,15 @@ impl World {
         for seat in 0..SEATS {
             world.connect(seat);
             world.flow(seat);
+            let now = world.now();
             for channel in &NAMES[..CHANNELS] {
-                world.seats[seat].client.command(Command::Join {
-                    channel: (*channel).into(),
-                    key: None,
-                });
+                world.seats[seat].client.command(
+                    Command::Join {
+                        channel: (*channel).into(),
+                        key: None,
+                    },
+                    now,
+                );
             }
         }
         world.settle();
@@ -232,25 +236,31 @@ impl World {
                 }
             }
             Step::Ask { seat, chat, limit } => {
-                let id = self.id();
+                let (id, now) = (self.id(), self.now());
                 let client = &mut self.seats[seat].client;
-                client.command(Command::History {
-                    id,
-                    target: NAMES[chat].into(),
-                    range: HistoryRange::Latest,
-                    limit,
-                });
+                client.command(
+                    Command::History {
+                        id,
+                        target: NAMES[chat].into(),
+                        range: HistoryRange::Latest,
+                        limit,
+                    },
+                    now,
+                );
             }
             Step::Fill { seat } => {
-                let id = self.id();
+                let (id, now) = (self.id(), self.now());
                 let Seat { client, store, .. } = &mut self.seats[seat];
                 if let Some((name, range)) = store.gap() {
-                    client.command(Command::History {
-                        id,
-                        target: name,
-                        range,
-                        limit: 50,
-                    });
+                    client.command(
+                        Command::History {
+                            id,
+                            target: name,
+                            range,
+                            limit: 50,
+                        },
+                        now,
+                    );
                 }
             }
             Step::Mute { channel } => {
@@ -282,27 +292,34 @@ impl World {
 
     fn send(&mut self, seat: usize, to: Chat, lines: usize) {
         let lines: Vec<String> = (0..lines).map(|_| self.words(person(seat), to)).collect();
-        let id = self.id();
+        let (id, now) = (self.id(), self.now());
         let text = lines.join("\n");
         let Seat { client, sends, .. } = &mut self.seats[seat];
         sends.insert(id, Sent { lines, end: None });
-        client.command(Command::Send {
-            id,
-            target: NAMES[to].into(),
-            text: text.into(),
-            options: SendOptions::default(),
-        });
+        client.command(
+            Command::Send {
+                id,
+                target: NAMES[to].into(),
+                text: text.into(),
+                options: SendOptions::default(),
+            },
+            now,
+        );
     }
 
     fn read(&mut self, seat: usize, chat: Chat) {
+        let now = self.now();
         let seat = &mut self.seats[seat];
         let held = seat.store.chats.get(NAMES[chat]);
         let times = held.map(|held| held.messages.iter().map(|message| message.key.time_ms));
         if let Some(newest_ms) = times.and_then(Iterator::max) {
-            seat.client.command(Command::MarkRead {
-                target: NAMES[chat].into(),
-                at_ms: newest_ms,
-            });
+            seat.client.command(
+                Command::MarkRead {
+                    target: NAMES[chat].into(),
+                    at_ms: newest_ms,
+                },
+                now,
+            );
             let read_ms = seat.read_ms.entry(chat).or_default();
             *read_ms = newest_ms.max(*read_ms);
         }
@@ -313,8 +330,7 @@ impl World {
         let seat = &mut self.seats[seat];
         if !seat.is_up {
             seat.is_up = true;
-            seat.client.handle_connected(true);
-            seat.client.tick(now);
+            seat.client.handle_connected(true, now);
         }
     }
 
@@ -392,7 +408,8 @@ impl World {
     fn down(&mut self, seat: usize) {
         if let Some(line) = self.seats[seat].down.pop_front() {
             let line = format!("{line}\r\n");
-            self.seats[seat].client.handle_bytes(line.as_bytes());
+            let now = self.now();
+            self.seats[seat].client.handle_bytes(line.as_bytes(), now);
             self.drain(seat);
         }
     }

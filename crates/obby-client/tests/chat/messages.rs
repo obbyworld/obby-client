@@ -1,6 +1,6 @@
 //! Where a message, and everything that happens to it, ends up.
 
-use super::hear;
+use super::{NOW, hear};
 use obby_client::{Change, Channel, ChatMessage, Client, Config, Event, MessageEdit, MessageKind};
 
 /// A client in `#obby` with alice, and with nothing left to read.
@@ -443,9 +443,9 @@ fn what_we_drop_for_its_size_is_counted() {
 #[test]
 fn a_line_too_long_to_hold_costs_the_next_link_nothing() {
     let mut client = joined();
-    client.handle_bytes(&vec![b'x'; 200_000]);
+    client.handle_bytes(&vec![b'x'; 200_000], NOW);
     client.handle_disconnected();
-    client.handle_connected(true);
+    client.handle_connected(true, NOW);
     let events = hear(&mut client, &[":s 001 again :Welcome"]);
     assert!(events.contains(&Event::Registered {
         nick: "again".into()

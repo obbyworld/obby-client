@@ -115,6 +115,13 @@ fn as_u64(value: f64) -> u64 {
     }
 }
 
+fn now(monotonic_ms: f64, unix_ms: f64) -> Now {
+    Now {
+        monotonic_ms: as_u64(monotonic_ms),
+        unix_ms: as_u64(unix_ms),
+    }
+}
+
 /// The engine's `u64` of milliseconds, as a JavaScript number.
 fn as_js_number(value: u64) -> f64 {
     value as f64
@@ -165,19 +172,17 @@ fn file_error(error: FileError) -> JsValue {
 /// };
 ///
 /// socket.onopen = () => {
-///   client.handleConnected(true);
-///   client.tick(performance.now(), Date.now());
+///   client.handleConnected(true, performance.now(), Date.now());
 ///   flush();
 /// };
 ///
 /// socket.onmessage = (message) => {
-///   client.handleBytes(new Uint8Array(message.data as ArrayBuffer));
-///   client.tick(performance.now(), Date.now());
+///   const [monotonicMs, unixMs] = [performance.now(), Date.now()];
+///   client.handleBytes(new Uint8Array(message.data as ArrayBuffer), monotonicMs, unixMs);
 ///
 ///   for (const event of client.pollEvents()) {
 ///     if (event.type === "registered") {
-///       client.send({ type: "join", channel: "#obby", key: null });
-///       client.send({ type: "send", id: 1, target: "#obby", text: `hello, I am ${event.nick}` });
+///       client.send({ type: "join", channel: "#obby", key: null }, monotonicMs, unixMs);
 ///     }
 ///   }
 ///   flush();
@@ -245,10 +250,14 @@ impl ObbyClient {
     }
 
     /// Tell the engine the transport is up. `secure` is true for a `wss:` or a TLS connection.
-    /// Call `tick` right after it, so the engine knows the time.
+    ///
+    /// Every input takes two times, because the engine has no clock: `monotonicMs` from
+    /// `performance.now()` drives every deadline, and `unixMs` from `Date.now()` stamps a message the
+    /// server did not stamp itself.
     #[wasm_bindgen(js_name = handleConnected)]
-    pub fn handle_connected(&mut self, secure: bool) {
-        self.inner.handle_connected(secure);
+    pub fn handle_connected(&mut self, secure: bool, monotonic_ms: f64, unix_ms: f64) {
+        self.inner
+            .handle_connected(secure, now(monotonic_ms, unix_ms));
     }
 
     /// Tell the engine its transport died. The model survives, so a reconnect can resume from it.
@@ -275,19 +284,13 @@ impl ObbyClient {
     /// While a retry waits, ask for it now. Call it when the app resumes or the network changes.
     #[wasm_bindgen(js_name = checkLink)]
     pub fn check_link(&mut self, monotonic_ms: f64, unix_ms: f64) {
-        self.inner.check_link(Now {
-            monotonic_ms: as_u64(monotonic_ms),
-            unix_ms: as_u64(unix_ms),
-        });
+        self.inner.check_link(now(monotonic_ms, unix_ms));
     }
 
-    /// Advance the clock. `monotonicMs` drives every deadline; `unixMs` only stamps a message the
-    /// server did not stamp itself with `server-time`.
+    /// Do whatever has fallen due. Call it when [`Self::poll_timeout`] says so. After the machine
+    /// slept, read what the socket holds first, or call [`Self::check_link`].
     pub fn tick(&mut self, monotonic_ms: f64, unix_ms: f64) {
-        self.inner.tick(Now {
-            monotonic_ms: as_u64(monotonic_ms),
-            unix_ms: as_u64(unix_ms),
-        });
+        self.inner.tick(now(monotonic_ms, unix_ms));
     }
 
     /// When [`Self::tick`] next has something to do, as a monotonic instant, or `undefined` when
@@ -312,19 +315,24 @@ impl ObbyClient {
     ///
     /// @example
     /// ```ts
-    /// client.send({ type: "join", channel: "#obby", key: null });
-    /// client.send({ type: "send", id: 1, target: "#obby", text: "agreed", reply_to: message.msgid });
+    /// const agree = { type: "send", id: 1, target: "#obby", text: "agreed", reply_to: message.msgid };
+    /// client.send(agree, performance.now(), Date.now());
     /// ```
-    pub fn send(&mut self, command: CommandValue) -> Result<(), JsValue> {
+    pub fn send(
+        &mut self,
+        command: CommandValue,
+        monotonic_ms: f64,
+        unix_ms: f64,
+    ) -> Result<(), JsValue> {
         let command: Command = from_js(command.into())?;
-        self.inner.command(command);
+        self.inner.command(command, now(monotonic_ms, unix_ms));
         Ok(())
     }
 
     /// Feed whatever the transport read. Partial lines are held until the rest arrives.
     #[wasm_bindgen(js_name = handleBytes)]
-    pub fn handle_bytes(&mut self, data: &[u8]) {
-        self.inner.handle_bytes(data);
+    pub fn handle_bytes(&mut self, data: &[u8], monotonic_ms: f64, unix_ms: f64) {
+        self.inner.handle_bytes(data, now(monotonic_ms, unix_ms));
     }
 
     /// Bytes the host should write to the transport, or `undefined` when there are none.
@@ -478,7 +486,7 @@ mod tests {
     #[test]
     fn connected_queues_the_registration_burst() {
         let mut client = new_client();
-        client.handle_connected(true);
+        client.handle_connected(true, 0.0, 0.0);
         let first = client
             .poll_transmit()
             .expect("registration starts on connect");
@@ -488,7 +496,7 @@ mod tests {
     #[test]
     fn poll_transmit_drains_one_chunk_at_a_time() {
         let mut client = new_client();
-        client.handle_connected(true);
+        client.handle_connected(true, 0.0, 0.0);
         assert!(client.poll_transmit().is_some(), "CAP LS");
         assert!(client.poll_transmit().is_some(), "NICK");
         assert!(client.poll_transmit().is_some(), "USER");
@@ -498,7 +506,7 @@ mod tests {
     #[test]
     fn handle_bytes_feeds_a_line_to_the_engine() {
         let mut client = new_client();
-        client.handle_bytes(b"PING :abc\r\n");
+        client.handle_bytes(b"PING :abc\r\n", 0.0, 0.0);
         let reply = client.poll_transmit().expect("a PING gets a PONG");
         assert_eq!(reply, b"PONG abc\r\n");
     }
@@ -506,7 +514,7 @@ mod tests {
     #[test]
     fn tick_advances_the_clock_and_reports_the_next_deadline() {
         let mut client = new_client();
-        client.handle_connected(true);
+        client.handle_connected(true, 0.0, 0.0);
         while client.poll_transmit().is_some() {}
         let first_deadline = client
             .poll_timeout()
@@ -524,8 +532,8 @@ mod tests {
     #[test]
     fn drain_events_collects_every_pending_event_in_one_call() {
         let mut client = new_client();
-        client.handle_bytes(b":s 001 me :Welcome\r\n");
-        client.handle_bytes(b":s 005 me CASEMAPPING=ascii :are supported\r\n");
+        client.handle_bytes(b":s 001 me :Welcome\r\n", 0.0, 0.0);
+        client.handle_bytes(b":s 005 me CASEMAPPING=ascii :are supported\r\n", 0.0, 0.0);
         let events = client.drain_events();
         assert_eq!(events.len(), 2, "one call drains everything queued so far");
         assert!(

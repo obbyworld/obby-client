@@ -9,6 +9,9 @@ use alloc::vec::Vec;
 
 /// A moment in time, as the host's two clocks see it.
 ///
+/// The engine has no clock, so a host reads both and passes them with everything it tells the
+/// engine: a new connection, bytes, a command, a tick.
+///
 /// Monotonic time drives every deadline, because it only ever moves forward; wall clock can jump
 /// when a user resets their system clock or NTP steps it. Wall clock exists only to stamp a message
 /// the server did not stamp itself with `server-time`, so this module never reads `unix_ms` at all.

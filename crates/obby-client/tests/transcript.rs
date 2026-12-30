@@ -13,12 +13,17 @@
 
 use std::fmt::Write as _;
 
-use obby_client::{Client, Config, Event, ReadMarker};
+use obby_client::{Client, Config, Event, Now, ReadMarker};
+
+const NOW: Now = Now {
+    monotonic_ms: 0,
+    unix_ms: 0,
+};
 
 /// Replay one transcript, returning the snapshot body.
 fn replay(source: &str) -> String {
     let mut client = Client::new(Config::new("me"));
-    client.handle_connected(true);
+    client.handle_connected(true, NOW);
 
     let mut sent = Vec::new();
     let mut events = Vec::new();
@@ -29,7 +34,7 @@ fn replay(source: &str) -> String {
             continue;
         };
         let line = line.replace("\\x01", "\u{1}");
-        client.handle_bytes(format!("{line}\r\n").as_bytes());
+        client.handle_bytes(format!("{line}\r\n").as_bytes(), NOW);
         drain(&mut client, &mut sent, &mut events);
     }
 

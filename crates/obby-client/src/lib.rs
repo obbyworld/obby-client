@@ -5,17 +5,21 @@
 //! host pushes bytes and time in, and drains bytes and events out.
 //!
 //! ```
-//! use obby_client::{Client, Config, Event};
+//! use obby_client::{Client, Config, Event, Now};
 //!
 //! let mut client = Client::new(Config::new("mynick"));
-//! client.handle_connected(true);
+//! let now = Now {
+//!     monotonic_ms: 0,
+//!     unix_ms: 1_788_688_770_000,
+//! };
+//! client.handle_connected(true, now);
 //!
 //! // whatever the host wrote is now waiting to go on the wire
 //! let first = client.poll_transmit().expect("registration starts on connect");
 //! assert!(first.starts_with(b"CAP LS 302"));
 //!
-//! client.handle_bytes(b":irc.example.org CAP * LS :sasl multi-prefix\r\n");
-//! client.handle_bytes(b":irc.example.org CAP * ACK :multi-prefix\r\n");
+//! client.handle_bytes(b":irc.example.org CAP * LS :sasl multi-prefix\r\n", now);
+//! client.handle_bytes(b":irc.example.org CAP * ACK :multi-prefix\r\n", now);
 //! assert!(matches!(client.poll_event(), Some(Event::CapabilitiesAcknowledged { .. })));
 //! ```
 
