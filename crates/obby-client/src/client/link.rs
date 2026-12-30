@@ -78,6 +78,9 @@ impl Client {
     /// forgets their keys and every private conversation. The settings hold no address, so make a
     /// new client for another server.
     ///
+    /// The encryption keys stay, because they say who must not get plain text. Make a new client for
+    /// an account with keys of its own.
+    ///
     /// ```
     /// # use obby_client::{Client, Config};
     /// let mut client = Client::new(Config::new("mynick"));
