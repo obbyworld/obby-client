@@ -8,6 +8,9 @@
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
+/// The parser calls itself for each level, so we have to bound what a stranger's tag can nest.
+const MAX_DEPTH: usize = 32;
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Json {
     Null,
@@ -23,6 +26,7 @@ impl Json {
         let mut parser = Parser {
             bytes: text.as_bytes(),
             pos: 0,
+            depth: 0,
         };
         parser.skip_ws();
         let value = parser.parse_value()?;
@@ -72,6 +76,7 @@ pub(crate) fn field_string(value: &Json, key: &str) -> Option<String> {
 struct Parser<'a> {
     bytes: &'a [u8],
     pos: usize,
+    depth: usize,
 }
 
 impl Parser<'_> {
@@ -106,14 +111,24 @@ impl Parser<'_> {
         self.skip_ws();
         match self.peek()? {
             b'"' => self.parse_string().map(Json::Str),
-            b'{' => self.parse_object(),
-            b'[' => self.parse_array(),
+            b'{' => self.nested(Self::parse_object),
+            b'[' => self.nested(Self::parse_array),
             b't' => self.parse_literal("true", Json::Bool(true)),
             b'f' => self.parse_literal("false", Json::Bool(false)),
             b'n' => self.parse_literal("null", Json::Null),
             b'-' | b'0'..=b'9' => self.parse_number(),
             _ => None,
         }
+    }
+
+    fn nested(&mut self, parse: fn(&mut Self) -> Option<Json>) -> Option<Json> {
+        if self.depth == MAX_DEPTH {
+            return None;
+        }
+        self.depth += 1;
+        let value = parse(self);
+        self.depth -= 1;
+        value
     }
 
     fn parse_literal(&mut self, text: &str, value: Json) -> Option<Json> {
@@ -258,5 +273,25 @@ impl Parser<'_> {
         let value = u32::from_str_radix(text, 16).ok()?;
         self.pos += 4;
         Some(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nesting_is_bounded() {
+        let nested = |depth: usize| "[".repeat(depth) + &"]".repeat(depth);
+        assert!(Json::parse(&nested(MAX_DEPTH)).is_some());
+        assert_eq!(Json::parse(&nested(MAX_DEPTH + 1)), None);
+        assert_eq!(Json::parse(&"[".repeat(1_000_000)), None);
+        assert_eq!(Json::parse(&r#"{"a":"#.repeat(1_000_000)), None);
+    }
+
+    #[test]
+    fn siblings_do_not_count_as_nesting() {
+        let wide = alloc::format!("[{}[]]", "[],".repeat(MAX_DEPTH * 2));
+        assert!(Json::parse(&wide).is_some());
     }
 }
