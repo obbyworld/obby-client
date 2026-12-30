@@ -17,6 +17,7 @@ impl Client {
     /// lands twice. Without `echo-message` there is no echo coming, so we record it ourselves from
     /// the same line we sent, through the same path that would have handled the echo.
     pub fn command(&mut self, command: Command) {
+        self.link.ended |= matches!(command, Command::Quit { .. });
         if let Some(why) = self.objection(&command) {
             self.events.push_back(why);
             return;

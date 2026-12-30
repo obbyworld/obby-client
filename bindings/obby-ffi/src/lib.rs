@@ -180,6 +180,64 @@ pub unsafe extern "C" fn obby_client_handle_disconnected(client: *mut ObbyClient
     }
 }
 
+/// Replace the settings, from a JSON-encoded [`Config`]. They apply from the next connection on.
+///
+/// Returns `false` when a pointer is null or the text does not parse as a `Config`.
+///
+/// # Safety
+/// `client` must be null or valid. `config_json` must be null or point to a NUL-terminated, valid
+/// UTF-8 C string, valid for reads for the duration of this call.
+///
+/// The handle must not be in use on another thread while this call runs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_update_config(
+    client: *mut ObbyClient,
+    config_json: *const c_char,
+) -> bool {
+    let (Some(client), Some(json)) = (unsafe { (as_client(client), str_from_ptr(config_json)) })
+    else {
+        return false;
+    };
+    let Ok(config) = serde_json::from_str::<Config>(json) else {
+        return false;
+    };
+    client.update_config(config);
+    true
+}
+
+/// Connect again without waiting. See [`obby_client::Client::reconnect_now`].
+///
+/// # Safety
+/// `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
+///
+/// The handle must not be in use on another thread while this call runs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_reconnect_now(client: *mut ObbyClient) {
+    if let Some(client) = unsafe { as_client(client) } {
+        client.reconnect_now();
+    }
+}
+
+/// Ask the server for a sign of life now. See [`obby_client::Client::check_link`].
+///
+/// # Safety
+/// `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
+///
+/// The handle must not be in use on another thread while this call runs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_check_link(
+    client: *mut ObbyClient,
+    monotonic_ms: u64,
+    unix_ms: u64,
+) {
+    if let Some(client) = unsafe { as_client(client) } {
+        client.check_link(Now {
+            monotonic_ms,
+            unix_ms,
+        });
+    }
+}
+
 /// Feed bytes read from the transport.
 ///
 /// A null `data` is only valid when `len` is zero; any other null-with-nonzero-length call is

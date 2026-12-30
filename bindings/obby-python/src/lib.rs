@@ -134,6 +134,33 @@ impl Client {
         py.detach(move || inner.handle_disconnected());
     }
 
+    /// Replace the settings, from a dict or JSON text in the shape of `obby_client::Config`. They
+    /// apply from the next connection on.
+    #[pyo3(text_signature = "(config)")]
+    fn update_config(&mut self, config: &Bound<'_, PyAny>) -> PyResult<()> {
+        let config = python_to_json(config)?;
+        let config = convert::config_from_json(&config)
+            .map_err(|err| PyValueError::new_err(format!("invalid config: {err}")))?;
+        self.inner.update_config(config);
+        Ok(())
+    }
+
+    /// Connect again without waiting. Sends `reconnect_after` with no delay, and `link_dead` first
+    /// when a link is still open.
+    fn reconnect_now(&mut self) {
+        self.inner.reconnect_now();
+    }
+
+    /// Ask the server for a sign of life now, and send `link_dead` within seconds if none comes.
+    /// Call it when the app resumes or the network changes.
+    #[pyo3(text_signature = "(monotonic_ms, unix_ms)")]
+    fn check_link(&mut self, monotonic_ms: u64, unix_ms: u64) {
+        self.inner.check_link(Now {
+            monotonic_ms,
+            unix_ms,
+        });
+    }
+
     /// Advance the clock. `monotonic_ms` drives every deadline; `unix_ms` only stamps a message
     /// the server did not stamp itself with `server-time`.
     #[pyo3(text_signature = "(monotonic_ms, unix_ms)")]

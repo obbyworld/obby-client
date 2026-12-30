@@ -27,6 +27,9 @@ pub(crate) const PING_KEEPALIVE_MS: u64 = 30_000;
 /// The reference client's `PONG` timeout: no reply this long after a `PING` means the link is dead.
 pub(crate) const DEAD_LINK_MS: u64 = 10_000;
 
+/// How long a link the host doubts gets to answer before we call it dead.
+pub(crate) const CHECK_LINK_MS: u64 = 4_000;
+
 /// How long a typing indicator stands before it goes stale.
 ///
 /// The `done` that would clear it can be lost, and a client that waits for one shows someone typing
@@ -48,8 +51,6 @@ pub(crate) enum Deadline {
     PingKeepalive,
     /// No `PONG` answered in time: the link is dead and should be torn down.
     DeadLink,
-    /// Time to attempt the next reconnect, per [`ReconnectBackoff`].
-    Reconnect,
     /// Time to ask for the next channel's missed history.
     CatchUp,
     /// A target's typing indicator expires, keyed by whatever the host uses to identify it (for
@@ -110,7 +111,7 @@ impl Timers {
 /// The core never adds randomness: the same sequence of calls always produces the same delays, which
 /// is what makes it testable by feeding in attempt counts. A host that wants to avoid a reconnect
 /// storm across many clients adds jitter on top of the delay [`ReconnectBackoff::next_delay_ms`]
-/// returns, before arming [`Deadline::Reconnect`] with the result.
+/// returns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ReconnectBackoff {
     base_ms: u64,
@@ -221,13 +222,13 @@ mod tests {
         let mut timers = Timers::new();
         timers.set(Deadline::DeadLink, 300);
         timers.set(Deadline::PingKeepalive, 100);
-        timers.set(Deadline::Reconnect, 200);
+        timers.set(Deadline::CatchUp, 200);
         let due = timers.expire(now(1_000));
         assert_eq!(
             due,
             vec![
                 Deadline::PingKeepalive,
-                Deadline::Reconnect,
+                Deadline::CatchUp,
                 Deadline::DeadLink
             ]
         );

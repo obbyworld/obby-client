@@ -87,6 +87,15 @@ class Bindings {
       handleDisconnected = library.lookupFunction<_VoidOnClientNative, _VoidOnClient>(
         'obby_client_handle_disconnected',
       ),
+      updateConfig = library.lookupFunction<_CommandNative, _Command>(
+        'obby_client_update_config',
+      ),
+      reconnectNow = library.lookupFunction<_VoidOnClientNative, _VoidOnClient>(
+        'obby_client_reconnect_now',
+      ),
+      checkLink = library.lookupFunction<_TickNative, _Tick>(
+        'obby_client_check_link',
+      ),
       handleBytes = library.lookupFunction<_HandleBytesNative, _HandleBytes>(
         'obby_client_handle_bytes',
       ),
@@ -152,6 +161,9 @@ class Bindings {
   final void Function(Pointer<ObbyClientHandle>) freeClient;
   final void Function(Pointer<ObbyClientHandle>) handleConnected;
   final void Function(Pointer<ObbyClientHandle>) handleDisconnected;
+  final bool Function(Pointer<ObbyClientHandle>, Pointer<Utf8>) updateConfig;
+  final void Function(Pointer<ObbyClientHandle>) reconnectNow;
+  final void Function(Pointer<ObbyClientHandle>, int, int) checkLink;
   final void Function(Pointer<ObbyClientHandle>, Pointer<Uint8>, int)
   handleBytes;
   final ObbyBytes Function(Pointer<ObbyClientHandle>) pollTransmit;

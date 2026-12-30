@@ -183,6 +183,31 @@ impl ObbyClient {
         self.inner.handle_disconnected();
     }
 
+    /// Replace the settings. They apply from the next connection on.
+    #[wasm_bindgen(js_name = updateConfig)]
+    pub fn update_config(&mut self, config: ConfigValue) -> Result<(), JsValue> {
+        self.inner
+            .update_config(serde_wasm_bindgen::from_value(config.into())?);
+        Ok(())
+    }
+
+    /// Connect again without waiting. Sends `reconnect_after` with no delay, and `link_dead` first
+    /// when a link is still open.
+    #[wasm_bindgen(js_name = reconnectNow)]
+    pub fn reconnect_now(&mut self) {
+        self.inner.reconnect_now();
+    }
+
+    /// Ask the server for a sign of life now, and send `link_dead` within seconds if none comes.
+    /// Call it when the app resumes or the network changes.
+    #[wasm_bindgen(js_name = checkLink)]
+    pub fn check_link(&mut self, monotonic_ms: f64, unix_ms: f64) {
+        self.inner.check_link(Now {
+            monotonic_ms: as_u64(monotonic_ms),
+            unix_ms: as_u64(unix_ms),
+        });
+    }
+
     /// Advance the clock. `monotonicMs` drives every deadline; `unixMs` only stamps a message the
     /// server did not stamp itself with `server-time`.
     pub fn tick(&mut self, monotonic_ms: f64, unix_ms: f64) {

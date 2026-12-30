@@ -13,7 +13,7 @@ use crate::model::{MessageKey, Model};
 use crate::monitor::WatchList;
 use crate::sasl::{Credentials, SaslFailure, SaslState};
 use crate::session::Change;
-use crate::timer::{DEAD_LINK_MS, Deadline, Now, PING_KEEPALIVE_MS, ReconnectBackoff, Timers};
+use crate::timer::{DEAD_LINK_MS, Deadline, Now, Timers};
 
 #[cfg(feature = "voice")]
 mod calls;
@@ -21,6 +21,7 @@ mod checks;
 mod commands;
 mod compose;
 mod inbound;
+mod link;
 mod login;
 mod markers;
 mod pacing;
@@ -30,6 +31,7 @@ mod resume;
 mod sending;
 
 use inbound::{PendingJoins, refused_join};
+use link::Link;
 use login::sasl_failure;
 use markers::Markers;
 use pacing::Pacer;
@@ -107,6 +109,17 @@ impl Config {
             retention: crate::model::DEFAULT_RETENTION,
             alt_nicks: Vec::new(),
         }
+    }
+
+    /// Fill in what a host may leave out, because some servers refuse an empty username outright.
+    fn with_defaults(mut self) -> Self {
+        if self.username.is_empty() {
+            self.username.clone_from(&self.nick);
+        }
+        if self.realname.is_empty() {
+            self.realname.clone_from(&self.nick);
+        }
+        self
     }
 }
 
@@ -335,7 +348,7 @@ pub struct Client {
     sending: Sending,
     pacer: Pacer,
     markers: Markers,
-    backoff: ReconnectBackoff,
+    link: Link,
     monotonic_ms: u64,
     /// The latest instant seen, which stamps a line the server did not stamp itself.
     latest_ms: u64,
@@ -363,15 +376,7 @@ impl Client {
     /// assert!(client.poll_transmit().is_none());
     /// ```
     pub fn new(config: Config) -> Self {
-        let mut config = config;
-        // a host that deserialised a partial config gets these filled in rather than registering
-        // with an empty username, which some servers refuse outright
-        if config.username.is_empty() {
-            config.username.clone_from(&config.nick);
-        }
-        if config.realname.is_empty() {
-            config.realname.clone_from(&config.nick);
-        }
+        let config = config.with_defaults();
         let mut model = Model::with_retention(config.retention);
         model.me.nick.clone_from(&config.nick);
         Self {
@@ -401,7 +406,7 @@ impl Client {
             sending: Sending::default(),
             pacer: Pacer::default(),
             markers: Markers::default(),
-            backoff: ReconnectBackoff::default(),
+            link: Link::default(),
             monotonic_ms: 0,
             sasl: SaslState::default(),
             scram: None,
@@ -432,8 +437,7 @@ impl Client {
     /// assert_eq!(client.poll_transmit(), Some(b"PING mynick\r\n".to_vec()));
     /// ```
     pub fn tick(&mut self, now: Now) {
-        self.monotonic_ms = now.monotonic_ms;
-        self.latest_ms = self.latest_ms.max(now.unix_ms);
+        self.set_clocks(now);
 
         for deadline in self.timers.expire(now) {
             match deadline {
@@ -445,7 +449,6 @@ impl Client {
                     );
                 }
                 Deadline::DeadLink => self.events.push_back(Event::LinkDead),
-                Deadline::Reconnect => self.events.push_back(Event::ReconnectAfter { after_ms: 0 }),
                 Deadline::CatchUp => self.send_catch_up(1),
                 Deadline::Typing(target, who) => self.expire_typing(&target, &who),
                 #[cfg(feature = "voice")]
@@ -820,14 +823,6 @@ impl Client {
         Ok(Some(label))
     }
 
-    fn arm_keepalive(&mut self) {
-        self.timers.clear(&Deadline::DeadLink);
-        self.timers.set(
-            Deadline::PingKeepalive,
-            self.monotonic_ms.saturating_add(PING_KEEPALIVE_MS),
-        );
-    }
-
     /// Feed whatever the transport read. Partial lines are held until the rest arrives.
     ///
     /// ```
@@ -1012,21 +1007,6 @@ impl Client {
         if let Some(message) = self.batches.route(message) {
             self.dispatch(&message);
         }
-    }
-
-    fn handle_welcome(&mut self, message: &Message) {
-        self.phase = Phase::Registered;
-        #[cfg(feature = "voice")]
-        self.welcome_calls(message);
-        if let Some(nick) = message.param(0) {
-            self.nick = nick.to_string();
-        }
-        self.model.me.nick.clone_from(&self.nick);
-        self.events.push_back(Event::Registered {
-            nick: self.nick.clone(),
-        });
-        self.pacer.refill();
-        self.resume();
     }
 
     /// Act on one line that is happening now.
@@ -1728,6 +1708,7 @@ mod batch_tests {
 #[cfg(test)]
 mod time_tests {
     use super::*;
+    use crate::timer::PING_KEEPALIVE_MS;
 
     fn at(ms: u64) -> Now {
         Now {
@@ -1837,13 +1818,6 @@ mod time_tests {
 
         let first = events(&mut client);
         assert!(matches!(first.as_slice(), [Event::ReconnectAfter { .. }]));
-
-        client.handle_connected();
-        client.handle_disconnected();
-        assert!(
-            matches!(events(&mut client).as_slice(), [Event::ReconnectAfter { after_ms }] if *after_ms == ReconnectBackoff::DEFAULT_BASE_MS),
-            "a successful connection resets the backoff"
-        );
     }
 
     #[test]
@@ -2305,6 +2279,7 @@ mod command_tests {
 #[cfg(test)]
 mod resume_tests {
     use super::*;
+    use crate::timer::PING_KEEPALIVE_MS;
     use crate::timer::{CATCH_UP_BURST, CATCH_UP_PACE_MS};
 
     fn sent(client: &mut Client) -> String {

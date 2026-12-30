@@ -367,6 +367,39 @@ void obby_client_handle_connected(struct obby_client_t *client);
 void obby_client_handle_disconnected(struct obby_client_t *client);
 
 /**
+ * Replace the settings, from a JSON-encoded [`Config`]. They apply from the next connection on.
+ *
+ * Returns `false` when a pointer is null or the text does not parse as a `Config`.
+ *
+ * # Safety
+ * `client` must be null or valid. `config_json` must be null or point to a NUL-terminated, valid
+ * UTF-8 C string, valid for reads for the duration of this call.
+ *
+ * The handle must not be in use on another thread while this call runs.
+ */
+bool obby_client_update_config(struct obby_client_t *client, const char *config_json);
+
+/**
+ * Connect again without waiting. See [`obby_client::Client::reconnect_now`].
+ *
+ * # Safety
+ * `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
+ *
+ * The handle must not be in use on another thread while this call runs.
+ */
+void obby_client_reconnect_now(struct obby_client_t *client);
+
+/**
+ * Ask the server for a sign of life now. See [`obby_client::Client::check_link`].
+ *
+ * # Safety
+ * `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
+ *
+ * The handle must not be in use on another thread while this call runs.
+ */
+void obby_client_check_link(struct obby_client_t *client, uint64_t monotonic_ms, uint64_t unix_ms);
+
+/**
  * Feed bytes read from the transport.
  *
  * A null `data` is only valid when `len` is zero; any other null-with-nonzero-length call is

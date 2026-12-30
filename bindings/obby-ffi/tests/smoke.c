@@ -110,6 +110,12 @@ int main(void) {
     assert(obby_client_watch_nicks(client, nicks, 2));
     expect_sent(client, "MONITOR + alice,bob");
 
+    obby_client_check_link(client, 1000, 1788688800123);
+    expect_sent(client, "PING ctest");
+    assert(obby_client_update_config(client, "{\"nick\":\"other\"}"));
+    assert(!obby_client_update_config(client, "not a config"));
+    obby_client_reconnect_now(client);
+
     assert(obby_client_quit(client, "bye"));
     expect_sent(client, "QUIT bye");
 

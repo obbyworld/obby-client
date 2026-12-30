@@ -655,6 +655,20 @@ impl Model {
         }
     }
 
+    /// Change how many messages every target keeps, dropping the oldest where one holds more.
+    pub(crate) fn set_retention(&mut self, retention: usize) {
+        self.retention = retention.max(1);
+        let logs = self
+            .channels
+            .values_mut()
+            .map(|channel| &mut channel.log)
+            .chain(self.conversations.values_mut().map(|with| &mut with.log));
+        for log in logs {
+            log.retention = self.retention;
+            log.trim();
+        }
+    }
+
     /// The next sequence number, which breaks timestamp ties in arrival order.
     pub fn next_message_key(&mut self, time_ms: u64) -> MessageKey {
         let seq = self.next_seq;
@@ -1170,6 +1184,21 @@ mod tests {
             query.log.insert(message(i, 100 + i, "bob", "x"));
         }
         assert_eq!(query.log.len(), 2);
+    }
+
+    #[test]
+    fn a_new_retention_reaches_every_target_it_holds() {
+        let map = Casemapping::Rfc1459;
+        let mut model = Model::with_retention(4);
+        let channel = model.channel_or_insert(map.fold("#a"), "#a");
+        for i in 0..4 {
+            channel.log.insert(message(i, 100 + i, "a", "x"));
+        }
+        model.set_retention(2);
+        let channel = model.channel_or_insert(map.fold("#a"), "#a");
+        assert_eq!(channel.log.len(), 2);
+        channel.log.insert(message(9, 200, "a", "x"));
+        assert_eq!(channel.log.len(), 2);
     }
 
     #[test]

@@ -3,11 +3,7 @@
 use alloc::string::ToString;
 use obby_proto::Message;
 
-use super::markers::Markers;
 use super::{Client, Event, Phase};
-use crate::caps::Capabilities;
-use crate::sasl::SaslState;
-use crate::timer::Deadline;
 
 impl Client {
     /// Tell the engine the transport is up. This queues the registration burst.
@@ -28,9 +24,11 @@ impl Client {
     /// assert!(sent.ends_with(b"USER mynick 0 * mynick\r\n"));
     /// ```
     pub fn handle_connected(&mut self) {
+        self.forget_connection();
+        self.link.up = true;
+        self.link.ended = false;
         self.phase = Phase::Negotiating;
-        self.backoff.reset();
-        self.timers.clear(&Deadline::Reconnect);
+        self.set_own_nick(self.config.nick.clone());
         self.arm_keepalive();
         // CAP LS goes first so the server holds registration open while we negotiate. PASS has to
         // precede NICK and USER, and NICK and USER may be sent during negotiation.
@@ -50,46 +48,20 @@ impl Client {
         ));
     }
 
-    /// Tell the engine its transport died. The model survives, so a reconnect can resume from it.
-    ///
-    /// The engine decides when to try again and says so with [`Event::ReconnectAfter`]. The host owns
-    /// every socket, and this is the only thing it has to report.
-    pub fn handle_disconnected(&mut self) {
+    /// `001`: the server let us in, under the nick it names.
+    pub(super) fn handle_welcome(&mut self, message: &Message) {
+        self.phase = Phase::Registered;
         #[cfg(feature = "voice")]
-        self.end_call(crate::call::CallEnd::Disconnected);
-        self.phase = Phase::Disconnected;
-        self.batches.drop_all();
-        self.caps = Capabilities::default();
-        self.sasl = SaslState::default();
-        self.monitor.forget_presence();
-        self.model.forget_whois();
-        #[cfg(feature = "obby")]
-        self.bots.forget();
-        // who was in a channel is only true while we are connected to hear about it. The messages
-        // stay, because they happened; the member lists do not, because they are a live view
-        for (_, channel) in self.model.channels_mut() {
-            channel.members.clear();
+        self.welcome_calls(message);
+        self.link.backoff.reset();
+        if let Some(nick) = message.param(0) {
+            self.set_own_nick(nick.to_string());
         }
-        self.pending_joins.clear();
-        // what was meant for this link must not open the next one
-        self.outbox.clear();
-        self.pacer.clear();
-        self.markers = Markers::default();
-        self.abandon_sends();
-        self.catch_up.clear();
-        self.timers.clear(&Deadline::CatchUp);
-        self.timers.clear(&Deadline::PingKeepalive);
-        self.timers.clear(&Deadline::DeadLink);
-        match self.backoff.next_delay_ms() {
-            Some(after_ms) => {
-                self.timers.set(
-                    Deadline::Reconnect,
-                    self.monotonic_ms.saturating_add(after_ms),
-                );
-                self.events.push_back(Event::ReconnectAfter { after_ms });
-            }
-            None => self.events.push_back(Event::ReconnectAbandoned),
-        }
+        self.events.push_back(Event::Registered {
+            nick: self.nick.clone(),
+        });
+        self.pacer.refill();
+        self.resume();
     }
 
     pub(super) fn handle_cap(&mut self, message: &Message) {
@@ -169,8 +141,7 @@ impl Client {
             None => alloc::format!("{}_", self.nick),
         };
         self.nick_attempt += 1;
-        self.nick.clone_from(&trying);
-        self.model.me.nick.clone_from(&trying);
+        self.set_own_nick(trying.clone());
         self.events.push_back(Event::NickInUse {
             refused,
             trying: trying.clone(),

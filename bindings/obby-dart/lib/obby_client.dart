@@ -124,7 +124,7 @@ class ObbyClient {
   /// required in [config]; every other field has a default.
   factory ObbyClient.fromConfig(Map<String, dynamic> config, {String? libraryPath}) {
     final bindings = Bindings(_load(libraryPath));
-    final json = jsonEncode(config).toNativeUtf8();
+    final json = _encodeConfig(config).toNativeUtf8();
     try {
       final handle = bindings.newClient(json);
       if (handle == nullptr) {
@@ -135,6 +135,10 @@ class ObbyClient {
       calloc.free(json);
     }
   }
+
+  /// The engine reads a missing field as its default, and refuses a null one.
+  static String _encodeConfig(Map<String, dynamic> config) =>
+      jsonEncode({...config}..removeWhere((_, value) => value == null));
 
   static DynamicLibrary _load(String? path) {
     if (path != null) {
@@ -170,6 +174,39 @@ class ObbyClient {
   void handleDisconnected() {
     _alive();
     _bindings.handleDisconnected(_handle);
+  }
+
+  /// Replace the settings. They apply from the next connection on, so call [reconnectNow] to use
+  /// them at once.
+  ///
+  /// ```dart
+  /// client.updateConfig(const Config(nick: 'newnick'));
+  /// client.reconnectNow();
+  /// ```
+  void updateConfig(Config config) {
+    _alive();
+    final json = _encodeConfig(config.toJson()).toNativeUtf8();
+    try {
+      if (!_bindings.updateConfig(_handle, json)) {
+        throw ArgumentError.value(config, 'config', 'the engine refused it');
+      }
+    } finally {
+      calloc.free(json);
+    }
+  }
+
+  /// Connect again without waiting. Sends [ObbyEventReconnectAfter] with no delay, and
+  /// [ObbyEventLinkDead] first when a link is still open.
+  void reconnectNow() {
+    _alive();
+    _bindings.reconnectNow(_handle);
+  }
+
+  /// Ask the server for a sign of life now, and send [ObbyEventLinkDead] within seconds if none
+  /// comes. Call it when the app resumes or the network changes.
+  void checkLink(int monotonicMs, int unixMs) {
+    _alive();
+    _bindings.checkLink(_handle, monotonicMs, unixMs);
   }
 
   /// Feed whatever the transport read. Partial lines are held until the rest arrives.

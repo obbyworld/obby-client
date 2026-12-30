@@ -1,0 +1,330 @@
+//! The life of the link: losing it, coming back, and checking that it is still there.
+
+use alloc::string::String;
+use obby_proto::Message;
+
+use super::markers::Markers;
+use super::{Client, Config, Event, Phase};
+use crate::caps::Capabilities;
+use crate::label::Labels;
+use crate::sasl::SaslState;
+use crate::timer::{CHECK_LINK_MS, Deadline, Now, PING_KEEPALIVE_MS, ReconnectBackoff};
+
+/// What we know about the transport the host opened for us.
+#[derive(Debug, Default)]
+pub(super) struct Link {
+    /// True from [`Client::handle_connected`] to [`Client::handle_disconnected`].
+    pub(super) up: bool,
+    /// True once the host asked to leave, so losing the link is the end of it.
+    pub(super) ended: bool,
+    /// True when the next connection should not wait for the backoff.
+    at_once: bool,
+    pub(super) backoff: ReconnectBackoff,
+}
+
+impl Client {
+    /// Tell the engine its transport died. The model survives, so a reconnect can resume from it.
+    ///
+    /// The engine decides when to try again and says so with [`Event::ReconnectAfter`]. After a
+    /// [`Client::quit`] it says nothing, because the host asked to leave. The host owns every
+    /// socket, and this is the only thing it has to report.
+    pub fn handle_disconnected(&mut self) {
+        self.forget_connection();
+        self.link.up = false;
+        if self.link.ended {
+            return;
+        }
+        if core::mem::take(&mut self.link.at_once) {
+            self.events.push_back(Event::ReconnectAfter { after_ms: 0 });
+            return;
+        }
+        self.events.push_back(
+            self.link
+                .backoff
+                .next_delay_ms()
+                .map_or(Event::ReconnectAbandoned, |after_ms| {
+                    Event::ReconnectAfter { after_ms }
+                }),
+        );
+    }
+
+    /// Replace the settings this client was built with.
+    ///
+    /// They apply from the next connection on. Call [`Client::reconnect_now`] to use them at once.
+    ///
+    /// ```
+    /// # use obby_client::{Client, Config};
+    /// let mut client = Client::new(Config::new("mynick"));
+    /// client.update_config(Config::new("othernick"));
+    /// assert_eq!(client.nick(), "othernick");
+    /// ```
+    pub fn update_config(&mut self, config: Config) {
+        self.config = config.with_defaults();
+        self.model.set_retention(self.config.retention);
+        if !self.link.up {
+            self.set_own_nick(self.config.nick.clone());
+        }
+    }
+
+    /// Connect again without waiting.
+    ///
+    /// With no link this sends [`Event::ReconnectAfter`] with no delay, which replaces the wait the
+    /// host may be in. With a link it sends [`Event::LinkDead`] first, so the host closes that one.
+    /// This also ends the pause after a [`Client::quit`] or a failed login.
+    ///
+    /// ```
+    /// # use obby_client::{Client, Config, Event};
+    /// let mut client = Client::new(Config::new("mynick"));
+    /// client.reconnect_now();
+    /// assert_eq!(client.poll_event(), Some(Event::ReconnectAfter { after_ms: 0 }));
+    /// ```
+    pub fn reconnect_now(&mut self) {
+        self.link.ended = false;
+        self.link.backoff.reset();
+        if self.link.up {
+            self.link.at_once = true;
+            self.events.push_back(Event::LinkDead);
+        } else {
+            self.events.push_back(Event::ReconnectAfter { after_ms: 0 });
+        }
+    }
+
+    /// Ask the server for a sign of life now, and give up on the link soon if none comes.
+    ///
+    /// A host calls this when its app resumes or the network changes, because a link that died in
+    /// the meantime still looks open. It ends in [`Event::LinkDead`] or in nothing at all.
+    pub fn check_link(&mut self, now: Now) {
+        self.set_clocks(now);
+        if !self.link.up {
+            return;
+        }
+        self.send_line(&Message::new("PING", [self.nick.clone()]));
+        self.timers.clear(&Deadline::PingKeepalive);
+        self.timers.set(
+            Deadline::DeadLink,
+            now.monotonic_ms.saturating_add(CHECK_LINK_MS),
+        );
+    }
+
+    pub(super) fn set_clocks(&mut self, now: Now) {
+        self.monotonic_ms = now.monotonic_ms;
+        self.latest_ms = self.latest_ms.max(now.unix_ms);
+    }
+
+    pub(super) fn arm_keepalive(&mut self) {
+        self.timers.clear(&Deadline::DeadLink);
+        self.timers.set(
+            Deadline::PingKeepalive,
+            self.monotonic_ms.saturating_add(PING_KEEPALIVE_MS),
+        );
+    }
+
+    /// Drop everything that was only true on the connection that just ended.
+    pub(super) fn forget_connection(&mut self) {
+        #[cfg(feature = "voice")]
+        self.end_call(crate::call::CallEnd::Disconnected);
+        self.phase = Phase::Disconnected;
+        // a line written for one connection means something else to the next one, so none of them
+        // outlives it
+        self.outbox.clear();
+        self.partial.clear();
+        self.discarding = false;
+        self.labels = Labels::new();
+        self.batches.drop_all();
+        self.caps = Capabilities::default();
+        self.sasl = SaslState::default();
+        self.scram = None;
+        self.nick_attempt = 0;
+        self.monitor.forget_presence();
+        self.model.forget_whois();
+        #[cfg(feature = "obby")]
+        self.bots.forget();
+        // who was in a channel is only true while we are connected to hear about it. The messages
+        // stay, because they happened; the member lists do not, because they are a live view
+        for (_, channel) in self.model.channels_mut() {
+            channel.members.clear();
+        }
+        self.pending_joins.clear();
+        self.pacer.clear();
+        self.markers = Markers::default();
+        self.abandon_sends();
+        self.catch_up.clear();
+        self.timers.clear(&Deadline::CatchUp);
+        self.timers.clear(&Deadline::PingKeepalive);
+        self.timers.clear(&Deadline::DeadLink);
+    }
+
+    pub(super) fn set_own_nick(&mut self, nick: String) {
+        self.model.me.nick.clone_from(&nick);
+        self.nick = nick;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec::Vec;
+
+    use super::*;
+
+    fn at(ms: u64) -> Now {
+        Now {
+            monotonic_ms: ms,
+            unix_ms: 1_700_000_000_000 + ms,
+        }
+    }
+
+    fn sent(client: &mut Client) -> String {
+        let mut out = String::new();
+        while let Some(bytes) = client.poll_transmit() {
+            out.push_str(&String::from_utf8_lossy(&bytes));
+        }
+        out
+    }
+
+    fn events(client: &mut Client) -> Vec<Event> {
+        core::iter::from_fn(|| client.poll_event()).collect()
+    }
+
+    fn delays(client: &mut Client) -> Vec<u64> {
+        events(client)
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::ReconnectAfter { after_ms } => Some(after_ms),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn registered() -> Client {
+        let mut client = Client::new(Config::new("me"));
+        client.handle_connected();
+        client.handle_bytes(b":s 001 me :Welcome\r\n");
+        sent(&mut client);
+        events(&mut client);
+        client
+    }
+
+    #[test]
+    fn a_line_never_outlives_the_connection_it_was_written_for() {
+        let mut client = registered();
+        client.send_message("#c", "said to the old link");
+        client.handle_disconnected();
+        assert_eq!(sent(&mut client), "");
+
+        client.send_message("#c", "said while offline");
+        client.handle_connected();
+        assert_eq!(
+            sent(&mut client),
+            "CAP LS 302\r\nNICK me\r\nUSER me 0 * me\r\n"
+        );
+    }
+
+    #[test]
+    fn half_a_line_never_joins_the_next_connection() {
+        let mut client = registered();
+        client.handle_bytes(b"PING :old");
+        client.handle_disconnected();
+        client.handle_connected();
+        sent(&mut client);
+        client.handle_bytes(b"PING :new\r\n");
+        assert_eq!(sent(&mut client), "PONG new\r\n");
+    }
+
+    #[test]
+    fn the_wait_grows_until_a_server_lets_us_in() {
+        let mut client = Client::new(Config::new("me"));
+        let mut waits = Vec::new();
+        for _ in 0..3 {
+            client.handle_connected();
+            client.handle_disconnected();
+            waits.extend(delays(&mut client));
+        }
+        assert_eq!(waits, [2_000, 4_000, 8_000]);
+
+        client.handle_connected();
+        client.handle_bytes(b":s 001 me :Welcome\r\n");
+        client.handle_disconnected();
+        assert_eq!(delays(&mut client), [2_000]);
+    }
+
+    #[test]
+    fn one_lost_link_asks_for_one_reconnect() {
+        let mut client = registered();
+        client.handle_disconnected();
+        assert_eq!(delays(&mut client), [2_000]);
+        client.tick(at(10_000));
+        assert_eq!(delays(&mut client), [] as [u64; 0]);
+        assert_eq!(client.poll_timeout(), None);
+    }
+
+    #[test]
+    fn leaving_on_purpose_never_comes_back_by_itself() {
+        let mut client = registered();
+        client.quit(None);
+        client.handle_disconnected();
+        assert_eq!(events(&mut client), [] as [Event; 0]);
+
+        client.reconnect_now();
+        assert_eq!(delays(&mut client), [0]);
+    }
+
+    #[test]
+    fn reconnecting_now_drops_a_live_link_first() {
+        let mut client = registered();
+        client.reconnect_now();
+        assert_eq!(events(&mut client), [Event::LinkDead]);
+        client.handle_disconnected();
+        assert_eq!(delays(&mut client), [0]);
+
+        client.handle_connected();
+        client.handle_disconnected();
+        assert_eq!(
+            delays(&mut client),
+            [2_000],
+            "only one connection is hurried"
+        );
+    }
+
+    #[test]
+    fn new_settings_apply_to_the_next_connection() {
+        let mut client = registered();
+        client.update_config(Config::new("other"));
+        assert_eq!(client.nick(), "me", "the server still knows us as this");
+        client.handle_disconnected();
+        client.handle_connected();
+        assert_eq!(
+            sent(&mut client),
+            "CAP LS 302\r\nNICK other\r\nUSER other 0 * other\r\n"
+        );
+    }
+
+    #[test]
+    fn a_checked_link_that_stays_silent_is_dead_within_seconds() {
+        let mut client = registered();
+        let resumed = 3_600_000;
+        client.check_link(at(resumed));
+        assert_eq!(sent(&mut client), "PING me\r\n");
+
+        client.tick(at(resumed + CHECK_LINK_MS - 1));
+        assert_eq!(events(&mut client), [] as [Event; 0]);
+        client.tick(at(resumed + CHECK_LINK_MS));
+        assert_eq!(events(&mut client), [Event::LinkDead]);
+    }
+
+    #[test]
+    fn a_checked_link_that_answers_goes_on() {
+        let mut client = registered();
+        client.check_link(at(3_600_000));
+        client.handle_bytes(b":s PONG s :me\r\n");
+        client.tick(at(3_600_000 + CHECK_LINK_MS));
+        assert_eq!(events(&mut client), [] as [Event; 0]);
+    }
+
+    #[test]
+    fn checking_without_a_link_does_nothing() {
+        let mut client = Client::new(Config::new("me"));
+        client.check_link(at(1));
+        assert_eq!(sent(&mut client), "");
+        assert_eq!(client.poll_timeout(), None);
+    }
+}

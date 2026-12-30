@@ -215,6 +215,26 @@ void main() {
     expect(client.pollTimeout(), isNotNull);
   });
 
+  test('a checked link that stays silent is reported dead', () {
+    final client = open();
+    addTearDown(client.close);
+    client.handleConnected();
+    client.checkLink(1000, 1788688800123);
+    client.tick(60000, 1788688860123);
+    expect(client.pollEvents(), contains(isA<ObbyEventLinkDead>()));
+  });
+
+  test('new settings apply to the next connection', () {
+    final client = open();
+    addTearDown(client.close);
+    client.updateConfig(const Config(nick: 'other'));
+    client.reconnectNow();
+    expect(client.pollEvents().single, isA<ObbyEventReconnectAfter>());
+    client.handleConnected();
+    client.pollTransmit();
+    expect(utf8.decode(client.pollTransmit()!), 'NICK other\r\n');
+  });
+
   test('using a closed client is an error rather than a crash', () {
     final client = open();
     client.close();
