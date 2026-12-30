@@ -19,7 +19,7 @@ use crate::session::MessageEdit;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 pub struct Watched {
-    /// Their nick, folded the way the server folds it.
+    /// Their nick, the way the host spelled it.
     pub nick: String,
     /// True when the server says they are online.
     pub online: bool,
@@ -157,9 +157,9 @@ impl Client {
             watched: self
                 .monitor
                 .watched()
-                .map(|nick| Watched {
-                    nick: nick.as_str().to_string(),
-                    online: self.monitor.is_online(nick),
+                .map(|(nick, online)| Watched {
+                    nick: nick.to_string(),
+                    online,
                 })
                 .collect(),
             #[cfg(feature = "voice")]

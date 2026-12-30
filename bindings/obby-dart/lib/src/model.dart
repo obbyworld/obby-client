@@ -7961,7 +7961,7 @@ class Watched {
     'online': online,
   };
 
-  /// Their nick, folded the way the server folds it.
+  /// Their nick, the way the host spelled it.
   final String nick;
 
   /// True when the server says they are online.

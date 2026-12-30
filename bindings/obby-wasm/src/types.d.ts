@@ -4088,7 +4088,7 @@ mid: string | null, };
  */
 export type Watched = { 
 /**
- * Their nick, folded the way the server folds it.
+ * Their nick, the way the host spelled it.
  */
 nick: string, 
 /**

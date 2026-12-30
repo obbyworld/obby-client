@@ -317,7 +317,7 @@ impl Client {
             let nick = target.split('!').next().unwrap_or(&target).to_string();
             let folded = self.isupport.fold(&nick);
             if online {
-                self.monitor.mark_online(folded);
+                self.monitor.mark_online(folded, nick.clone());
             } else {
                 self.monitor.mark_offline(&folded);
             }

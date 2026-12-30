@@ -323,12 +323,11 @@ impl Client {
 
     /// Start or stop watching a set of nicks, in requests the server will accept whole.
     fn set_watching(&mut self, nicks: &[String], watching: bool) {
-        let folded: Vec<obby_proto::CaseFolded> =
-            nicks.iter().map(|nick| self.isupport.fold(nick)).collect();
+        let casemapping = self.isupport.casemapping();
         if watching {
-            self.monitor.watch(folded);
+            self.monitor.watch(casemapping, nicks);
         } else {
-            self.monitor.unwatch(&folded);
+            self.monitor.unwatch(casemapping, nicks);
         }
         let limit = self.isupport.number("MONITOR").unwrap_or(100) as usize;
         let verb = if watching { "+" } else { "-" };

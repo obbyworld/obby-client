@@ -11,6 +11,7 @@ mod messages;
 mod moderation;
 mod sending;
 mod unread;
+mod watching;
 
 use obby_client::{Client, Config, Event, Now};
 

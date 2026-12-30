@@ -1215,6 +1215,7 @@ impl Client {
                 })
                 .collect();
             self.channel_keys.extend(keys);
+            self.monitor.refold(casemapping);
             for (from, to) in self.model.refold(casemapping) {
                 let counts = session::counts(&mut self.context(None), &to);
                 let merged = if self.isupport.is_channel(&to) {

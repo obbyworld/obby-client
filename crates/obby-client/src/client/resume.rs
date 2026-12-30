@@ -76,11 +76,7 @@ impl Client {
     /// The model outlived the link, so the channels we were in are still here and we rejoin every
     /// one. On a first connection there are none and this does nothing.
     pub(super) fn resume(&mut self) {
-        let watched: Vec<String> = self
-            .monitor
-            .watched()
-            .map(|folded| folded.as_str().to_string())
-            .collect();
+        let watched = self.monitor.nicks();
         if !watched.is_empty() {
             let limit = self.isupport.number("MONITOR").unwrap_or(100) as usize;
             for chunk in monitor::batched(&watched, limit) {
