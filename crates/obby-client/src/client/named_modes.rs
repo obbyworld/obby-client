@@ -129,12 +129,15 @@ impl Client {
             line
         };
         // the letters of a listing come in a 324 as well
+        let mut named = with(&message.command, named);
         if is_change && !letters.is_empty() {
+            // two rows come from this line, and we keep only one row for each id
+            named.tags.remove("msgid");
             let params = target.iter().cloned().chain([letters]).chain(args);
             self.fold(&with("MODE", params.collect()), None);
         }
         if has_named {
-            self.fold(&with(&message.command, named), None);
+            self.fold(&named, None);
         }
         true
     }

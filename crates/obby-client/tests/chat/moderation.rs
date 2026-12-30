@@ -3,7 +3,7 @@
 use super::{hear, registered, written};
 use obby_client::{
     Change, Client, Command, Event, Invitation, ListedChannel, ListedMask, NamedMode,
-    NamedModeKind, Now,
+    NamedModeKind, Now, Refusal,
 };
 
 const EVERYTHING: &str = "message-tags batch labeled-response setname draft/named-modes \
@@ -305,7 +305,8 @@ fn the_server_names_the_modes_a_channel_can_have() {
 #[test]
 fn a_mode_with_a_letter_is_one_mode_under_either_name() {
     let mut client = registered(EVERYTHING);
-    let change = ":op!u@h PROP #obby +op=bob +limit=20 -topiclock +ban=*!*@a.example +vendor/quiet";
+    let change = "@msgid=m1 :op!u@h PROP #obby +op=bob +limit=20 -topiclock +ban=*!*@a.example \
+                  +vendor/quiet";
     hear(
         &mut client,
         &[
@@ -344,6 +345,100 @@ fn a_mode_with_a_letter_is_one_mode_under_either_name() {
     for (command, line) in commands {
         assert_eq!(wire(&mut client, command), [line]);
     }
+}
+
+#[test]
+fn a_server_without_extensions_still_runs_a_channel() {
+    let mut client = registered("");
+    let refused = |command: &str, capability: &str| Event::CommandRefused {
+        command: command.into(),
+        reason: Refusal::NotOffered {
+            capability: capability.into(),
+        },
+    };
+    let metadata = "draft/metadata-2";
+    let commands = [
+        (
+            set_named_mode("limit", true, Some("20")),
+            refused("set_named_mode", "draft/named-modes"),
+        ),
+        (
+            Command::SetRealname {
+                realname: "Bob".into(),
+            },
+            refused("set_realname", "setname"),
+        ),
+        (
+            Command::FetchMetadata {
+                targets: vec!["bob".into()],
+            },
+            refused("fetch_metadata", metadata),
+        ),
+        (
+            Command::SetMetadata {
+                target: Some("#obby".into()),
+                key: "avatar".into(),
+                value: None,
+            },
+            refused("set_metadata", metadata),
+        ),
+        (
+            Command::ListInviteLinks,
+            refused("list_invite_links", "obby.world/invitation"),
+        ),
+    ];
+    for (command, refusal) in commands {
+        assert_eq!(wire(&mut client, command), [] as [&str; 0]);
+        assert_eq!(hear(&mut client, &[]), [refusal]);
+    }
+
+    hear(
+        &mut client,
+        &[
+            ":me!u@h JOIN #obby",
+            ":s 353 me = #obby :@me bob amy",
+            ":s 366 me #obby :End",
+        ],
+    );
+    written(&mut client);
+    assert_eq!(
+        wire(&mut client, set_mode("+l", &["20"])),
+        ["MODE #obby +l 20"]
+    );
+    let kick = Command::Kick {
+        channel: "#obby".into(),
+        nick: "bob".into(),
+        reason: None,
+    };
+    assert_eq!(wire(&mut client, kick), ["KICK #obby bob"]);
+    let away = Command::SetAway {
+        message: Some("lunch".into()),
+    };
+    assert_eq!(wire(&mut client, away), ["AWAY lunch"]);
+    let events = hear(
+        &mut client,
+        &[
+            ":me!u@h MODE #obby +l 20",
+            ":me!u@h KICK #obby bob :me",
+            ":s 306 me :You have been marked as being away",
+            ":s 311 me amy ident host.example * :Amy",
+            ":s 317 me amy 42 1788688770 :seconds idle, signon time",
+            ":s 318 me amy :End of WHOIS",
+        ],
+    );
+    let whois = events.iter().find_map(|event| match event {
+        Event::ModelChanged {
+            change: Change::WhoisReceived { whois, .. },
+        } => Some(whois.sessions.len()),
+        _ => None,
+    });
+    assert_eq!(whois, Some(1));
+    let held = client.targets().remove(0);
+    assert_eq!(held.modes, [('l', Some("20".to_string()))].into());
+    assert_eq!(client.members("#obby").len(), 2);
+    assert_eq!(client.state().me.away.as_deref(), Some("lunch"));
+    let rows = client.messages("#obby", None, 10);
+    assert_eq!(rows.len(), 2, "one for the mode and one for the kick");
 }
 
 #[test]
