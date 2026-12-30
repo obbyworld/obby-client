@@ -24,8 +24,9 @@ Change your code for these, in every language:
 - A nick the engine cannot use, and a field it does not know, are errors. The error names the field and
   never its value.
 - A command without a connection comes back as `command_refused`.
-- After `link_dead`, close your socket and call `handle_disconnected`. A `reconnect_after` event always
-  says when to try again, and `reconnect_abandoned` is gone.
+- After `link_dead`, close your socket and call `handle_disconnected`. A `reconnect_after` event says
+  when to try again. When there is nothing to retry, such as after a refused login, none comes, and
+  `reconnect_abandoned` is gone.
 - Changes to the model carry what changed. `message_edited` is what the changes for reactions and
   deletions were, and `member_changed`, `member_left` and `members_reset` replace
   `channel_members_changed`.
@@ -51,6 +52,6 @@ In C:
 
 - `obby_client_new` takes JSON, and `obby_client_poll_events_json` returns the events. The config
   struct, the event kinds and the functions that read an event are gone.
-- `obby_client_send` was `obby_client_command_from_json`. `obby_client_last_error` says
-  what is wrong with JSON the engine could not read.
+- `obby_client_send` was `obby_client_command_from_json`. `obby_client_last_error` says what
+  is wrong with JSON the engine could not read.
 - The header works in C++.

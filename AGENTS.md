@@ -206,11 +206,11 @@ Three layers. Unit tests next to the code. The official ircdocs parser vectors i
 in `crates/obby-client/tests/transcripts`, replayed into a snapshot of everything the engine sent
 and the model it ended up with.
 
-`make live` runs the engine against the server that `OBBY_LIVE_SERVER` names. It is ignored by default, because a suite
-that fails when the network drops is a suite people learn to ignore. It is the only test here that
-proves the engine against a server whose answers we did not write down first, so run it before a
-release: it asserts zero unparseable lines. Golden transcripts are written from the specifications
-first, then captured from a real session, and replayed byte for byte.
+`make live` runs the engine against the server that `OBBY_LIVE_SERVER` names. It is ignored by
+default, because a suite that fails when the network drops is a suite people learn to ignore. It is
+the only test here that proves the engine against a server whose answers we did not write down
+first, so run it before a release: it asserts zero unparseable lines. Golden transcripts are written
+from the specifications first, then captured from a real session, and replayed byte for byte.
 
 ## Sources
 
