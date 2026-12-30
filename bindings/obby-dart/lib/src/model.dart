@@ -6156,6 +6156,8 @@ class TargetSummary {
     required this.readMarker,
     required this.typing,
     this.newest,
+    required this.encryption,
+    this.safetyNumber,
   });
 
   factory TargetSummary.fromJson(Map<String, dynamic> json) => TargetSummary(
@@ -6174,6 +6176,8 @@ class TargetSummary {
     readMarker: ReadMarker.fromJson(json['read_marker'] as Map<String, dynamic>),
     typing: (json['typing'] as List? ?? const []).map((e) => e as String).toList(),
     newest: json['newest'] == null ? null : MessageKey.fromJson(json['newest'] as Map<String, dynamic>),
+    encryption: EncryptionState.fromJson(json['encryption'] as Map<String, dynamic>),
+    safetyNumber: json['safety_number'] == null ? null : json['safety_number'] as String,
   );
 
   Map<String, dynamic> toJson() => {
@@ -6192,6 +6196,8 @@ class TargetSummary {
     'read_marker': readMarker.toJson(),
     'typing': typing.map((e) => e).toList(),
     'newest': newest?.toJson(),
+    'encryption': encryption.toJson(),
+    'safety_number': safetyNumber,
   };
 
   /// The channel name or the nick, as the server spells it.
@@ -6239,6 +6245,12 @@ class TargetSummary {
 
   /// Where the newest message we hold sits.
   final MessageKey? newest;
+
+  /// How far a private chat has got towards being encrypted. A channel is never encrypted.
+  final EncryptionState encryption;
+
+  /// The number of the key they use, for the user to compare with them.
+  final String? safetyNumber;
 }
 
 /// What a bearer token is, in the words `IRCV3BEARER` uses.

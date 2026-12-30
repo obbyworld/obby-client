@@ -4,7 +4,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use obby_proto::Casemapping;
+use obby_proto::{CaseFolded, Casemapping};
 
 use super::{Client, Phase};
 use crate::caps::Capability;
@@ -93,6 +93,12 @@ pub struct TargetSummary {
     pub typing: Vec<String>,
     /// Where the newest message we hold sits.
     pub newest: Option<MessageKey>,
+    /// How far a private chat has got towards being encrypted. A channel is never encrypted.
+    #[cfg(feature = "e2ee")]
+    pub encryption: crate::e2ee::EncryptionState,
+    /// The number of the key they use, for the user to compare with them.
+    #[cfg(feature = "e2ee")]
+    pub safety_number: Option<String>,
 }
 
 impl Client {
@@ -125,20 +131,39 @@ impl Client {
     }
 
     /// Every channel and private conversation, without members and messages.
+    ///
+    /// Somebody who offers to encrypt, or whose chat the user encrypts, is here before the first
+    /// message.
     pub fn targets(&self) -> Vec<TargetSummary> {
         let channels = self
             .model
             .channels()
             .map(|(_, channel)| channel_summary(channel));
-        let people = self.model.conversations().map(|(key, query)| {
-            let metadata = self
-                .model
-                .person(key)
-                .map(|person| person.metadata.clone())
-                .unwrap_or_default();
-            conversation_summary(query, metadata)
-        });
-        channels.chain(people).collect()
+        let mut people: BTreeMap<CaseFolded, TargetSummary> = self
+            .model
+            .conversations()
+            .map(|(key, query)| (key.clone(), conversation_summary(query)))
+            .collect();
+        #[cfg(feature = "e2ee")]
+        for nick in self.chats.shown() {
+            let new = || TargetSummary {
+                name: nick.to_string(),
+                ..TargetSummary::default()
+            };
+            people.entry(self.isupport.fold(nick)).or_insert_with(new);
+        }
+        #[cfg(feature = "e2ee")]
+        let state_of = self.chats.states(self.isupport.casemapping());
+        for (key, summary) in &mut people {
+            if let Some(person) = self.model.person(key) {
+                summary.metadata.clone_from(&person.metadata);
+            }
+            #[cfg(feature = "e2ee")]
+            {
+                (summary.encryption, summary.safety_number) = state_of(&summary.name);
+            }
+        }
+        channels.chain(people.into_values()).collect()
     }
 
     /// Everyone in a channel we are in.
@@ -259,13 +284,16 @@ fn channel_summary(channel: &Channel) -> TargetSummary {
         read_marker: channel.read_marker,
         typing: names(&channel.typing),
         newest: channel.log.last().map(|message| message.key),
+        #[cfg(feature = "e2ee")]
+        encryption: crate::e2ee::EncryptionState::None,
+        #[cfg(feature = "e2ee")]
+        safety_number: None,
     }
 }
 
-fn conversation_summary(query: &Conversation, metadata: BTreeMap<String, String>) -> TargetSummary {
+fn conversation_summary(query: &Conversation) -> TargetSummary {
     TargetSummary {
         name: query.nick.clone(),
-        metadata,
         unread: query.unread,
         mentions: query.mentions,
         read_marker: query.read_marker,
@@ -275,7 +303,7 @@ fn conversation_summary(query: &Conversation, metadata: BTreeMap<String, String>
     }
 }
 
-fn names(typing: &alloc::collections::BTreeSet<obby_proto::CaseFolded>) -> Vec<String> {
+fn names(typing: &alloc::collections::BTreeSet<CaseFolded>) -> Vec<String> {
     typing.iter().map(|who| who.as_str().to_string()).collect()
 }
 

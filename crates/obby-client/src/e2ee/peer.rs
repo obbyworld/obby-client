@@ -69,13 +69,14 @@ pub enum EncryptionAction {
 /// - A server can swallow a message. Without `echo-message` nobody finds out.
 /// - Text the user sends to a services bot, such as `PRIVMSG MemoServ :SEND bob hi`, goes to the
 ///   bot, and the engine cannot tell that it is meant for somebody else. It catches `MEMO SEND`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum EncryptionState {
     /// The chat is not encrypted and the user has not asked for it.
+    #[default]
     None,
     /// One side offered and the other has not finished answering. Nothing can be sent yet.
     Negotiating,

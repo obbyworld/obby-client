@@ -833,6 +833,96 @@ fn without_the_stored_keys_only_what_goes_to_a_channel_may_be_kept() {
     }
 }
 
+/// Every private chat in the list, and how encrypted it is.
+fn listed(person: &Person) -> Vec<(String, EncryptionState)> {
+    let targets = person.client.targets().into_iter();
+    targets
+        .map(|target| (target.name, target.encryption))
+        .collect()
+}
+
+fn established(name: &str) -> (String, EncryptionState) {
+    let state = EncryptionState::Established {
+        verified: false,
+        peer_closed: false,
+    };
+    (name.to_owned(), state)
+}
+
+fn stopped(name: &str) -> (String, EncryptionState) {
+    let reason = EncryptionProblem::SessionLost;
+    (name.to_owned(), EncryptionState::Stopped { reason })
+}
+
+#[test]
+fn the_chat_list_has_everybody_encryption_is_about_before_a_message() {
+    let mut alice = Person::new("alice", 1, SavedKeys::default());
+    let mut bob = Person::new("bob", 2, SavedKeys::default());
+    alice.connect(ECHO);
+    bob.connect(ECHO);
+    alice.act("bob", EncryptionAction::Start);
+    let negotiating = ("bob".to_owned(), EncryptionState::Negotiating);
+    assert_eq!(listed(&alice), [negotiating]);
+    relay(&mut alice, &mut bob, ECHO);
+    let offered = ("alice".to_owned(), EncryptionState::OfferReceived);
+    assert_eq!(listed(&bob), [offered]);
+    let safety_number = bob.client.targets().remove(0).safety_number;
+    assert!(safety_number.is_some() && safety_number == alice.client.safety_number());
+
+    bob.accept("alice");
+    relay(&mut alice, &mut bob, ECHO);
+    alice.say("bob", "hi");
+    relay(&mut alice, &mut bob, ECHO);
+    assert_eq!(listed(&alice), [established("bob")]);
+    assert_eq!(listed(&bob), [established("alice")]);
+
+    bob.act("alice", EncryptionAction::End);
+    bob.client.handle_disconnected();
+    assert_eq!(listed(&bob), [("alice".to_owned(), EncryptionState::None)]);
+    let saved = alice.saved.clone().expect("the choice was stored");
+    let restarted = Person::new("alice", 3, saved);
+    assert_eq!(listed(&restarted), [stopped("bob")]);
+}
+
+#[test]
+fn a_nick_change_moves_encryption_to_the_new_name_in_the_chat_list() {
+    for has_talked in [true, false] {
+        let (mut alice, mut bob) = pair(ECHO);
+        if has_talked {
+            alice.say("bob", "hi");
+            relay(&mut alice, &mut bob, ECHO);
+        }
+        alice.feed(":bob!u@h NICK robert");
+        assert_eq!(listed(&alice), [established("robert")]);
+        alice.feed(":robert!u@h NICK Robert");
+        assert_eq!(listed(&alice).len(), 1, "it is one person");
+        let saved = alice.saved.clone().expect("the choice was stored");
+        let restarted = Person::new("alice", 3, saved);
+        assert_eq!(listed(&restarted), [stopped("robert")]);
+
+        alice.feed(":bob!other@h PRIVMSG alice :I am somebody else");
+        assert!(listed(&alice).contains(&stopped("bob")));
+    }
+}
+
+#[test]
+fn the_chat_list_says_what_happens_to_the_next_message_when_a_server_folds_names_another_way() {
+    let mut alice = Person::new("alice", 1, SavedKeys::default());
+    alice.connect(ECHO);
+    alice.act("{bob}", EncryptionAction::Start);
+    alice.client.handle_disconnected();
+    alice.connect(ECHO);
+    alice.feed(":[bob]!u@h PRIVMSG alice :hi");
+    let offered = |name: &str| (name.to_owned(), EncryptionState::Negotiating);
+    let plain = ("[bob]".to_owned(), EncryptionState::None);
+    assert_eq!(listed(&alice), [plain, offered("{bob}")]);
+
+    alice.client.handle_disconnected();
+    alice.connect_with(ECHO, "rfc1459");
+    assert!(!alice.client.may_keep("[bob]"));
+    assert_eq!(listed(&alice), [offered("[bob]")]);
+}
+
 #[test]
 fn a_nick_change_leaks_nothing_to_either_name() {
     let (mut alice, mut bob) = pair(ECHO);

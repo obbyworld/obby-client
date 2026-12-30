@@ -2198,7 +2198,15 @@ typing: Array<string>,
 /**
  * Where the newest message we hold sits.
  */
-newest: MessageKey | null, };
+newest: MessageKey | null, 
+/**
+ * How far a private chat has got towards being encrypted. A channel is never encrypted.
+ */
+encryption: EncryptionState, 
+/**
+ * The number of the key they use, for the user to compare with them.
+ */
+safety_number: string | null, };
 
 /**
  * What a bearer token is, in the words `IRCV3BEARER` uses.

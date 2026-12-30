@@ -1309,6 +1309,8 @@ class TargetSummary(TypedDict):
     read_marker: ReadMarker
     typing: list[str]
     newest: MessageKey | None
+    encryption: EncryptionState
+    safety_number: str | None
 
 
 TokenKind = Literal["jwt", "oauth2", "opaque"]

@@ -5,6 +5,7 @@
 //! that way until the user ends it. Losing a session, a refusal, a restart or anything a stranger
 //! sends stops the chat and never opens it.
 
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
@@ -14,7 +15,7 @@ use obby_proto::Casemapping;
 use super::file::{self, EncryptedFile};
 use super::fragments::{Reassembler, Sender};
 use super::handshake::{self, Bundle, Offer, Response};
-use super::keys::Identity;
+use super::keys::{Fingerprint, Identity};
 use super::peer::{
     EncryptionAction, EncryptionProblem, EncryptionState, Incoming, Link, Outgoing, Peer, Review,
     Unconfirmed,
@@ -139,6 +140,20 @@ pub(crate) struct Chats {
     fragments: Reassembler,
     outputs: Vec<Output>,
     unsaved: bool,
+}
+
+/// Who a nick means, of the people a server takes for the same.
+///
+/// Keys saved under one casemapping can name two people another one takes for one, and then an
+/// encrypted chat has to win, and of two the one spelled the same.
+fn pick<'a>(
+    same: impl Iterator<Item = (usize, &'a Peer)>,
+    nick: &str,
+) -> Option<(usize, &'a Peer)> {
+    same.max_by_key(|(index, peer)| {
+        let is_exact = peer.nick == nick;
+        (peer.protected, is_exact, core::cmp::Reverse(*index))
+    })
 }
 
 impl fmt::Debug for Chats {
@@ -301,19 +316,10 @@ impl Chats {
     }
 
     fn position(&self, nick: &str, casemapping: Casemapping) -> Option<usize> {
-        let mut same = (0..)
+        let same = (0..)
             .zip(&self.peers)
             .filter(|(_, peer)| casemapping.eq(&peer.nick, nick));
-        let first = same.next()?;
-        // keys saved under one casemapping can name two people another one takes for the same, and
-        // then an encrypted chat has to win, and of two the one spelled the same
-        core::iter::once(first)
-            .chain(same)
-            .max_by_key(|(index, peer)| {
-                let is_exact = peer.nick == nick;
-                (peer.protected, is_exact, core::cmp::Reverse(*index))
-            })
-            .map(|(index, _)| index)
+        pick(same, nick).map(|(index, _)| index)
     }
 
     /// Take somebody out to work on them. [`Chats::put`] brings them back.
@@ -810,6 +816,39 @@ impl Chats {
     /// True while the stored keys are ones we cannot use.
     pub(crate) fn has_no_keys(&self) -> bool {
         matches!(self.keys, Keys::Rejected)
+    }
+
+    /// How encrypted the chat with a person is, and the number of the key that is about.
+    pub(crate) fn states(
+        &self,
+        casemapping: Casemapping,
+    ) -> impl Fn(&str) -> (EncryptionState, Option<String>) {
+        let mut by_name = BTreeMap::<_, Vec<_>>::new();
+        for (index, peer) in (0..).zip(&self.peers) {
+            let same = by_name.entry(casemapping.fold(&peer.nick)).or_default();
+            same.push((index, peer));
+        }
+        move |nick| {
+            let same = by_name.get(&casemapping.fold(nick));
+            pick(same.into_iter().flatten().copied(), nick)
+                .map(|(_, peer)| (peer.state(), peer.key_in_question()))
+                .map(|(state, key)| (state, key.map(Fingerprint::safety_number)))
+                .unwrap_or_default()
+        }
+    }
+
+    /// Everybody with an encryption state to show. Of the names one person had, all of which stay
+    /// encrypted, only the last one counts.
+    pub(crate) fn shown(&self) -> impl Iterator<Item = &str> {
+        let mut keys = BTreeSet::new();
+        self.peers
+            .iter()
+            .rev()
+            .filter(move |peer| {
+                let is_last_name = peer.pin.is_none_or(|key| keys.insert(key));
+                (is_last_name || !peer.link.is_idle()) && peer.state() != EncryptionState::None
+            })
+            .map(|peer| peer.nick.as_str())
     }
 
     /// Make sure we have what a session needs, and an identity.
