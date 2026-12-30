@@ -5,10 +5,8 @@ use alloc::vec::Vec;
 use obby_proto::Message;
 
 use super::link::AfterLoss;
-use super::pacing::{Lane, Paced};
 use super::{Client, Event, Phase, Refusal, SendFailure, checks};
 use crate::command::{Command, SendOptions};
-use crate::label::DEFAULT_TIMEOUT_MS;
 use crate::monitor;
 use crate::secret::Secret;
 
@@ -46,22 +44,6 @@ impl Client {
                     tags,
                 };
                 self.send_message_with_id(id, &target, &text, &options);
-            }
-            Command::SendMessage { target, text } => {
-                for line in lines_of(&text) {
-                    self.say(&Message::new("PRIVMSG", [target.as_str(), line]));
-                }
-            }
-            Command::SendNotice { target, text } => {
-                for line in lines_of(&text) {
-                    self.say(&Message::new("NOTICE", [target.as_str(), line]));
-                }
-            }
-            Command::SendAction { target, text } => {
-                for line in lines_of(&text) {
-                    let body = alloc::format!("\u{1}ACTION {line}\u{1}");
-                    self.say(&Message::new("PRIVMSG", [target.clone(), body]));
-                }
             }
             // both are remembered, because a reconnect has to reproduce them and the server will
             // not tell us what we asked for last time
@@ -165,10 +147,10 @@ impl Client {
             },
             Command::SetNick { nick } => Message::new("NICK", [nick]),
             Command::SetTopic { channel, topic } => match topic {
-                Some(topic) => Message::new(
-                    "TOPIC",
-                    [channel, lines_of(&topic).collect::<Vec<_>>().join(" ")],
-                ),
+                Some(topic) => {
+                    let lines = topic.split(['\r', '\n']).filter(|line| !line.is_empty());
+                    Message::new("TOPIC", [channel, lines.collect::<Vec<_>>().join(" ")])
+                }
                 // an empty trailing parameter clears a topic; omitting it asks what the topic is
                 None => Message::new("TOPIC", [channel, String::new()]),
             },
@@ -271,51 +253,9 @@ impl Client {
         line.tags.set(obby_proto::Tag::new("+draft/reply", msgid));
         line
     }
-
-    /// Send something that lands in a conversation, recording it ourselves if no echo is coming.
-    fn say(&mut self, line: &Message) {
-        if self.link.halted {
-            return;
-        }
-        let mut line = line.clone();
-        if alloc::format!("{line}").contains('\0') {
-            self.write_line(&line);
-            return;
-        }
-        if !self.caps.has("echo-message") {
-            let mut echo = line.clone();
-            echo.source = Some(self.our_source());
-            self.fold(&echo, None);
-        }
-        if self.caps.has("labeled-response") {
-            let label = self.labels.generate();
-            line.tags.set(obby_proto::Tag::new("label", label.clone()));
-            let goes_out_at = self
-                .monotonic_ms
-                .saturating_add(self.pacer.wait_ms(self.monotonic_ms));
-            self.labels.register(
-                label,
-                goes_out_at.saturating_add(DEFAULT_TIMEOUT_MS),
-                line.command.clone(),
-            );
-        }
-        self.pacer.queue(
-            Lane::Send,
-            Paced {
-                lines: alloc::vec![line],
-                part: None,
-            },
-        );
-        self.release_paced();
-    }
 }
 
 pub(super) fn join_line(channel: &str, key: Option<&Secret>) -> Message {
     let params = [channel].into_iter().chain(key.map(Secret::expose));
     Message::new("JOIN", params)
-}
-
-/// The non-empty lines of text a person typed, split at any CR or LF.
-fn lines_of(text: &str) -> impl Iterator<Item = &str> {
-    text.split(['\r', '\n']).filter(|line| !line.is_empty())
 }

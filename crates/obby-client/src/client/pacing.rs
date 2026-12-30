@@ -68,14 +68,6 @@ impl Pacer {
         (!self.waiting.is_empty()).then(|| self.caught_up_at_ms.saturating_sub(BURST_MS - 1))
     }
 
-    /// How long everything waiting now takes to go out, at most.
-    pub(super) fn wait_ms(&self, now_ms: u64) -> u64 {
-        let lines: usize = self.waiting.values().map(|paced| paced.lines.len()).sum();
-        self.caught_up_at_ms
-            .saturating_sub(now_ms)
-            .saturating_add(LINE_MS.saturating_mul(lines as u64))
-    }
-
     /// Drop what is left of a message that failed.
     pub(super) fn forget_send(&mut self, serial: u64) {
         self.waiting

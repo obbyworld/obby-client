@@ -284,21 +284,6 @@ class CommandPart(TypedDict):
     channel: str
     reason: str | None
 
-class CommandSendMessage(TypedDict):
-    type: Literal["send_message"]
-    target: str
-    text: str
-
-class CommandSendNotice(TypedDict):
-    type: Literal["send_notice"]
-    target: str
-    text: str
-
-class CommandSendAction(TypedDict):
-    type: Literal["send_action"]
-    target: str
-    text: str
-
 class CommandSend(TypedDict):
     type: Literal["send"]
     id: int
@@ -468,7 +453,7 @@ class CommandSendRawLine(TypedDict):
     type: Literal["send_raw_line"]
     line: str
 
-Command = Union[CommandJoin, CommandPart, CommandSendMessage, CommandSendNotice, CommandSendAction, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandFetchHistory, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandSendRawLine]
+Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandFetchHistory, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandSendRawLine]
 
 
 class _ConfigRequired(TypedDict):

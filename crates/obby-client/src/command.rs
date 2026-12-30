@@ -89,27 +89,6 @@ pub enum Command {
         /// Why, shown to the others in it.
         reason: Option<String>,
     },
-    /// Say something to a channel or a person.
-    SendMessage {
-        /// Where to say it.
-        target: String,
-        /// What to say.
-        text: String,
-    },
-    /// Send a notice, which by convention must never be auto-replied to.
-    SendNotice {
-        /// Where to send it.
-        target: String,
-        /// What to send.
-        text: String,
-    },
-    /// Send a `CTCP ACTION`, the third-person form.
-    SendAction {
-        /// Where to send it.
-        target: String,
-        /// What we are doing.
-        text: String,
-    },
     /// Say something, and hear how it ended under the id given here.
     ///
     /// It ends in exactly one [`Event::SendConfirmed`](crate::Event::SendConfirmed) or

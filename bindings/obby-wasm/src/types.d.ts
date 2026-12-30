@@ -352,6 +352,9 @@ bots: Array<Bot>,
 watched: Array<Watched>, 
 /**
  * The call we are in, or have asked to join.
+ *
+ * Signalling and who is there only. Every track, codec and peer connection is the host's, and
+ * nothing here knows they exist.
  */
 call: VoiceRoom | null, };
 
@@ -374,31 +377,7 @@ channel: string,
 /**
  * Why, shown to the others in it.
  */
-reason: string | null, } | { "type": "send_message", 
-/**
- * Where to say it.
- */
-target: string, 
-/**
- * What to say.
- */
-text: string, } | { "type": "send_notice", 
-/**
- * Where to send it.
- */
-target: string, 
-/**
- * What to send.
- */
-text: string, } | { "type": "send_action", 
-/**
- * Where to send it.
- */
-target: string, 
-/**
- * What we are doing.
- */
-text: string, } | { "type": "send", 
+reason: string | null, } | { "type": "send", 
 /**
  * The host's own id for this message.
  */

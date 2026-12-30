@@ -565,6 +565,7 @@ mod tests {
     use super::*;
     use crate::client::Config;
     use crate::client::testing::{events, hears, sent};
+    use crate::command::SendOptions;
     use crate::scram::server;
     use crate::timer::Now;
 
@@ -659,11 +660,12 @@ mod tests {
         );
         hears(client, ":s 001 me :Welcome");
         client.join("#late", None);
-        client.send_message("#late", "hello");
+        client.send(1, "#late", "hello", SendOptions::default());
         let line = sent(client);
         for refused in ["JOIN", "PRIVMSG", "NICK", "CAP END"] {
             assert!(!line.contains(refused), "got: {line}");
         }
+        events(client);
         client.handle_disconnected();
     }
 

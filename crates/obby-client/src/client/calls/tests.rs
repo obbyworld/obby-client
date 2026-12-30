@@ -145,7 +145,7 @@ fn answer(sdp: &str) -> Signal {
 }
 
 fn room(client: &Client) -> &Room {
-    client.call().expect("we are in a call")
+    client.calls.room().expect("we are in a call")
 }
 
 fn person<'a>(client: &'a Client, nick: &str) -> &'a Participant {
@@ -166,7 +166,7 @@ fn ended(client: &mut Client) -> CallEnd {
         })
         .collect();
     assert_eq!(ends.len(), 1, "a call ends exactly once: {ends:?}");
-    assert!(client.call().is_none());
+    assert!(client.calls.room().is_none());
     ends[0].clone()
 }
 
@@ -257,9 +257,9 @@ fn a_join_nobody_answers_ends_after_half_a_minute_from_the_next_tick() {
     start(&mut client, ROOM);
     // the host went a while without telling us the time, which is not time the server spent
     tick(&mut client, 40_000);
-    assert!(client.call().is_some());
+    assert!(client.calls.room().is_some());
     tick(&mut client, 69_999);
-    assert!(client.call().is_some());
+    assert!(client.calls.room().is_some());
     let _ = frames(&mut client);
     tick(&mut client, 70_000);
     assert_eq!(ended(&mut client), CallEnd::Unanswered);
@@ -306,7 +306,10 @@ fn joining_again_waits_until_the_media_server_has_let_go_of_us() {
         r#"{"type":"presence","member":"me","state":"left"}"#,
     );
     assert_eq!(frame_types(&mut client), ["join"]);
-    assert!(client.call().is_some(), "that was the first call leaving");
+    assert!(
+        client.calls.room().is_some(),
+        "that was the first call leaving"
+    );
 }
 
 #[test]
@@ -325,7 +328,7 @@ fn joining_again_clears_what_the_media_server_still_has_of_us() {
     for (index, out) in ways_out.iter().enumerate() {
         let mut client = in_call();
         out(&mut client);
-        assert!(client.call().is_none(), "way out {index}");
+        assert!(client.calls.room().is_none(), "way out {index}");
         assert_eq!(frames(&mut client), [""; 0], "way out {index}");
         start(&mut client, ROOM);
         assert_eq!(frame_types(&mut client), ["leave"], "way out {index}");
@@ -335,7 +338,7 @@ fn joining_again_clears_what_the_media_server_still_has_of_us() {
             r#"{"type":"presence","member":"me","state":"left"}"#,
         );
         assert_eq!(frame_types(&mut client), ["join"], "way out {index}");
-        assert!(client.call().is_some(), "way out {index}");
+        assert!(client.calls.room().is_some(), "way out {index}");
     }
 }
 
@@ -405,7 +408,7 @@ fn a_signal_with_no_call_of_ours_behind_it_has_no_effect() {
         r#"{"type":"joined","members":["alice"]}"#,
     );
     frame(&mut client, "me", r#"{"type":"offer","sdp":"v=0"}"#);
-    assert!(client.call().is_none());
+    assert!(client.calls.room().is_none());
     assert_eq!(heard(&mut client), []);
 }
 
@@ -458,7 +461,7 @@ fn a_frame_we_cannot_read_is_counted_and_leaves_the_call_alone() {
         frame(&mut client, "^General", json);
         assert_eq!(client.dropped_lines(), before + index as u64 + 1, "{json}");
     }
-    assert!(client.call().is_some());
+    assert!(client.calls.room().is_some());
 }
 
 // ------------------------------------------------------------------------- who is in it
@@ -699,7 +702,7 @@ fn someone_elses_exit_leaves_our_call_alone() {
         ":s 404 me ^General :You need voice (+v)",
     ] {
         feed(&mut client, line);
-        assert!(client.call().is_some(), "{line}");
+        assert!(client.calls.room().is_some(), "{line}");
     }
 }
 
@@ -709,7 +712,7 @@ fn a_replayed_kick_leaves_the_live_call_alone() {
     feed(&mut client, ":s BATCH +h chathistory ^General");
     feed(&mut client, "@batch=h :op!u@h KICK ^General me :last week");
     feed(&mut client, ":s BATCH -h");
-    assert!(client.call().is_some());
+    assert!(client.calls.room().is_some());
 }
 
 #[test]
@@ -729,7 +732,7 @@ fn a_dropped_connection_ends_the_call_and_nothing_rejoins_it() {
         "me",
         r#"{"type":"joined","channel":"^General","members":["alice"]}"#,
     );
-    assert!(client.call().is_none());
+    assert!(client.calls.room().is_none());
 }
 
 #[test]
@@ -915,7 +918,7 @@ fn an_offer_nobody_answers_ends_the_call() {
     client.send_voice_signal(ROOM, offer("v=0"));
     tick(&mut client, 1_000);
     tick(&mut client, 120_999);
-    assert!(client.call().is_some());
+    assert!(client.calls.room().is_some());
     tick(&mut client, 121_000);
     assert_eq!(ended(&mut client), CallEnd::Unanswered);
 }
@@ -928,7 +931,7 @@ fn an_offer_in_many_parts_has_as_long_for_each_of_them() {
     assert_eq!(frames(&mut client).len(), 3);
     tick(&mut client, 1_000);
     tick(&mut client, 360_999);
-    assert!(client.call().is_some());
+    assert!(client.calls.room().is_some());
     tick(&mut client, 361_000);
     assert_eq!(ended(&mut client), CallEnd::Unanswered);
 }

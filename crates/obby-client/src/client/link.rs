@@ -256,7 +256,7 @@ impl Client {
 mod tests {
     use super::super::testing::{events, sent};
     use super::*;
-    use crate::{Credentials, Registration};
+    use crate::{Credentials, Registration, SendOptions};
 
     fn at(ms: u64) -> Now {
         Now {
@@ -287,11 +287,11 @@ mod tests {
     #[test]
     fn a_line_never_outlives_the_connection_it_was_written_for() {
         let mut client = registered();
-        client.send_message("#c", "said to the old link");
+        client.send(1, "#c", "said to the old link", SendOptions::default());
         client.handle_disconnected();
         assert_eq!(sent(&mut client), "");
 
-        client.send_message("#c", "said while offline");
+        client.send(2, "#c", "said while offline", SendOptions::default());
         client.handle_connected(true);
         assert_eq!(
             sent(&mut client),

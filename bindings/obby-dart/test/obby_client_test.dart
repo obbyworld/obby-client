@@ -138,10 +138,11 @@ void main() {
   test('a message sends a PRIVMSG', () {
     final client = open();
     addTearDown(client.close);
+    client.handleBytes(Uint8List.fromList(utf8.encode(':s 001 me :Welcome\r\n')));
     while (client.pollTransmit() != null) {}
 
     client.send(
-      const CommandSendMessage(target: '#obby', text: 'hello there'),
+      const CommandSend(id: 1, target: '#obby', text: 'hello there'),
     );
     expect(utf8.decode(client.pollTransmit()!), 'PRIVMSG #obby :hello there\r\n');
   });
@@ -181,7 +182,7 @@ void main() {
     feed(':me!u@h JOIN ^general');
     while (client.pollTransmit() != null) {}
 
-    expect(client.call(), isNull);
+    expect(client.state().call, isNull);
     client.send(
       const CommandSendVoiceSignal(
         channel: '^general',
@@ -191,15 +192,15 @@ void main() {
     expect(utf8.decode(client.pollTransmit()!), contains('TAGMSG ^general'));
 
     feed('@obsidianirc/rtc={"type":"joined","members":["alice"]} :s TAGMSG me');
-    expect(client.call()!.participants['me']!.mic, OnOff.off);
-    expect(client.call()!.participants['alice']!.mic, isNull);
+    expect(client.state().call!.participants['me']!.mic, OnOff.off);
+    expect(client.state().call!.participants['alice']!.mic, isNull);
     client.send(const CommandRequestCallOffer(channel: '^general'));
 
     client.pollEvents();
     feed(':op!u@h KICK ^general me :bye');
     final ended = client.pollEvents().whereType<ObbyEventCallEnded>().single;
     expect((ended.reason as CallEndKicked).by, 'op');
-    expect(client.call(), isNull);
+    expect(client.state().call, isNull);
   });
 
   test('quit sends a QUIT', () {

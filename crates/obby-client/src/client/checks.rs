@@ -53,9 +53,6 @@ pub(super) fn name(command: &Command) -> &'static str {
     match command {
         Command::Join { .. } => "join",
         Command::Part { .. } => "part",
-        Command::SendMessage { .. } => "send_message",
-        Command::SendNotice { .. } => "send_notice",
-        Command::SendAction { .. } => "send_action",
         Command::Send { .. } => "send",
         Command::SetNick { .. } => "set_nick",
         Command::SetTopic { .. } => "set_topic",
@@ -168,11 +165,9 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
         Command::SendVoiceSignal { channel, .. } | Command::RequestCallOffer { channel } => {
             &[("channel", is_channel_name(channel))]
         }
-        Command::SendMessage { target, .. }
-        | Command::SendNotice { target, .. }
-        | Command::SendAction { target, .. }
-        | Command::SetTyping { target, .. }
-        | Command::MarkRead { target, .. } => &[("target", is_name(target))],
+        Command::SetTyping { target, .. } | Command::MarkRead { target, .. } => {
+            &[("target", is_name(target))]
+        }
         Command::Send {
             target,
             reply_to,

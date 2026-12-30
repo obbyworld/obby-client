@@ -511,15 +511,14 @@ void obby_client_free_bytes(struct obby_bytes_t bytes);
 char *obby_client_poll_events_json(struct obby_client_t *client);
 
 /**
- * Free a string returned by [`obby_client_poll_events_json`], [`obby_client_model_json`] or
- * `obby_client_call_json`.
+ * Free a string returned by [`obby_client_poll_events_json`] or any of the reads.
  *
  * The only legal way to release one. Never pass the pointer returned by [`obby_client_version`]
  * here: that one is static and owned by the library, not by the caller.
  *
  * # Safety
- * `s` must be null, or a pointer returned by [`obby_client_poll_events_json`],
- * [`obby_client_model_json`] or `obby_client_call_json` that has not already been freed.
+ * `s` must be null, or a pointer returned by [`obby_client_poll_events_json`] or one of the reads
+ * that has not already been freed.
  */
 void obby_client_free_string(char *s);
 
@@ -665,18 +664,6 @@ char *obby_client_edited_json(const char *message_json,
 char *obby_client_fold(const char *name, const char *casemapping);
 
 /**
- * Read the call we are in as JSON: its channel, everyone in it and its TURN credentials.
- *
- * Returns null when we are in no call. Free it with [`obby_client_free_string`].
- *
- * # Safety
- * `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
- *
- * The handle must not be in use on another thread while this call runs.
- */
-char *obby_client_call_json(struct obby_client_t *client);
-
-/**
  * The crate version, as a static, NUL-terminated string.
  *
  * This pointer is owned by the library and lives for the process's lifetime: never pass it to
@@ -715,15 +702,7 @@ bool obby_client_join(struct obby_client_t *client, const char *channel, const c
 bool obby_client_part(struct obby_client_t *client, const char *channel, const char *reason);
 
 /**
- * Say something to a channel or a person.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_send_message(struct obby_client_t *client, const char *target, const char *text);
-
-/**
- * Say something under an id of the caller's own, and hear how it ended.
+ * Say something to a channel or a person, under an id of the caller's own.
  *
  * It ends in exactly one [`ObbyEventKind::SendConfirmed`] or [`ObbyEventKind::SendFailed`] event
  * with that id. `options_json` is null, or an object with any of `kind` (`"message"`, `"notice"`
@@ -737,22 +716,6 @@ bool obby_client_send(struct obby_client_t *client,
                       const char *target,
                       const char *text,
                       const char *options_json);
-
-/**
- * Send a notice, which by convention must never be auto-replied to.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_send_notice(struct obby_client_t *client, const char *target, const char *text);
-
-/**
- * Send a `CTCP ACTION`, the third-person form.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_send_action(struct obby_client_t *client, const char *target, const char *text);
 
 /**
  * Change our nick.

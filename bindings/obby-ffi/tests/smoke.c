@@ -55,7 +55,7 @@ int main(void) {
     assert(obby_client_join(client, "#obby", NULL));
     expect_sent(client, "JOIN #obby");
 
-    assert(obby_client_send_message(client, "#obby", "hello from C"));
+    assert(obby_client_send(client, 6, "#obby", "hello from C", NULL));
     expect_sent(client, "PRIVMSG #obby :hello from C");
 
     assert(obby_client_send(client, 7, "#obby", "agreed", "{\"reply_to\":\"msg123\"}"));
@@ -79,7 +79,6 @@ int main(void) {
     const char *in_channel = ":server CAP ctest ACK :obsidianirc/voice\r\n"
                              ":ctest!u@h JOIN ^general\r\n";
     obby_client_handle_bytes(client, (const uint8_t *)in_channel, strlen(in_channel));
-    assert(obby_client_call_json(client) == NULL);
     assert(obby_client_send_voice_signal(client, "^general", "{\"type\":\"join\"}"));
     expect_sent(client, "TAGMSG ^general");
     assert(!obby_client_send_voice_signal(client, "^general", "not a frame"));
@@ -87,9 +86,9 @@ int main(void) {
     const char *in_call =
         "@obsidianirc/rtc={\"type\":\"joined\"} :server TAGMSG ctest\r\n";
     obby_client_handle_bytes(client, (const uint8_t *)in_call, strlen(in_call));
-    char *call = obby_client_call_json(client);
-    assert(call != NULL && strstr(call, "\"nick\":\"ctest\"") != NULL);
-    obby_client_free_string(call);
+    char *state = obby_client_state_json(client);
+    assert(state != NULL && strstr(state, "\"channel\":\"^general\"") != NULL);
+    obby_client_free_string(state);
     assert(obby_client_request_call_offer(client, "^general"));
 
     bool offer_needed = false;

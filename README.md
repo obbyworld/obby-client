@@ -120,15 +120,15 @@ The header is written to `bindings/obby-ffi/include/obby_ffi.h` and the librarie
 ## Usage
 
 You feed the engine and drain it. In: `handle_bytes` with whatever the socket read, `tick` with the
-time, and a method per command (`join`, `send_message`, and so on). Out: `poll_transmit` for bytes
-to send, `poll_event` for what happened, `poll_timeout` for when to call `tick` again, so you can
-sleep until then.
+time, and a method per command (`join`, `send`, and so on). Out: `poll_transmit` for bytes to send,
+`poll_event` for what happened, `poll_timeout` for when to call `tick` again, so you can sleep until
+then.
 
 ```rust
 use std::io::{Read, Write};
 use std::net::TcpStream;
 
-use obby_client::{Client, Config, Event, Now};
+use obby_client::{Client, Config, Event, Now, SendOptions};
 
 // the engine never dials, so the server, the port and the transport are yours. Wrap this in TLS
 // for 6697, which is what almost every network wants
@@ -150,7 +150,7 @@ loop {
     while let Some(event) = client.poll_event() {
         if let Event::Registered { .. } = event {
             client.join("#obby", None);
-            client.send_message("#obby", "hello");
+            client.send(1, "#obby", "hello", SendOptions::default());
         }
     }
 }
@@ -318,7 +318,7 @@ if (obby_event_get_kind(event) == OBBY_EVENT_KIND_REGISTERED) {
 }
 obby_event_free(event);
 
-obby_client_send_message(client, "#obby", "hello");
+obby_client_send(client, 1, "#obby", "hello", NULL);
 obby_client_free(client);
 ```
 

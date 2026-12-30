@@ -864,6 +864,8 @@ class ClientState {
   final List<Watched> watched;
 
   /// The call we are in, or have asked to join.
+  /// Signalling and who is there only. Every track, codec and peer connection is the host's, and
+  /// nothing here knows they exist.
   final VoiceRoom? call;
 }
 
@@ -878,9 +880,6 @@ sealed class Command {
     return switch (tag) {
       'join' => CommandJoin.fromJson(json),
       'part' => CommandPart.fromJson(json),
-      'send_message' => CommandSendMessage.fromJson(json),
-      'send_notice' => CommandSendNotice.fromJson(json),
-      'send_action' => CommandSendAction.fromJson(json),
       'send' => CommandSend.fromJson(json),
       'set_nick' => CommandSetNick.fromJson(json),
       'set_topic' => CommandSetTopic.fromJson(json),
@@ -970,81 +969,6 @@ class CommandPart extends Command {
 
   /// Why, shown to the others in it.
   final String? reason;
-}
-
-class CommandSendMessage extends Command {
-  const CommandSendMessage({
-    required this.target,
-    required this.text,
-  });
-
-  factory CommandSendMessage.fromJson(Map<String, dynamic> json) => CommandSendMessage(
-    target: json['target'] as String,
-    text: json['text'] as String,
-  );
-
-  @override
-  Map<String, dynamic> toJson() => {
-    'type': 'send_message',
-    'target': target,
-    'text': text,
-  };
-
-  /// Where to say it.
-  final String target;
-
-  /// What to say.
-  final String text;
-}
-
-class CommandSendNotice extends Command {
-  const CommandSendNotice({
-    required this.target,
-    required this.text,
-  });
-
-  factory CommandSendNotice.fromJson(Map<String, dynamic> json) => CommandSendNotice(
-    target: json['target'] as String,
-    text: json['text'] as String,
-  );
-
-  @override
-  Map<String, dynamic> toJson() => {
-    'type': 'send_notice',
-    'target': target,
-    'text': text,
-  };
-
-  /// Where to send it.
-  final String target;
-
-  /// What to send.
-  final String text;
-}
-
-class CommandSendAction extends Command {
-  const CommandSendAction({
-    required this.target,
-    required this.text,
-  });
-
-  factory CommandSendAction.fromJson(Map<String, dynamic> json) => CommandSendAction(
-    target: json['target'] as String,
-    text: json['text'] as String,
-  );
-
-  @override
-  Map<String, dynamic> toJson() => {
-    'type': 'send_action',
-    'target': target,
-    'text': text,
-  };
-
-  /// Where to send it.
-  final String target;
-
-  /// What we are doing.
-  final String text;
 }
 
 class CommandSend extends Command {

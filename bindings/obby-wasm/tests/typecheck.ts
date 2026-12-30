@@ -14,7 +14,7 @@ client.handleConnected(true);
 
 // every command is a method, with the arguments it actually takes
 client.join("#obby");
-client.sendMessage("#obby", "hello");
+client.send(1, "#obby", "hello");
 client.setTyping("#obby", "active");
 client.fetchHistory("#obby", null, 50);
 client.markRead("#obby", Date.now());
@@ -22,7 +22,7 @@ client.sendVoiceSignal("^general", { type: "join" });
 client.requestCallOffer("^general");
 client.watchNicks(["alice", "bob"]);
 
-const call: VoiceRoom | null = client.call();
+const call: VoiceRoom | null = client.state().call;
 for (const person of Object.values(call?.participants ?? {})) {
   console.log(person?.nick, person?.role, person?.mic, person?.speaking);
 }

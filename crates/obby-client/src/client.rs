@@ -671,45 +671,22 @@ impl Client {
         });
     }
 
-    /// Say something to a channel or a person.
+    /// Say something to a channel or a person, under an id of the host's own.
+    ///
+    /// It ends in exactly one [`Event::SendConfirmed`] or [`Event::SendFailed`] with that id,
+    /// whatever the server supports and even when the connection drops.
     ///
     /// ```
-    /// # use obby_client::{Client, Config};
+    /// # use obby_client::{Client, Config, SendOptions};
     /// let mut client = Client::new(Config::new("mynick"));
-    /// client.send_message("#obby", "hello there");
+    /// client.handle_bytes(b":irc.example.org 001 mynick :Welcome\r\n");
+    /// client.send(1, "#obby", "hello there", SendOptions::default());
     ///
     /// assert_eq!(
     ///     client.poll_transmit(),
     ///     Some(b"PRIVMSG #obby :hello there\r\n".to_vec()),
     /// );
     /// ```
-    pub fn send_message(&mut self, target: impl Into<String>, text: impl Into<String>) {
-        self.command(Command::SendMessage {
-            target: target.into(),
-            text: text.into(),
-        });
-    }
-
-    /// Send a notice, which by convention must never be auto-replied to.
-    pub fn send_notice(&mut self, target: impl Into<String>, text: impl Into<String>) {
-        self.command(Command::SendNotice {
-            target: target.into(),
-            text: text.into(),
-        });
-    }
-
-    /// Send a `CTCP ACTION`, the third-person form.
-    pub fn send_action(&mut self, target: impl Into<String>, text: impl Into<String>) {
-        self.command(Command::SendAction {
-            target: target.into(),
-            text: text.into(),
-        });
-    }
-
-    /// Say something under an id of the host's own, and hear how it ended.
-    ///
-    /// It ends in exactly one [`Event::SendConfirmed`] or [`Event::SendFailed`] with that id,
-    /// whatever the server supports and even when the connection drops.
     pub fn send(
         &mut self,
         id: u64,
@@ -1146,15 +1123,6 @@ impl Client {
         &self.bots
     }
 
-    /// The call we are in, or have asked to join.
-    ///
-    /// Signalling and who is there only. Every track, codec and peer connection is the host's, and
-    /// nothing here knows they exist.
-    #[cfg(feature = "voice")]
-    pub fn call(&self) -> Option<&crate::room::Room> {
-        self.calls.room()
-    }
-
     /// Who we are watching for coming online, and who is here.
     pub fn watch_list(&self) -> &WatchList {
         &self.monitor
@@ -1401,17 +1369,6 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_message_is_not_recorded_as_said() {
-        let mut client = Client::new(Config::new("me"));
-        client.send_message("bob", "hi\0there");
-        assert_eq!(drain(&mut client), "");
-        assert!(matches!(
-            events(&mut client).as_slice(),
-            [Event::LineRefused { .. }]
-        ));
-    }
-
-    #[test]
     fn escapes_every_outgoing_tag_value() {
         let mut client = Client::new(Config::new("me"));
         client.handle_bytes(b":s CAP * ACK :message-tags\r\n");
@@ -1424,17 +1381,10 @@ mod tests {
     }
 
     #[test]
-    fn sends_one_line_per_line_of_text() {
+    fn a_topic_is_one_line_whatever_was_typed() {
         let mut client = Client::new(Config::new("me"));
-        client.send_message("#c", "one\r\ntwo\n\nthree\r");
-        client.send_action("#c", "waves\nsmiles");
-        client.set_topic("#c", Some("new\ntopic".to_string()));
-        assert_eq!(
-            drain(&mut client),
-            "PRIVMSG #c one\r\nPRIVMSG #c two\r\nPRIVMSG #c three\r\n\
-             PRIVMSG #c :\u{1}ACTION waves\u{1}\r\nPRIVMSG #c :\u{1}ACTION smiles\u{1}\r\n\
-             TOPIC #c :new topic\r\n"
-        );
+        client.set_topic("#c", Some("new\n\ntopic\r".to_string()));
+        assert_eq!(drain(&mut client), "TOPIC #c :new topic\r\n");
     }
 
     #[test]
@@ -2117,72 +2067,6 @@ mod command_tests {
             out.push(event);
         }
         out
-    }
-
-    fn log_len(client: &Client, channel: &str) -> usize {
-        client
-            .model()
-            .channel(&client.isupport().fold(channel))
-            .map_or(0, |c| c.log.len())
-    }
-
-    #[test]
-    fn without_echo_message_we_record_our_own_message_ourselves() {
-        let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.command(Command::SendMessage {
-            target: "#obby".to_string(),
-            text: "hello".to_string(),
-        });
-        assert!(sent(&mut client).contains("PRIVMSG #obby hello"));
-        assert_eq!(
-            log_len(&client, "#obby"),
-            1,
-            "no echo is coming, so nothing else will record it"
-        );
-        let channel = client
-            .model()
-            .channel(&client.isupport().fold("#obby"))
-            .expect("channel");
-        assert!(channel.log.last().expect("message").own);
-    }
-
-    #[test]
-    fn with_echo_message_we_wait_for_the_server_rather_than_double_up() {
-        let mut client = ready(b":s CAP * ACK :echo-message\r\n");
-        client.command(Command::SendMessage {
-            target: "#obby".to_string(),
-            text: "hello".to_string(),
-        });
-        assert_eq!(
-            log_len(&client, "#obby"),
-            0,
-            "recording it now and again on the echo is how a message appears twice"
-        );
-
-        client.handle_bytes(b"@msgid=e1 :me!u@h PRIVMSG #obby :hello\r\n");
-        assert_eq!(log_len(&client, "#obby"), 1);
-    }
-
-    #[test]
-    fn an_action_is_wrapped_as_ctcp_and_read_back_as_one() {
-        let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.command(Command::SendAction {
-            target: "#obby".to_string(),
-            text: "waves".to_string(),
-        });
-        assert!(sent(&mut client).contains("\u{1}ACTION waves\u{1}"));
-        let channel = client
-            .model()
-            .channel(&client.isupport().fold("#obby"))
-            .expect("channel");
-        let message = channel.log.last().expect("message");
-        assert_eq!(
-            message.kind,
-            crate::model::MessageKind::Ctcp {
-                command: "ACTION".to_string()
-            }
-        );
-        assert_eq!(message.text, "waves");
     }
 
     #[test]

@@ -52,7 +52,7 @@ mod convert;
 ///     for event in client.poll_events():
 ///         if event["type"] == "registered":
 ///             client.join("#obby")
-///             client.send_message("#obby", "hello")
+///             client.send(1, "#obby", "hello")
 /// ```
 #[pyclass(module = "obby_client")]
 pub struct Client {
@@ -222,17 +222,7 @@ impl Client {
         self.inner.command(Command::Part { channel, reason });
     }
 
-    /// Say something to a channel or a person.
-    ///
-    /// ```python
-    /// client.send_message("#obby", "hello there")
-    /// client.send_message("alice", "a private word")
-    /// ```
-    fn send_message(&mut self, target: String, text: String) {
-        self.inner.command(Command::SendMessage { target, text });
-    }
-
-    /// Say something under an id of the host's own, and hear how it ended.
+    /// Say something to a channel or a person, under an id of the host's own.
     ///
     /// It ends in exactly one `send_confirmed` or `send_failed` event with that id, whatever the
     /// server supports and even when the connection drops. `options` holds any of `kind`,
@@ -256,16 +246,6 @@ impl Client {
         };
         self.inner.send(id, target, text, options);
         Ok(())
-    }
-
-    /// Send a notice, which by convention must never be auto-replied to.
-    fn send_notice(&mut self, target: String, text: String) {
-        self.inner.command(Command::SendNotice { target, text });
-    }
-
-    /// Send a `CTCP ACTION`, the third-person form.
-    fn send_action(&mut self, target: String, text: String) {
-        self.inner.command(Command::SendAction { target, text });
     }
 
     /// Change our nick.
@@ -426,13 +406,6 @@ impl Client {
     /// Ask for a new offer once the call can take one, because our tracks changed.
     fn request_call_offer(&mut self, channel: String) {
         self.inner.command(Command::RequestCallOffer { channel });
-    }
-
-    /// The call we are in and everyone in it, or `None` when we are in none.
-    fn call(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        let json = serde_json::to_string(&self.inner.call())
-            .map_err(|err| PyValueError::new_err(format!("could not encode the call: {err}")))?;
-        json_to_python(py, &json)
     }
 
     /// Leave the network.

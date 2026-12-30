@@ -49,6 +49,9 @@ pub struct State {
     /// Who we watch.
     pub watched: Vec<Watched>,
     /// The call we are in, or have asked to join.
+    ///
+    /// Signalling and who is there only. Every track, codec and peer connection is the host's, and
+    /// nothing here knows they exist.
     #[cfg(feature = "voice")]
     pub call: Option<crate::room::Room>,
 }
@@ -115,7 +118,7 @@ impl Client {
                 })
                 .collect(),
             #[cfg(feature = "voice")]
-            call: self.call().cloned(),
+            call: self.calls.room().cloned(),
         }
     }
 

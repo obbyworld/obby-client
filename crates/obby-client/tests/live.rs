@@ -16,7 +16,7 @@ use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use obby_client::{Client, Config, Event, Now, Phase};
+use obby_client::{Client, Config, Event, Now, Phase, SendOptions};
 
 const HOST: &str = "irc.h4ks.com";
 const PORT: u16 = 6697;
@@ -130,7 +130,7 @@ fn registers_joins_and_speaks_to_a_real_server() -> Result<(), Box<dyn std::erro
                     change: obby_client::Change::ChannelJoined { channel },
                 } if channel == CHANNEL => {
                     joined = true;
-                    client.send_message(CHANNEL, "obby-client smoke test");
+                    client.send(1, CHANNEL, "obby-client smoke test", SendOptions::default());
                 }
                 Event::ModelChanged {
                     change: obby_client::Change::MessageAdded { target, .. },

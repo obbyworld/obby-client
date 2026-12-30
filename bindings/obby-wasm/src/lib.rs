@@ -44,10 +44,6 @@ unsafe extern "C" {
     #[wasm_bindgen(typescript_type = "ObbyEvent[]")]
     pub type EventsValue;
 
-    /// The call we are in, as TypeScript sees it.
-    #[wasm_bindgen(typescript_type = "VoiceRoom | null")]
-    pub type CallValue;
-
     /// A [`obby_client::Model`], as TypeScript sees it.
     #[wasm_bindgen(typescript_type = "Model")]
     pub type ModelValue;
@@ -159,7 +155,7 @@ fn as_js_number(value: u64) -> f64 {
 ///   for (const event of client.pollEvents()) {
 ///     if (event.type === "registered") {
 ///       client.join("#obby");
-///       client.sendMessage("#obby", `hello, I am ${event.nick}`);
+///       client.send(1, "#obby", `hello, I am ${event.nick}`);
 ///     }
 ///   }
 ///   flush();
@@ -267,19 +263,7 @@ impl ObbyClient {
         self.apply(Command::Part { channel, reason });
     }
 
-    /// Say something to a channel or a person.
-    ///
-    /// @example
-    /// ```ts
-    /// client.sendMessage("#obby", "hello there");
-    /// client.sendMessage("alice", "a private word");
-    /// ```
-    #[wasm_bindgen(js_name = sendMessage)]
-    pub fn send_message(&mut self, target: String, text: String) {
-        self.apply(Command::SendMessage { target, text });
-    }
-
-    /// Say something under an id of the host's own, and hear how it ended.
+    /// Say something to a channel or a person, under an id of the host's own.
     ///
     /// It ends in exactly one `send_confirmed` or `send_failed` event with that id, whatever the
     /// server supports and even when the connection drops.
@@ -301,18 +285,6 @@ impl ObbyClient {
         };
         self.inner.send(as_u64(id), target, text, options);
         Ok(())
-    }
-
-    /// Send a notice, which by convention must never be auto-replied to.
-    #[wasm_bindgen(js_name = sendNotice)]
-    pub fn send_notice(&mut self, target: String, text: String) {
-        self.apply(Command::SendNotice { target, text });
-    }
-
-    /// Send a `CTCP ACTION`, the third-person form.
-    #[wasm_bindgen(js_name = sendAction)]
-    pub fn send_action(&mut self, target: String, text: String) {
-        self.apply(Command::SendAction { target, text });
     }
 
     /// Change our nick.
@@ -478,11 +450,6 @@ impl ObbyClient {
     #[wasm_bindgen(js_name = requestCallOffer)]
     pub fn request_call_offer(&mut self, channel: String) {
         self.apply(Command::RequestCallOffer { channel });
-    }
-
-    /// The call we are in and everyone in it, or `null` when we are in none.
-    pub fn call(&self) -> Result<CallValue, JsValue> {
-        Ok(to_js(&self.inner.call())?.unchecked_into())
     }
 
     /// Leave the server, with a reason the others see.

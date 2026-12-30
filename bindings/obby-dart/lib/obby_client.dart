@@ -361,7 +361,7 @@ class ObbyClient {
   ///
   /// ```dart
   /// client.send(const CommandJoin(channel: '#obby'));
-  /// client.send(const CommandSendMessage(target: '#obby', text: 'hello there'));
+  /// client.send(const CommandSend(id: 1, target: '#obby', text: 'hello there'));
   /// ```
   void send(Command command) {
     _alive();
@@ -373,13 +373,6 @@ class ObbyClient {
     } finally {
       calloc.free(json);
     }
-  }
-
-  /// The call we are in and everyone in it, or null when we are in none.
-  VoiceRoom? call() {
-    _alive();
-    final json = _takeString(_bindings.callJson(_handle));
-    return json == null ? null : VoiceRoom.fromJson(jsonDecode(json) as Map<String, dynamic>);
   }
 
   /// The engine's version.

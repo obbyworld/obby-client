@@ -67,7 +67,7 @@ fn commands(root: &Path) -> Vec<String> {
 /// How a file spells one command.
 type Spelling = fn(&str) -> String;
 
-/// `SendMessage` as `send_message`.
+/// `SetTopic` as `set_topic`.
 fn snake(name: &str) -> String {
     let mut out = String::new();
     for (index, letter) in name.char_indices() {

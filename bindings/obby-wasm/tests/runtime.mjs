@@ -36,11 +36,11 @@ assert.equal(channel.name, "#obby");
 assert.equal(channel.members instanceof Map, false);
 assert.ok(Array.isArray(channel.log.messages), "the log is a list");
 
-client.sendMessage("#obby", "hello");
+client.send(1, "#obby", "hello");
 const sent = new TextDecoder().decode(client.pollTransmit());
 assert.ok(sent.length > 0);
 
-assert.equal(client.call(), null, "no call crosses as null");
+assert.equal(client.state().call, null, "no call crosses as null");
 client.handleBytes(
   new TextEncoder().encode(
     ":server CAP runtime ACK :obsidianirc/voice\r\n:runtime JOIN ^general\r\n",
@@ -50,7 +50,7 @@ client.sendVoiceSignal("^general", { type: "join" });
 client.handleBytes(
   new TextEncoder().encode('@obsidianirc/rtc={"type":"joined"} :server TAGMSG runtime\r\n'),
 );
-const call = client.call();
+const call = client.state().call;
 assert.equal(call.joined, true);
 assert.equal(call.participants.runtime.mic, "off");
 

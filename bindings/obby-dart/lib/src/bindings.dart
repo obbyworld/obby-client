@@ -123,10 +123,6 @@ class Bindings {
           .lookupFunction<_StringOnClientNative, _StringOnClientNative>(
             'obby_client_model_json',
           ),
-      callJson = library
-          .lookupFunction<_StringOnClientNative, _StringOnClientNative>(
-            'obby_client_call_json',
-          ),
       stateJson = library
           .lookupFunction<_StringOnClientNative, _StringOnClientNative>(
             'obby_client_state_json',
@@ -180,7 +176,6 @@ class Bindings {
   final void Function(ObbyBytes) freeBytes;
   final Pointer<Utf8> Function(Pointer<ObbyClientHandle>) pollEvents;
   final Pointer<Utf8> Function(Pointer<ObbyClientHandle>) modelJson;
-  final Pointer<Utf8> Function(Pointer<ObbyClientHandle>) callJson;
   final Pointer<Utf8> Function(Pointer<ObbyClientHandle>) stateJson;
   final Pointer<Utf8> Function(Pointer<ObbyClientHandle>) targetsJson;
   final Pointer<Utf8> Function(Pointer<ObbyClientHandle>, Pointer<Utf8>)
