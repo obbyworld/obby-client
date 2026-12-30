@@ -194,6 +194,27 @@ text: string,
  */
 account: string | null, 
 /**
+ * The host the sender connected from, when the line carried one.
+ */
+host: string | null, 
+/**
+ * The channel a private message was sent in, when it is a whisper there rather than part of a
+ * conversation.
+ */
+context: string | null, 
+/**
+ * Who a whisper was sent to, so a host can show both sides of it.
+ */
+recipient: string | null, 
+/**
+ * True when it names us or replies to something we said. Never true of our own messages.
+ */
+mentions_me: boolean, 
+/**
+ * The tags it carried that have no field of their own, bounded in number and size.
+ */
+tags: { [key in string]?: string }, 
+/**
  * True when this arrived inside a history batch rather than live.
  */
 historical: boolean, 
@@ -217,10 +238,10 @@ reactions: { [key in string]?: Array<string> },
  */
 link_preview: LinkPreview | null, 
 /**
- * True once the message was redacted. The original is kept, because throwing it away leaves no
- * way to show who redacted what.
+ * Who deleted the message and why, once somebody did. The original is kept, because throwing it
+ * away leaves no way to show who deleted what.
  */
-redacted: boolean, };
+redacted: Redaction | null, };
 
 /**
  * The connection itself, without the chats: how far it got, who we are, and what the server can do.
@@ -695,7 +716,7 @@ export type MessageKind = { "type": "privmsg" } | { "type": "notice" } | { "type
 /**
  * The CTCP command, uppercased, such as `ACTION`.
  */
-command: string, } | { "type": "tagmsg" } | { "type": "join" } | { "type": "part" } | { "type": "quit" } | { "type": "kick", 
+command: string, } | { "type": "join" } | { "type": "part" } | { "type": "quit" } | { "type": "kick", 
 /**
  * Who was removed.
  */
@@ -1033,7 +1054,23 @@ line: string, } | { "type": "raw_line",
 /**
  * The parsed line.
  */
-message: RawMessage, };
+message: RawMessage, } | { "type": "tag_message", 
+/**
+ * The channel or conversation it was sent in.
+ */
+target: string, 
+/**
+ * Who sent it.
+ */
+sender: string, 
+/**
+ * The tags it carried, bounded in number and size.
+ */
+tags: { [key in string]?: string }, 
+/**
+ * True when it arrived inside history rather than live.
+ */
+historical: boolean, };
 
 /**
  * The two states an intent frame like `mic` or `hand` toggles between.
@@ -1109,6 +1146,19 @@ command: string,
  * The parameters, with the trailing parameter last and its `:` removed.
  */
 params: Array<string>, };
+
+/**
+ * A message that was deleted.
+ */
+export type Redaction = { 
+/**
+ * Who deleted it.
+ */
+by: string, 
+/**
+ * Why, when they said.
+ */
+reason: string | null, };
 
 /**
  * What to authenticate with.

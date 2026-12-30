@@ -1,0 +1,404 @@
+//! What lands in a chat: messages, the rows that say who came and went, and what happens to a
+//! message after it was sent.
+
+use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use obby_proto::{CaseFolded, Casemapping, Message as Line};
+
+use super::{Change, Context, MessageEdit};
+use crate::model::{ChatMessage, MAX_EMOJI_BYTES, MessageKind};
+
+/// How many tags one message keeps, and how many bytes they may hold together.
+const MAX_KEPT_TAGS: usize = 32;
+const MAX_KEPT_TAG_BYTES: usize = 8 * 1024;
+
+/// Tags a [`ChatMessage`] already carries as a field, or that only mean something on the wire.
+const MODELLED_TAGS: &[&str] = &[
+    "msgid",
+    "time",
+    "account",
+    "batch",
+    "label",
+    "+reply",
+    "+draft/reply",
+    "+channel-context",
+    "+draft/channel-context",
+    "draft/multiline-concat",
+];
+
+/// The chat a line belongs to.
+pub(crate) struct Chat {
+    pub(crate) key: CaseFolded,
+    /// Its name, as the model spells it when the model holds it.
+    pub(crate) name: String,
+    pub(crate) is_channel: bool,
+    /// True when this is a private message sent in a channel rather than in a conversation.
+    is_whisper: bool,
+}
+
+/// The tag that names the message this line is about.
+///
+/// The server sends `+reply` from one module and `+draft/reply` from another, so we read both.
+fn reply_tag(line: &Line) -> Option<&str> {
+    line.tag("+reply").or_else(|| line.tag("+draft/reply"))
+}
+
+fn context_tag(line: &Line) -> Option<&str> {
+    line.tag("+channel-context")
+        .or_else(|| line.tag("+draft/channel-context"))
+}
+
+/// Find the chat a line belongs to.
+///
+/// Every handler asks this one function, so a message, a reaction to it and its deletion always
+/// land in the same place.
+pub(crate) fn chat_of(ctx: &Context<'_>, line: &Line) -> Option<Chat> {
+    if let Some(target) = ctx.history.filter(|target| !target.is_empty()) {
+        let is_whisper = context_tag(line).is_some();
+        return Some(Chat {
+            is_whisper,
+            ..named(ctx, target)
+        });
+    }
+    // a message to `@#channel` is addressed to the operators of that channel and still belongs in it
+    let target = line
+        .param(0)?
+        .trim_start_matches(|c| ctx.isupport.is_statusmsg(c));
+    if ctx.isupport.is_channel(target) {
+        return Some(named(ctx, target));
+    }
+    let sender = Context::sender(line);
+    if let Some(channel) = whispered_in(ctx, line, &sender) {
+        return Some(Chat {
+            is_whisper: true,
+            ..named(ctx, channel)
+        });
+    }
+    let partner = if ctx.is_me(&sender) { target } else { &sender };
+    (!partner.is_empty()).then(|| named(ctx, partner))
+}
+
+fn named(ctx: &Context<'_>, name: &str) -> Chat {
+    let key = ctx.fold(name);
+    let held = ctx
+        .model
+        .channel(&key)
+        .map(|channel| &channel.name)
+        .or_else(|| ctx.model.conversation(&key).map(|query| &query.nick));
+    Chat {
+        name: held.map_or_else(|| name.to_string(), Clone::clone),
+        is_channel: ctx.isupport.is_channel(name),
+        key,
+        is_whisper: false,
+    }
+}
+
+/// The channel a private message says it was sent in.
+///
+/// Anyone can write the tag, so we believe it only for a channel we share with the sender.
+fn whispered_in<'a>(ctx: &Context<'_>, line: &'a Line, sender: &str) -> Option<&'a str> {
+    let channel = context_tag(line).filter(|name| ctx.isupport.is_channel(name))?;
+    let held = ctx.model.channel(&ctx.fold(channel))?;
+    (ctx.is_me(sender) || held.members.contains_key(&ctx.fold(sender))).then_some(channel)
+}
+
+/// Fold a `PRIVMSG` or `NOTICE` into the chat it belongs to.
+pub(super) fn message(ctx: &mut Context<'_>, line: &Line, command: &str) -> Option<Vec<Change>> {
+    let chat = chat_of(ctx, line)?;
+    let body = line.param(1).unwrap_or_default().to_string();
+    let (kind, text) = if command == "NOTICE" {
+        (MessageKind::Notice, body)
+    } else {
+        match obby_proto::parse_ctcp(&body) {
+            Some(ctcp) => (
+                MessageKind::Ctcp {
+                    command: ctcp.command.to_ascii_uppercase(),
+                },
+                ctcp.params,
+            ),
+            None => (MessageKind::Privmsg, body),
+        }
+    };
+
+    let mut message = described(ctx, line, kind);
+    message.text = text;
+    message.reply_to = reply_tag(line).map(ToString::to_string);
+    if chat.is_whisper {
+        message.context = context_tag(line).map(ToString::to_string);
+        message.recipient = line.param(0).map(ToString::to_string);
+    }
+    message.mentions_me = !message.own && addresses_us(ctx, &chat, &message);
+    insert(ctx, &chat, message)
+}
+
+/// The row an event leaves in a chat's timeline, such as somebody joining.
+fn row_of(line: &Line, command: &str) -> Option<(MessageKind, String)> {
+    let param = |index| line.param(index).unwrap_or_default().to_string();
+    Some(match command {
+        "JOIN" => (MessageKind::Join, String::new()),
+        "PART" => (MessageKind::Part, param(1)),
+        "QUIT" => (MessageKind::Quit, param(0)),
+        "KICK" => (MessageKind::Kick { target: param(1) }, param(2)),
+        "NICK" => (MessageKind::Nick { new_nick: param(0) }, String::new()),
+        "TOPIC" => (MessageKind::Topic, param(1)),
+        "MODE" => (MessageKind::Mode, line.params.get(1..)?.join(" ")),
+        _ => return None,
+    })
+}
+
+/// Add the row for an event to a chat.
+fn row(ctx: &mut Context<'_>, chat: &Chat, line: &Line, command: &str) -> Option<Vec<Change>> {
+    let (kind, text) = row_of(line, command)?;
+    let mut message = described(ctx, line, kind);
+    message.text = text;
+    insert(ctx, chat, message)
+}
+
+/// Add the row for an event to a channel we are in.
+pub(super) fn channel_row(ctx: &mut Context<'_>, channel: &CaseFolded, line: &Line) -> Vec<Change> {
+    let Some(name) = ctx.model.channel(channel).map(|held| held.name.clone()) else {
+        return Vec::new();
+    };
+    let chat = named(ctx, &name);
+    row(ctx, &chat, line, &line.command.to_ascii_uppercase()).unwrap_or_default()
+}
+
+/// Fold one line of replayed history.
+///
+/// It says what happened back then and nothing about who is here now, so it only ever adds a row
+/// or changes a message.
+pub(super) fn replayed(ctx: &mut Context<'_>, line: &Line, command: &str) -> Option<Vec<Change>> {
+    match command {
+        "PRIVMSG" | "NOTICE" => message(ctx, line, command),
+        "TAGMSG" => tagged(ctx, line),
+        "REDACT" => redact(ctx, line),
+        _ => {
+            let chat = chat_of(ctx, line)?;
+            row(ctx, &chat, line, command)
+        }
+    }
+}
+
+/// A message with everything its line says about who sent it and when.
+fn described(ctx: &mut Context<'_>, line: &Line, kind: MessageKind) -> ChatMessage {
+    let time_ms = ctx.stamp(line);
+    let key = ctx.model.next_message_key(time_ms);
+    let mut message = ChatMessage::new(key, Context::sender(line), kind);
+    message.msgid = line.tag("msgid").map(ToString::to_string);
+    message.account = line.tag("account").map(ToString::to_string);
+    message.host = line.source.as_ref().and_then(|source| source.host.clone());
+    message.tags = kept_tags(line, MODELLED_TAGS);
+    message.historical = ctx.history.is_some();
+    message.own = is_ours(ctx, line);
+    message
+}
+
+/// True when we sent this line.
+///
+/// Our nick may have belonged to somebody else back then, so in history an account decides whenever
+/// both sides have one.
+fn is_ours(ctx: &Context<'_>, line: &Line) -> bool {
+    if ctx.history.is_some()
+        && let (Some(theirs), Some(ours)) = (line.tag("account"), ctx.model.me.account.as_deref())
+    {
+        return ctx.casemapping().eq(theirs, ours);
+    }
+    ctx.is_me(&Context::sender(line))
+}
+
+/// The tags of a line, without the named ones, up to a count and a size.
+pub(crate) fn kept_tags(line: &Line, without: &[&str]) -> BTreeMap<String, String> {
+    let mut kept = BTreeMap::new();
+    let mut bytes = 0;
+    let wanted = line
+        .tags
+        .iter()
+        .filter(|tag| !without.contains(&tag.key.as_str()))
+        .take(MAX_KEPT_TAGS);
+    for tag in wanted {
+        let value = tag.value.clone().unwrap_or_default();
+        bytes += tag.key.len() + value.len();
+        if bytes > MAX_KEPT_TAG_BYTES {
+            break;
+        }
+        kept.insert(tag.key.clone(), value);
+    }
+    kept
+}
+
+/// True when a message names us or answers something we said.
+fn addresses_us(ctx: &Context<'_>, chat: &Chat, message: &ChatMessage) -> bool {
+    mentions(ctx.casemapping(), &message.text, &ctx.model.me.nick)
+        || message
+            .reply_to
+            .as_deref()
+            .and_then(|msgid| ctx.model.log(&chat.key)?.get(msgid))
+            .is_some_and(|answered| answered.own)
+}
+
+/// Put a message in its chat, counting it when it is news.
+///
+/// `None` for a channel we are not in, so a server cannot name channels into being.
+fn insert(ctx: &mut Context<'_>, chat: &Chat, message: ChatMessage) -> Option<Vec<Change>> {
+    let added = Change::MessageAdded {
+        target: chat.name.clone(),
+        key: message.key,
+        message: Box::new(message.clone()),
+    };
+    // history and our own words are never unread
+    let counts = message.is_said() && !message.own && !message.historical;
+    let unread = u32::from(counts);
+    let mentions = u32::from(counts && message.mentions_me);
+    let is_new = if chat.is_channel {
+        let channel = ctx.model.channel_mut(&chat.key)?;
+        let is_new = channel.log.insert(message);
+        if is_new {
+            channel.unread = channel.unread.saturating_add(unread);
+            channel.mentions = channel.mentions.saturating_add(mentions);
+        }
+        is_new
+    } else {
+        let query = ctx
+            .model
+            .conversation_or_insert(chat.key.clone(), &chat.name);
+        let is_new = query.log.insert(message);
+        if is_new {
+            query.unread = query.unread.saturating_add(unread);
+        }
+        is_new
+    };
+    Some(if is_new {
+        alloc::vec![added]
+    } else {
+        Vec::new()
+    })
+}
+
+/// Fold a `TAGMSG`, which carries no text and is about another message.
+///
+/// `None` when it is none of the kinds we know.
+pub(super) fn tagged(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+    if let Some(changes) = reaction(ctx, line) {
+        return Some(changes);
+    }
+    #[cfg(feature = "obby")]
+    if let Some((msgid, preview)) = crate::extensions::LinkPreview::parse(line) {
+        // the server has to fetch the page first, so this arrives long after the message did
+        return edit_message(ctx, line, msgid, MessageEdit::Preview { preview });
+    }
+    None
+}
+
+fn reaction(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+    let (emoji, adding) = match (line.tag("+draft/react"), line.tag("+draft/unreact")) {
+        (Some(emoji), _) => (emoji.to_string(), true),
+        (None, Some(emoji)) => (emoji.to_string(), false),
+        (None, None) => return None,
+    };
+    let msgid = reply_tag(line)?.to_string();
+    if emoji.len() > MAX_EMOJI_BYTES {
+        return Some(Vec::new());
+    }
+    let by = Context::sender(line);
+    let edit = if adding {
+        MessageEdit::React { by, emoji }
+    } else {
+        MessageEdit::Unreact { by, emoji }
+    };
+    edit_message(ctx, line, msgid, edit)
+}
+
+/// Mark a message deleted, keeping what it said.
+///
+/// Throwing the content away leaves no way to show who deleted what, and a client that has already
+/// shown the message to someone gains nothing by forgetting it.
+pub(super) fn redact(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+    let msgid = line.param(1)?.to_string();
+    let edit = MessageEdit::Redact {
+        by: Context::sender(line),
+        reason: line.param(2).map(ToString::to_string),
+    };
+    edit_message(ctx, line, msgid, edit)
+}
+
+/// Record what happened to a message on our copy, when we hold one, and tell the host.
+///
+/// The host hears about a message we no longer hold too, because its own store may.
+fn edit_message(
+    ctx: &mut Context<'_>,
+    line: &Line,
+    msgid: String,
+    edit: MessageEdit,
+) -> Option<Vec<Change>> {
+    let chat = edited_chat(ctx, line, &msgid)?;
+    let casemapping = ctx.casemapping();
+    let is_new = ctx
+        .model
+        .log_mut(&chat.key)
+        .and_then(|log| log.get_mut(&msgid))
+        .is_none_or(|message| message.apply(&edit, casemapping));
+    Some(if is_new {
+        alloc::vec![Change::MessageEdited {
+            target: chat.name,
+            msgid,
+            edit
+        }]
+    } else {
+        Vec::new()
+    })
+}
+
+/// The chat holding the message an edit is about.
+///
+/// The server or an operator can act on a private message, and then the sender of the line is
+/// neither side of the conversation, so we look for who holds the message.
+fn edited_chat(ctx: &Context<'_>, line: &Line, msgid: &str) -> Option<Chat> {
+    let chat = chat_of(ctx, line)?;
+    let is_held = |key| ctx.model.log(key).is_some_and(|log| log.contains(msgid));
+    if chat.is_channel || is_held(&chat.key) {
+        return Some(chat);
+    }
+    let holder = ctx
+        .model
+        .conversations()
+        .find(|(key, _)| is_held(key))
+        .map(|(_, query)| named(ctx, &query.nick));
+    Some(holder.unwrap_or(chat))
+}
+
+/// True when this character may appear in a nick.
+///
+/// Letters and digits, plus the punctuation RFC 1459 allows. It decides where a nick ends, so that
+/// `bob` does not match inside `bobby`.
+fn is_nick_char(c: char) -> bool {
+    c.is_alphanumeric() || "[]\\`_^{|}-".contains(c)
+}
+
+/// True when this text addresses `nick`, under the server's casemapping.
+///
+/// The fold is the whole point. A server folding the bracket alphabet treats `[nick]` and `{NICK}`
+/// as one person, and an ASCII lowercase misses that, which is why highlights are unreliable in the
+/// reference client.
+pub(super) fn mentions(casemapping: Casemapping, text: &str, nick: &str) -> bool {
+    if nick.is_empty() {
+        return false;
+    }
+    let folded_nick = casemapping.fold(nick);
+    let needle = folded_nick.as_str();
+    let folded: String = text.chars().map(|c| casemapping.fold_char(c)).collect();
+
+    let mut from = 0;
+    while let Some(offset) = folded.get(from..).and_then(|rest| rest.find(needle)) {
+        let start = from + offset;
+        let end = start + needle.len();
+        let before = folded.get(..start).and_then(|s| s.chars().next_back());
+        let after = folded.get(end..).and_then(|s| s.chars().next());
+        if !before.is_some_and(is_nick_char) && !after.is_some_and(is_nick_char) {
+            return true;
+        }
+        from = end;
+    }
+    false
+}

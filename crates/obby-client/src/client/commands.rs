@@ -254,7 +254,7 @@ impl Client {
             user: None,
             host: None,
         });
-        self.fold(&echo, false);
+        self.fold(&echo, None);
     }
 }
 

@@ -439,12 +439,17 @@ class ChatMessage {
     required this.kind,
     required this.text,
     this.account,
+    this.host,
+    this.context,
+    this.recipient,
+    required this.mentionsMe,
+    required this.tags,
     required this.historical,
     required this.own,
     this.replyTo,
     required this.reactions,
     this.linkPreview,
-    required this.redacted,
+    this.redacted,
   });
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
@@ -454,12 +459,17 @@ class ChatMessage {
     kind: MessageKind.fromJson(json['kind'] as Map<String, dynamic>),
     text: json['text'] as String,
     account: json['account'] == null ? null : json['account'] as String,
+    host: json['host'] == null ? null : json['host'] as String,
+    context: json['context'] == null ? null : json['context'] as String,
+    recipient: json['recipient'] == null ? null : json['recipient'] as String,
+    mentionsMe: json['mentions_me'] as bool,
+    tags: (json['tags'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v as String)),
     historical: json['historical'] as bool,
     own: json['own'] as bool,
     replyTo: json['reply_to'] == null ? null : json['reply_to'] as String,
     reactions: (json['reactions'] as Map<String, dynamic>).map((k, v) => MapEntry(k, (v as List).map((e) => e as String).toList())),
     linkPreview: json['link_preview'] == null ? null : LinkPreview.fromJson(json['link_preview'] as Map<String, dynamic>),
-    redacted: json['redacted'] as bool,
+    redacted: json['redacted'] == null ? null : Redaction.fromJson(json['redacted'] as Map<String, dynamic>),
   );
 
   Map<String, dynamic> toJson() => {
@@ -469,12 +479,17 @@ class ChatMessage {
     'kind': kind.toJson(),
     'text': text,
     'account': account,
+    'host': host,
+    'context': context,
+    'recipient': recipient,
+    'mentions_me': mentionsMe,
+    'tags': tags.map((k, v) => MapEntry(k, v)),
     'historical': historical,
     'own': own,
     'reply_to': replyTo,
     'reactions': reactions.map((k, v) => MapEntry(k, v.map((e) => e).toList())),
     'link_preview': linkPreview?.toJson(),
-    'redacted': redacted,
+    'redacted': redacted?.toJson(),
   };
 
   /// Where it sits in the log.
@@ -495,6 +510,22 @@ class ChatMessage {
   /// The account the sender was logged in as, from `account-tag`.
   final String? account;
 
+  /// The host the sender connected from, when the line carried one.
+  final String? host;
+
+  /// The channel a private message was sent in, when it is a whisper there rather than part of a
+  /// conversation.
+  final String? context;
+
+  /// Who a whisper was sent to, so a host can show both sides of it.
+  final String? recipient;
+
+  /// True when it names us or replies to something we said. Never true of our own messages.
+  final bool mentionsMe;
+
+  /// The tags it carried that have no field of their own, bounded in number and size.
+  final Map<String, String> tags;
+
   /// True when this arrived inside a history batch rather than live.
   final bool historical;
 
@@ -512,9 +543,9 @@ class ChatMessage {
   /// A preview of the first link in this message, when the server built one.
   final LinkPreview? linkPreview;
 
-  /// True once the message was redacted. The original is kept, because throwing it away leaves no
-  /// way to show who redacted what.
-  final bool redacted;
+  /// Who deleted the message and why, once somebody did. The original is kept, because throwing it
+  /// away leaves no way to show who deleted what.
+  final Redaction? redacted;
 }
 
 /// The connection itself, without the chats: how far it got, who we are, and what the server can do.
@@ -1730,7 +1761,6 @@ sealed class MessageKind {
       'privmsg' => MessageKindPrivmsg.fromJson(json),
       'notice' => MessageKindNotice.fromJson(json),
       'ctcp' => MessageKindCtcp.fromJson(json),
-      'tagmsg' => MessageKindTagmsg.fromJson(json),
       'join' => MessageKindJoin.fromJson(json),
       'part' => MessageKindPart.fromJson(json),
       'quit' => MessageKindQuit.fromJson(json),
@@ -1778,15 +1808,6 @@ class MessageKindCtcp extends MessageKind {
 
   /// The CTCP command, uppercased, such as `ACTION`.
   final String command;
-}
-
-class MessageKindTagmsg extends MessageKind {
-  const MessageKindTagmsg();
-
-  factory MessageKindTagmsg.fromJson(Map<String, dynamic> json) => const MessageKindTagmsg();
-
-  @override
-  Map<String, dynamic> toJson() => {'type': 'tagmsg'};
 }
 
 class MessageKindJoin extends MessageKind {
@@ -2461,6 +2482,7 @@ sealed class ObbyEvent {
       'server_reply' => ObbyEventServerReply.fromJson(json),
       'line_refused' => ObbyEventLineRefused.fromJson(json),
       'raw_line' => ObbyEventRawLine.fromJson(json),
+      'tag_message' => ObbyEventTagMessage.fromJson(json),
       _ => throw ArgumentError.value(tag, 'type', 'unknown ObbyEvent variant'),
     };
   }
@@ -2933,6 +2955,43 @@ class ObbyEventRawLine extends ObbyEvent {
   final RawMessage message;
 }
 
+class ObbyEventTagMessage extends ObbyEvent {
+  const ObbyEventTagMessage({
+    required this.target,
+    required this.sender,
+    required this.tags,
+    required this.historical,
+  });
+
+  factory ObbyEventTagMessage.fromJson(Map<String, dynamic> json) => ObbyEventTagMessage(
+    target: json['target'] as String,
+    sender: json['sender'] as String,
+    tags: (json['tags'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v as String)),
+    historical: json['historical'] as bool,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'tag_message',
+    'target': target,
+    'sender': sender,
+    'tags': tags.map((k, v) => MapEntry(k, v)),
+    'historical': historical,
+  };
+
+  /// The channel or conversation it was sent in.
+  final String target;
+
+  /// Who sent it.
+  final String sender;
+
+  /// The tags it carried, bounded in number and size.
+  final Map<String, String> tags;
+
+  /// True when it arrived inside history rather than live.
+  final bool historical;
+}
+
 /// The two states an intent frame like `mic` or `hand` toggles between.
 enum OnOff {
   on('on'),
@@ -3052,6 +3111,30 @@ class RawMessage {
 
   /// The parameters, with the trailing parameter last and its `:` removed.
   final List<String> params;
+}
+
+/// A message that was deleted.
+class Redaction {
+  const Redaction({
+    required this.by,
+    this.reason,
+  });
+
+  factory Redaction.fromJson(Map<String, dynamic> json) => Redaction(
+    by: json['by'] as String,
+    reason: json['reason'] == null ? null : json['reason'] as String,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'by': by,
+    'reason': reason,
+  };
+
+  /// Who deleted it.
+  final String by;
+
+  /// Why, when they said.
+  final String? reason;
 }
 
 /// What to authenticate with.

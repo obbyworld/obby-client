@@ -69,7 +69,7 @@ pub use extensions::{
 };
 pub use model::{
     Channel, ChatMessage, Conversation, DEFAULT_RETENTION, LocalUser, Member, Membership,
-    MessageKey, MessageKind, MessageLog, Model, Person, Whois,
+    MessageKey, MessageKind, MessageLog, Model, Person, Redaction, Whois,
 };
 pub use monitor::WatchList;
 #[cfg(feature = "voice")]

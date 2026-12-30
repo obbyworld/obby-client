@@ -9,7 +9,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use obby_proto::Message;
+use obby_proto::{Message, Tags};
 
 /// How many messages a single batch buffers before it is marked overflowed.
 ///
@@ -23,6 +23,33 @@ pub(crate) const DEFAULT_MAX_BUFFERED: usize = 1024;
 /// references and never closes them would otherwise grow this map without bound.
 pub(crate) const DEFAULT_MAX_OPEN: usize = 64;
 
+/// How many bytes a single batch buffers before it is marked overflowed.
+const MAX_BUFFERED_BYTES: usize = 1024 * 1024;
+
+/// The batch that wraps the reply to a command we labelled.
+const LABELED_RESPONSE: &str = "labeled-response";
+
+/// The batches that replay what happened before.
+const HISTORY_KINDS: [&str; 2] = ["chathistory", "znc.in/playback"];
+
+/// True for a batch type whose lines happened before now.
+pub(crate) fn is_history(kind: &str) -> bool {
+    HISTORY_KINDS
+        .iter()
+        .any(|known| kind.eq_ignore_ascii_case(known))
+}
+
+/// Roughly how much memory a message holds.
+fn weight(message: &Message) -> usize {
+    let params: usize = message.params.iter().map(String::len).sum();
+    let tags: usize = message
+        .tags
+        .iter()
+        .map(|tag| tag.key.len() + tag.value.as_ref().map_or(0, String::len))
+        .sum();
+    params + tags
+}
+
 /// One batch that finished, with everything it collected while it was open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ClosedBatch {
@@ -30,6 +57,9 @@ pub(crate) struct ClosedBatch {
     pub(crate) kind: String,
     /// The parameters that followed the type on the open line.
     pub(crate) params: Vec<String>,
+    /// The tags on the open line, which describe the whole batch: one multiline message carries its
+    /// id and its time there and nowhere else.
+    pub(crate) tags: Tags,
     /// The reference of the batch that held this one open, when it was nested.
     pub(crate) parent: Option<String>,
     /// The messages routed into this batch, in arrival order, deduplicated by `msgid`.
@@ -44,7 +74,10 @@ pub(crate) struct ClosedBatch {
 struct OpenBatch {
     kind: String,
     params: Vec<String>,
+    tags: Tags,
     parent: Option<String>,
+    /// How much the buffered messages hold, counted by their text and tag values.
+    bytes: usize,
     messages: Vec<Message>,
     /// Every `msgid` already buffered, so a server repeating a line within one batch (a retry, an
     /// overlapping history page) is not stored twice. This never checks against anything outside
@@ -64,7 +97,8 @@ impl OpenBatch {
         {
             return;
         }
-        if self.messages.len() >= max_buffered {
+        self.bytes = self.bytes.saturating_add(weight(&message));
+        if self.messages.len() >= max_buffered || self.bytes > MAX_BUFFERED_BYTES {
             self.overflowed = true;
             return;
         }
@@ -78,6 +112,7 @@ impl OpenBatch {
         ClosedBatch {
             kind: self.kind,
             params: self.params,
+            tags: self.tags,
             parent: self.parent,
             messages: self.messages,
             overflowed: self.overflowed,
@@ -140,7 +175,9 @@ impl Batches {
             OpenBatch {
                 kind: kind.to_owned(),
                 params,
+                tags: message.tags.clone(),
                 parent,
+                bytes: 0,
                 messages: Vec::new(),
                 seen: BTreeSet::new(),
                 overflowed: false,
@@ -168,6 +205,15 @@ impl Batches {
         let Some(reference) = reference else {
             return Some(message);
         };
+        // the reply to one command can be a member list of any length, and its lines mean the same
+        // inside this wrapper as outside it, so we hand them on as they arrive
+        let is_reply = self
+            .by_reference
+            .get(&reference)
+            .is_some_and(|batch| batch.kind.eq_ignore_ascii_case(LABELED_RESPONSE));
+        if is_reply && self.history_of(&reference).is_none() {
+            return Some(message);
+        }
         let max_buffered = self.max_buffered;
         match self.by_reference.get_mut(&reference) {
             Some(batch) => {
@@ -178,33 +224,27 @@ impl Batches {
         }
     }
 
-    /// True when `reference` names an open batch of type `kind`, or any batch that holds it open
-    /// (directly or transitively) does.
+    /// The chat whose history `reference` replays, when it or any batch that holds it open
+    /// (directly or transitively) is a history batch.
     ///
     /// A message's `batch` tag names its innermost batch, which may itself be nested inside
     /// others, such as a `netsplit` batch replayed inside a `chathistory` one; a caller asking
     /// whether a message is replayed history needs the whole ancestor chain, not just the
     /// innermost link.
-    pub(crate) fn is_within(&self, reference: &str, kind: &str) -> bool {
-        let mut current = self.by_reference.get(reference);
-        let mut steps = 0;
-        while let Some(batch) = current {
-            if batch.kind == kind {
-                return true;
-            }
-            // a server could name two batches as each other's parent; no legitimate chain visits
-            // more ancestors than there are batches open, so this bounds a cycle instead of
-            // looping forever
-            steps += 1;
-            if steps > self.by_reference.len() {
-                return false;
-            }
-            current = batch
-                .parent
-                .as_deref()
-                .and_then(|parent| self.by_reference.get(parent));
-        }
-        false
+    pub(crate) fn history_of(&self, reference: &str) -> Option<&str> {
+        self.chain(reference)
+            .find(|batch| is_history(&batch.kind))
+            .map(|batch| batch.params.first().map_or("", String::as_str))
+    }
+
+    /// The batch a reference names, then each batch that holds the one before it open.
+    fn chain<'a>(&'a self, reference: &str) -> impl Iterator<Item = &'a OpenBatch> {
+        core::iter::successors(self.by_reference.get(reference), |batch| {
+            self.by_reference.get(batch.parent.as_deref()?)
+        })
+        // a server could name two batches as each other's parent; no legitimate chain visits more
+        // ancestors than there are batches open, so this bounds a cycle instead of looping forever
+        .take(self.by_reference.len())
     }
 
     /// Drop every open batch outright, for a connection that just died.
@@ -296,17 +336,50 @@ mod tests {
     #[test]
     fn a_nested_batch_is_within_its_ancestor_at_any_depth() {
         let mut batches = Batches::new();
-        batches.open(&open_line("outer", "chathistory", &[]));
+        batches.open(&open_line("outer", "chathistory", &["#chan"]));
         batches.open(&tagged(
             open_line("inner", "netsplit", &[]),
             "batch",
             "outer",
         ));
+        batches.open(&open_line("apart", "netsplit", &[]));
 
-        assert!(batches.is_within("inner", "netsplit"));
-        assert!(batches.is_within("inner", "chathistory"));
-        assert!(!batches.is_within("outer", "netsplit"));
-        assert!(!batches.is_within("nonexistent", "chathistory"));
+        assert_eq!(batches.history_of("inner"), Some("#chan"));
+        assert_eq!(batches.history_of("outer"), Some("#chan"));
+        assert_eq!(batches.history_of("apart"), None);
+        assert_eq!(batches.history_of("nonexistent"), None);
+    }
+
+    #[test]
+    fn two_batches_naming_each_other_as_parent_still_end() {
+        let mut batches = Batches::new();
+        batches.open(&tagged(open_line("a", "netsplit", &[]), "batch", "b"));
+        batches.open(&tagged(open_line("b", "netsplit", &[]), "batch", "a"));
+        assert_eq!(batches.history_of("a"), None);
+    }
+
+    #[test]
+    fn a_reply_to_our_command_is_handed_on_line_by_line() {
+        let mut batches = Batches::new();
+        batches.open(&open_line("a", "labeled-response", &[]));
+        assert!(
+            batches
+                .route(tagged(privmsg("#chan", "one"), "batch", "a"))
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn a_batch_holds_a_bounded_number_of_bytes() {
+        let mut batches = Batches::new();
+        batches.open(&open_line("a", "chathistory", &["#chan"]));
+        let long = "x".repeat(8000);
+        for _ in 0..200 {
+            batches.route(tagged(privmsg("#chan", &long), "batch", "a"));
+        }
+        let closed = batches.close(&close_line("a")).expect("batch was open");
+        assert!(closed.overflowed);
+        assert!(closed.messages.len() * 8000 <= MAX_BUFFERED_BYTES);
     }
 
     #[test]

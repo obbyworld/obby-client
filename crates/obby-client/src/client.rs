@@ -251,6 +251,17 @@ pub enum Event {
         /// The parsed line.
         message: Message,
     },
+    /// Someone sent a bodiless message whose tags the engine does not know, for a host that does.
+    TagMessage {
+        /// The channel or conversation it was sent in.
+        target: String,
+        /// Who sent it.
+        sender: String,
+        /// The tags it carried, bounded in number and size.
+        tags: alloc::collections::BTreeMap<String, String>,
+        /// True when it arrived inside history rather than live.
+        historical: bool,
+    },
 }
 
 /// One connection.
@@ -983,7 +994,20 @@ impl Client {
 
     fn handle_message(&mut self, message: Message) {
         self.labels.resolve(&message);
-        if let Some(channel) = refused_join(&message) {
+        if message.is("BATCH") {
+            self.handle_batch(&message);
+            return;
+        }
+        // a line inside an open batch is held until the batch closes, so history arrives as one
+        // consistent block rather than trickling in and reordering what is already shown
+        if let Some(message) = self.batches.route(message) {
+            self.dispatch(&message);
+        }
+    }
+
+    /// Act on one line that is happening now.
+    fn dispatch(&mut self, message: &Message) {
+        if let Some(channel) = refused_join(message) {
             self.pending_joins.finish(&self.isupport.fold(channel));
         }
         if message.is("PONG") {
@@ -995,13 +1019,13 @@ impl Client {
             return;
         }
         if message.is("CAP") {
-            self.handle_cap(&message);
+            self.handle_cap(message);
             return;
         }
         if message.is("001") {
             self.phase = Phase::Registered;
             #[cfg(feature = "voice")]
-            self.welcome_calls(&message);
+            self.welcome_calls(message);
             if let Some(nick) = message.param(0) {
                 self.nick = nick.to_string();
             }
@@ -1013,45 +1037,48 @@ impl Client {
             return;
         }
         if message.is("005") {
-            self.handle_isupport(&message);
+            self.handle_isupport(message);
             return;
         }
-        if message.is("TAGMSG") && self.handle_typing(&message) {
+        if message.is("TAGMSG") && self.handle_typing(message) {
             return;
         }
         #[cfg(feature = "voice")]
-        if message.is("TAGMSG") && self.handle_rtc(&message) {
+        if message.is("TAGMSG") && self.handle_rtc(message) {
             return;
         }
         #[cfg(feature = "obby")]
-        if message.is("TAGMSG") && self.handle_bot_tags(&message) {
+        if message.is("TAGMSG") && self.handle_bot_tags(message) {
             return;
         }
         #[cfg(feature = "obby")]
-        if message.is("TOKEN") && self.handle_token(&message) {
+        if message.is("TOKEN") && self.handle_token(message) {
             return;
         }
         #[cfg(feature = "obby")]
         if message.is("CMDSLIST") {
-            self.commands.apply(&message);
-            self.events.push_back(Event::AllowedCommandsChanged);
+            self.commands.apply(message);
+            // a long list takes several lines, and the host only has to read it once
+            if self.events.back() != Some(&Event::AllowedCommandsChanged) {
+                self.events.push_back(Event::AllowedCommandsChanged);
+            }
             return;
         }
         if matches!(message.command.as_str(), "730" | "731") {
-            self.handle_monitor(&message);
+            self.handle_monitor(message);
             return;
         }
         if let Some(severity) = severity_of(&message.command)
-            && self.handle_standard_reply(severity, &message)
+            && self.handle_standard_reply(severity, message)
         {
             return;
         }
         if message.is("AUTHENTICATE") {
-            self.handle_authenticate(&message);
+            self.handle_authenticate(message);
             return;
         }
         if message.is("433") || message.is("432") {
-            self.handle_nick_refused(&message);
+            self.handle_nick_refused(message);
             return;
         }
         if let Some(reason) = sasl_failure(&message.command) {
@@ -1062,6 +1089,7 @@ impl Client {
         // remembered from 900 and reported when 903 settles the exchange.
         if message.is("900") {
             if let Some(account) = message.param(2) {
+                self.model.me.account = Some(account.to_string());
                 self.events.push_back(Event::LoggedIn {
                     account: account.to_string(),
                 });
@@ -1072,16 +1100,7 @@ impl Client {
             self.finish_sasl(None);
             return;
         }
-        if message.is("BATCH") {
-            self.handle_batch(&message);
-            return;
-        }
-        // a line inside an open batch is held until the batch closes, so history arrives as one
-        // consistent block rather than trickling in and reordering what is already shown
-        let Some(message) = self.batches.route(message) else {
-            return;
-        };
-        self.fold(&message, false);
+        self.fold(message, None);
     }
 
     fn handle_cap(&mut self, message: &Message) {
@@ -2639,7 +2658,10 @@ mod resume_tests {
             .model()
             .channel(&folded)
             .expect("the channel outlives the link");
-        assert_eq!(channel.log.len(), 1, "the messages happened, so they stay");
+        assert!(
+            channel.log.iter().any(crate::model::ChatMessage::is_said),
+            "the messages happened, so they stay"
+        );
         assert!(
             channel.members.is_empty(),
             "who is in a channel is only knowable while connected, so a stale list is a lie"

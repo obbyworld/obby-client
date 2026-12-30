@@ -24,6 +24,14 @@ pub const DEFAULT_RETENTION: usize = 5000;
 /// ceiling exists because the numerics that fill them name whatever nick the server chooses.
 const MAX_WHOIS_RECORDS: usize = 64;
 
+/// How many different emoji one message holds, and how many people behind each. Later ones are
+/// dropped, because anyone in a channel can react as often as the server lets them.
+const MAX_EMOJI: usize = 64;
+const MAX_REACTORS: usize = 256;
+
+/// The longest reaction we take for an emoji.
+pub(crate) const MAX_EMOJI_BYTES: usize = 64;
+
 /// Where a message is ordered and how it is found again.
 ///
 /// Ordering is by the server's timestamp, with a monotonic sequence number breaking ties. A tie
@@ -57,8 +65,6 @@ pub enum MessageKind {
         /// The CTCP command, uppercased, such as `ACTION`.
         command: String,
     },
-    /// A bodiless message that exists only to carry tags.
-    Tagmsg,
     /// Someone joined.
     Join,
     /// Someone left the channel.
@@ -99,6 +105,17 @@ pub struct ChatMessage {
     pub text: String,
     /// The account the sender was logged in as, from `account-tag`.
     pub account: Option<String>,
+    /// The host the sender connected from, when the line carried one.
+    pub host: Option<String>,
+    /// The channel a private message was sent in, when it is a whisper there rather than part of a
+    /// conversation.
+    pub context: Option<String>,
+    /// Who a whisper was sent to, so a host can show both sides of it.
+    pub recipient: Option<String>,
+    /// True when it names us or replies to something we said. Never true of our own messages.
+    pub mentions_me: bool,
+    /// The tags it carried that have no field of their own, bounded in number and size.
+    pub tags: BTreeMap<String, String>,
     /// True when this arrived inside a history batch rather than live.
     pub historical: bool,
     /// True when this is our own message coming back through `echo-message`.
@@ -113,9 +130,20 @@ pub struct ChatMessage {
     /// A preview of the first link in this message, when the server built one.
     #[cfg(feature = "obby")]
     pub link_preview: Option<crate::extensions::LinkPreview>,
-    /// True once the message was redacted. The original is kept, because throwing it away leaves no
-    /// way to show who redacted what.
-    pub redacted: bool,
+    /// Who deleted the message and why, once somebody did. The original is kept, because throwing it
+    /// away leaves no way to show who deleted what.
+    pub redacted: Option<Redaction>,
+}
+
+/// A message that was deleted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+pub struct Redaction {
+    /// Who deleted it.
+    pub by: String,
+    /// Why, when they said.
+    pub reason: Option<String>,
 }
 
 impl ChatMessage {
@@ -128,13 +156,27 @@ impl ChatMessage {
             kind,
             text: String::new(),
             account: None,
+            host: None,
+            context: None,
+            recipient: None,
+            mentions_me: false,
+            tags: BTreeMap::new(),
             historical: false,
             own: false,
             reply_to: None,
             reactions: BTreeMap::new(),
             #[cfg(feature = "obby")]
             link_preview: None,
-            redacted: false,
+            redacted: None,
+        }
+    }
+
+    /// True for something a person said, which is what an unread count counts.
+    pub fn is_said(&self) -> bool {
+        match &self.kind {
+            MessageKind::Privmsg | MessageKind::Notice => true,
+            MessageKind::Ctcp { command } => command == "ACTION",
+            _ => false,
         }
     }
 
@@ -145,8 +187,13 @@ impl ChatMessage {
     pub(crate) fn apply(&mut self, edit: &MessageEdit, casemapping: Casemapping) -> bool {
         match edit {
             MessageEdit::React { by, emoji } => {
+                if self.reactions.len() >= MAX_EMOJI && !self.reactions.contains_key(emoji) {
+                    return false;
+                }
                 let reactors = self.reactions.entry(emoji.clone()).or_default();
-                if reactors.iter().any(|held| casemapping.eq(held, by)) {
+                if reactors.len() >= MAX_REACTORS
+                    || reactors.iter().any(|held| casemapping.eq(held, by))
+                {
                     return false;
                 }
                 reactors.push(by.clone());
@@ -164,7 +211,14 @@ impl ChatMessage {
                 }
                 changed
             }
-            MessageEdit::Redact { .. } => !core::mem::replace(&mut self.redacted, true),
+            MessageEdit::Redact { by, reason } => {
+                let is_new = self.redacted.is_none();
+                self.redacted.get_or_insert_with(|| Redaction {
+                    by: by.clone(),
+                    reason: reason.clone(),
+                });
+                is_new
+            }
             #[cfg(feature = "obby")]
             MessageEdit::Preview { preview } => {
                 self.link_preview.replace(preview.clone()).as_ref() != Some(preview)
@@ -232,15 +286,16 @@ impl MessageLog {
 
     /// Insert a message unless we already have it, returning whether it was new.
     ///
-    /// A message with an id is deduplicated by that id. One without is compared against the
-    /// messages sharing its exact timestamp, which is enough to catch a replay while staying
-    /// bounded: an unbounded content scan would be the only alternative.
+    /// A message with an id is deduplicated by that id. A replayed one without is compared against
+    /// the messages sharing its exact timestamp, which is enough to catch a replay while staying
+    /// bounded: an unbounded content scan would be the only alternative. Somebody can say the same
+    /// thing twice in a moment, so a live one always counts.
     pub fn insert(&mut self, message: ChatMessage) -> bool {
         if let Some(msgid) = &message.msgid {
             if self.by_msgid.contains_key(msgid) {
                 return false;
             }
-        } else if self.has_twin(&message) {
+        } else if message.historical && self.has_twin(&message) {
             return false;
         }
         if let Some(msgid) = &message.msgid {
@@ -893,9 +948,36 @@ mod tests {
     #[test]
     fn refuses_an_identical_message_with_no_id() {
         let mut log = MessageLog::default();
-        assert!(log.insert(message(0, 100, "a", "hi")));
-        assert!(!log.insert(message(1, 100, "a", "hi")));
+        let replayed = |seq| ChatMessage {
+            historical: true,
+            ..message(seq, 100, "a", "hi")
+        };
+        assert!(log.insert(replayed(0)));
+        assert!(!log.insert(replayed(1)));
         assert_eq!(log.len(), 1);
+    }
+
+    #[test]
+    fn the_same_words_said_twice_in_a_moment_are_two_messages() {
+        let mut log = MessageLog::default();
+        assert!(log.insert(message(0, 100, "a", "hi")));
+        assert!(log.insert(message(1, 100, "a", "hi")));
+    }
+
+    #[test]
+    fn a_message_holds_a_bounded_number_of_reactions() {
+        let mut held = message(0, 100, "a", "hi");
+        let react = |by: usize, emoji: usize| MessageEdit::React {
+            by: alloc::format!("n{by}"),
+            emoji: alloc::format!("e{emoji}"),
+        };
+        for n in 0..1000 {
+            held.apply(&react(0, n), Casemapping::Ascii);
+            held.apply(&react(n, 0), Casemapping::Ascii);
+        }
+        assert_eq!(held.reactions.len(), MAX_EMOJI);
+        assert_eq!(held.reactions["e0"].len(), MAX_REACTORS);
+        assert!(!held.apply(&react(0, 5000), Casemapping::Ascii));
     }
 
     #[test]

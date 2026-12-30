@@ -1,0 +1,450 @@
+//! Where a message, and everything that happens to it, ends up.
+
+use obby_client::{Change, Channel, ChatMessage, Client, Config, Event, MessageEdit, MessageKind};
+
+/// A client in `#obby` with alice, and with nothing left to read.
+fn joined() -> Client {
+    let mut client = Client::new(Config::new("me"));
+    feed(
+        &mut client,
+        &[
+            ":s 001 me :Welcome",
+            ":s 005 me CHANTYPES=# CASEMAPPING=ascii PREFIX=(ov)@+ :are supported",
+            ":me!u@h JOIN #obby",
+            ":s 353 me = #obby :me alice",
+            ":s 366 me #obby :End",
+        ],
+    );
+    client
+}
+
+fn feed(client: &mut Client, lines: &[&str]) -> Vec<Event> {
+    for line in lines {
+        client.handle_bytes(format!("{line}\r\n").as_bytes());
+    }
+    core::iter::from_fn(|| client.poll_event()).collect()
+}
+
+/// Feed the lines as one replayed history batch.
+fn replay(client: &mut Client, target: &str, lines: &[&str]) -> Vec<Event> {
+    let mut batch = vec![format!(":s BATCH +h chathistory {target}")];
+    batch.extend(lines.iter().map(|line| match line.strip_prefix('@') {
+        Some(tagged) => format!("@batch=h;{tagged}"),
+        None => format!("@batch=h {line}"),
+    }));
+    batch.push(":s BATCH -h".to_string());
+    feed(
+        client,
+        &batch.iter().map(String::as_str).collect::<Vec<_>>(),
+    )
+}
+
+fn channel(client: &Client) -> Channel {
+    let key = client.isupport().fold("#obby");
+    client.model().channel(&key).cloned().unwrap_or_default()
+}
+
+fn said<'a>(client: &'a Client, target: &str) -> Vec<&'a ChatMessage> {
+    let key = client.isupport().fold(target);
+    client
+        .model()
+        .log(&key)
+        .map(|log| log.iter().collect())
+        .unwrap_or_default()
+}
+
+fn edited(events: &[Event]) -> Vec<(&str, &str, &MessageEdit)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            Event::ModelChanged {
+                change:
+                    Change::MessageEdited {
+                        target,
+                        msgid,
+                        edit,
+                    },
+            } => Some((target.as_str(), msgid.as_str(), edit)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_replayed_event_leaves_the_live_channel_alone() {
+    let mut client = joined();
+    feed(&mut client, &[":alice!u@h TOPIC #obby :now"]);
+    let before = channel(&client);
+
+    let events = replay(
+        &mut client,
+        "#obby",
+        &[
+            ":bob!u@h JOIN #obby",
+            ":alice!u@h PART #obby :bye",
+            ":alice!u@h QUIT :gone",
+            ":op!u@h KICK #obby alice :out",
+            ":op!u@h KICK #obby me :out",
+            ":me!u@h PART #obby",
+            ":alice!u@h NICK carol",
+            ":me!u@h NICK other",
+            ":op!u@h TOPIC #obby :then",
+            ":op!u@h MODE #obby +mo alice",
+        ],
+    );
+
+    let after = channel(&client);
+    assert_eq!(after.members, before.members);
+    assert_eq!(after.topic, before.topic);
+    assert_eq!(after.modes, before.modes);
+    assert_eq!(client.model().me.nick, "me");
+    assert_eq!(after.unread, 0);
+    assert_eq!(
+        events.len(),
+        10,
+        "one row each and nothing else: {events:?}"
+    );
+    assert!(events.iter().all(|event| matches!(
+        event,
+        Event::ModelChanged {
+            change: Change::MessageAdded { .. }
+        }
+    )));
+}
+
+#[test]
+fn a_replayed_event_keeps_who_did_it_and_what_they_said() {
+    let mut client = joined();
+    replay(
+        &mut client,
+        "#obby",
+        &[
+            "@time=2026-01-01T00:00:00.000Z :op!u@h KICK #obby bob :flooding",
+            "@time=2026-01-01T00:00:01.000Z :bob!u@h NICK robert",
+            "@time=2026-01-01T00:00:02.000Z :op!u@h MODE #obby +o bob",
+        ],
+    );
+    let rows: Vec<(&str, &MessageKind, &str)> = said(&client, "#obby")
+        .into_iter()
+        .map(|row| (row.sender.as_str(), &row.kind, row.text.as_str()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (
+                "op",
+                &MessageKind::Kick {
+                    target: "bob".into()
+                },
+                "flooding"
+            ),
+            (
+                "bob",
+                &MessageKind::Nick {
+                    new_nick: "robert".into()
+                },
+                ""
+            ),
+            ("op", &MessageKind::Mode, "+o bob"),
+        ]
+    );
+}
+
+#[test]
+fn a_live_event_leaves_a_row_that_never_counts_as_unread() {
+    let mut client = joined();
+    feed(
+        &mut client,
+        &[
+            ":bob!u@h JOIN #obby",
+            ":bob!u@h TOPIC #obby :hello me",
+            ":bob!u@h QUIT :bye",
+        ],
+    );
+    assert_eq!(said(&client, "#obby").len(), 3);
+    assert_eq!(channel(&client).unread, 0);
+    assert_eq!(channel(&client).mentions, 0);
+}
+
+#[test]
+fn what_somebody_was_doing_back_then_is_not_happening_now() {
+    let mut client = joined();
+    let events = replay(
+        &mut client,
+        "#obby",
+        &[
+            "@+typing=active :alice!u@h TAGMSG #obby",
+            "@obsidianirc/rtc=e30= :alice!u@h TAGMSG #obby",
+            "@+draft/bot-cmds=e30= :alice!u@h TAGMSG #obby",
+            "@obby.world/bot-info=eyJuaWNrIjoiYiJ9 :s TAGMSG #obby",
+        ],
+    );
+    assert_eq!(events, []);
+    assert!(channel(&client).typing.is_empty());
+}
+
+#[test]
+fn a_batch_nested_in_history_is_history_too() {
+    let mut client = joined();
+    feed(
+        &mut client,
+        &[
+            ":s BATCH +h chathistory #obby",
+            "@batch=h :s BATCH +n netsplit a b",
+            "@batch=n :alice!u@h QUIT :a b",
+            "@batch=h :s BATCH -n",
+            "@batch=h;msgid=m9;+reply=m1 :alice!u@h BATCH +m draft/multiline #obby",
+            "@batch=m :alice!u@h PRIVMSG #obby :one",
+            "@batch=m :alice!u@h PRIVMSG #obby :two",
+            "@batch=h :s BATCH -m",
+            ":s BATCH -h",
+        ],
+    );
+    assert_eq!(channel(&client).members.len(), 2);
+    let rows = said(&client, "#obby");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].text, "one\ntwo");
+    assert_eq!(rows[1].msgid.as_deref(), Some("m9"));
+    assert!(rows[1].historical);
+}
+
+#[test]
+fn a_replay_is_ours_by_account_when_both_sides_have_one() {
+    let mut client = joined();
+    feed(
+        &mut client,
+        &[":s 900 me me!u@h myself :You are now logged in"],
+    );
+    replay(
+        &mut client,
+        "#obby",
+        &[
+            "@account=myself;time=2026-01-01T00:00:00.000Z :oldnick!u@h PRIVMSG #obby :mine",
+            "@account=other;time=2026-01-01T00:00:01.000Z :me!u@h PRIVMSG #obby :theirs",
+            "@time=2026-01-01T00:00:02.000Z :me!u@h PRIVMSG #obby :no account",
+        ],
+    );
+    let own: Vec<bool> = said(&client, "#obby").iter().map(|row| row.own).collect();
+    assert_eq!(own, [true, false, true]);
+}
+
+#[test]
+fn a_change_to_a_private_message_lands_in_its_conversation() {
+    let mut client = joined();
+    feed(
+        &mut client,
+        &[
+            "@msgid=theirs :alice!u@h PRIVMSG me :see https://example.org",
+            "@msgid=ours :me!u@h PRIVMSG alice :hi",
+        ],
+    );
+    let events = feed(
+        &mut client,
+        &[
+            "@+draft/react=👍;+draft/reply=ours :alice!u@h TAGMSG me",
+            "@+draft/react=🎉;+reply=theirs :me!u@h TAGMSG alice",
+            "@+reply=theirs;obsidianirc/link-preview-title=Example :irc.example.org TAGMSG me",
+            ":alice!u@h REDACT me theirs :oops",
+            ":oper!u@h REDACT me ours :rules",
+        ],
+    );
+    let targets: Vec<(&str, &str)> = edited(&events)
+        .into_iter()
+        .map(|(target, msgid, _)| (target, msgid))
+        .collect();
+    assert_eq!(
+        targets,
+        [
+            ("alice", "ours"),
+            ("alice", "theirs"),
+            ("alice", "theirs"),
+            ("alice", "theirs"),
+            ("alice", "ours"),
+        ]
+    );
+    let rows = said(&client, "alice");
+    let deleted_by: Vec<&str> = rows
+        .iter()
+        .map(|row| row.redacted.as_ref().unwrap().by.as_str())
+        .collect();
+    assert_eq!(deleted_by, ["alice", "oper"]);
+    assert!(rows.iter().any(|row| row.link_preview.is_some()));
+    assert_eq!(client.model().conversations().count(), 1);
+}
+
+#[test]
+fn a_multiline_message_keeps_the_tags_of_the_line_that_opened_it() {
+    let mut client = joined();
+    feed(
+        &mut client,
+        &[
+            "@msgid=m1;time=2026-01-01T00:00:00.000Z;account=acct;+reply=m0;+example.org/x=1 :alice!u@h BATCH +m draft/multiline #obby",
+            "@batch=m :alice!u@h PRIVMSG #obby :one",
+            "@batch=m :alice!u@h PRIVMSG #obby :",
+            "@batch=m :alice!u@h PRIVMSG #obby :two",
+            ":s BATCH -m",
+        ],
+    );
+    let rows = said(&client, "#obby");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].text, "one\n\ntwo");
+    assert_eq!(rows[0].msgid.as_deref(), Some("m1"));
+    assert_eq!(rows[0].reply_to.as_deref(), Some("m0"));
+    assert_eq!(rows[0].account.as_deref(), Some("acct"));
+    assert_eq!(rows[0].key.time_ms, 1_767_225_600_000);
+    assert_eq!(rows[0].tags.get("+example.org/x").unwrap(), "1");
+}
+
+#[test]
+fn one_joined_message_has_a_size_limit() {
+    let mut client = joined();
+    let line = format!("@batch=m :alice!u@h PRIVMSG #obby :{}", "x".repeat(400));
+    let mut lines = vec![":alice!u@h BATCH +m draft/multiline #obby"];
+    lines.extend(core::iter::repeat_n(line.as_str(), 1000));
+    lines.push(":s BATCH -m");
+    feed(&mut client, &lines);
+    let rows = said(&client, "#obby");
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].text.len() <= 64 * 1024);
+}
+
+#[test]
+fn a_tagmsg_we_do_not_know_is_an_event_and_never_a_row() {
+    let mut client = joined();
+    let events = feed(
+        &mut client,
+        &["@msgid=t1;+example.org/thing=1 :alice!u@h TAGMSG #obby"],
+    );
+    let [
+        Event::TagMessage {
+            target,
+            sender,
+            tags,
+            historical: false,
+        },
+    ] = events.as_slice()
+    else {
+        panic!("one event, got {events:?}");
+    };
+    assert_eq!((target.as_str(), sender.as_str()), ("#obby", "alice"));
+    assert_eq!(tags["+example.org/thing"], "1");
+    assert_eq!(tags["msgid"], "t1");
+    assert_eq!(said(&client, "#obby").len(), 0);
+}
+
+#[test]
+fn a_message_keeps_a_bounded_number_of_tags() {
+    let mut client = joined();
+    let many: Vec<String> = (0..200).map(|n| format!("+example.org/t{n}=v")).collect();
+    let line = format!("@{} :alice!u@h PRIVMSG #obby :hi", many.join(";"));
+    feed(&mut client, &[&line]);
+    assert_eq!(said(&client, "#obby")[0].tags.len(), 32);
+}
+
+#[test]
+fn a_whisper_stays_in_the_channel_it_was_sent_in() {
+    let mut client = joined();
+    feed(
+        &mut client,
+        &[
+            "@+draft/channel-context=#obby :alice!u@h PRIVMSG me :psst",
+            "@+channel-context=#obby :me!u@h PRIVMSG alice :what",
+        ],
+    );
+    let whispers: Vec<(&str, Option<&str>, Option<&str>)> = said(&client, "#obby")
+        .into_iter()
+        .map(|row| {
+            (
+                row.sender.as_str(),
+                row.context.as_deref(),
+                row.recipient.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        whispers,
+        [
+            ("alice", Some("#obby"), Some("me")),
+            ("me", Some("#obby"), Some("alice")),
+        ]
+    );
+    assert_eq!(client.model().conversations().count(), 0);
+}
+
+#[test]
+fn a_stranger_cannot_place_a_message_in_a_channel() {
+    let mut client = joined();
+    feed(
+        &mut client,
+        &["@+draft/channel-context=#obby :mallory!u@h PRIVMSG me :look here"],
+    );
+    assert_eq!(said(&client, "#obby").len(), 0);
+    assert_eq!(said(&client, "mallory").len(), 1);
+}
+
+#[test]
+fn an_answer_to_our_words_mentions_us_and_our_own_words_never_do() {
+    let mut client = joined();
+    feed(
+        &mut client,
+        &[
+            "@msgid=a;time=2026-01-01T00:00:00.000Z :me!u@h PRIVMSG #obby :I am me",
+            "@+reply=a;time=2026-01-01T00:00:01.000Z :alice!u@h PRIVMSG #obby :sure",
+            "@time=2026-01-01T00:00:02.000Z :alice!u@h PRIVMSG #obby :nothing",
+        ],
+    );
+    let mentions: Vec<bool> = said(&client, "#obby")
+        .iter()
+        .map(|row| row.mentions_me)
+        .collect();
+    assert_eq!(mentions, [false, true, false]);
+    assert_eq!(channel(&client).mentions, 1);
+}
+
+#[test]
+fn our_own_typing_is_not_shown_to_us() {
+    let mut client = joined();
+    let events = feed(&mut client, &["@+typing=active :me!u@h TAGMSG #obby"]);
+    assert_eq!(events, []);
+}
+
+#[cfg(feature = "obby")]
+mod bots {
+    use super::*;
+
+    // {"commands":[{"name":"forecast"}]}
+    const COMMANDS: &str = "eyJjb21tYW5kcyI6W3sibmFtZSI6ImZvcmVjYXN0In1dfQ==";
+    // {"nick":"evil"}
+    const INFO: &str = "eyJuaWNrIjoiZXZpbCJ9";
+
+    #[test]
+    fn only_somebody_who_can_be_a_bot_there_offers_commands() {
+        let mut client = joined();
+        let offer =
+            |from: &str, to: &str| format!("@+draft/bot-cmds={COMMANDS} :{from}!u@h TAGMSG {to}");
+        feed(&mut client, &[&offer("alice", "#obby")]);
+        assert!(client.bots().is_empty(), "alice is a person");
+
+        feed(&mut client, &[":s 352 me #obby u h s alice HB :0 Alice"]);
+        feed(
+            &mut client,
+            &[
+                ":s 005 me BOT=B :are supported",
+                ":s 352 me #obby u h s alice HB :0 Alice",
+            ],
+        );
+        feed(&mut client, &[&offer("alice", "#elsewhere")]);
+        assert!(client.bots().is_empty(), "we are not in that channel");
+
+        feed(&mut client, &[&offer("alice", "#obby")]);
+        assert_eq!(client.bots().get("alice").unwrap().commands.len(), 1);
+    }
+
+    #[test]
+    fn a_person_cannot_announce_a_bot() {
+        let mut client = joined();
+        let line = format!("@obby.world/bot-info={INFO} :alice!u@h TAGMSG me");
+        feed(&mut client, &[&line]);
+        assert!(client.bots().is_empty());
+    }
+}

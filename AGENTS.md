@@ -21,11 +21,16 @@ crates/
   tests/               the official ircdocs parser vectors
   obby-client/         the engine
     src/client.rs      the connection: registration, PING, ISUPPORT, the poll loop
+    src/client/commands.rs  each host command as the lines it becomes
+    src/client/inbound.rs   where a parsed line goes: batches, the model, the host
+    src/client/reads.rs     the small reads a host uses in place of the whole model
+    src/client/resume.rs    what a reconnect asks for again
     src/caps.rs        capability negotiation state
     src/sasl.rs        mechanisms, response chunking, the exchange state
     src/scram.rs       SCRAM-SHA-256, so the password never crosses the wire
     src/model.rs       channels, members, conversations, the message log
     src/session.rs     protocol lines folded into the model
+    src/session/messages.rs  which chat a line belongs to, its rows, and edits to a message
     src/batch.rs       batch tracking, nesting, in-batch dedup
     src/timer.rs       deadlines and reconnect backoff, no clock of its own
     src/label.rs       labeled-response correlation

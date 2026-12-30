@@ -180,12 +180,17 @@ class ChatMessage(TypedDict):
     kind: MessageKind
     text: str
     account: str | None
+    host: str | None
+    context: str | None
+    recipient: str | None
+    mentions_me: bool
+    tags: dict[str, str]
     historical: bool
     own: bool
     reply_to: str | None
     reactions: dict[str, list[str]]
     link_preview: LinkPreview | None
-    redacted: bool
+    redacted: Redaction | None
 
 
 class ClientState(TypedDict):
@@ -431,9 +436,6 @@ class MessageKindCtcp(TypedDict):
     type: Literal["ctcp"]
     command: str
 
-class MessageKindTagmsg(TypedDict):
-    type: Literal["tagmsg"]
-
 class MessageKindJoin(TypedDict):
     type: Literal["join"]
 
@@ -457,7 +459,7 @@ class MessageKindTopic(TypedDict):
 class MessageKindMode(TypedDict):
     type: Literal["mode"]
 
-MessageKind = Union[MessageKindPrivmsg, MessageKindNotice, MessageKindCtcp, MessageKindTagmsg, MessageKindJoin, MessageKindPart, MessageKindQuit, MessageKindKick, MessageKindNick, MessageKindTopic, MessageKindMode]
+MessageKind = Union[MessageKindPrivmsg, MessageKindNotice, MessageKindCtcp, MessageKindJoin, MessageKindPart, MessageKindQuit, MessageKindKick, MessageKindNick, MessageKindTopic, MessageKindMode]
 
 
 class MessageLog(TypedDict):
@@ -662,7 +664,14 @@ class ObbyEventRawLine(TypedDict):
     type: Literal["raw_line"]
     message: RawMessage
 
-ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventSaslFailed, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventReconnectAbandoned, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventLineRefused, ObbyEventRawLine]
+class ObbyEventTagMessage(TypedDict):
+    type: Literal["tag_message"]
+    target: str
+    sender: str
+    tags: dict[str, str]
+    historical: bool
+
+ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventSaslFailed, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventReconnectAbandoned, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
 
 
 OnOff = Literal["on", "off"]
@@ -685,6 +694,11 @@ class RawMessage(TypedDict):
     source: MessageSource | None
     command: str
     params: list[str]
+
+
+class Redaction(TypedDict):
+    by: str
+    reason: str | None
 
 
 class SaslCredentialsPlain(TypedDict):

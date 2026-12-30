@@ -2,17 +2,29 @@
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::Message;
+use obby_proto::{Message, Tags};
 
 use super::{Client, Event, Severity};
-use crate::batch::ClosedBatch;
+use crate::batch::{ClosedBatch, is_history};
 use crate::label::DEFAULT_TIMEOUT_MS;
 use crate::monitor;
 use crate::session::{self, Change};
 use crate::timer::{Deadline, TYPING_EXPIRY_MS};
 
-/// The batch type that carries replayed history.
-const CHATHISTORY_BATCH: &str = "chathistory";
+/// The tags of a `TAGMSG` that only mean something while they are fresh.
+const LIVE_ONLY_TAGS: &[&str] = &[
+    "+typing",
+    #[cfg(feature = "voice")]
+    crate::voice::RTC_TAG,
+    #[cfg(feature = "obby")]
+    crate::extensions::BOT_INFO_TAG,
+    #[cfg(feature = "obby")]
+    crate::extensions::BOT_COMMANDS_TAG,
+];
+
+/// The most text one joined multiline message holds. A server states its own limit, and this one
+/// holds when it does not or when it sends more.
+const MAX_JOINED_BYTES: usize = 64 * 1024;
 
 /// The batch type that wraps one message a server split across several lines.
 const MULTILINE_BATCH: &str = "draft/multiline";
@@ -27,49 +39,88 @@ impl Client {
             self.batches.open(message);
             return;
         }
-        let Some(closed) = self.batches.close(message) else {
-            return;
-        };
-        self.drain_batch(closed);
+        if let Some(closed) = self.batches.close(message) {
+            self.drain_batch(closed);
+        }
     }
 
     fn drain_batch(&mut self, closed: ClosedBatch) {
-        // an inner batch closes while its parent is still open, so the ancestor chain is what says
-        // whether these lines are replayed history
-        let historical = closed.kind == CHATHISTORY_BATCH
-            || closed
-                .parent
-                .as_deref()
-                .is_some_and(|parent| self.batches.is_within(parent, CHATHISTORY_BATCH));
-        let closed = if closed.kind == MULTILINE_BATCH {
-            join_multiline(closed)
+        let messages = if closed.kind.eq_ignore_ascii_case(MULTILINE_BATCH) {
+            join_multiline(closed.messages, &closed.tags)
         } else {
-            closed
+            closed.messages
         };
-        for message in closed.messages {
-            self.fold(&message, historical);
+        // a batch nested in history closes while the history is still arriving, so its lines wait
+        // there with the rest
+        if let Some(parent) = closed
+            .parent
+            .filter(|parent| self.batches.history_of(parent).is_some())
+        {
+            for mut message in messages {
+                message
+                    .tags
+                    .set(obby_proto::Tag::new("batch", parent.clone()));
+                self.batches.route(message);
+            }
+            return;
+        }
+        if is_history(&closed.kind) {
+            let target = closed.params.first().map_or("", String::as_str);
+            for message in &messages {
+                self.fold(message, Some(target));
+            }
+            return;
+        }
+        for message in &messages {
+            self.dispatch(message);
         }
     }
 
+    /// Everything the session layer reads and writes, for live traffic or for one chat's history.
+    pub(super) fn context<'a>(&'a mut self, history: Option<&'a str>) -> session::Context<'a> {
+        session::Context {
+            model: &mut self.model,
+            isupport: &self.isupport,
+            latest_ms: &mut self.latest_ms,
+            history,
+        }
+    }
+
+    /// Tell the host about a line the model has no place for.
+    fn surface_unmodelled(&mut self, message: &Message, history: Option<&str>) {
+        let is_historical = history.is_some();
+        if message.is("TAGMSG") {
+            // these say what somebody is doing right now, so a replayed one is over
+            if is_historical && LIVE_ONLY_TAGS.iter().any(|tag| message.tags.contains(tag)) {
+                return;
+            }
+            if let Some(chat) = session::chat_of(&self.context(history), message) {
+                self.events.push_back(Event::TagMessage {
+                    target: chat.name,
+                    sender: message
+                        .source
+                        .as_ref()
+                        .map(|source| source.name.clone())
+                        .unwrap_or_default(),
+                    tags: session::kept_tags(message, &["batch", "label"]),
+                    historical: is_historical,
+                });
+                return;
+            }
+        }
+        self.events.push_back(Event::RawLine {
+            message: message.clone(),
+        });
+    }
+
     /// Fold one line into the model and surface whatever it changed.
-    pub(super) fn fold(&mut self, message: &Message, historical: bool) {
+    pub(super) fn fold(&mut self, message: &Message, history: Option<&str>) {
         #[cfg(feature = "voice")]
-        if !historical {
+        if history.is_none() {
             self.watch_call(message);
         }
-        let changes = {
-            let mut ctx = session::Context {
-                model: &mut self.model,
-                isupport: &self.isupport,
-                latest_ms: &mut self.latest_ms,
-                historical,
-            };
-            session::apply(&mut ctx, message)
-        };
-        let Some(changes) = changes else {
-            self.events.push_back(Event::RawLine {
-                message: message.clone(),
-            });
+        let Some(changes) = session::apply(&mut self.context(history), message) else {
+            self.surface_unmodelled(message, history);
             return;
         };
         for change in &changes {
@@ -120,6 +171,14 @@ impl Client {
         use crate::extensions::{BOT_COMMANDS_TAG, BOT_INFO_TAG, BotInfo, decode_bot_commands};
 
         if let Some(payload) = message.tag(BOT_INFO_TAG) {
+            // only the server announces bots, and a person's line always carries their username
+            let is_from_a_person = message
+                .source
+                .as_ref()
+                .is_some_and(|source| source.user.is_some());
+            if is_from_a_person {
+                return true;
+            }
             let Some(info) = BotInfo::decode(payload) else {
                 self.dropped_lines = self.dropped_lines.saturating_add(1);
                 return true;
@@ -128,8 +187,7 @@ impl Client {
             let key = self.isupport.fold(&nick).into_string();
             if info.removed {
                 self.bots.remove(&key);
-            } else {
-                self.bots.insert(key.clone(), info.bot);
+            } else if self.bots.insert(key.clone(), info.bot) {
                 // the announcement's own list goes through the same gate a bot's does, so a
                 // self-registered bot cannot claim a privileged name by either route
                 self.bots.set_commands(&key, info.commands);
@@ -141,22 +199,44 @@ impl Client {
         let Some(payload) = message.tag(BOT_COMMANDS_TAG) else {
             return false;
         };
-        let (Some(commands), Some(source)) = (
-            decode_bot_commands(payload),
-            message.source.as_ref().map(|source| source.name.clone()),
-        ) else {
+        // anybody can send this tag, so we look at who sent it before we decode what it holds
+        let Some(nick) = self.bot_behind(message) else {
+            return true;
+        };
+        let Some(commands) = decode_bot_commands(payload) else {
             self.dropped_lines = self.dropped_lines.saturating_add(1);
             return true;
         };
-        // a list from a nick the server never announced as a bot is refused: accepting one would
-        // let anybody put entries in the command menu
-        if self
-            .bots
-            .set_commands(self.isupport.fold(&source).as_str(), commands)
-        {
-            self.events.push_back(Event::BotsChanged { nick: source });
+        let key = self.isupport.fold(&nick);
+        if self.bots.get(key.as_str()).is_none() {
+            self.bots.insert(
+                key.as_str().to_string(),
+                crate::extensions::Bot {
+                    nick: nick.clone(),
+                    ..Default::default()
+                },
+            );
+        }
+        if self.bots.set_commands(key.as_str(), commands) {
+            self.events.push_back(Event::BotsChanged { nick });
         }
         true
+    }
+
+    /// Who sent this line, when they can be a bot for the chat it is in.
+    ///
+    /// The server announced them as one, or it marks them as one in its user list. In a channel
+    /// they also have to be there.
+    #[cfg(feature = "obby")]
+    fn bot_behind(&mut self, message: &Message) -> Option<String> {
+        let nick = message.source.as_ref()?.name.clone();
+        let who = self.isupport.fold(&nick);
+        let chat = session::chat_of(&self.context(None), message)?;
+        if chat.is_channel && self.model.member(&chat.key, &who).is_none() {
+            return None;
+        }
+        let is_marked = self.model.person(&who).is_some_and(|person| person.bot);
+        (is_marked || self.bots.get(who.as_str()).is_some()).then_some(nick)
     }
 
     /// Surface a minted bearer token, from `TOKEN GENERATE <service> <endpoint> <token>`.
@@ -190,19 +270,19 @@ impl Client {
         let Some(state) = message.tag("+typing") else {
             return false;
         };
-        let (Some(target), Some(source)) = (message.param(0), message.source.as_ref()) else {
+        let typing = state == "active";
+        let Some(who) = message.source.as_ref().map(|source| source.name.clone()) else {
             return false;
         };
-        let who = source.name.clone();
-        // a message to us belongs to the conversation with the sender, not to one named after us
-        let target = if self.isupport.is_channel(target) {
-            target.to_string()
-        } else {
-            who.clone()
-        };
-        let folded_target = self.isupport.fold(&target);
         let folded_who = self.isupport.fold(&who);
-        let typing = state == "active";
+        // the server echoes what we type back to us, and to our other sessions
+        if folded_who == self.isupport.fold(&self.nick) {
+            return true;
+        }
+        let Some(chat) = session::chat_of(&self.context(None), message) else {
+            return false;
+        };
+        let (target, folded_target) = (chat.name, chat.key);
 
         let deadline = Deadline::Typing(
             folded_target.as_str().to_string(),
@@ -292,10 +372,11 @@ impl Client {
 /// The lines arrive as separate `PRIVMSG`s inside a `draft/multiline` batch, and a host that
 /// treated them as separate messages would show one paragraph as several. A line tagged
 /// `draft/multiline-concat` continues the one before it with nothing between them; every other
-/// line starts a new line of the same message.
-fn join_multiline(closed: ClosedBatch) -> ClosedBatch {
+/// line starts a new line of the same message. The tags of the message itself, such as its id and
+/// what it replies to, are on the line that opened the batch.
+fn join_multiline(lines: Vec<Message>, opening: &Tags) -> Vec<Message> {
     let mut joined: Vec<Message> = Vec::new();
-    for message in closed.messages {
+    for message in lines {
         // the tag carries no value, so its presence is the whole signal
         let continues = message.tags.contains(MULTILINE_CONCAT);
         let is_text = message.is("PRIVMSG") || message.is("NOTICE");
@@ -311,14 +392,19 @@ fn join_multiline(closed: ClosedBatch) -> ClosedBatch {
         let separator = if continues { "" } else { "\n" };
         let addition = alloc::string::String::from(message.param(1).unwrap_or_default());
         if let Some(text) = previous.params.get_mut(1) {
+            if text.len() + separator.len() + addition.len() > MAX_JOINED_BYTES {
+                break;
+            }
             text.push_str(separator);
             text.push_str(&addition);
         }
     }
-    ClosedBatch {
-        messages: joined,
-        ..closed
+    if let Some(first) = joined.first_mut() {
+        for tag in opening.iter().filter(|tag| tag.key != "batch") {
+            first.tags.set(tag.clone());
+        }
     }
+    joined
 }
 
 /// JOINs we sent and have not heard the outcome of, each held until a deadline so a JOIN the

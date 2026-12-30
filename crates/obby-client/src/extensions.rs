@@ -85,7 +85,9 @@ impl Commands {
             .flat_map(|param| param.split_whitespace())
         {
             if let Some(name) = token.strip_prefix('+') {
-                self.available.insert(name.to_ascii_uppercase());
+                if self.available.len() < MAX_ALLOWED_COMMANDS {
+                    self.available.insert(name.to_ascii_uppercase());
+                }
             } else if let Some(name) = token.strip_prefix('-') {
                 self.available.remove(&name.to_ascii_uppercase());
             }
@@ -213,6 +215,15 @@ pub const PRIVILEGED_COMMANDS: &[&str] = &[
     "oper", "identify", "nickserv", "chanserv", "ns", "cs", "register", "pass", "auth", "login",
 ];
 
+/// How many bots we keep, how many commands of each, and how large a payload we decode. What comes
+/// after the limit is dropped.
+const MAX_BOTS: usize = 256;
+const MAX_BOT_COMMANDS: usize = 256;
+const MAX_BOT_PAYLOAD_BYTES: usize = 32 * 1024;
+
+/// How many allowed commands we keep.
+const MAX_ALLOWED_COMMANDS: usize = 1024;
+
 /// The tag an announcement of a bot rides on, on a bodiless `TAGMSG`.
 ///
 /// The published extensions repository names the batch `obby.world/bot-list` and puts the payload
@@ -292,6 +303,9 @@ pub(crate) fn decode_bot_commands(payload: &str) -> Option<Vec<BotCommand>> {
 
 fn decode_tag_json(payload: &str) -> Option<Json> {
     use base64::Engine as _;
+    if payload.len() > MAX_BOT_PAYLOAD_BYTES {
+        return None;
+    }
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(payload)
         .ok()?;
@@ -305,6 +319,7 @@ fn bot_commands(value: &Json) -> Vec<BotCommand> {
         .and_then(Json::as_array)
         .unwrap_or_default()
         .iter()
+        .take(MAX_BOT_COMMANDS)
         .filter_map(|command| {
             Some(BotCommand {
                 name: field_string(command, "name")?,
@@ -329,9 +344,13 @@ impl Bots {
         Self::default()
     }
 
-    /// Record a bot the server told us about.
-    pub fn insert(&mut self, key: String, bot: Bot) {
+    /// Record a bot, returning whether there was room for it.
+    pub fn insert(&mut self, key: String, bot: Bot) -> bool {
+        if self.known.len() >= MAX_BOTS && !self.known.contains_key(&key) {
+            return false;
+        }
         self.known.insert(key, bot);
+        true
     }
 
     /// Forget a bot.
