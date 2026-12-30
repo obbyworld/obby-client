@@ -39,24 +39,28 @@ and Dart refuses to send it to another, so give each isolate its own.
 
 ## The async driver
 
-`ObbyAsyncClient`, from `package:obby_client/obby_client_async.dart`, owns the loop above so you
-don't have to write it: it flushes `pollTransmit`, ticks the clock, schedules the next `tick` from
-`pollTimeout()` with a `Timer`, and hands you the events as a `Stream`.
+`ObbyAsyncClient`, from `package:obby_client/obby_client_async.dart`, owns the loop and the clock.
+You open the transport and `attach` it, and the driver keeps the chats when you attach the next one
+after a lost connection.
 
 ```dart
 import 'package:obby_client/obby_client_async.dart';
 
-final socket = await Socket.connect('irc.libera.chat', 6667);
-const config = Config(nick: 'mynick');
-final driver = ObbyAsyncClient(config, socket, socket.add, secure: false);
+final driver = ObbyAsyncClient(const Config(nick: 'mynick'));
 
-await for (final event in driver.events) {
-  if (event is ObbyEventRegistered) driver.send(const CommandJoin(channel: '#obby'));
+Future<void> connect() async {
+  final socket = await SecureSocket.connect('irc.libera.chat', 6697);
+  driver.attach(socket, socket.add, secure: true);
 }
-```
 
-The manual loop shown above still works: the async driver is an optional convenience over it, not
-a replacement for it.
+driver.events.listen((events) {
+  for (final event in events) {
+    if (event is ObbyEventRegistered) driver.send(const CommandJoin(channel: '#obby'));
+    if (event is ObbyEventReconnectAfter) Timer(Duration(milliseconds: event.afterMs), connect);
+  }
+});
+await connect();
+```
 
 ## Build from source
 

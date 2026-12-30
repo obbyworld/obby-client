@@ -183,10 +183,10 @@ for await (const event of events()) {
 ```dart
 import 'package:obby_client/obby_client_async.dart';
 
-final socket = await Socket.connect('irc.example.org', 6667);
-const config = Config(nick: 'mynick');
-final client = ObbyAsyncClient(config, socket, socket.add, secure: false);
-await for (final event in client.events) {
+final client = ObbyAsyncClient(const Config(nick: 'mynick'));
+final socket = await SecureSocket.connect('irc.example.org', 6697);
+client.attach(socket, socket.add, secure: true);
+await for (final event in client.events.expand((events) => events)) {
   if (event is ObbyEventRegistered) client.send(const CommandJoin(channel: '#obby'));
 }
 ```

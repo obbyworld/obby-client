@@ -6,92 +6,110 @@ import 'package:obby_client/obby_client.dart';
 import 'package:obby_client/obby_client_async.dart';
 import 'package:test/test.dart';
 
-const config = Config(nick: 'me');
+/// One connection to a server that says what the test tells it to.
+class FakeLink {
+  final _incoming = StreamController<List<int>>();
+  final sent = StringBuffer();
+
+  void attachTo(ObbyAsyncClient driver) =>
+      driver.attach(_incoming.stream, (data) => sent.write(utf8.decode(data)), secure: true);
+
+  Future<void> says(String line) async {
+    _incoming.add(utf8.encode('$line\r\n'));
+    await pumpEventQueue();
+  }
+
+  Future<void> dies() async {
+    _incoming.addError(const SocketException('the link died'));
+    await pumpEventQueue();
+  }
+
+  Future<void> closes() async {
+    unawaited(_incoming.close());
+    await pumpEventQueue();
+  }
+}
 
 void main() {
-  test('connecting queues the registration burst onto the fake socket', () {
-    final incoming = StreamController<List<int>>();
-    final sent = <String>[];
-    final driver = ObbyAsyncClient(
-      config,
-      incoming.stream,
-      (data) => sent.add(utf8.decode(data)),
-      secure: true,
-    );
-    addTearDown(() async {
-      await driver.close();
-      await incoming.close();
-    });
+  late ObbyAsyncClient driver;
+  late List<ObbyEvent> events;
+  late FakeLink link;
 
-    expect(sent.join(), startsWith('CAP LS 302'));
-    expect(sent.join(), contains('NICK me'));
+  setUp(() {
+    driver = ObbyAsyncClient(const Config(nick: 'me'));
+    events = [];
+    driver.events.listen(events.addAll);
+    link = FakeLink()..attachTo(driver);
+  });
+  tearDown(() => driver.close());
+
+  test('attaching starts the login', () {
+    expect('${link.sent}', allOf(startsWith('CAP LS 302'), contains('NICK me')));
   });
 
-  test('a 001 fed into the incoming stream produces a registered event', () async {
-    final incoming = StreamController<List<int>>();
-    final driver = ObbyAsyncClient(config, incoming.stream, (_) {}, secure: true);
-    addTearDown(() async {
-      await driver.close();
-      await incoming.close();
-    });
-
-    final firstEvent = driver.events.first;
-    incoming.add(utf8.encode(':server 001 me :Welcome\r\n'));
-
-    final event = await firstEvent;
-    expect(event, isA<ObbyEventRegistered>());
-    expect((event as ObbyEventRegistered).nick, 'me');
+  test('what the server says becomes events', () async {
+    await link.says(':server 001 me :Welcome');
+    expect(events.whereType<ObbyEventRegistered>().single.nick, 'me');
   });
 
   test('a message in the first chunk has the time it came', () async {
-    final incoming = StreamController<List<int>>();
-    final driver = ObbyAsyncClient(config, incoming.stream, (_) {}, secure: true);
-    addTearDown(driver.close);
-
-    incoming.add(utf8.encode(':server 001 me :Welcome\r\n:bob!u@h PRIVMSG me :hi\r\n'));
-    await pumpEventQueue();
+    await link.says(':server 001 me :Welcome\r\n:bob!u@h PRIVMSG me :hi');
     final came = driver.client.messages('bob', limit: 1).single.key.timeMs;
     expect(DateTime.now().millisecondsSinceEpoch - came, lessThan(60000));
   });
 
-  test('a chunk arriving after the transport errored is dropped', () async {
-    final incoming = StreamController<List<int>>();
-    final driver = ObbyAsyncClient(config, incoming.stream, (_) {}, secure: true);
-    addTearDown(driver.close);
-
-    incoming.addError(const SocketException('the link died'));
-    await pumpEventQueue();
-    incoming.add(utf8.encode(':server 001 me :Welcome\r\n'));
-    await pumpEventQueue();
-
-    expect(driver.client.version, isNotEmpty, reason: 'a late chunk must not reach a dead driver');
-  });
-
-  test('the transport closing ends the event stream without closing the client', () async {
-    final incoming = StreamController<List<int>>();
-    final driver = ObbyAsyncClient(config, incoming.stream, (_) {}, secure: true);
-    addTearDown(driver.close);
-
-    final last = driver.events.toList();
-    await incoming.close();
-
-    expect(await last, [isA<ObbyEventReconnectAfter>()]);
-    expect(driver.client.version, isNotEmpty, reason: 'the engine survives a dead transport');
-  });
-
   test('a message still waiting when the transport closes ends as failed', () async {
-    final incoming = StreamController<List<int>>();
-    final driver = ObbyAsyncClient(config, incoming.stream, (_) {}, secure: true);
-    addTearDown(driver.close);
-
-    final events = driver.events.toList();
-    incoming.add(utf8.encode(':server 001 me :Welcome\r\n'));
-    await pumpEventQueue();
+    await link.says(':server 001 me :Welcome');
     driver.send(const CommandSend(id: 7, target: '#obby', text: 'hello'));
-    await incoming.close();
-
-    final failed = (await events).whereType<ObbyEventSendFailed>().single;
+    await link.closes();
+    final failed = events.whereType<ObbyEventSendFailed>().single;
     expect(failed.id, 7);
     expect(failed.reason, isA<SendFailureUnanswered>());
+  });
+
+  test('a lost link asks for a new one and keeps the chats for it', () async {
+    await link.says(':server 001 me :Welcome\r\n:me!u@h JOIN #obby');
+    await link.dies();
+    expect(events.last, isA<ObbyEventReconnectAfter>());
+
+    final next = FakeLink()..attachTo(driver);
+    await next.says(':server 001 me :Welcome');
+    expect('${next.sent}', contains('JOIN #obby'));
+  });
+
+  test('the old transport is not heard after a new one', () async {
+    final next = FakeLink()..attachTo(driver);
+    await link.says(':server 001 me :Welcome');
+    expect(events.whereType<ObbyEventRegistered>(), isEmpty);
+    await next.says(':server 001 me :Welcome');
+    expect(events.whereType<ObbyEventRegistered>(), hasLength(1));
+  });
+
+  test('what is sent without a transport is reported and never written later', () async {
+    await link.says(':server 001 me :Welcome');
+    await link.dies();
+    driver.send(const CommandSend(id: 9, target: '#obby', text: 'too late'));
+    await pumpEventQueue();
+    expect(events.whereType<ObbyEventSendFailed>().single.id, 9);
+
+    final next = FakeLink()..attachTo(driver);
+    await next.says(':server 001 me :Welcome');
+    expect('${next.sent}', isNot(contains('too late')));
+  });
+
+  test('checking the link asks the server for an answer', () async {
+    await link.says(':server 001 me :Welcome');
+    link.sent.clear();
+    driver.checkLink();
+    expect('${link.sent}', contains('PING'));
+  });
+
+  test('closing twice, or while bytes are waiting, is safe', () async {
+    link._incoming.add(utf8.encode(':server 001 me :Welcome\r\n'));
+    driver
+      ..close()
+      ..close();
+    await pumpEventQueue();
+    expect(events, isEmpty);
   });
 }

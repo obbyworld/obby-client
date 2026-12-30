@@ -4,6 +4,8 @@
   from your code, and the library you shipped yourself.
 - A client you forget to close is freed when Dart collects it.
 - Dart refuses to send a client to another isolate.
+- `ObbyAsyncClient` lives through reconnects: build it from a `Config` and `attach` each transport.
+  Its `events` arrive as one list for each input.
 - Needs Dart 3.10 or newer.
 
 ## 0.4.1
