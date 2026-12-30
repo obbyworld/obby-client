@@ -27,7 +27,7 @@ npx --yes -p typedoc@0.28 -p typescript@5 typedoc \
 
 echo "building the python reference"
 make python >/dev/null
-uv run --quiet --no-project --isolated --with target/python/*.whl --with pdoc \
+uv run --quiet --no-project --isolated --with target/python/*.whl --with pdoc --with typing_extensions \
   pdoc --output-directory "$out/python" obby_client
 
 echo "building the dart reference"
