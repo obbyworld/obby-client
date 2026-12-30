@@ -658,9 +658,6 @@ fn change_sender(ctx: &mut Context<'_>, line: &Line, command: &str) -> Vec<Chang
     let who = Context::sender(line);
     let param = |index| line.param(index).map(ToString::to_string);
     let account = param(0).filter(|name| name != "*");
-    if command == "ACCOUNT" && ctx.is_me(&who) {
-        ctx.model.me.account.clone_from(&account);
-    }
     change_person(ctx, &who, |person| match command {
         "AWAY" => person.away = param(0),
         "ACCOUNT" => person.account = account,
@@ -689,12 +686,18 @@ fn change_person(
     who: &str,
     change: impl FnOnce(&mut Person),
 ) -> Vec<Change> {
-    let key = ctx.fold(who);
-    change(ctx.model.person_or_insert(key.clone(), who));
-    if ctx.is_me(who) {
-        let person = ctx.model.person(&key).cloned().unwrap_or_default();
-        ctx.model.me.away = person.away;
-        ctx.model.me.account = person.account;
+    let (key, is_me) = (ctx.fold(who), ctx.is_me(who));
+    let me = &ctx.model.me;
+    let us = is_me.then(|| (me.away.clone(), me.account.clone()));
+    let person = ctx.model.person_or_insert(key.clone(), who);
+    if let Some(us) = us {
+        // a login says who we are before anything else names us
+        (person.away, person.account) = us;
+    }
+    change(person);
+    if is_me {
+        let us = (person.away.clone(), person.account.clone());
+        (ctx.model.me.away, ctx.model.me.account) = us;
     }
     ctx.person_changed(&key)
 }
@@ -1711,6 +1714,14 @@ mod tests {
         h.feed(":me!u@h AWAY :lunch");
         assert_eq!(h.model.me.away.as_deref(), Some("lunch"));
         h.feed(":me!u@h ACCOUNT myaccount");
+        assert_eq!(h.model.me.account.as_deref(), Some("myaccount"));
+    }
+
+    #[test]
+    fn a_new_host_leaves_us_logged_in() {
+        let mut h = Harness::new();
+        h.model.me.account = Some("myaccount".to_string());
+        h.feed(":me!u@h CHGHOST u cloaked");
         assert_eq!(h.model.me.account.as_deref(), Some("myaccount"));
     }
 
