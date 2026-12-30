@@ -968,16 +968,23 @@ impl Model {
         heard.max().unwrap_or(0)
     }
 
-    /// File every chat again under the casemapping the server just stated.
-    pub(crate) fn refold(&mut self, casemapping: Casemapping) {
+    /// File every chat again under the casemapping the server just stated. Returns both names of each
+    /// two chats that are one from now on, first the one that is gone.
+    pub(crate) fn refold(&mut self, casemapping: Casemapping) -> Vec<(String, String)> {
+        let mut merged = Vec::new();
         for channel in core::mem::take(&mut self.channels).into_values() {
             let key = casemapping.fold(&channel.name);
+            let held = self.channels.get(&key).map(|held| held.name.clone());
+            merged.extend(held.map(|held| (held, channel.name.clone())));
             unread::file(&mut self.channels, key, channel);
         }
         for query in core::mem::take(&mut self.conversations).into_values() {
             let key = casemapping.fold(&query.nick);
+            let held = self.conversations.get(&key).map(|held| held.nick.clone());
+            merged.extend(held.map(|held| (held, query.nick.clone())));
             unread::file(&mut self.conversations, key, query);
         }
+        merged
     }
 
     /// A channel by name, folded with the server's casemapping.

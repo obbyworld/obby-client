@@ -14,7 +14,7 @@ use crate::monitor::WatchList;
 use crate::random::Random;
 use crate::sasl::{Credentials, SaslFailure};
 use crate::secret::Secret;
-use crate::session::{Change, HistoryEdit};
+use crate::session::{self, Change, HistoryEdit};
 use crate::timer::{DEAD_LINK_MS, Deadline, Now, Timers};
 
 mod account;
@@ -1461,7 +1461,17 @@ impl Client {
                 })
                 .collect();
             self.channel_keys.extend(keys);
-            self.model.refold(casemapping);
+            for (from, to) in self.model.refold(casemapping) {
+                let counts = session::counts(&mut self.context(None), &to);
+                let merged = if self.isupport.is_channel(&to) {
+                    Change::ChannelRenamed { from, to }
+                } else {
+                    Change::NickChanged { from, to }
+                };
+                for change in core::iter::once(merged).chain(counts) {
+                    self.events.push_back(Event::ModelChanged { change });
+                }
+            }
         }
     }
 }

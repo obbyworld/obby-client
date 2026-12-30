@@ -170,6 +170,40 @@ fn two_chats_that_become_one_keep_every_message() {
 }
 
 #[test]
+fn the_host_hears_which_chats_become_one_when_the_server_folds_names_another_way() {
+    let mut client = connected("server-time", None);
+    hear(
+        &mut client,
+        &[
+            ":s 005 me CHANTYPES=# CASEMAPPING=ascii :are supported",
+            ":me!u@h JOIN #a[",
+            ":me!u@h JOIN #a{",
+            "@time=2026-01-01T12:01:00.000Z :amy!u@h PRIVMSG #a[ :one",
+            "@time=2026-01-01T12:02:00.000Z :amy!u@h PRIVMSG #a{ :two",
+            "@time=2026-01-01T12:01:00.000Z :bob[!u@h PRIVMSG me :one",
+            "@time=2026-01-01T12:02:00.000Z :bob{!u@h PRIVMSG me :two",
+        ],
+    );
+    client.handle_disconnected();
+    register(&mut client, "server-time");
+    let events = hear(
+        &mut client,
+        &[":s 005 me CASEMAPPING=rfc1459 :are supported"],
+    );
+    let merged: Vec<(&str, &str)> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::ModelChanged {
+                change: Change::ChannelRenamed { from, to } | Change::NickChanged { from, to },
+            } => Some((&**from, &**to)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(merged, [("#a[", "#a{"), ("bob[", "bob{")]);
+    assert_eq!(moved(&events), [(2, 0), (2, 0)]);
+}
+
+#[test]
 fn what_we_read_while_offline_reaches_the_server_on_the_next_link() {
     let mut client = connected(CAPS, Some("me"));
     client.handle_disconnected();

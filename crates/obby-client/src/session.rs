@@ -506,7 +506,7 @@ fn is_merge(ctx: &Context<'_>, from: &str, to: &str) -> bool {
 }
 
 /// What is unread in a chat now.
-fn counts(ctx: &mut Context<'_>, name: &str) -> Option<Change> {
+pub(crate) fn counts(ctx: &mut Context<'_>, name: &str) -> Option<Change> {
     let chat = ctx.model.chat_mut(&ctx.isupport.fold(name))?;
     Some(read_marker_moved(name.to_string(), &chat))
 }
