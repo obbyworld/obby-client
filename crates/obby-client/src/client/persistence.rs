@@ -2,11 +2,8 @@
 
 use obby_proto::Message;
 
-use super::request::Request;
 use super::{Client, Event};
 use crate::command::Command;
-
-const PERSISTENCE: &[&str] = &["draft/persistence"];
 
 /// What the account asks of the server for the time nobody is connected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,7 +22,7 @@ pub enum Persistence {
 impl Persistence {
     const ALL: [Self; 3] = [Self::On, Self::Off, Self::ServerDefault];
 
-    fn wire(self) -> &'static str {
+    pub(super) fn wire(self) -> &'static str {
         match self {
             Self::On => "ON",
             Self::Off => "OFF",
@@ -40,14 +37,6 @@ impl Client {
     /// The answer is an [`Event::PersistenceChanged`], which also comes after each login.
     pub fn set_persistence(&mut self, setting: Persistence) {
         self.command(Command::SetPersistence { setting });
-    }
-
-    pub(super) fn send_persistence(&mut self, setting: Persistence) {
-        self.request(Request::new(
-            PERSISTENCE,
-            "PERSISTENCE",
-            ["SET", setting.wire()],
-        ));
     }
 
     /// `PERSISTENCE STATUS <setting> <what it comes down to>`.

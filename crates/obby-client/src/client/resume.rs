@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use obby_proto::Message;
 
 use super::Client;
+use super::commands::join_line;
 use crate::monitor;
 use crate::timer::{CATCH_UP_BURST, CATCH_UP_PACE_MS, Deadline};
 
@@ -48,12 +49,8 @@ impl Client {
             // would put them all back in it
             if self.config.bouncer_network.is_none() {
                 let folded = self.isupport.fold(&name);
-                let key = self.channel_keys.get(&folded).cloned();
+                let join = join_line(&name, self.channel_keys.get(&folded));
                 self.pending_joins.start(folded, self.monotonic_ms);
-                let join = match key {
-                    Some(key) => Message::new("JOIN", [name.clone(), key]),
-                    None => Message::new("JOIN", [name.clone()]),
-                };
                 self.send_line(&join);
             }
             // ask only for what happened while we were gone, rather than refetching a whole window

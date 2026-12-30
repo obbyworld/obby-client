@@ -96,7 +96,14 @@ impl Client {
         });
         self.pacer.refill();
         self.plan_nick_reclaim();
-        self.register_from_config();
+        self.register_after_welcome();
+        if !self.is_registering() {
+            self.enter_channels();
+        }
+    }
+
+    /// Go back to where we were, and join what the host asked for in the meantime.
+    pub(super) fn enter_channels(&mut self) {
         self.resume();
         for (channel, key) in core::mem::take(&mut self.held_joins) {
             self.join(channel, key);

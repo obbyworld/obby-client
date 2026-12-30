@@ -80,7 +80,7 @@ pub enum Command {
         /// The channel to join.
         channel: String,
         /// Its key, when it has one.
-        key: Option<String>,
+        key: Option<Secret>,
     },
     /// Leave a channel.
     Part {
@@ -270,7 +270,7 @@ pub enum Command {
         /// The public key of the subscription, in base64url.
         p256dh: String,
         /// The shared key of the subscription, in base64url.
-        auth: String,
+        auth: Secret,
     },
     /// Ask the server to push nothing more to this address.
     #[cfg(feature = "obby")]
@@ -313,14 +313,15 @@ pub enum Command {
     },
     /// Register an account.
     Register {
-        /// Its name, or nothing for our nick.
-        account: Option<String>,
-        /// Where the server sends codes, which some servers ask for.
-        email: Option<String>,
-        /// Its password.
-        password: Secret,
+        /// The new account.
+        registration: crate::Registration,
     },
     /// Give the server the code it sent for a new account.
+    ///
+    /// It needs a connection. When the link went down while the person read their mail, call
+    /// [`Client::reconnect_now`](crate::Client::reconnect_now) first and send this once
+    /// [`AccountUpdate::VerificationRequired`](crate::AccountUpdate::VerificationRequired) or
+    /// [`Event::Registered`](crate::Event::Registered) arrives.
     Verify {
         /// The account.
         account: String,

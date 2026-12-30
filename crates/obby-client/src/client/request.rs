@@ -1,101 +1,118 @@
-//! Requests that depend on what the server offers and on whether the link is encrypted.
+//! Whether a command may go out, and the requests whose answers we wait for.
 
 use alloc::string::{String, ToString};
-use alloc::vec::Vec;
 use obby_proto::{MAX_LINE_BYTES, Message};
 
-use super::{Client, Event};
+use super::account::two_factor_line;
+use super::bouncer::bouncer_line;
+use super::{Client, Event, checks};
 use crate::command::Command;
 
-/// Why we sent no request at all.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Why we did not send a command.
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Refusal {
     /// This server does not offer it, or there is no server yet.
-    NotOffered,
-    /// It carries a password or a token, and the link is not encrypted.
+    NotOffered {
+        /// The capability it needs.
+        capability: String,
+    },
+    /// It carries a password, a token or a code, or asks for one, and the link is not encrypted.
     InsecureLink,
-    /// A value is empty, too long for one line, or holds what the protocol has no room for.
-    Invalid,
-}
-
-/// One request, before we know whether it may go out.
-pub(super) struct Request<'a> {
-    pub(super) capabilities: &'a [&'a str],
-    pub(super) command: &'a str,
-    pub(super) params: Vec<String>,
-    pub(super) secret: bool,
-}
-
-impl<'a> Request<'a> {
-    pub(super) fn new<const N: usize>(
-        capabilities: &'a [&'a str],
-        command: &'a str,
-        params: [&str; N],
-    ) -> Self {
-        Self {
-            capabilities,
-            command,
-            params: params.into_iter().map(ToString::to_string).collect(),
-            secret: false,
-        }
-    }
-
-    pub(super) fn secret(mut self) -> Self {
-        self.secret = true;
-        self
-    }
-
-    /// True when every value stays the one parameter it is meant to be.
-    fn is_sound(&self) -> bool {
-        let Some((last, middle)) = self.params.split_last() else {
-            return true;
-        };
-        let breaks = |param: &String| param.is_empty() || param.contains(['\r', '\n', '\0']);
-        !breaks(last)
-            && !middle
-                .iter()
-                .any(|param| breaks(param) || param.contains(' ') || param.starts_with(':'))
-    }
+    /// An argument holds something no server takes.
+    Invalid {
+        /// Which argument.
+        argument: String,
+    },
+    /// It does not fit in one line, and half a password or half an address is a wrong one.
+    TooLong,
 }
 
 impl Client {
-    /// Run a command that asks the server for something it may not offer. Any other comes back.
+    /// What stops us from sending a command.
+    pub(super) fn refusal(&self, command: &Command) -> Option<Refusal> {
+        if let Some(argument) = checks::bad_argument(command) {
+            return Some(Refusal::Invalid {
+                argument: argument.to_string(),
+            });
+        }
+        let needed = checks::needed_capabilities(command);
+        if let Some(first) = needed.first()
+            && !needed.iter().any(|name| self.caps.has(name))
+        {
+            return Some(Refusal::NotOffered {
+                capability: (*first).to_string(),
+            });
+        }
+        (checks::is_secret(command) && !self.may_send_secrets()).then_some(Refusal::InsecureLink)
+    }
+
+    pub(super) fn refuse(&mut self, command: &str, reason: Refusal) {
+        self.events.push_back(Event::CommandRefused {
+            command: command.to_string(),
+            reason,
+        });
+    }
+
+    /// Run a command whose answer we wait for. Any other comes back.
     pub(super) fn run_request(&mut self, command: Command) -> Option<Command> {
-        match command {
-            Command::Register {
-                account,
-                email,
-                password,
-            } => self.send_register(account, email, password),
-            Command::Verify { account, code } => self.send_verify(&account, &code),
-            Command::RequestRecovery { account } => self.send_recovery_request(&account),
-            Command::ConfirmRecovery { account, code } => self.send_recovery_code(&account, &code),
-            Command::SetPassword { password } => self.send_new_password(password),
-            Command::ManageTwoFactor { request } => self.send_two_factor(request),
-            Command::SetPersistence { setting } => self.send_persistence(setting),
-            Command::ManageBouncer { request } => self.send_bouncer_request(request),
+        let line = match &command {
+            Command::Register { registration } => self.registration_line(registration),
+            Command::Verify { account, code } => {
+                Message::new("VERIFY", [account.as_str(), code.expose()])
+            }
+            Command::RequestRecovery { account } => {
+                Message::new("RECOVER", ["REQUEST", account.as_str()])
+            }
+            Command::ConfirmRecovery { account, code } => {
+                Message::new("RECOVER", ["CONFIRM", account.as_str(), code.expose()])
+            }
+            Command::SetPassword { password } => Message::new("SETPASS", [password.expose()]),
+            Command::ManageTwoFactor { request } => two_factor_line(request),
+            Command::SetPersistence { setting } => {
+                Message::new("PERSISTENCE", ["SET", setting.wire()])
+            }
+            Command::ManageBouncer { request } => bouncer_line(request),
             #[cfg(feature = "obby")]
-            Command::GenerateToken { service } => self.ask_for_token(service),
+            Command::GenerateToken { service } => {
+                Message::new("TOKEN", ["GENERATE", service.as_str()])
+            }
             #[cfg(feature = "obby")]
             Command::RegisterPush {
                 endpoint,
                 p256dh,
                 auth,
-            } => self.send_push_registration(&endpoint, &p256dh, &auth),
-            #[cfg(feature = "obby")]
-            Command::UnregisterPush { endpoint } => self.send_push_removal(&endpoint),
-            other => {
-                if matches!(other, Command::SetNick { .. }) {
-                    self.keep_this_nick();
-                }
-                return Some(other);
+            } => {
+                let keys = alloc::format!("p256dh={p256dh};auth={}", auth.expose());
+                Message::new("WEBPUSH", ["REGISTER", endpoint.as_str(), &keys])
             }
+            #[cfg(feature = "obby")]
+            Command::UnregisterPush { endpoint } => {
+                Message::new("WEBPUSH", ["UNREGISTER", endpoint.as_str()])
+            }
+            _ => return Some(command),
+        };
+        if self.fits(&line) {
+            self.send_line_labeled(&line);
+            self.remember_request(command);
+        } else {
+            self.refuse(checks::name(&command), Refusal::TooLong);
         }
         None
+    }
+
+    /// Keep what the answer to a request needs.
+    fn remember_request(&mut self, command: Command) {
+        match command {
+            Command::Register { .. } | Command::Verify { .. } => self.await_registration(),
+            Command::ManageTwoFactor { request } => self.remember_provider(request),
+            #[cfg(feature = "obby")]
+            Command::GenerateToken { service } => self.tokens_asked.push(service),
+            _ => {}
+        }
     }
 
     /// Handle an answer to one of these commands. False when the line is about something else.
@@ -118,36 +135,105 @@ impl Client {
         self.stop_when_unbound(command);
     }
 
-    /// Send a request, or tell the host why it stays here. True when it went out.
-    pub(super) fn request(&mut self, request: Request<'_>) -> bool {
-        let offered = request.capabilities.iter().any(|name| self.caps.has(name));
-        let is_sound = request.is_sound();
-        let line = Message::new(request.command, request.params);
-        let refusal = if !offered {
-            Refusal::NotOffered
-        } else if request.secret && !self.may_send_secrets() {
-            Refusal::InsecureLink
-        } else if !is_sound || !self.fits(&line) {
-            Refusal::Invalid
-        } else {
-            return self.send_labeled(&line).is_ok();
-        };
-        self.refuse_request(request.command, refusal);
-        false
-    }
-
-    /// The server cuts a longer line, and half a password or half an address is a wrong one.
     fn fits(&self, line: &Message) -> bool {
         let limit = self.isupport.number("LINELEN").map_or(MAX_LINE_BYTES, |n| {
             usize::try_from(n).unwrap_or(MAX_LINE_BYTES)
         });
         line.to_string().len() + "\r\n".len() <= limit.max(MAX_LINE_BYTES)
     }
+}
 
-    pub(super) fn refuse_request(&mut self, command: &str, reason: Refusal) {
-        self.events.push_back(Event::RequestRefused {
-            command: command.to_string(),
-            reason,
-        });
+#[cfg(test)]
+mod tests {
+    use alloc::vec;
+    use alloc::vec::Vec;
+
+    use super::super::testing::{events, negotiated, sent};
+    use super::super::{BouncerRequest, Config, Registration, TwoFactorKind, TwoFactorRequest};
+    use super::*;
+
+    const OFFERED: &str = "draft/account-registration draft/account-recovery draft/account-2fa \
+         draft/authtoken draft/webpush soju.im/bouncer-networks";
+
+    fn secret_commands() -> Vec<Command> {
+        let mut commands = vec![
+            Command::Register {
+                registration: Registration {
+                    account: None,
+                    email: None,
+                    password: "hunter2".into(),
+                },
+            },
+            Command::Verify {
+                account: "alice".into(),
+                code: "123456".into(),
+            },
+            Command::ConfirmRecovery {
+                account: "alice".into(),
+                code: "123456".into(),
+            },
+            Command::SetPassword {
+                password: "hunter2".into(),
+            },
+            Command::ManageBouncer {
+                request: BouncerRequest::Add {
+                    attributes: [("pass".to_string(), "hunter2".into())].into(),
+                },
+            },
+            Command::GenerateToken {
+                service: "filehost".into(),
+            },
+            Command::RegisterPush {
+                endpoint: "https://push.example/a".into(),
+                p256dh: "key".into(),
+                auth: "secret".into(),
+            },
+        ];
+        commands.extend(
+            [
+                TwoFactorRequest::EnrolTotp,
+                TwoFactorRequest::EnrolPasskey,
+                TwoFactorRequest::ConfirmTotp {
+                    name: "phone".into(),
+                    code: "123456".into(),
+                },
+                TwoFactorRequest::Disable {
+                    kind: TwoFactorKind::Totp,
+                    proof: "123456".into(),
+                },
+            ]
+            .map(|request| Command::ManageTwoFactor { request }),
+        );
+        commands
+    }
+
+    #[test]
+    fn a_secret_never_leaves_over_a_link_anyone_can_read() {
+        let mut client = negotiated(Config::new("me"), false, OFFERED);
+        sent(&mut client);
+        events(&mut client);
+        for command in secret_commands() {
+            client.command(command.clone());
+            assert_eq!(sent(&mut client), "", "{command:?}");
+            assert_eq!(
+                events(&mut client),
+                [Event::CommandRefused {
+                    command: checks::name(&command).into(),
+                    reason: Refusal::InsecureLink
+                }]
+            );
+        }
+    }
+
+    #[test]
+    fn a_secret_leaves_over_an_open_link_the_person_said_they_trust() {
+        let mut config = Config::new("me");
+        config.allow_insecure_login = true;
+        let mut client = negotiated(config, false, OFFERED);
+        sent(&mut client);
+        for command in secret_commands() {
+            client.command(command.clone());
+            assert_ne!(sent(&mut client), "", "{command:?}");
+        }
     }
 }

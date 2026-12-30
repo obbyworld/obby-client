@@ -3,16 +3,12 @@
 use alloc::string::{String, ToString};
 use obby_proto::Message;
 
-use super::request::Request;
 use super::{Client, Event};
 use crate::command::Command;
-use crate::sasl::{self, Credentials};
+use crate::sasl;
 use crate::secret::Secret;
 
-const REGISTRATION_CAPABILITY: &str = "draft/account-registration";
-const REGISTRATION: &[&str] = &[REGISTRATION_CAPABILITY];
-const RECOVERY: &[&str] = &["draft/account-recovery"];
-const TWO_FACTOR: &[&str] = &["draft/account-2fa"];
+pub(super) const REGISTRATION: &str = "draft/account-registration";
 
 /// An account to register before the server lets us in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,7 +32,10 @@ pub struct Registration {
 #[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum AccountUpdate {
-    /// The account exists, and the next connection logs in to it.
+    /// The account exists.
+    ///
+    /// The host keeps the password. It calls [`Client::update_config`] with the login of this
+    /// account and without `register`, so the next connection logs in.
     Registered {
         /// Its name.
         account: String,
@@ -46,7 +45,8 @@ pub enum AccountUpdate {
         /// Its name.
         account: String,
     },
-    /// The code was right.
+    /// The code was right, so the account exists. The host does the same as after
+    /// [`AccountUpdate::Registered`].
     Verified {
         /// The account's name.
         account: String,
@@ -61,7 +61,8 @@ pub enum AccountUpdate {
         /// The account's name.
         account: String,
     },
-    /// The account has the new password, and the next connection logs in with it.
+    /// The account has the new password. The host calls [`Client::update_config`] with it, so the
+    /// next connection logs in.
     PasswordChanged,
 }
 
@@ -217,15 +218,9 @@ pub enum TwoFactorUpdate {
 /// What we remember between asking for something and hearing the answer.
 #[derive(Debug, Default)]
 pub(super) struct AccountRequests {
-    /// The password of the account being registered.
-    registering: Option<Secret>,
     /// The account that waits for its code. It outlives the connection, because a person leaves the
     /// app to read their mail.
     unverified: Option<String>,
-    /// The account a recovery code opened.
-    recovered: Option<String>,
-    /// The password that is about to replace the old one.
-    new_password: Option<Secret>,
     linking: Option<Link>,
 }
 
@@ -236,25 +231,39 @@ struct Link {
     token: Secret,
 }
 
+pub(super) fn two_factor_line(request: &TwoFactorRequest) -> Message {
+    let line = |params: &[&str]| Message::new("2FA", params.iter().copied());
+    match request {
+        TwoFactorRequest::Status => line(&["STATUS"]),
+        TwoFactorRequest::List => line(&["LIST"]),
+        TwoFactorRequest::EnrolTotp => line(&["CHALLENGE", "totp"]),
+        TwoFactorRequest::EnrolPasskey => line(&["CHALLENGE", "webauthn"]),
+        TwoFactorRequest::ConfirmTotp { name, code } => line(&["ADD", "totp", name, code.expose()]),
+        TwoFactorRequest::ConfirmPasskey { name, response } => {
+            line(&["ADD", "webauthn", name, &sasl::encode(response.as_bytes())])
+        }
+        TwoFactorRequest::LinkProvider { provider, .. } => line(&["CHALLENGE", "oauth", provider]),
+        TwoFactorRequest::AddCertificate { name, fingerprint } => {
+            line(&["ADD", "external", name, fingerprint])
+        }
+        TwoFactorRequest::Remove { id } => line(&["REMOVE", id]),
+        TwoFactorRequest::Enable => line(&["ENABLE"]),
+        TwoFactorRequest::Disable { kind, proof } => {
+            line(&["DISABLE", kind.wire(), proof.expose()])
+        }
+    }
+}
+
 impl Client {
     /// Register an account.
     ///
     /// The answer is an [`Event::Account`], or an [`Event::ServerReply`] that says what is wrong with
     /// a value. With [`super::Config::register`] the same happens before the server lets us in.
-    pub fn register(
-        &mut self,
-        account: Option<String>,
-        email: Option<String>,
-        password: impl Into<Secret>,
-    ) {
-        self.command(Command::Register {
-            account,
-            email,
-            password: password.into(),
-        });
+    pub fn register(&mut self, registration: Registration) {
+        self.command(Command::Register { registration });
     }
 
-    /// Give the server the code it sent for a new account.
+    /// Give the server the code it sent for a new account. See [`Command::Verify`].
     pub fn verify(&mut self, account: impl Into<String>, code: impl Into<Secret>) {
         self.command(Command::Verify {
             account: account.into(),
@@ -292,126 +301,64 @@ impl Client {
     /// True when the server takes a new account before it lets us in.
     pub(super) fn registers_before_welcome(&self) -> bool {
         self.caps
-            .value(REGISTRATION_CAPABILITY)
+            .value(REGISTRATION)
             .is_some_and(|value| value.split(',').any(|key| key == "before-connect"))
     }
 
     pub(super) fn offers_registration(&self) -> bool {
-        self.caps.has(REGISTRATION_CAPABILITY)
+        self.caps.has(REGISTRATION)
     }
 
     /// Send the registration the settings ask for, or ask for the code when the server knows the
     /// account from an earlier connection.
     pub(super) fn register_from_config(&mut self) {
-        let Some(wanted) = self.config.register.clone() else {
+        let Some(registration) = self.config.register.clone() else {
             return;
         };
-        let account = wanted.account.unwrap_or_else(|| self.nick.clone());
+        let account = registration.account.as_ref().unwrap_or(&self.nick);
         if let Some(unverified) = &self.account.unverified
-            && unverified.eq_ignore_ascii_case(&account)
+            && unverified.eq_ignore_ascii_case(account)
         {
-            self.account.registering = Some(wanted.password);
+            let account = unverified.clone();
             self.account_update(AccountUpdate::VerificationRequired { account });
             return;
         }
-        self.send_register(Some(account), wanted.email, wanted.password);
+        self.register(registration);
+    }
+
+    pub(super) fn waits_for_code(&self) -> bool {
+        self.account.unverified.is_some()
     }
 
     /// Forget what only the connection that asked can answer.
     pub(super) fn forget_account_requests(&mut self) {
-        let asked = core::mem::take(&mut self.account);
-        self.account.registering = asked.registering.filter(|_| asked.unverified.is_some());
-        self.account.unverified = asked.unverified;
+        self.account.linking = None;
     }
 
-    pub(super) fn send_register(
-        &mut self,
-        account: Option<String>,
-        email: Option<String>,
-        password: Secret,
-    ) {
+    pub(super) fn registration_line(&self, registration: &Registration) -> Message {
         // some servers read a `*` as the nick and others as a name, so we always name the account
-        let account = account.unwrap_or_else(|| self.nick.clone());
-        let email = email.unwrap_or_else(|| "*".to_string());
-        let sent = self.request(
-            Request::new(
-                REGISTRATION,
-                "REGISTER",
-                [&account, &email, password.expose()],
-            )
-            .secret(),
-        );
-        if sent {
-            self.account.registering = Some(password);
-            self.await_registration();
-        }
+        let account = registration.account.as_ref().unwrap_or(&self.nick);
+        let email = registration.email.as_deref().unwrap_or("*");
+        Message::new(
+            "REGISTER",
+            [account.as_str(), email, registration.password.expose()],
+        )
     }
 
-    pub(super) fn send_verify(&mut self, account: &str, code: &Secret) {
-        let request = Request::new(REGISTRATION, "VERIFY", [account, code.expose()]);
-        if self.request(request.secret()) {
-            self.await_registration();
-        }
-    }
-
-    pub(super) fn send_recovery_request(&mut self, account: &str) {
-        self.request(Request::new(RECOVERY, "RECOVER", ["REQUEST", account]));
-    }
-
-    pub(super) fn send_recovery_code(&mut self, account: &str, code: &Secret) {
-        let request = Request::new(RECOVERY, "RECOVER", ["CONFIRM", account, code.expose()]);
-        self.request(request.secret());
-    }
-
-    pub(super) fn send_new_password(&mut self, password: Secret) {
-        if self.request(Request::new(RECOVERY, "SETPASS", [password.expose()]).secret()) {
-            self.account.new_password = Some(password);
-        }
-    }
-
-    pub(super) fn send_two_factor(&mut self, request: TwoFactorRequest) {
-        match request {
-            TwoFactorRequest::Status => self.two_factor(["STATUS"]),
-            TwoFactorRequest::List => self.two_factor(["LIST"]),
-            TwoFactorRequest::EnrolTotp => self.two_factor(["CHALLENGE", "totp"]),
-            TwoFactorRequest::EnrolPasskey => self.two_factor(["CHALLENGE", "webauthn"]),
-            TwoFactorRequest::ConfirmTotp { name, code } => {
-                self.two_factor(["ADD", "totp", &name, code.expose()])
-            }
-            TwoFactorRequest::ConfirmPasskey { name, response } => {
-                let response = sasl::encode(response.as_bytes());
-                self.two_factor(["ADD", "webauthn", &name, &response])
-            }
-            TwoFactorRequest::AddCertificate { name, fingerprint } => {
-                self.two_factor(["ADD", "external", &name, &fingerprint])
-            }
-            TwoFactorRequest::Remove { id } => self.two_factor(["REMOVE", &id]),
-            TwoFactorRequest::Enable => self.two_factor(["ENABLE"]),
-            TwoFactorRequest::Disable { kind, proof } => {
-                self.two_factor(["DISABLE", kind.wire(), proof.expose()])
-            }
-            TwoFactorRequest::LinkProvider {
+    /// Keep the token of a provider until the server is ready for it.
+    pub(super) fn remember_provider(&mut self, request: TwoFactorRequest) {
+        if let TwoFactorRequest::LinkProvider {
+            provider,
+            name,
+            token,
+        } = request
+        {
+            self.account.linking = Some(Link {
                 provider,
                 name,
                 token,
-            } => {
-                let sent = self.request(
-                    Request::new(TWO_FACTOR, "2FA", ["CHALLENGE", "oauth", &provider]).secret(),
-                );
-                if sent {
-                    self.account.linking = Some(Link {
-                        provider,
-                        name,
-                        token,
-                    });
-                }
-                sent
-            }
-        };
-    }
-
-    fn two_factor<const N: usize>(&mut self, params: [&str; N]) -> bool {
-        self.request(Request::new(TWO_FACTOR, "2FA", params))
+            });
+        }
     }
 
     /// The server is ready for the provider's token, so send it in pieces and name the link.
@@ -424,11 +371,9 @@ impl Client {
             return false;
         };
         for piece in sasl::chunks(link.token.expose()) {
-            if !self.request(Request::new(TWO_FACTOR, "2FA", ["TOKEN", &piece]).secret()) {
-                return true;
-            }
+            self.send_line_labeled(&Message::new("2FA", ["TOKEN", &piece]));
         }
-        self.two_factor(["ADD", "oauth", &link.name]);
+        self.send_line_labeled(&Message::new("2FA", ["ADD", "oauth", &link.name]));
         true
     }
 
@@ -470,20 +415,9 @@ impl Client {
         true
     }
 
-    /// Log in to the account we just made from now on, and let a waiting connection go on.
+    /// Tell the host, and let a waiting connection go on.
     fn account_exists(&mut self, update: AccountUpdate) -> bool {
-        let (AccountUpdate::Registered { account } | AccountUpdate::Verified { account }) = &update
-        else {
-            return false;
-        };
         self.account.unverified = None;
-        if let Some(password) = self.account.registering.take() {
-            self.config.register = None;
-            self.config.sasl = Some(Credentials::Password {
-                username: account.clone(),
-                password,
-            });
-        }
         self.account_update(update);
         self.registration_is_through();
         true
@@ -496,33 +430,12 @@ impl Client {
                 self.account_update(AccountUpdate::RecoveryCodeSent { account })
             }
             (Some("RECOVER"), Some("VERIFIED")) => {
-                self.account.recovered = Some(account.clone());
                 self.account_update(AccountUpdate::RecoveryVerified { account })
             }
             (Some("SETPASS"), Some("SUCCESS")) => {
-                if let Some(password) = self.account.new_password.take() {
-                    self.adopt_new_password(password);
-                }
                 self.account_update(AccountUpdate::PasswordChanged)
             }
             _ => false,
-        }
-    }
-
-    /// Log in with the new password from the next connection on.
-    fn adopt_new_password(&mut self, changed: Secret) {
-        if let Some(username) = self.account.recovered.take() {
-            self.config.sasl = Some(Credentials::Password {
-                username,
-                password: changed,
-            });
-        } else if let Some(
-            Credentials::Password { password, .. }
-            | Credentials::Plain { password, .. }
-            | Credentials::Scram { password, .. },
-        ) = &mut self.config.sasl
-        {
-            *password = changed;
         }
     }
 
@@ -585,12 +498,7 @@ impl Client {
     /// A refused request leaves nothing behind that a later answer could be mistaken for.
     fn forget_refused_request(&mut self, command: &str) {
         match command {
-            "REGISTER" => {
-                self.account.registering = None;
-                self.await_the_person();
-            }
-            "VERIFY" => self.await_the_person(),
-            "SETPASS" => self.account.new_password = None,
+            "REGISTER" | "VERIFY" => self.await_the_person(),
             "2FA" => self.account.linking = None,
             _ => {}
         }
@@ -605,19 +513,23 @@ mod tests {
     use super::super::testing::{events, hears, negotiate, negotiated, sent, welcomed};
     use super::super::{Config, Refusal};
     use super::*;
-    use crate::sasl::SaslFailure;
+    use crate::sasl::{Credentials, SaslFailure};
 
     const EARLY: &str = "draft/account-registration=before-connect,email-required";
     const LATE: &str = "draft/account-registration";
     const TWO_FACTOR: &str = "draft/account-2fa=totp,webauthn,oauth";
 
+    fn account(name: Option<&str>, email: Option<&str>) -> Registration {
+        Registration {
+            account: name.map(Into::into),
+            email: email.map(Into::into),
+            password: "hunter2hunter2".into(),
+        }
+    }
+
     fn registering() -> Config {
         let mut config = Config::new("me");
-        config.register = Some(Registration {
-            account: Some("alice".into()),
-            email: Some("alice@example.org".into()),
-            password: "hunter2hunter2".into(),
-        });
+        config.register = Some(account(Some("alice"), Some("alice@example.org")));
         config
     }
 
@@ -643,7 +555,7 @@ mod tests {
 
     fn refusal(client: &mut Client) -> Option<Refusal> {
         events(client).into_iter().find_map(|event| match event {
-            Event::RequestRefused { reason, .. } => Some(reason),
+            Event::CommandRefused { reason, .. } => Some(reason),
             _ => None,
         })
     }
@@ -671,9 +583,15 @@ mod tests {
     }
 
     #[test]
-    fn a_new_account_is_what_the_next_connection_logs_in_with() {
+    fn a_new_account_logs_in_once_the_host_puts_it_in_the_settings() {
         let mut client = negotiated(registering(), true, EARLY);
         hears(&mut client, ":s REGISTER SUCCESS alice :Account created");
+        let mut config = Config::new("me");
+        config.sasl = Some(Credentials::Password {
+            username: "alice".into(),
+            password: "hunter2hunter2".into(),
+        });
+        client.update_config(config);
         client.handle_disconnected();
 
         negotiate(&mut client, true, "sasl=PLAIN draft/account-registration");
@@ -738,14 +656,14 @@ mod tests {
             |event| matches!(event, Event::ServerReply { code, .. } if code == "ACCOUNT_EXISTS")
         ));
 
-        client.register(Some("alice2".into()), None, "hunter2hunter2");
+        client.register(account(Some("alice2"), None));
         assert_eq!(sent(&mut client), "REGISTER alice2 * hunter2hunter2\r\n");
         hears(&mut client, ":s REGISTER SUCCESS alice2 :Account created");
         assert_eq!(sent(&mut client), "CAP END\r\n");
     }
 
     #[test]
-    fn a_server_that_registers_after_the_welcome_is_asked_right_after_it() {
+    fn a_late_registration_goes_first_and_our_channels_wait_for_it() {
         let mut client = negotiated(registering(), true, LATE);
         client.join("#held", None);
         assert_eq!(
@@ -753,10 +671,46 @@ mod tests {
             "NICK me\r\nUSER me 0 * me\r\nCAP END\r\n"
         );
         hears(&mut client, ":s 001 me :Welcome");
+        client.join("#later", None);
         assert_eq!(
             sent(&mut client),
-            "REGISTER alice alice@example.org hunter2hunter2\r\nJOIN #held\r\n"
+            "REGISTER alice alice@example.org hunter2hunter2\r\n"
         );
+
+        hears(
+            &mut client,
+            ":s REGISTER VERIFICATION_REQUIRED alice :Check your mail",
+        );
+        client.verify("alice", "000000");
+        hears(&mut client, ":s FAIL VERIFY INVALID_CODE alice :Wrong code");
+        client.verify("alice", "123456");
+        assert_eq!(
+            sent(&mut client),
+            "VERIFY alice 000000\r\nVERIFY alice 123456\r\n"
+        );
+        hears(&mut client, ":s VERIFY SUCCESS alice :Welcome");
+        assert_eq!(sent(&mut client), "JOIN #held\r\nJOIN #later\r\n");
+    }
+
+    #[test]
+    fn a_late_registration_that_fails_lets_us_into_our_channels() {
+        let mut client = negotiated(registering(), true, LATE);
+        client.join("#held", None);
+        hears(&mut client, ":s 001 me :Welcome");
+        sent(&mut client);
+        hears(
+            &mut client,
+            ":s FAIL REGISTER ACCOUNT_EXISTS alice :Already taken",
+        );
+        assert_eq!(sent(&mut client), "JOIN #held\r\n");
+
+        let mut config = registering();
+        config.register = Some(account(Some("alice"), Some(":x")));
+        let mut client = negotiated(config, true, LATE);
+        client.join("#held", None);
+        sent(&mut client);
+        hears(&mut client, ":s 001 me :Welcome");
+        assert_eq!(sent(&mut client), "JOIN #held\r\n");
     }
 
     #[test]
@@ -774,33 +728,39 @@ mod tests {
     #[test]
     fn an_account_without_a_name_gets_our_nick() {
         let mut client = welcomed(Config::new("me"), LATE);
-        client.register(None, None, "hunter2hunter2");
+        client.register(account(None, None));
         assert_eq!(sent(&mut client), "REGISTER me * hunter2hunter2\r\n");
     }
 
     #[test]
     fn a_request_that_cannot_work_says_why_and_sends_nothing() {
+        let invalid = |argument: &str| {
+            Some(Refusal::Invalid {
+                argument: argument.into(),
+            })
+        };
         let mut client = welcomed(Config::new("me"), LATE);
         client.request_recovery("alice");
-        assert_eq!(refusal(&mut client), Some(Refusal::NotOffered));
+        assert_eq!(
+            refusal(&mut client),
+            Some(Refusal::NotOffered {
+                capability: "draft/account-recovery".into()
+            })
+        );
 
         client.verify("alice bob", "1");
-        assert_eq!(refusal(&mut client), Some(Refusal::Invalid));
+        assert_eq!(refusal(&mut client), invalid("account"));
         client.verify("alice", "1\r\nQUIT");
-        assert_eq!(refusal(&mut client), Some(Refusal::Invalid));
-        client.register(None, Some(":x".into()), "hunter2hunter2");
-        assert_eq!(refusal(&mut client), Some(Refusal::Invalid));
-        assert_eq!(sent(&mut client), "");
-
-        let mut client = negotiated(Config::new("me"), false, LATE);
-        sent(&mut client);
-        client.register(None, None, "hunter2hunter2");
-        assert_eq!(refusal(&mut client), Some(Refusal::InsecureLink));
+        assert_eq!(refusal(&mut client), invalid("code"));
+        client.register(account(None, Some(":x")));
+        assert_eq!(refusal(&mut client), invalid("email"));
+        client.verify("alice", "1".repeat(500).as_str());
+        assert_eq!(refusal(&mut client), Some(Refusal::TooLong));
         assert_eq!(sent(&mut client), "");
     }
 
     #[test]
-    fn a_recovered_account_logs_in_with_its_new_password() {
+    fn a_recovered_account_gets_a_new_password() {
         let mut client = welcomed(Config::new("me"), "draft/account-recovery");
         client.request_recovery("alice");
         hears(&mut client, ":s NOTE RECOVER CODE_SENT alice :Sent");
@@ -828,22 +788,6 @@ mod tests {
                 AccountUpdate::PasswordChanged,
             ]
         );
-        assert_eq!(
-            client.config.sasl,
-            Some(Credentials::Password {
-                username: "alice".into(),
-                password: "new password".into()
-            })
-        );
-    }
-
-    #[test]
-    fn a_refused_password_leaves_the_old_one_in_place() {
-        let mut client = welcomed(Config::new("me"), "draft/account-recovery");
-        client.set_password("short");
-        hears(&mut client, ":s FAIL SETPASS BAD_PASSWORD :Too short");
-        hears(&mut client, ":s NOTE SETPASS SUCCESS :Changed");
-        assert_eq!(client.config.sasl, None);
     }
 
     #[test]

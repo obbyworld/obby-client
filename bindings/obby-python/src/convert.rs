@@ -8,10 +8,7 @@
 //! develop` plus a Python smoke test.
 
 use ::obby_client::proto::Casemapping;
-use ::obby_client::{
-    BouncerRequest, Client, Command, Config, Credentials, Event, LoginAnswer, Persistence,
-    SendOptions, Signal, TwoFactorRequest,
-};
+use ::obby_client::{Client, Command, Config, Credentials, Event, SendOptions, Signal};
 
 /// Parse a config sent as JSON text, in the shape `Config`'s serde derive expects.
 pub(crate) fn config_from_json(json: &str) -> Result<Config, serde_json::Error> {
@@ -21,29 +18,6 @@ pub(crate) fn config_from_json(json: &str) -> Result<Config, serde_json::Error> 
 /// Parse SASL credentials sent as JSON text, in the shape `Credentials`'s serde derive expects.
 pub(crate) fn credentials_from_json(json: &str) -> Result<Credentials, serde_json::Error> {
     serde_json::from_str(json)
-}
-
-/// Parse a login answer sent as JSON text, in the shape `LoginAnswer`'s serde derive expects.
-pub(crate) fn login_answer_from_json(json: &str) -> Result<LoginAnswer, serde_json::Error> {
-    serde_json::from_str(json)
-}
-
-/// Parse a two-factor request sent as JSON text, in the shape `TwoFactorRequest`'s serde derive
-/// expects.
-pub(crate) fn two_factor_request_from_json(
-    json: &str,
-) -> Result<TwoFactorRequest, serde_json::Error> {
-    serde_json::from_str(json)
-}
-
-/// Parse a bouncer request sent as JSON text, in the shape `BouncerRequest`'s serde derive expects.
-pub(crate) fn bouncer_request_from_json(json: &str) -> Result<BouncerRequest, serde_json::Error> {
-    serde_json::from_str(json)
-}
-
-/// Read a persistence setting by the name `Persistence`'s serde derive gives it.
-pub(crate) fn persistence_from_text(text: &str) -> Result<Persistence, serde_json::Error> {
-    serde_json::from_value(text.into())
 }
 
 /// Parse a command sent as JSON text, in the shape `Command`'s serde derive expects.

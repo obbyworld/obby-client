@@ -2,8 +2,12 @@
 
 use alloc::string::String;
 
+use super::{BouncerRequest, TwoFactorRequest, account, bouncer};
 use crate::command::Command;
+#[cfg(feature = "obby")]
+use crate::extensions::is_safe_service_url;
 use crate::model::MAX_EMOJI_BYTES;
+use crate::secret::Secret;
 
 /// True for a nick, channel or message id that fits in one parameter.
 ///
@@ -22,6 +26,23 @@ fn is_channel_name(name: &str) -> bool {
 
 fn all_names(names: &[String]) -> bool {
     names.iter().all(|name| is_name(name))
+}
+
+/// True for text that can end a line, such as a password with spaces in it.
+fn is_text(text: &str) -> bool {
+    !text.is_empty() && !text.contains(['\r', '\n', '\0'])
+}
+
+fn is_secret_text(secret: &Secret) -> bool {
+    is_text(secret.expose())
+}
+
+#[cfg(feature = "obby")]
+fn is_push_key(key: &str) -> bool {
+    !key.is_empty()
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_=".contains(&byte))
 }
 
 /// The name a command goes by in every binding.
@@ -76,22 +97,57 @@ pub(super) fn name(command: &Command) -> &'static str {
     }
 }
 
-/// The capability a command needs, when it needs one.
-pub(super) fn needed_capability(command: &Command) -> Option<&'static str> {
+/// The capabilities a command needs one of.
+pub(super) fn needed_capabilities(command: &Command) -> &'static [&'static str] {
     match command {
         Command::SetTyping { .. }
         | Command::AddReaction { .. }
-        | Command::RemoveReaction { .. } => Some("message-tags"),
-        Command::RedactMessage { .. } => Some("draft/message-redaction"),
-        Command::SetMetadata { .. } => Some("draft/metadata-2"),
-        Command::RenameChannel { .. } => Some("draft/channel-rename"),
+        | Command::RemoveReaction { .. } => &["message-tags"],
+        Command::RedactMessage { .. } => &["draft/message-redaction"],
+        Command::SetMetadata { .. } => &["draft/metadata-2"],
+        Command::RenameChannel { .. } => &["draft/channel-rename"],
         Command::CreateInviteLink { .. }
         | Command::ListInviteLinks
         | Command::DeleteInviteLink { .. }
-        | Command::RedeemInviteCode { .. } => Some("obby.world/invitation"),
+        | Command::RedeemInviteCode { .. } => &["obby.world/invitation"],
         #[cfg(feature = "obby")]
-        Command::GenerateToken { .. } => Some("draft/authtoken"),
-        _ => None,
+        Command::GenerateToken { .. } => &["draft/authtoken"],
+        #[cfg(feature = "obby")]
+        Command::RegisterPush { .. } | Command::UnregisterPush { .. } => {
+            &["draft/webpush", "soju.im/webpush"]
+        }
+        Command::Register { .. } | Command::Verify { .. } => &[account::REGISTRATION],
+        Command::RequestRecovery { .. }
+        | Command::ConfirmRecovery { .. }
+        | Command::SetPassword { .. } => &["draft/account-recovery"],
+        Command::ManageTwoFactor { .. } => &["draft/account-2fa"],
+        Command::SetPersistence { .. } => &["draft/persistence"],
+        Command::ManageBouncer { .. } => &[bouncer::NETWORKS],
+        _ => &[],
+    }
+}
+
+/// True for a command that carries a secret, or that the server answers with one.
+pub(super) fn is_secret(command: &Command) -> bool {
+    match command {
+        Command::Register { .. }
+        | Command::Verify { .. }
+        | Command::ConfirmRecovery { .. }
+        | Command::SetPassword { .. } => true,
+        #[cfg(feature = "obby")]
+        Command::GenerateToken { .. } | Command::RegisterPush { .. } => true,
+        Command::ManageTwoFactor { request } => !matches!(
+            request,
+            TwoFactorRequest::Status
+                | TwoFactorRequest::List
+                | TwoFactorRequest::Enable
+                | TwoFactorRequest::Remove { .. }
+        ),
+        Command::ManageBouncer { request } => matches!(
+            request,
+            BouncerRequest::Add { .. } | BouncerRequest::Change { .. }
+        ),
+        _ => false,
     }
 }
 
@@ -100,7 +156,7 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
     let checks: &[(&'static str, bool)] = match command {
         Command::Join { channel, key } => &[
             ("channel", is_channel_name(channel)),
-            ("key", key.as_deref().is_none_or(is_name)),
+            ("key", key.as_ref().is_none_or(|key| is_name(key.expose()))),
         ],
         Command::Part { channel, .. } | Command::SetTopic { channel, .. } => {
             &[("channel", is_channel_name(channel))]
@@ -167,23 +223,103 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
         Command::DeleteInviteLink { share_id } => &[("share_id", is_name(share_id))],
         Command::RedeemInviteCode { code } => &[("code", is_name(code))],
         #[cfg(feature = "obby")]
-        Command::RegisterPush { .. } | Command::UnregisterPush { .. } => &[],
+        Command::RegisterPush {
+            endpoint,
+            p256dh,
+            auth,
+        } => &[
+            ("endpoint", is_safe_service_url(endpoint)),
+            ("p256dh", is_push_key(p256dh)),
+            ("auth", is_push_key(auth.expose())),
+        ],
+        #[cfg(feature = "obby")]
+        Command::UnregisterPush { endpoint } => &[("endpoint", is_safe_service_url(endpoint))],
         #[cfg(feature = "obby")]
         Command::GenerateToken { service } => &[("service", is_name(service))],
-        Command::SetAway { .. }
-        | Command::ListInviteLinks
-        | Command::AnswerLogin { .. }
-        | Command::Register { .. }
+        Command::Register { .. }
         | Command::Verify { .. }
         | Command::RequestRecovery { .. }
         | Command::ConfirmRecovery { .. }
-        | Command::SetPassword { .. }
-        | Command::ManageTwoFactor { .. }
+        | Command::SetPassword { .. } => return bad_account_argument(command),
+        Command::ManageTwoFactor { request } => return bad_two_factor_argument(request),
+        Command::ManageBouncer { request } => return bad_bouncer_argument(request),
+        Command::SetAway { .. }
+        | Command::ListInviteLinks
+        | Command::AnswerLogin { .. }
         | Command::SetPersistence { .. }
-        | Command::ManageBouncer { .. }
         | Command::Quit { .. }
         | Command::SendRawLine { .. } => &[],
     };
+    first_bad(checks)
+}
+
+fn bad_account_argument(command: &Command) -> Option<&'static str> {
+    let checks: &[(&'static str, bool)] = match command {
+        Command::Register { registration } => &[
+            (
+                "account",
+                registration.account.as_deref().is_none_or(is_name),
+            ),
+            ("email", registration.email.as_deref().is_none_or(is_name)),
+            ("password", is_secret_text(&registration.password)),
+        ],
+        Command::Verify { account, code } | Command::ConfirmRecovery { account, code } => &[
+            ("account", is_name(account)),
+            ("code", is_secret_text(code)),
+        ],
+        Command::RequestRecovery { account } => &[("account", is_name(account))],
+        Command::SetPassword { password } => &[("password", is_secret_text(password))],
+        _ => &[],
+    };
+    first_bad(checks)
+}
+
+fn bad_two_factor_argument(request: &TwoFactorRequest) -> Option<&'static str> {
+    let checks: &[(&'static str, bool)] = match request {
+        TwoFactorRequest::ConfirmTotp { name, code } => {
+            &[("name", is_name(name)), ("code", is_secret_text(code))]
+        }
+        TwoFactorRequest::ConfirmPasskey { name, .. } => &[("name", is_name(name))],
+        TwoFactorRequest::LinkProvider {
+            provider,
+            name,
+            token,
+        } => &[
+            ("provider", is_name(provider)),
+            ("name", is_name(name)),
+            ("token", is_secret_text(token)),
+        ],
+        TwoFactorRequest::AddCertificate { name, fingerprint } => &[
+            ("name", is_name(name)),
+            ("fingerprint", is_name(fingerprint)),
+        ],
+        TwoFactorRequest::Remove { id } => &[("id", is_name(id))],
+        TwoFactorRequest::Disable { proof, .. } => &[("proof", is_secret_text(proof))],
+        TwoFactorRequest::Status
+        | TwoFactorRequest::List
+        | TwoFactorRequest::EnrolTotp
+        | TwoFactorRequest::EnrolPasskey
+        | TwoFactorRequest::Enable => &[],
+    };
+    first_bad(checks)
+}
+
+fn bad_bouncer_argument(request: &BouncerRequest) -> Option<&'static str> {
+    let checks: &[(&'static str, bool)] = match request {
+        BouncerRequest::List => &[],
+        BouncerRequest::Add { attributes } => {
+            &[("attributes", bouncer::are_attributes(attributes))]
+        }
+        BouncerRequest::Change { id, attributes } => &[
+            ("id", is_name(id)),
+            ("attributes", bouncer::are_attributes(attributes)),
+        ],
+        BouncerRequest::Delete { id } => &[("id", is_name(id))],
+    };
+    first_bad(checks)
+}
+
+fn first_bad(checks: &[(&'static str, bool)]) -> Option<&'static str> {
     checks
         .iter()
         .find(|(_, is_good)| !is_good)

@@ -5,7 +5,6 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use obby_proto::Message;
 
-use super::request::Request;
 use super::{Client, Event};
 use crate::extensions::is_safe_service_url;
 use crate::json::Json;
@@ -102,13 +101,6 @@ impl Client {
                     .and_then(safe)
             });
         self.update_services(|services| services.oauth_configuration = configuration);
-    }
-
-    pub(super) fn ask_for_token(&mut self, service: String) {
-        let request = Request::new(&["draft/authtoken"], "TOKEN", ["GENERATE", &service]);
-        if self.request(request) {
-            self.tokens_asked.push(service);
-        }
     }
 
     /// `TOKEN GENERATE <service> <address> <token>` and `TOKEN SERVICE <service> <address>`.

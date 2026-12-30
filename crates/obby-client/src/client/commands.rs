@@ -6,10 +6,11 @@ use obby_proto::Message;
 
 use super::link::AfterLoss;
 use super::pacing::{Lane, Paced};
-use super::{Client, Event, Phase, SendFailure, checks};
+use super::{Client, Event, Phase, Refusal, SendFailure, checks};
 use crate::command::{Command, SendOptions};
 use crate::label::DEFAULT_TIMEOUT_MS;
 use crate::monitor;
+use crate::secret::Secret;
 
 impl Client {
     /// Do something on this connection.
@@ -65,11 +66,12 @@ impl Client {
             // both are remembered, because a reconnect has to reproduce them and the server will
             // not tell us what we asked for last time
             Command::Join { channel, key }
-                if matches!(self.phase, Phase::Negotiating | Phase::Registering) =>
+                if matches!(self.phase, Phase::Negotiating | Phase::Registering)
+                    || self.is_registering() =>
             {
                 self.held_joins.push((channel, key));
             }
-            Command::Join { channel, key } => self.send_join(channel, key),
+            Command::Join { channel, key } => self.send_join(&channel, key.as_ref()),
             Command::AnswerLogin { answer } => self.take_login_answer(answer),
             Command::SubscribeMetadata { keys } => {
                 for key in &keys {
@@ -108,6 +110,9 @@ impl Client {
                 self.want_call_offer(&self.isupport.fold(&channel));
             }
             other => {
+                if matches!(other, Command::SetNick { .. }) {
+                    self.keep_this_nick();
+                }
                 if let Some(line) = self.run_request(other).and_then(Self::wire) {
                     self.send_line_labeled(&line);
                 }
@@ -115,13 +120,11 @@ impl Client {
         }
     }
 
-    fn send_join(&mut self, channel: String, key: Option<String>) {
-        let folded = self.isupport.fold(&channel);
+    fn send_join(&mut self, channel: &str, key: Option<&Secret>) {
+        let folded = self.isupport.fold(channel);
         // a host that rejoins its saved channels on connect asks for the ones the reconnect
         // already rejoined, and the server counts every JOIN against its flood limit
-        let same_key = key
-            .as_ref()
-            .is_none_or(|key| self.channel_keys.get(&folded) == Some(key));
+        let same_key = key.is_none() || self.channel_keys.get(&folded) == key;
         // a server answers a JOIN for a channel we are already in with nothing at all
         if !self.is_member(&folded) {
             if same_key && self.pending_joins.is_pending(&folded) {
@@ -129,36 +132,24 @@ impl Client {
             }
             self.pending_joins.start(folded.clone(), self.monotonic_ms);
         }
-        match &key {
+        match key {
             Some(key) => self.channel_keys.insert(folded, key.clone()),
             None => self.channel_keys.remove(&folded),
         };
-        let line = match key {
-            Some(key) => Message::new("JOIN", [channel, key]),
-            None => Message::new("JOIN", [channel]),
-        };
-        self.send_line_labeled(&line);
+        self.send_line_labeled(&join_line(channel, key));
     }
 
     /// What stops us from sending a command at all, as the event that says so.
     fn objection(&self, command: &Command) -> Option<Event> {
-        if let Some(argument) = checks::bad_argument(command) {
-            let argument = argument.to_string();
-            return Some(match command {
-                Command::Send { id, .. } => Event::SendFailed {
-                    id: *id,
-                    reason: SendFailure::Invalid { argument },
-                },
-                command => Event::CommandInvalid {
-                    command: checks::name(command).to_string(),
-                    argument,
-                },
-            });
-        }
-        let capability = checks::needed_capability(command)?;
-        (!self.caps.has(capability)).then(|| Event::CommandRefused {
-            command: checks::name(command).to_string(),
-            capability: capability.to_string(),
+        Some(match (command, self.refusal(command)?) {
+            (Command::Send { id, .. }, Refusal::Invalid { argument }) => Event::SendFailed {
+                id: *id,
+                reason: SendFailure::Invalid { argument },
+            },
+            (command, reason) => Event::CommandRefused {
+                command: checks::name(command).to_string(),
+                reason,
+            },
         })
     }
 
@@ -317,6 +308,11 @@ impl Client {
         );
         self.release_paced();
     }
+}
+
+pub(super) fn join_line(channel: &str, key: Option<&Secret>) -> Message {
+    let params = [channel].into_iter().chain(key.map(Secret::expose));
+    Message::new("JOIN", params)
 }
 
 /// The non-empty lines of text a person typed, split at any CR or LF.

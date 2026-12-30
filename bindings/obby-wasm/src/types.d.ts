@@ -96,7 +96,7 @@ export type BouncerRequest = { "type": "list" } | { "type": "add",
 /**
  * At least its `host`.
  */
-attributes: { [key in string]?: string }, } | { "type": "change", 
+attributes: { [key in string]?: Secret }, } | { "type": "change", 
 /**
  * Which one.
  */
@@ -104,7 +104,7 @@ id: string,
 /**
  * The attributes to set. An empty value removes one.
  */
-attributes: { [key in string]?: string }, } | { "type": "delete", 
+attributes: { [key in string]?: Secret }, } | { "type": "delete", 
 /**
  * Which one.
  */
@@ -366,7 +366,7 @@ channel: string,
 /**
  * Its key, when it has one.
  */
-key: string | null, } | { "type": "part", 
+key: Secret | null, } | { "type": "part", 
 /**
  * The channel to leave.
  */
@@ -567,7 +567,7 @@ p256dh: string,
 /**
  * The shared key of the subscription, in base64url.
  */
-auth: string, } | { "type": "unregister_push", 
+auth: Secret, } | { "type": "unregister_push", 
 /**
  * The address it was registered with.
  */
@@ -598,17 +598,9 @@ channel: string, } | { "type": "answer_login",
  */
 answer: LoginAnswer, } | { "type": "register", 
 /**
- * Its name, or nothing for our nick.
+ * The new account.
  */
-account: string | null, 
-/**
- * Where the server sends codes, which some servers ask for.
- */
-email: string | null, 
-/**
- * Its password.
- */
-password: Secret, } | { "type": "verify", 
+registration: Registration, } | { "type": "verify", 
 /**
  * The account.
  */
@@ -1209,15 +1201,7 @@ network: BouncerNetwork, } | { "type": "bouncer_network_removed",
 /**
  * Which one.
  */
-id: string, } | { "type": "request_refused", 
-/**
- * The protocol's word for the command, such as `REGISTER`.
- */
-command: string, 
-/**
- * Why.
- */
-reason: Refusal, } | { "type": "sts_policy", 
+id: string, } | { "type": "sts_policy", 
 /**
  * The port to connect to over TLS.
  */
@@ -1352,21 +1336,14 @@ id: number,
  */
 reason: SendFailure, } | { "type": "command_refused", 
 /**
- * The command, by its name in the bindings.
+ * The `type` of the [`Command`], such as `redact_message`, or `bouncer_network` for that
+ * part of the settings.
  */
 command: string, 
 /**
- * The capability it needs.
+ * Why.
  */
-capability: string, } | { "type": "command_invalid", 
-/**
- * The command, by its name in the bindings.
- */
-command: string, 
-/**
- * Which argument.
- */
-argument: string, } | { "type": "line_refused", 
+reason: Refusal, } | { "type": "line_refused", 
 /**
  * The line as it would have gone out.
  */
@@ -1495,9 +1472,17 @@ by: string,
 reason: string | null, };
 
 /**
- * Why we sent no request at all.
+ * Why we did not send a command.
  */
-export type Refusal = "not_offered" | "insecure_link" | "invalid";
+export type Refusal = { "type": "not_offered", 
+/**
+ * The capability it needs.
+ */
+capability: string, } | { "type": "insecure_link" } | { "type": "invalid", 
+/**
+ * Which argument.
+ */
+argument: string, } | { "type": "too_long" };
 
 /**
  * An account to register before the server lets us in.

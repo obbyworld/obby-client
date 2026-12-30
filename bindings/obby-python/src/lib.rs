@@ -40,7 +40,7 @@ mod convert;
 /// sock = socket.create_connection(("irc.example.org", 6667))
 /// started = time.monotonic()
 /// client = Client("mynick")
-/// client.handle_connected(secure=True)
+/// client.handle_connected(secure=False)
 ///
 /// while True:
 ///     while (out := client.poll_transmit()) is not None:
@@ -65,12 +65,12 @@ impl Client {
     ///
     /// Only `nick` is required; every other setting keeps the core's default when it is omitted.
     /// `sasl` is the one argument that is not a scalar, so it crosses as a dict, or as JSON text,
-    /// in the shape `obby_client::Credentials` serialises to: a `mechanism` of `"plain"`,
+    /// in the shape `obby_client::Credentials` serialises to: a `mechanism` of `"password"`,
     /// `"external"` or `"scram"`, alongside that mechanism's own fields.
     ///
     /// ```python
     /// client = Client("mynick", retention=200)
-    /// client = Client("mynick", sasl={"mechanism": "plain", "username": "me", "password": "pw"})
+    /// client = Client("mynick", sasl={"mechanism": "password", "username": "me", "password": "pw"})
     /// ```
     #[new]
     #[pyo3(signature = (nick, *, username=None, realname=None, password=None, sasl=None, retention=None, alt_nicks=None))]
@@ -92,8 +92,9 @@ impl Client {
         }
         config.password = password.map(Into::into);
         if let Some(sasl) = sasl {
-            let sasl = convert::credentials_from_json(&python_to_json(sasl)?)
-                .map_err(|err| PyValueError::new_err(format!("invalid sasl: {err}")))?;
+            let sasl = convert::credentials_from_json(&python_to_json(sasl)?).map_err(|_| {
+                PyValueError::new_err("sasl does not match the type SaslCredentials")
+            })?;
             config.sasl = Some(sasl);
         }
         if let Some(retention) = retention {
@@ -116,7 +117,7 @@ impl Client {
     fn from_config(_cls: &Bound<'_, PyType>, config: &Bound<'_, PyAny>) -> PyResult<Self> {
         let config = python_to_json(config)?;
         let config = convert::config_from_json(&config)
-            .map_err(|err| PyValueError::new_err(format!("invalid config: {err}")))?;
+            .map_err(|_| PyValueError::new_err("config does not match the type Config"))?;
         Ok(Self {
             inner: CoreClient::new(config),
         })
@@ -147,7 +148,7 @@ impl Client {
     fn update_config(&mut self, config: &Bound<'_, PyAny>) -> PyResult<()> {
         let config = python_to_json(config)?;
         let config = convert::config_from_json(&config)
-            .map_err(|err| PyValueError::new_err(format!("invalid config: {err}")))?;
+            .map_err(|_| PyValueError::new_err("config does not match the type Config"))?;
         self.inner.update_config(config);
         Ok(())
     }
@@ -195,7 +196,7 @@ impl Client {
         let py = command.py();
         let command = python_to_json(command)?;
         let command = convert::command_from_json(&command)
-            .map_err(|err| PyValueError::new_err(format!("invalid command: {err}")))?;
+            .map_err(|_| PyValueError::new_err("command does not match the type Command"))?;
         let inner = &mut self.inner;
         py.detach(move || inner.command(command));
         Ok(())
@@ -209,7 +210,10 @@ impl Client {
     /// ```
     #[pyo3(signature = (channel, key=None))]
     fn join(&mut self, channel: String, key: Option<String>) {
-        self.inner.command(Command::Join { channel, key });
+        self.inner.command(Command::Join {
+            channel,
+            key: key.map(Into::into),
+        });
     }
 
     /// Leave a channel.
@@ -398,21 +402,6 @@ impl Client {
         self.inner.command(Command::GenerateToken { service });
     }
 
-    /// Ask the server to push to this address what we miss. The keys of the subscription are in
-    /// base64url.
-    fn register_push(&mut self, endpoint: String, p256dh: String, auth: String) {
-        self.inner.command(Command::RegisterPush {
-            endpoint,
-            p256dh,
-            auth,
-        });
-    }
-
-    /// Ask the server to push nothing more to this address.
-    fn unregister_push(&mut self, endpoint: String) {
-        self.inner.command(Command::UnregisterPush { endpoint });
-    }
-
     /// Watch these nicks, so the server says when they come and go.
     fn watch_nicks(&mut self, nicks: Vec<String>) {
         self.inner.command(Command::WatchNicks { nicks });
@@ -434,14 +423,6 @@ impl Client {
         Ok(())
     }
 
-    /// Answer what a login asked for, such as a one-time code.
-    fn answer_login(&mut self, answer: &Bound<'_, PyAny>) -> PyResult<()> {
-        let answer = convert::login_answer_from_json(&python_to_json(answer)?)
-            .map_err(|err| PyValueError::new_err(format!("invalid login answer: {err}")))?;
-        self.inner.command(Command::AnswerLogin { answer });
-        Ok(())
-    }
-
     /// Ask for a new offer once the call can take one, because our tracks changed.
     fn request_call_offer(&mut self, channel: String) {
         self.inner.command(Command::RequestCallOffer { channel });
@@ -452,69 +433,6 @@ impl Client {
         let json = serde_json::to_string(&self.inner.call())
             .map_err(|err| PyValueError::new_err(format!("could not encode the call: {err}")))?;
         json_to_python(py, &json)
-    }
-
-    /// Register an account, named after our nick when `account` is missing.
-    #[pyo3(signature = (password, account=None, email=None))]
-    fn register(&mut self, password: String, account: Option<String>, email: Option<String>) {
-        self.inner.command(Command::Register {
-            account,
-            email,
-            password: password.into(),
-        });
-    }
-
-    /// Give the server the code it sent for a new account.
-    fn verify(&mut self, account: String, code: String) {
-        self.inner.command(Command::Verify {
-            account,
-            code: code.into(),
-        });
-    }
-
-    /// Ask the server to send a recovery code to the account's address.
-    fn request_recovery(&mut self, account: String) {
-        self.inner.command(Command::RequestRecovery { account });
-    }
-
-    /// Give the server the recovery code, after which `set_password` works.
-    fn confirm_recovery(&mut self, account: String, code: String) {
-        self.inner.command(Command::ConfirmRecovery {
-            account,
-            code: code.into(),
-        });
-    }
-
-    /// Change the password of the account we are logged in to, or have just recovered.
-    fn set_password(&mut self, password: String) {
-        self.inner.command(Command::SetPassword {
-            password: password.into(),
-        });
-    }
-
-    /// Look at or change the account's second factors, with a dict or JSON text.
-    fn manage_two_factor(&mut self, request: &Bound<'_, PyAny>) -> PyResult<()> {
-        let request = convert::two_factor_request_from_json(&python_to_json(request)?)
-            .map_err(|err| PyValueError::new_err(format!("invalid two-factor request: {err}")))?;
-        self.inner.command(Command::ManageTwoFactor { request });
-        Ok(())
-    }
-
-    /// Choose whether the server keeps us online while no client is connected: `on`, `off` or
-    /// `server_default`.
-    fn set_persistence(&mut self, setting: &str) -> PyResult<()> {
-        let setting = convert::persistence_from_text(setting)
-            .map_err(|err| PyValueError::new_err(format!("invalid setting: {err}")))?;
-        self.inner.command(Command::SetPersistence { setting });
-        Ok(())
-    }
-
-    /// Look at or change the networks of a bouncer, with a dict or JSON text.
-    fn manage_bouncer(&mut self, request: &Bound<'_, PyAny>) -> PyResult<()> {
-        let request = convert::bouncer_request_from_json(&python_to_json(request)?)
-            .map_err(|err| PyValueError::new_err(format!("invalid bouncer request: {err}")))?;
-        self.inner.command(Command::ManageBouncer { request });
-        Ok(())
     }
 
     /// Leave the network.

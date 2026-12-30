@@ -109,13 +109,8 @@ int main(void) {
     }
     assert(offer_needed && ended);
 
-    assert(obby_client_answer_login(client, "{\"type\":\"code\",\"code\":\"123456\"}"));
-    assert(!obby_client_answer_login(client, "123456"));
-
-#define CAPS "draft/account-registration draft/account-recovery draft/account-2fa " \
-             "draft/persistence soju.im/bouncer-networks draft/webpush"
-    const char *offer = ":server CAP * LS :" CAPS "\r\n"
-                        ":server CAP * ACK :" CAPS "\r\n"
+    const char *offer = ":server CAP * LS :draft/account-registration\r\n"
+                        ":server CAP * ACK :draft/account-registration\r\n"
                         ":server REGISTER VERIFICATION_REQUIRED alice :Check your mail\r\n";
     obby_client_handle_bytes(client, (const uint8_t *)offer, strlen(offer));
     event = obby_client_poll_event(client);
@@ -128,29 +123,18 @@ int main(void) {
     assert(strcmp(obby_event_text(event, OBBY_EVENT_FIELD_ACCOUNT), "alice") == 0);
     obby_event_free(event);
 
-    assert(obby_client_register(client, "alice", NULL, "hunter2hunter2"));
-    expect_sent(client, "REGISTER alice * hunter2hunter2");
-    assert(!obby_client_register(client, "alice", NULL, NULL));
-    assert(obby_client_verify(client, "alice", "123456"));
+    assert(obby_client_command_from_json(
+        client, "{\"type\":\"verify\",\"account\":\"alice\",\"code\":\"123456\"}"));
     expect_sent(client, "VERIFY alice 123456");
-    assert(obby_client_request_recovery(client, "alice"));
-    expect_sent(client, "RECOVER REQUEST alice");
-    assert(obby_client_confirm_recovery(client, "alice", "123456"));
-    expect_sent(client, "RECOVER CONFIRM alice 123456");
-    assert(obby_client_set_password(client, "new password"));
-    expect_sent(client, "SETPASS :new password");
-    assert(obby_client_manage_two_factor(client, "{\"type\":\"list\"}"));
-    expect_sent(client, "2FA LIST");
-    assert(!obby_client_manage_two_factor(client, "list"));
-    assert(obby_client_set_persistence(client, "server_default"));
-    expect_sent(client, "PERSISTENCE SET DEFAULT");
-    assert(!obby_client_set_persistence(client, "sometimes"));
-    assert(obby_client_manage_bouncer(client, "{\"type\":\"list\"}"));
-    expect_sent(client, "BOUNCER LISTNETWORKS");
-    assert(obby_client_register_push(client, "https://push.example/a", "key", "shared"));
-    expect_sent(client, "WEBPUSH REGISTER https://push.example/a p256dh=key;auth=shared");
-    assert(obby_client_unregister_push(client, "https://push.example/a"));
-    expect_sent(client, "WEBPUSH UNREGISTER https://push.example/a");
+    assert(!obby_client_command_from_json(client, "{\"type\":\"verify\"}"));
+    assert(obby_client_command_from_json(
+        client, "{\"type\":\"manage_two_factor\",\"request\":{\"type\":\"list\"}}"));
+    event = obby_client_poll_event(client);
+    assert(obby_event_get_kind(event) == OBBY_EVENT_KIND_COMMAND_REFUSED);
+    assert(strcmp(obby_event_text(event, OBBY_EVENT_FIELD_COMMAND), "manage_two_factor") == 0);
+    assert(strcmp(obby_event_text(event, OBBY_EVENT_FIELD_REASON), "not_offered") == 0);
+    assert(strcmp(obby_event_text(event, OBBY_EVENT_FIELD_CAPABILITY), "draft/account-2fa") == 0);
+    obby_event_free(event);
 
     const char *nicks[] ={"alice", "bob"};
     assert(obby_client_watch_nicks(client, nicks, 2));
@@ -160,10 +144,9 @@ int main(void) {
     expect_sent(client, "PING ctest");
     assert(obby_client_update_config(client, "{\"nick\":\"other\"}"));
     assert(!obby_client_update_config(client, "not a config"));
-    obby_client_reconnect_now(client);
-
     assert(obby_client_quit(client, "bye"));
     expect_sent(client, "QUIT bye");
+    obby_client_reconnect_now(client);
 
     uint64_t timeout = 0;
     obby_client_poll_timeout(client, &timeout);

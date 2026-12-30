@@ -42,8 +42,6 @@ use obby_client::{Client, Command, Config, Event, MessageKey, Now, SendFailure, 
 
 mod account;
 
-pub use account::*;
-
 /// One connection's engine state.
 ///
 /// Created by [`obby_client_new`] and destroyed by [`obby_client_free`]. The caller only ever holds
@@ -725,13 +723,11 @@ pub enum ObbyEventKind {
     SendConfirmed,
     /// A message sent with [`obby_client_send`] did not arrive.
     SendFailed,
-    /// The server lacks the capability a command needs, so we did not send it.
+    /// We did not send a command.
     CommandRefused,
-    /// An argument of a command holds something no server takes, so we did not send it.
-    CommandInvalid,
     /// The server logged us out of the account.
     LoggedOut,
-    /// The login needs something. Answer with [`obby_client_answer_login`].
+    /// The login needs something. Answer with an `answer_login` command.
     LoginStep,
     /// The server says which links it accepts, through `sts`.
     StsPolicy,
@@ -739,8 +735,6 @@ pub enum ObbyEventKind {
     Account,
     /// The server told us about the account's second factors. The rest is in [`obby_event_json`].
     TwoFactor,
-    /// We sent nothing for a command, because this server or this link has no place for it.
-    RequestRefused,
     /// The server said whether it keeps us online while no client is connected.
     PersistenceChanged,
     /// The bouncer told us about one of its networks. Its attributes are in [`obby_event_json`].
@@ -904,18 +898,13 @@ fn outcome_out(out: &mut ObbyEvent, event: &Event) {
             out.number(ObbyEventField::Id, *id);
             send_failure_out(out, reason);
         }
-        Event::CommandRefused {
-            command,
-            capability,
-        } => {
+        Event::CommandRefused { command, reason } => {
             out.kind = ObbyEventKind::CommandRefused;
             out.text(ObbyEventField::Command, command);
-            out.text(ObbyEventField::Capability, capability);
-        }
-        Event::CommandInvalid { command, argument } => {
-            out.kind = ObbyEventKind::CommandInvalid;
-            out.text(ObbyEventField::Command, command);
-            out.text(ObbyEventField::Argument, argument);
+            let reason = serde_json::to_value(reason).unwrap_or_default();
+            out.member(ObbyEventField::Reason, &reason, "type");
+            out.member(ObbyEventField::Capability, &reason, "capability");
+            out.member(ObbyEventField::Argument, &reason, "argument");
         }
         Event::LineRefused { line } => {
             out.kind = ObbyEventKind::LineRefused;
@@ -990,7 +979,8 @@ fn event_out(event: &Event) -> ObbyEvent {
         }
         Event::SaslFailed { reason } => {
             out.kind = ObbyEventKind::SaslFailed;
-            out.text(ObbyEventField::Reason, &format!("{reason:?}"));
+            let reason = serde_json::to_value(reason).unwrap_or_default();
+            out.text(ObbyEventField::Reason, reason.as_str().unwrap_or_default());
         }
         Event::NickInUse { refused, trying } => {
             out.kind = ObbyEventKind::NickInUse;
@@ -1133,7 +1123,7 @@ pub unsafe extern "C" fn obby_client_join(
         submit(client, || {
             Some(Command::Join {
                 channel: str_from_ptr(channel)?.to_owned(),
-                key: str_from_ptr(key).map(ToOwned::to_owned),
+                key: str_from_ptr(key).map(Into::into),
             })
         })
     }

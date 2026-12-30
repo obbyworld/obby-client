@@ -6,9 +6,7 @@
 //! separately from events, matching `poll_transmit` versus `poll_event` in the wrapped API.
 
 use obby_client::proto::Casemapping;
-use obby_client::{
-    Client, Command, Config, Event, LoginAnswer, MessageKey, Now, SendOptions, Signal, Typing,
-};
+use obby_client::{Client, Command, Config, Event, MessageKey, Now, SendOptions, Signal, Typing};
 use wasm_bindgen::JsCast as _;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -41,22 +39,6 @@ unsafe extern "C" {
     /// A [`Signal`], as TypeScript sees it.
     #[wasm_bindgen(typescript_type = "VoiceSignal")]
     pub type VoiceSignalValue;
-
-    /// A [`LoginAnswer`], as TypeScript sees it.
-    #[wasm_bindgen(typescript_type = "LoginAnswer")]
-    pub type LoginAnswerValue;
-
-    /// A [`obby_client::TwoFactorRequest`], as TypeScript sees it.
-    #[wasm_bindgen(typescript_type = "TwoFactorRequest")]
-    pub type TwoFactorRequestValue;
-
-    /// A [`obby_client::Persistence`], as TypeScript sees it.
-    #[wasm_bindgen(typescript_type = "Persistence")]
-    pub type PersistenceValue;
-
-    /// A [`obby_client::BouncerRequest`], as TypeScript sees it.
-    #[wasm_bindgen(typescript_type = "BouncerRequest")]
-    pub type BouncerRequestValue;
 
     /// Everything drained by [`ObbyClient::poll_events`], as TypeScript sees it.
     #[wasm_bindgen(typescript_type = "ObbyEvent[]")]
@@ -111,6 +93,19 @@ unsafe extern "C" {
 /// anything this returns.
 fn to_js<T: serde::Serialize + ?Sized>(value: &T) -> Result<JsValue, serde_wasm_bindgen::Error> {
     value.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+}
+
+/// Read a value a host passed in.
+///
+/// A parse error can quote the value it failed on, which may be a password, so we leave it out.
+fn from_js<T: serde::de::DeserializeOwned>(value: JsValue) -> Result<T, JsValue> {
+    let name = core::any::type_name::<T>().rsplit("::").next();
+    serde_wasm_bindgen::from_value(value).map_err(|_| {
+        JsValue::from_str(&format!(
+            "the argument does not match the type {}",
+            name.unwrap_or_default()
+        ))
+    })
 }
 
 /// A JavaScript number of milliseconds, or an id, as the engine's `u64`.
@@ -183,7 +178,7 @@ impl ObbyClient {
     /// other field has a default.
     #[wasm_bindgen(constructor)]
     pub fn new(config: ConfigValue) -> Result<ObbyClient, JsValue> {
-        let config: Config = serde_wasm_bindgen::from_value(config.into())?;
+        let config: Config = from_js(config.into())?;
         Ok(Self {
             inner: Client::new(config),
         })
@@ -215,8 +210,7 @@ impl ObbyClient {
     /// Replace the settings. They apply from the next connection on.
     #[wasm_bindgen(js_name = updateConfig)]
     pub fn update_config(&mut self, config: ConfigValue) -> Result<(), JsValue> {
-        self.inner
-            .update_config(serde_wasm_bindgen::from_value(config.into())?);
+        self.inner.update_config(from_js(config.into())?);
         Ok(())
     }
 
@@ -262,7 +256,10 @@ impl ObbyClient {
     /// client.join("#staff", "hunter2");
     /// ```
     pub fn join(&mut self, channel: String, key: Option<String>) {
-        self.apply(Command::Join { channel, key });
+        self.apply(Command::Join {
+            channel,
+            key: key.map(Into::into),
+        });
     }
 
     /// Leave a channel, with a reason the others in it see.
@@ -299,7 +296,7 @@ impl ObbyClient {
         options: Option<SendOptionsValue>,
     ) -> Result<(), JsValue> {
         let options: SendOptions = match options {
-            Some(options) => serde_wasm_bindgen::from_value(options.into())?,
+            Some(options) => from_js(options.into())?,
             None => SendOptions::default(),
         };
         self.inner.send(as_u64(id), target, text, options);
@@ -339,7 +336,7 @@ impl ObbyClient {
     /// Tell a target we are composing, paused, or done.
     #[wasm_bindgen(js_name = setTyping)]
     pub fn set_typing(&mut self, target: String, state: TypingStateValue) -> Result<(), JsValue> {
-        let state: Typing = serde_wasm_bindgen::from_value(state.into())?;
+        let state: Typing = from_js(state.into())?;
         self.apply(Command::SetTyping { target, state });
         Ok(())
     }
@@ -453,23 +450,6 @@ impl ObbyClient {
         self.apply(Command::GenerateToken { service });
     }
 
-    /// Ask the server to push to this address what we miss. The keys of the subscription are in
-    /// base64url.
-    #[wasm_bindgen(js_name = registerPush)]
-    pub fn register_push(&mut self, endpoint: String, p256dh: String, auth: String) {
-        self.apply(Command::RegisterPush {
-            endpoint,
-            p256dh,
-            auth,
-        });
-    }
-
-    /// Ask the server to push nothing more to this address.
-    #[wasm_bindgen(js_name = unregisterPush)]
-    pub fn unregister_push(&mut self, endpoint: String) {
-        self.apply(Command::UnregisterPush { endpoint });
-    }
-
     /// Watch nicks, so we hear when they come online.
     #[wasm_bindgen(js_name = watchNicks)]
     pub fn watch_nicks(&mut self, nicks: Vec<String>) {
@@ -489,7 +469,7 @@ impl ObbyClient {
         channel: String,
         signal: VoiceSignalValue,
     ) -> Result<(), JsValue> {
-        let signal: Signal = serde_wasm_bindgen::from_value(signal.into())?;
+        let signal: Signal = from_js(signal.into())?;
         self.apply(Command::SendVoiceSignal { channel, signal });
         Ok(())
     }
@@ -503,78 +483,6 @@ impl ObbyClient {
     /// The call we are in and everyone in it, or `null` when we are in none.
     pub fn call(&self) -> Result<CallValue, JsValue> {
         Ok(to_js(&self.inner.call())?.unchecked_into())
-    }
-
-    /// Answer what a login asked for, such as a one-time code.
-    #[wasm_bindgen(js_name = answerLogin)]
-    pub fn answer_login(&mut self, answer: LoginAnswerValue) -> Result<(), JsValue> {
-        let answer: LoginAnswer = serde_wasm_bindgen::from_value(answer.into())?;
-        self.apply(Command::AnswerLogin { answer });
-        Ok(())
-    }
-
-    /// Register an account, named after our nick when `account` is missing.
-    pub fn register(&mut self, account: Option<String>, email: Option<String>, password: String) {
-        self.apply(Command::Register {
-            account,
-            email,
-            password: password.into(),
-        });
-    }
-
-    /// Give the server the code it sent for a new account.
-    pub fn verify(&mut self, account: String, code: String) {
-        self.apply(Command::Verify {
-            account,
-            code: code.into(),
-        });
-    }
-
-    /// Ask the server to send a recovery code to the account's address.
-    #[wasm_bindgen(js_name = requestRecovery)]
-    pub fn request_recovery(&mut self, account: String) {
-        self.apply(Command::RequestRecovery { account });
-    }
-
-    /// Give the server the recovery code, after which `setPassword` works.
-    #[wasm_bindgen(js_name = confirmRecovery)]
-    pub fn confirm_recovery(&mut self, account: String, code: String) {
-        self.apply(Command::ConfirmRecovery {
-            account,
-            code: code.into(),
-        });
-    }
-
-    /// Change the password of the account we are logged in to, or have just recovered.
-    #[wasm_bindgen(js_name = setPassword)]
-    pub fn set_password(&mut self, password: String) {
-        self.apply(Command::SetPassword {
-            password: password.into(),
-        });
-    }
-
-    /// Look at or change the account's second factors.
-    #[wasm_bindgen(js_name = manageTwoFactor)]
-    pub fn manage_two_factor(&mut self, request: TwoFactorRequestValue) -> Result<(), JsValue> {
-        let request = serde_wasm_bindgen::from_value(request.into())?;
-        self.apply(Command::ManageTwoFactor { request });
-        Ok(())
-    }
-
-    /// Choose whether the server keeps us online while no client is connected.
-    #[wasm_bindgen(js_name = setPersistence)]
-    pub fn set_persistence(&mut self, setting: PersistenceValue) -> Result<(), JsValue> {
-        let setting = serde_wasm_bindgen::from_value(setting.into())?;
-        self.apply(Command::SetPersistence { setting });
-        Ok(())
-    }
-
-    /// Look at or change the networks of a bouncer.
-    #[wasm_bindgen(js_name = manageBouncer)]
-    pub fn manage_bouncer(&mut self, request: BouncerRequestValue) -> Result<(), JsValue> {
-        let request = serde_wasm_bindgen::from_value(request.into())?;
-        self.apply(Command::ManageBouncer { request });
-        Ok(())
     }
 
     /// Leave the server, with a reason the others see.
@@ -602,7 +510,7 @@ impl ObbyClient {
     /// client.command({ type: "set_topic", channel: "#obby", topic: "the new topic" });
     /// ```
     pub fn command(&mut self, command: CommandValue) -> Result<(), JsValue> {
-        let command: Command = serde_wasm_bindgen::from_value(command.into())?;
+        let command: Command = from_js(command.into())?;
         self.apply(command);
         Ok(())
     }
@@ -687,7 +595,7 @@ impl ObbyClient {
         limit: u32,
     ) -> Result<MessagesValue, JsValue> {
         let before: Option<MessageKey> = match before {
-            Some(key) => serde_wasm_bindgen::from_value(key.into())?,
+            Some(key) => from_js(key.into())?,
             None => None,
         };
         let page = self.inner.messages(target, before, limit as usize);
@@ -709,8 +617,8 @@ impl ObbyClient {
         casemapping: Option<String>,
     ) -> Result<MessageValue, JsValue> {
         let edited = Client::edited(
-            serde_wasm_bindgen::from_value(message.into())?,
-            &serde_wasm_bindgen::from_value(edit.into())?,
+            from_js(message.into())?,
+            &from_js(edit.into())?,
             Casemapping::parse(&casemapping.unwrap_or_default()),
         );
         Ok(to_js(&edited)?.unchecked_into())

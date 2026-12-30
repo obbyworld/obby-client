@@ -202,7 +202,24 @@ impl Client {
         Ok(())
     }
 
-    /// A registration that holds the connection back went out, so the server is next.
+    /// Register the account now that the server let us in, when it takes one only then.
+    pub(super) fn register_after_welcome(&mut self) {
+        if self.config.register.is_none() || self.registers_before_welcome() {
+            return;
+        }
+        self.login.stage = Stage::AskedRegistration;
+        self.register_from_config();
+        if self.login.stage == Stage::AskedRegistration {
+            self.await_the_person();
+        }
+    }
+
+    /// True while our channels wait for the account.
+    pub(super) fn is_registering(&self) -> bool {
+        self.login.registers()
+    }
+
+    /// A registration that holds us back went out, so the server is next.
     pub(super) fn await_registration(&mut self) {
         if self.login.registers() {
             self.await_server(Stage::Registering);
@@ -210,11 +227,18 @@ impl Client {
     }
 
     /// The registration needs a code or better values, which take a person as long as they take.
+    ///
+    /// Once the server let us in, only the code is worth waiting for.
     pub(super) fn await_the_person(&mut self) {
-        if self.login.registers() {
-            self.login.stage = Stage::AskedRegistration;
-            self.timers.clear(&Deadline::Login);
+        if !self.login.registers() {
+            return;
         }
+        if self.phase == Phase::Registered && !self.waits_for_code() {
+            self.settle_login();
+            return;
+        }
+        self.login.stage = Stage::AskedRegistration;
+        self.timers.clear(&Deadline::Login);
     }
 
     pub(super) fn registration_is_through(&mut self) {
@@ -489,7 +513,11 @@ impl Client {
             ..Login::default()
         };
         self.timers.clear(&Deadline::Login);
-        self.finish_negotiation_if_settled();
+        if self.phase == Phase::Registered {
+            self.enter_channels();
+        } else {
+            self.finish_negotiation_if_settled();
+        }
     }
 
     fn refuse_login(&mut self, reason: SaslFailure) {
@@ -533,7 +561,6 @@ impl Client {
 
 #[cfg(test)]
 mod tests {
-    use alloc::string::ToString;
     use base64::Engine as _;
     use base64::engine::general_purpose::STANDARD;
 
@@ -1067,7 +1094,7 @@ mod tests {
         config.password = Some("swordfish".into());
         let mut client = Client::new(config.clone());
         client.handle_connected(true);
-        client.join("#staff", Some("opensesame".to_string()));
+        client.join("#staff", Some("opensesame".into()));
         client.answer_login(LoginAnswer::Code {
             code: "123456".into(),
         });

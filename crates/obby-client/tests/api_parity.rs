@@ -1,9 +1,7 @@
-//! Every command has a method in every binding.
+//! Every command and every read reaches every binding.
 //!
-//! A command is added in one place and has to appear in five: the Rust client, the C ABI, the
-//! WebAssembly class, the Python class and the Dart class. Nothing in the compiler notices when one
-//! of them is forgotten, because each binding is free to expose whatever it likes. This test
-//! notices, and it names the binding that is behind.
+//! Nothing in the compiler notices when a binding lacks one, because each is free to expose whatever
+//! it likes. This test notices, and it names the binding that is behind.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -66,6 +64,9 @@ fn commands(root: &Path) -> Vec<String> {
         .collect()
 }
 
+/// How a file spells one command.
+type Spelling = fn(&str) -> String;
+
 /// `SendMessage` as `send_message`.
 fn snake(name: &str) -> String {
     let mut out = String::new();
@@ -78,66 +79,62 @@ fn snake(name: &str) -> String {
     out
 }
 
-fn assert_every_command_appears(
-    root: &Path,
-    binding: &str,
-    files: &[&str],
-    spelling: fn(&str) -> String,
-) {
-    let source: String = files.iter().map(|file| source(&root.join(file))).collect();
-    assert!(
-        !source.is_empty(),
-        "{binding} has source files at {files:?}"
-    );
-    let missing: Vec<String> = commands(root)
-        .into_iter()
-        .map(|command| spelling(&command))
-        .filter(|method| !source.contains(&format!("{method}(")))
-        .collect();
-    assert!(
-        missing.is_empty(),
-        "{binding} has no method for: {}. Every command needs one, or a host has to fall back to \
-         the JSON escape hatch for that one command alone.",
-        missing.join(", ")
-    );
-}
-
 #[test]
-fn every_command_has_a_method_in_every_binding() {
+fn every_binding_can_send_every_command() {
     let Some(root) = workspace_root() else {
         return;
     };
+    for (binding, file, entry) in [
+        (
+            "the C ABI",
+            "bindings/obby-ffi/src/lib.rs",
+            "fn obby_client_command_from_json(",
+        ),
+        (
+            "the WebAssembly binding",
+            "bindings/obby-wasm/src/lib.rs",
+            "pub fn command(&mut self, command: CommandValue)",
+        ),
+        (
+            "the Python binding",
+            "bindings/obby-python/obby_client.pyi",
+            "def command(self, command: Command | str)",
+        ),
+        (
+            "the Dart binding",
+            "bindings/obby-dart/lib/obby_client.dart",
+            "void send(Command command)",
+        ),
+    ] {
+        assert!(
+            source(&root.join(file)).contains(entry),
+            "{binding} has no `{entry}`, the one way to send any command"
+        );
+    }
 
-    assert_every_command_appears(
-        &root,
-        "the Rust client",
-        &[
-            "crates/obby-client/src/client.rs",
-            "crates/obby-client/src/client",
-        ],
-        |command| format!("pub fn {}", snake(command)),
-    );
-    assert_every_command_appears(&root, "the C ABI", &["bindings/obby-ffi/src"], |command| {
-        format!("obby_client_{}", snake(command))
-    });
-    assert_every_command_appears(
-        &root,
-        "the WebAssembly binding",
-        &["bindings/obby-wasm/src"],
-        |command| format!("pub fn {}", snake(command)),
-    );
-    assert_every_command_appears(
-        &root,
-        "the Python binding",
-        &["bindings/obby-python/src"],
-        |command| format!("fn {}", snake(command)),
-    );
-    assert_every_command_appears(
-        &root,
-        "the Dart binding",
-        &["bindings/obby-dart/lib/src/model.dart"],
-        |command| format!("const Command{command}"),
-    );
+    let typed: [(&str, Spelling); 3] = [
+        ("bindings/obby-wasm/src/types.d.ts", |command| {
+            format!("\"type\": \"{}\"", snake(command))
+        }),
+        ("bindings/obby-python/obby_client.pyi", |command| {
+            format!("class Command{command}(")
+        }),
+        ("bindings/obby-dart/lib/src/model.dart", |command| {
+            format!("class Command{command} ")
+        }),
+    ];
+    for (file, spelling) in typed {
+        let source = source(&root.join(file));
+        let missing: Vec<String> = commands(&root)
+            .into_iter()
+            .filter(|command| !source.contains(&spelling(command)))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "{file} lacks {}. Run `make types`.",
+            missing.join(", ")
+        );
+    }
 }
 
 /// The reads a host uses in place of the whole model, which every binding offers by these names.

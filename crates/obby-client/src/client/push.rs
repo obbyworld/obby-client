@@ -5,12 +5,9 @@
 use alloc::string::{String, ToString};
 use obby_proto::Message;
 
-use super::request::{Refusal, Request};
 use super::{Client, Event};
 use crate::command::Command;
-use crate::extensions::is_safe_service_url;
-
-const PUSH: &[&str] = &["draft/webpush", "soju.im/webpush"];
+use crate::secret::Secret;
 
 impl Client {
     /// Ask the server to push to this address what we miss. `p256dh` and `auth` are the keys of the
@@ -21,7 +18,7 @@ impl Client {
         &mut self,
         endpoint: impl Into<String>,
         p256dh: impl Into<String>,
-        auth: impl Into<String>,
+        auth: impl Into<Secret>,
     ) {
         self.command(Command::RegisterPush {
             endpoint: endpoint.into(),
@@ -37,25 +34,6 @@ impl Client {
         self.command(Command::UnregisterPush {
             endpoint: endpoint.into(),
         });
-    }
-
-    pub(super) fn send_push_registration(&mut self, endpoint: &str, p256dh: &str, auth: &str) {
-        let is_key = |key: &str| {
-            !key.is_empty()
-                && key
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"-_=".contains(&byte))
-        };
-        if !is_safe_service_url(endpoint) || !is_key(p256dh) || !is_key(auth) {
-            self.refuse_request("WEBPUSH", Refusal::Invalid);
-            return;
-        }
-        let keys = alloc::format!("p256dh={p256dh};auth={auth}");
-        self.request(Request::new(PUSH, "WEBPUSH", ["REGISTER", endpoint, &keys]));
-    }
-
-    pub(super) fn send_push_removal(&mut self, endpoint: &str) {
-        self.request(Request::new(PUSH, "WEBPUSH", ["UNREGISTER", endpoint]));
     }
 
     pub(super) fn handle_push(&mut self, message: &Message) -> bool {
@@ -78,14 +56,14 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::super::testing::{events, hears, sent, welcomed};
-    use super::super::{Config, Severity};
+    use super::super::{Config, Refusal, Severity};
     use super::*;
 
     const ENDPOINT: &str = "https://push.example/send/abc";
 
     #[test]
     fn a_push_address_is_registered_and_removed() {
-        for capability in PUSH {
+        for capability in ["draft/webpush", "soju.im/webpush"] {
             let mut client = welcomed(Config::new("me"), capability);
             client.register_push(ENDPOINT, "Bkey_-", "secret");
             assert_eq!(
@@ -122,23 +100,23 @@ mod tests {
 
     #[test]
     fn a_registration_the_server_would_misread_is_not_sent() {
-        let long = alloc::format!("https://push.example/{}", "a".repeat(500));
-        for (endpoint, p256dh) in [
-            ("http://push.example/a", "key"),
-            ("https://push.example/a b", "key"),
-            ("https://push.example/a\r\nQUIT", "key"),
-            (ENDPOINT, "key;auth=other"),
-            (ENDPOINT, ""),
-            (long.as_str(), "key"),
+        for (endpoint, p256dh, argument) in [
+            ("http://push.example/a", "key", "endpoint"),
+            ("https://push.example/a b", "key", "endpoint"),
+            ("https://push.example/a\r\nQUIT", "key", "endpoint"),
+            (ENDPOINT, "key;auth=other", "p256dh"),
+            (ENDPOINT, "", "p256dh"),
         ] {
             let mut client = welcomed(Config::new("me"), "draft/webpush");
             client.register_push(endpoint, p256dh, "secret");
             assert_eq!(sent(&mut client), "", "{endpoint} {p256dh}");
             assert_eq!(
                 events(&mut client),
-                [Event::RequestRefused {
-                    command: "WEBPUSH".into(),
-                    reason: Refusal::Invalid
+                [Event::CommandRefused {
+                    command: "register_push".into(),
+                    reason: Refusal::Invalid {
+                        argument: argument.into()
+                    }
                 }]
             );
         }

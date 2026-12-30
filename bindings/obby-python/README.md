@@ -15,7 +15,7 @@ pip install obby-client
 from obby_client import Client
 
 client = Client("mynick")
-client.handle_connected(secure=True)
+client.handle_connected(secure=True)  # sock is a TLS socket
 
 while (out := client.poll_transmit()) is not None:
     sock.sendall(out)

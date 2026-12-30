@@ -19,7 +19,7 @@ and points the client at it. Every release includes a build for Linux, macOS and
 import 'package:obby_client/obby_client.dart';
 
 final client = ObbyClient(const Config(nick: 'mynick'), libraryPath: 'libobby_ffi.so');
-client.handleConnected(secure: true);
+client.handleConnected(secure: true); // socket is a SecureSocket
 
 socket.listen((data) {
   client.handleBytes(data);

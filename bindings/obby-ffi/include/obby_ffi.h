@@ -129,19 +129,15 @@ typedef enum obby_event_kind {
      */
     OBBY_EVENT_KIND_SEND_FAILED,
     /**
-     * The server lacks the capability a command needs, so we did not send it.
+     * We did not send a command.
      */
     OBBY_EVENT_KIND_COMMAND_REFUSED,
-    /**
-     * An argument of a command holds something no server takes, so we did not send it.
-     */
-    OBBY_EVENT_KIND_COMMAND_INVALID,
     /**
      * The server logged us out of the account.
      */
     OBBY_EVENT_KIND_LOGGED_OUT,
     /**
-     * The login needs something. Answer with [`obby_client_answer_login`].
+     * The login needs something. Answer with an `answer_login` command.
      */
     OBBY_EVENT_KIND_LOGIN_STEP,
     /**
@@ -156,10 +152,6 @@ typedef enum obby_event_kind {
      * The server told us about the account's second factors. The rest is in [`obby_event_json`].
      */
     OBBY_EVENT_KIND_TWO_FACTOR,
-    /**
-     * We sent nothing for a command, because this server or this link has no place for it.
-     */
-    OBBY_EVENT_KIND_REQUEST_REFUSED,
     /**
      * The server said whether it keeps us online while no client is connected.
      */
@@ -1056,107 +1048,5 @@ const char *obby_event_json(const struct obby_event_t *event);
  * passed here. Every string read from it is invalid afterwards.
  */
 void obby_event_free(struct obby_event_t *event);
-
-/**
- * Register an account. `account` is null for our nick, and `email` is null for a server that asks
- * for none.
- *
- * # Safety
- * As [`crate::obby_client_join`].
- */
-bool obby_client_register(struct obby_client_t *client,
-                          const char *account,
-                          const char *email,
-                          const char *password);
-
-/**
- * Give the server the code it sent for a new account.
- *
- * # Safety
- * As [`crate::obby_client_join`].
- */
-bool obby_client_verify(struct obby_client_t *client, const char *account, const char *code);
-
-/**
- * Ask the server to send a recovery code to the account's address.
- *
- * # Safety
- * As [`crate::obby_client_join`].
- */
-bool obby_client_request_recovery(struct obby_client_t *client, const char *account);
-
-/**
- * Give the server the recovery code, after which [`obby_client_set_password`] works.
- *
- * # Safety
- * As [`crate::obby_client_join`].
- */
-bool obby_client_confirm_recovery(struct obby_client_t *client,
-                                  const char *account,
-                                  const char *code);
-
-/**
- * Change the password of the account we are logged in to, or have just recovered.
- *
- * # Safety
- * As [`crate::obby_client_join`].
- */
-bool obby_client_set_password(struct obby_client_t *client, const char *password);
-
-/**
- * Look at or change the account's second factors. `request_json` is one request in the shape
- * [`obby_client::TwoFactorRequest`] serialises to, such as `{"type":"list"}`.
- *
- * # Safety
- * As [`crate::obby_client_join`].
- */
-bool obby_client_manage_two_factor(struct obby_client_t *client, const char *request_json);
-
-/**
- * Choose whether the server keeps us online while no client is connected. `setting` is `on`, `off`
- * or `server_default`.
- *
- * # Safety
- * As [`crate::obby_client_join`].
- */
-bool obby_client_set_persistence(struct obby_client_t *client, const char *setting);
-
-/**
- * Look at or change the networks of a bouncer. `request_json` is one request in the shape
- * [`obby_client::BouncerRequest`] serialises to, such as `{"type":"list"}`.
- *
- * # Safety
- * As [`crate::obby_client_join`].
- */
-bool obby_client_manage_bouncer(struct obby_client_t *client, const char *request_json);
-
-/**
- * Ask the server to push to this address what we miss. `p256dh` and `auth` are the keys of the
- * subscription, in base64url.
- *
- * # Safety
- * As [`crate::obby_client_join`].
- */
-bool obby_client_register_push(struct obby_client_t *client,
-                               const char *endpoint,
-                               const char *p256dh,
-                               const char *auth);
-
-/**
- * Ask the server to push nothing more to this address.
- *
- * # Safety
- * As [`crate::obby_client_join`].
- */
-bool obby_client_unregister_push(struct obby_client_t *client, const char *endpoint);
-
-/**
- * Answer what a login asked for. `answer_json` is one answer in the shape
- * [`obby_client::LoginAnswer`] serialises to, such as `{"type":"code","code":"123456"}`.
- *
- * # Safety
- * As [`crate::obby_client_join`].
- */
-bool obby_client_answer_login(struct obby_client_t *client, const char *answer_json);
 
 #endif  /* OBBY_FFI_H */

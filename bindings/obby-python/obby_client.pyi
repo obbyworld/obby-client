@@ -85,17 +85,6 @@ class Client:
     def send_voice_signal(self, channel: str, signal: VoiceSignal | str) -> None: ...
     def request_call_offer(self, channel: str) -> None: ...
     def call(self) -> VoiceRoom | None: ...
-    def answer_login(self, answer: LoginAnswer | str) -> None: ...
-    def register(self, password: str, account: str | None = None, email: str | None = None) -> None: ...
-    def verify(self, account: str, code: str) -> None: ...
-    def request_recovery(self, account: str) -> None: ...
-    def confirm_recovery(self, account: str, code: str) -> None: ...
-    def set_password(self, password: str) -> None: ...
-    def manage_two_factor(self, request: TwoFactorRequest | str) -> None: ...
-    def set_persistence(self, setting: Persistence) -> None: ...
-    def manage_bouncer(self, request: BouncerRequest | str) -> None: ...
-    def register_push(self, endpoint: str, p256dh: str, auth: str) -> None: ...
-    def unregister_push(self, endpoint: str) -> None: ...
     def quit(self, reason: str | None = None) -> None: ...
     def send_raw_line(self, line: str) -> None: ...
 
@@ -162,12 +151,12 @@ class BouncerRequestList(TypedDict):
 
 class BouncerRequestAdd(TypedDict):
     type: Literal["add"]
-    attributes: dict[str, str]
+    attributes: dict[str, Secret]
 
 class BouncerRequestChange(TypedDict):
     type: Literal["change"]
     id: str
-    attributes: dict[str, str]
+    attributes: dict[str, Secret]
 
 class BouncerRequestDelete(TypedDict):
     type: Literal["delete"]
@@ -288,7 +277,7 @@ class ClientState(TypedDict):
 class CommandJoin(TypedDict):
     type: Literal["join"]
     channel: str
-    key: str | None
+    key: Secret | None
 
 class CommandPart(TypedDict):
     type: Literal["part"]
@@ -410,7 +399,7 @@ class CommandRegisterPush(TypedDict):
     type: Literal["register_push"]
     endpoint: str
     p256dh: str
-    auth: str
+    auth: Secret
 
 class CommandUnregisterPush(TypedDict):
     type: Literal["unregister_push"]
@@ -439,9 +428,7 @@ class CommandAnswerLogin(TypedDict):
 
 class CommandRegister(TypedDict):
     type: Literal["register"]
-    account: str | None
-    email: str | None
-    password: Secret
+    registration: Registration
 
 class CommandVerify(TypedDict):
     type: Literal["verify"]
@@ -795,11 +782,6 @@ class ObbyEventBouncerNetworkRemoved(TypedDict):
     type: Literal["bouncer_network_removed"]
     id: str
 
-class ObbyEventRequestRefused(TypedDict):
-    type: Literal["request_refused"]
-    command: str
-    reason: Refusal
-
 class ObbyEventStsPolicy(TypedDict):
     type: Literal["sts_policy"]
     port: int | None
@@ -899,12 +881,7 @@ class ObbyEventSendFailed(TypedDict):
 class ObbyEventCommandRefused(TypedDict):
     type: Literal["command_refused"]
     command: str
-    capability: str
-
-class ObbyEventCommandInvalid(TypedDict):
-    type: Literal["command_invalid"]
-    command: str
-    argument: str
+    reason: Refusal
 
 class ObbyEventLineRefused(TypedDict):
     type: Literal["line_refused"]
@@ -921,7 +898,7 @@ class ObbyEventTagMessage(TypedDict):
     tags: dict[str, str]
     historical: bool
 
-ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventPersistenceChanged, ObbyEventBouncerNetworkChanged, ObbyEventBouncerNetworkRemoved, ObbyEventRequestRefused, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventReconnectAbandoned, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventServicesChanged, ObbyEventPushRegistered, ObbyEventPushUnregistered, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventCommandRefused, ObbyEventCommandInvalid, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
+ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventPersistenceChanged, ObbyEventBouncerNetworkChanged, ObbyEventBouncerNetworkRemoved, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventReconnectAbandoned, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventServicesChanged, ObbyEventPushRegistered, ObbyEventPushUnregistered, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventCommandRefused, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
 
 
 OnOff = Literal["on", "off"]
@@ -967,7 +944,21 @@ class Redaction(TypedDict):
     reason: str | None
 
 
-Refusal = Literal["not_offered", "insecure_link", "invalid"]
+class RefusalNotOffered(TypedDict):
+    type: Literal["not_offered"]
+    capability: str
+
+class RefusalInsecureLink(TypedDict):
+    type: Literal["insecure_link"]
+
+class RefusalInvalid(TypedDict):
+    type: Literal["invalid"]
+    argument: str
+
+class RefusalTooLong(TypedDict):
+    type: Literal["too_long"]
+
+Refusal = Union[RefusalNotOffered, RefusalInsecureLink, RefusalInvalid, RefusalTooLong]
 
 
 class _RegistrationRequired(TypedDict):

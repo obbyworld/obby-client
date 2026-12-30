@@ -1,7 +1,7 @@
 //! A message sent with an id ends exactly once, whatever the server supports.
 
 use obby_client::{
-    ChatMessage, Client, Command, Config, Event, Now, SendFailure, SendKind, SendOptions,
+    ChatMessage, Client, Command, Config, Event, Now, Refusal, SendFailure, SendKind, SendOptions,
 };
 
 const EVERYTHING: &str = "message-tags batch labeled-response echo-message \
@@ -416,9 +416,11 @@ fn a_name_that_would_become_more_than_one_parameter_is_never_sent() {
         let events = hear(&mut client, &[]);
         assert_eq!(
             events,
-            [Event::CommandInvalid {
+            [Event::CommandRefused {
                 command: "join".into(),
-                argument: "channel".into()
+                reason: Refusal::Invalid {
+                    argument: "channel".into()
+                }
             }],
             "{name:?}"
         );
@@ -442,7 +444,9 @@ fn a_command_the_server_never_offered_is_refused_with_what_it_needs() {
     client.add_reaction("#obby", "m1", "👍");
     let refused = |command: &str, capability: &str| Event::CommandRefused {
         command: command.into(),
-        capability: capability.into(),
+        reason: Refusal::NotOffered {
+            capability: capability.into(),
+        },
     };
     assert_eq!(
         hear(&mut client, &[]),

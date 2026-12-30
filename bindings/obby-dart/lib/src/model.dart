@@ -283,7 +283,7 @@ class BouncerRequestAdd extends BouncerRequest {
   });
 
   factory BouncerRequestAdd.fromJson(Map<String, dynamic> json) => BouncerRequestAdd(
-    attributes: (json['attributes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
+    attributes: (json['attributes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as Secret)),
   );
 
   @override
@@ -293,7 +293,7 @@ class BouncerRequestAdd extends BouncerRequest {
   };
 
   /// At least its `host`.
-  final Map<String, String> attributes;
+  final Map<String, Secret> attributes;
 }
 
 class BouncerRequestChange extends BouncerRequest {
@@ -304,7 +304,7 @@ class BouncerRequestChange extends BouncerRequest {
 
   factory BouncerRequestChange.fromJson(Map<String, dynamic> json) => BouncerRequestChange(
     id: json['id'] as String,
-    attributes: (json['attributes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
+    attributes: (json['attributes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as Secret)),
   );
 
   @override
@@ -318,7 +318,7 @@ class BouncerRequestChange extends BouncerRequest {
   final String id;
 
   /// The attributes to set. An empty value removes one.
-  final Map<String, String> attributes;
+  final Map<String, Secret> attributes;
 }
 
 class BouncerRequestDelete extends BouncerRequest {
@@ -930,7 +930,7 @@ class CommandJoin extends Command {
 
   factory CommandJoin.fromJson(Map<String, dynamic> json) => CommandJoin(
     channel: json['channel'] as String,
-    key: json['key'] == null ? null : json['key'] as String,
+    key: json['key'] == null ? null : json['key'] as Secret,
   );
 
   @override
@@ -944,7 +944,7 @@ class CommandJoin extends Command {
   final String channel;
 
   /// Its key, when it has one.
-  final String? key;
+  final Secret? key;
 }
 
 class CommandPart extends Command {
@@ -1535,7 +1535,7 @@ class CommandRegisterPush extends Command {
   factory CommandRegisterPush.fromJson(Map<String, dynamic> json) => CommandRegisterPush(
     endpoint: json['endpoint'] as String,
     p256dh: json['p256dh'] as String,
-    auth: json['auth'] as String,
+    auth: json['auth'] as Secret,
   );
 
   @override
@@ -1553,7 +1553,7 @@ class CommandRegisterPush extends Command {
   final String p256dh;
 
   /// The shared key of the subscription, in base64url.
-  final String auth;
+  final Secret auth;
 }
 
 class CommandUnregisterPush extends Command {
@@ -1679,33 +1679,21 @@ class CommandAnswerLogin extends Command {
 
 class CommandRegister extends Command {
   const CommandRegister({
-    this.account,
-    this.email,
-    required this.password,
+    required this.registration,
   });
 
   factory CommandRegister.fromJson(Map<String, dynamic> json) => CommandRegister(
-    account: json['account'] == null ? null : json['account'] as String,
-    email: json['email'] == null ? null : json['email'] as String,
-    password: json['password'] as Secret,
+    registration: Registration.fromJson(json['registration'] as Map<String, dynamic>),
   );
 
   @override
   Map<String, dynamic> toJson() => {
     'type': 'register',
-    'account': account,
-    'email': email,
-    'password': password,
+    'registration': registration.toJson(),
   };
 
-  /// Its name, or nothing for our nick.
-  final String? account;
-
-  /// Where the server sends codes, which some servers ask for.
-  final String? email;
-
-  /// Its password.
-  final Secret password;
+  /// The new account.
+  final Registration registration;
 }
 
 class CommandVerify extends Command {
@@ -3232,7 +3220,6 @@ sealed class ObbyEvent {
       'persistence_changed' => ObbyEventPersistenceChanged.fromJson(json),
       'bouncer_network_changed' => ObbyEventBouncerNetworkChanged.fromJson(json),
       'bouncer_network_removed' => ObbyEventBouncerNetworkRemoved.fromJson(json),
-      'request_refused' => ObbyEventRequestRefused.fromJson(json),
       'sts_policy' => ObbyEventStsPolicy.fromJson(json),
       'nick_in_use' => ObbyEventNickInUse.fromJson(json),
       'model_changed' => ObbyEventModelChanged.fromJson(json),
@@ -3255,7 +3242,6 @@ sealed class ObbyEvent {
       'send_confirmed' => ObbyEventSendConfirmed.fromJson(json),
       'send_failed' => ObbyEventSendFailed.fromJson(json),
       'command_refused' => ObbyEventCommandRefused.fromJson(json),
-      'command_invalid' => ObbyEventCommandInvalid.fromJson(json),
       'line_refused' => ObbyEventLineRefused.fromJson(json),
       'raw_line' => ObbyEventRawLine.fromJson(json),
       'tag_message' => ObbyEventTagMessage.fromJson(json),
@@ -3492,31 +3478,6 @@ class ObbyEventBouncerNetworkRemoved extends ObbyEvent {
 
   /// Which one.
   final String id;
-}
-
-class ObbyEventRequestRefused extends ObbyEvent {
-  const ObbyEventRequestRefused({
-    required this.command,
-    required this.reason,
-  });
-
-  factory ObbyEventRequestRefused.fromJson(Map<String, dynamic> json) => ObbyEventRequestRefused(
-    command: json['command'] as String,
-    reason: Refusal.fromWire(json['reason'] as String),
-  );
-
-  @override
-  Map<String, dynamic> toJson() => {
-    'type': 'request_refused',
-    'command': command,
-    'reason': reason.wire,
-  };
-
-  /// The protocol's word for the command, such as `REGISTER`.
-  final String command;
-
-  /// Why.
-  final Refusal reason;
 }
 
 class ObbyEventStsPolicy extends ObbyEvent {
@@ -3982,51 +3943,27 @@ class ObbyEventSendFailed extends ObbyEvent {
 class ObbyEventCommandRefused extends ObbyEvent {
   const ObbyEventCommandRefused({
     required this.command,
-    required this.capability,
+    required this.reason,
   });
 
   factory ObbyEventCommandRefused.fromJson(Map<String, dynamic> json) => ObbyEventCommandRefused(
     command: json['command'] as String,
-    capability: json['capability'] as String,
+    reason: Refusal.fromJson(json['reason'] as Map<String, dynamic>),
   );
 
   @override
   Map<String, dynamic> toJson() => {
     'type': 'command_refused',
     'command': command,
-    'capability': capability,
+    'reason': reason.toJson(),
   };
 
-  /// The command, by its name in the bindings.
+  /// The `type` of the [`Command`], such as `redact_message`, or `bouncer_network` for that
+  /// part of the settings.
   final String command;
 
-  /// The capability it needs.
-  final String capability;
-}
-
-class ObbyEventCommandInvalid extends ObbyEvent {
-  const ObbyEventCommandInvalid({
-    required this.command,
-    required this.argument,
-  });
-
-  factory ObbyEventCommandInvalid.fromJson(Map<String, dynamic> json) => ObbyEventCommandInvalid(
-    command: json['command'] as String,
-    argument: json['argument'] as String,
-  );
-
-  @override
-  Map<String, dynamic> toJson() => {
-    'type': 'command_invalid',
-    'command': command,
-    'argument': argument,
-  };
-
-  /// The command, by its name in the bindings.
-  final String command;
-
-  /// Which argument.
-  final String argument;
+  /// Why.
+  final Refusal reason;
 }
 
 class ObbyEventLineRefused extends ObbyEvent {
@@ -4317,18 +4254,78 @@ class Redaction {
   final String? reason;
 }
 
-/// Why we sent no request at all.
-enum Refusal {
-  notOffered('not_offered'),
-  insecureLink('insecure_link'),
-  invalid('invalid');
+/// Why we did not send a command.
+sealed class Refusal {
+  const Refusal();
 
-  const Refusal(this.wire);
+  Map<String, dynamic> toJson();
 
-  static Refusal fromWire(String wire) =>
-      values.firstWhere((value) => value.wire == wire);
+  factory Refusal.fromJson(Map<String, dynamic> json) {
+    final tag = json['type'] as String;
+    return switch (tag) {
+      'not_offered' => RefusalNotOffered.fromJson(json),
+      'insecure_link' => RefusalInsecureLink.fromJson(json),
+      'invalid' => RefusalInvalid.fromJson(json),
+      'too_long' => RefusalTooLong.fromJson(json),
+      _ => throw ArgumentError.value(tag, 'type', 'unknown Refusal variant'),
+    };
+  }
+}
 
-  final String wire;
+class RefusalNotOffered extends Refusal {
+  const RefusalNotOffered({
+    required this.capability,
+  });
+
+  factory RefusalNotOffered.fromJson(Map<String, dynamic> json) => RefusalNotOffered(
+    capability: json['capability'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'not_offered',
+    'capability': capability,
+  };
+
+  /// The capability it needs.
+  final String capability;
+}
+
+class RefusalInsecureLink extends Refusal {
+  const RefusalInsecureLink();
+
+  factory RefusalInsecureLink.fromJson(Map<String, dynamic> json) => const RefusalInsecureLink();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'insecure_link'};
+}
+
+class RefusalInvalid extends Refusal {
+  const RefusalInvalid({
+    required this.argument,
+  });
+
+  factory RefusalInvalid.fromJson(Map<String, dynamic> json) => RefusalInvalid(
+    argument: json['argument'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'invalid',
+    'argument': argument,
+  };
+
+  /// Which argument.
+  final String argument;
+}
+
+class RefusalTooLong extends Refusal {
+  const RefusalTooLong();
+
+  factory RefusalTooLong.fromJson(Map<String, dynamic> json) => const RefusalTooLong();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'too_long'};
 }
 
 /// An account to register before the server lets us in.

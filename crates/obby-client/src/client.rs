@@ -239,13 +239,6 @@ pub enum Event {
         /// Which one.
         id: String,
     },
-    /// We sent nothing for a command, because this server or this link has no place for it.
-    RequestRefused {
-        /// The protocol's word for the command, such as `REGISTER`.
-        command: String,
-        /// Why.
-        reason: Refusal,
-    },
     /// The server says which links it accepts, through `sts`.
     ///
     /// With a `port`, the host connects there over TLS. [`Event::LinkDead`] follows, and no
@@ -395,19 +388,13 @@ pub enum Event {
         /// Why.
         reason: SendFailure,
     },
-    /// The server cannot do this, so we did not ask it to.
+    /// We did not send a command.
     CommandRefused {
-        /// The command, by its name in the bindings.
+        /// The `type` of the [`Command`], such as `redact_message`, or `bouncer_network` for that
+        /// part of the settings.
         command: String,
-        /// The capability it needs.
-        capability: String,
-    },
-    /// An argument of a command holds something no server takes, so we did not send it.
-    CommandInvalid {
-        /// The command, by its name in the bindings.
-        command: String,
-        /// Which argument.
-        argument: String,
+        /// Why.
+        reason: Refusal,
     },
     /// A line we were about to send held a CR, LF or NUL, so we did not send it.
     LineRefused {
@@ -444,12 +431,12 @@ pub struct Client {
     batches: Batches,
     monitor: WatchList,
     /// Channel keys, so a rejoin after a reconnect is not refused for want of one.
-    channel_keys: alloc::collections::BTreeMap<obby_proto::CaseFolded, String>,
+    channel_keys: alloc::collections::BTreeMap<obby_proto::CaseFolded, Secret>,
     /// Channels a reconnect still has to ask for missed history, with the newest message we hold.
     catch_up: VecDeque<(String, String)>,
     pending_joins: PendingJoins,
     /// Joins the host asked for before the server let us in.
-    held_joins: Vec<(String, Option<String>)>,
+    held_joins: Vec<(String, Option<Secret>)>,
     /// Metadata keys we subscribed to, so a reconnect can ask again.
     metadata_subscriptions: Vec<String>,
     #[cfg(feature = "voice")]
@@ -642,12 +629,12 @@ impl Client {
     /// # use obby_client::{Client, Config};
     /// let mut client = Client::new(Config::new("mynick"));
     /// client.join("#obby", None);
-    /// client.join("#staff", Some("hunter2".to_string()));
+    /// client.join("#staff", Some("hunter2".into()));
     ///
     /// assert_eq!(client.poll_transmit(), Some(b"JOIN #obby\r\n".to_vec()));
     /// assert_eq!(client.poll_transmit(), Some(b"JOIN #staff hunter2\r\n".to_vec()));
     /// ```
-    pub fn join(&mut self, channel: impl Into<String>, key: Option<String>) {
+    pub fn join(&mut self, channel: impl Into<String>, key: Option<Secret>) {
         self.command(Command::Join {
             channel: channel.into(),
             key,
@@ -2179,7 +2166,7 @@ mod command_tests {
         let mut client = ready(b":s CAP * NAK :echo-message\r\n");
         client.command(Command::Join {
             channel: "#secret".to_string(),
-            key: Some("hunter2".to_string()),
+            key: Some("hunter2".into()),
         });
         client.command(Command::Part {
             channel: "#obby".to_string(),
@@ -2835,7 +2822,7 @@ mod live_view_tests {
     fn a_renamed_channel_keeps_the_key_a_reconnect_needs() {
         let mut client = Client::new(Config::new("me"));
         client.handle_bytes(b":s 001 me :Welcome\r\n");
-        client.join("#obby", Some("hunter2".to_string()));
+        client.join("#obby", Some("hunter2".into()));
         client.handle_bytes(b":me!u@h JOIN #obby\r\n");
         while client.poll_transmit().is_some() {}
 

@@ -4,19 +4,17 @@ use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use obby_proto::{Message, Tag, Tags};
 
-use super::request::{Refusal, Request};
-use super::{Client, Event, Phase};
+use super::checks::is_name;
+use super::{Client, Event, Phase, Refusal};
 use crate::command::Command;
+use crate::secret::Secret;
 
-const NETWORKS: &[&str] = &["soju.im/bouncer-networks"];
+pub(super) const NETWORKS: &str = "soju.im/bouncer-networks";
 const NOTIFY: &str = "soju.im/bouncer-networks-notify";
 
 /// How many networks, and how many attributes of each, we keep for one bouncer.
 const MAX_NETWORKS: usize = 500;
 const MAX_ATTRIBUTES: usize = 50;
-
-/// What the bouncer says about its networks, such as `name`, `host`, `nickname` and `state`.
-type Attributes = BTreeMap<String, String>;
 
 /// A network the bouncer connects to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,14 +40,14 @@ pub enum BouncerRequest {
     /// Add one.
     Add {
         /// At least its `host`.
-        attributes: BTreeMap<String, String>,
+        attributes: BTreeMap<String, Secret>,
     },
     /// Change one.
     Change {
         /// Which one.
         id: String,
         /// The attributes to set. An empty value removes one.
-        attributes: BTreeMap<String, String>,
+        attributes: BTreeMap<String, Secret>,
     },
     /// Remove one, with everything the bouncer keeps for it.
     Delete {
@@ -58,21 +56,39 @@ pub enum BouncerRequest {
     },
 }
 
+/// True for attributes the bouncer reads the way we mean them.
+pub(super) fn are_attributes(attributes: &BTreeMap<String, Secret>) -> bool {
+    !attributes.is_empty()
+        && attributes.iter().all(|(key, value)| {
+            !key.is_empty()
+                && key
+                    .chars()
+                    .all(|letter| letter.is_ascii_alphanumeric() || "-_./".contains(letter))
+                && !value.expose().contains('\0')
+        })
+}
+
 /// The bouncer reads attributes in the shape of message tags.
-fn encode(attributes: Attributes) -> Option<String> {
-    let sound = |key: &String| {
-        !key.is_empty()
-            && key
-                .chars()
-                .all(|letter| letter.is_ascii_alphanumeric() || "-_./".contains(letter))
+fn encode(attributes: &BTreeMap<String, Secret>) -> String {
+    attributes
+        .iter()
+        .map(|(key, value)| Tag::new(key.as_str(), value.expose()))
+        .collect::<Tags>()
+        .to_string()
+}
+
+pub(super) fn bouncer_line(request: &BouncerRequest) -> Message {
+    let params = match request {
+        BouncerRequest::List => alloc::vec!["LISTNETWORKS".to_string()],
+        BouncerRequest::Add { attributes } => {
+            alloc::vec!["ADDNETWORK".to_string(), encode(attributes)]
+        }
+        BouncerRequest::Change { id, attributes } => {
+            alloc::vec!["CHANGENETWORK".to_string(), id.clone(), encode(attributes)]
+        }
+        BouncerRequest::Delete { id } => alloc::vec!["DELNETWORK".to_string(), id.clone()],
     };
-    attributes.keys().all(sound).then(|| {
-        attributes
-            .into_iter()
-            .map(|(key, value)| Tag::new(key, value))
-            .collect::<Tags>()
-            .to_string()
-    })
+    Message::new("BOUNCER", params)
 }
 
 impl Client {
@@ -84,29 +100,6 @@ impl Client {
         self.command(Command::ManageBouncer { request });
     }
 
-    pub(super) fn send_bouncer_request(&mut self, request: BouncerRequest) {
-        let (verb, id, attributes) = match request {
-            BouncerRequest::List => ("LISTNETWORKS", None, None),
-            BouncerRequest::Add { attributes } => ("ADDNETWORK", None, Some(attributes)),
-            BouncerRequest::Change { id, attributes } => {
-                ("CHANGENETWORK", Some(id), Some(attributes))
-            }
-            BouncerRequest::Delete { id } => ("DELNETWORK", Some(id), None),
-        };
-        let mut request = Request::new(NETWORKS, "BOUNCER", [verb]);
-        request.params.extend(id);
-        if let Some(attributes) = attributes {
-            let Some(encoded) = encode(attributes) else {
-                self.refuse_request("BOUNCER", Refusal::Invalid);
-                return;
-            };
-            // the attributes may hold the password of the network
-            request = request.secret();
-            request.params.push(encoded);
-        }
-        self.request(request);
-    }
-
     /// True once this connection belongs to the network the settings name, or to none.
     ///
     /// The bouncer takes this after the login and before `CAP END`.
@@ -114,11 +107,21 @@ impl Client {
         let Some(id) = self.config.bouncer_network.clone() else {
             return true;
         };
-        let bound = self.request(Request::new(NETWORKS, "BOUNCER", ["BIND", &id]));
-        if !bound {
-            self.stop();
-        }
-        bound
+        let refusal = if !self.caps.has(NETWORKS) {
+            Refusal::NotOffered {
+                capability: NETWORKS.to_string(),
+            }
+        } else if !is_name(&id) {
+            Refusal::Invalid {
+                argument: "id".to_string(),
+            }
+        } else {
+            self.send_line(&Message::new("BOUNCER", ["BIND", &id]));
+            return true;
+        };
+        self.refuse("bouncer_network", refusal);
+        self.stop();
+        false
     }
 
     /// A refused network leaves us on the bouncer itself, where our channels do not belong.
@@ -145,7 +148,7 @@ impl Client {
             "DELNETWORK" => self.forget_bouncer_network(id),
             // a bouncer that does not announce changes has to be asked what came of ours
             "ADDNETWORK" | "CHANGENETWORK" if !self.caps.has(NOTIFY) => {
-                self.send_bouncer_request(BouncerRequest::List);
+                self.send_line_labeled(&bouncer_line(&BouncerRequest::List));
             }
             "ADDNETWORK" | "CHANGENETWORK" => {}
             _ => return false,
@@ -197,10 +200,10 @@ mod tests {
 
     const BOTH: &str = "soju.im/bouncer-networks soju.im/bouncer-networks-notify";
 
-    fn attributes(pairs: &[(&str, &str)]) -> Attributes {
+    fn attributes<V: From<&'static str>>(pairs: &[(&str, &'static str)]) -> BTreeMap<String, V> {
         pairs
             .iter()
-            .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
+            .map(|(key, value)| ((*key).to_string(), V::from(value)))
             .collect()
     }
 
@@ -229,9 +232,11 @@ mod tests {
         let mut client = negotiated(bound(), true, "batch");
         assert!(!sent(&mut client).contains("CAP END"));
         let heard = events(&mut client);
-        assert!(heard.contains(&Event::RequestRefused {
-            command: "BOUNCER".into(),
-            reason: Refusal::NotOffered
+        assert!(heard.contains(&Event::CommandRefused {
+            command: "bouncer_network".into(),
+            reason: Refusal::NotOffered {
+                capability: NETWORKS.into()
+            }
         }));
         assert!(heard.contains(&Event::LinkDead));
 
@@ -269,7 +274,7 @@ mod tests {
         ] {
             hears(&mut client, line);
         }
-        let network = |pairs: &[(&str, &str)]| Event::BouncerNetworkChanged {
+        let network = |pairs: &[(&str, &'static str)]| Event::BouncerNetworkChanged {
             network: BouncerNetwork {
                 id: "42".into(),
                 attributes: attributes(pairs),
@@ -312,13 +317,15 @@ mod tests {
             attributes: attributes(&[("host=x;tls", "1")]),
         });
         assert_eq!(sent(&mut client), "");
-        assert!(matches!(
-            events(&mut client).as_slice(),
-            [Event::RequestRefused {
-                reason: Refusal::Invalid,
-                ..
+        assert_eq!(
+            events(&mut client),
+            [Event::CommandRefused {
+                command: "manage_bouncer".into(),
+                reason: Refusal::Invalid {
+                    argument: "attributes".into()
+                }
             }]
-        ));
+        );
     }
 
     #[test]
