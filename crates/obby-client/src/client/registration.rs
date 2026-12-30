@@ -115,6 +115,8 @@ impl Client {
         for (channel, key) in core::mem::take(&mut self.held_joins) {
             self.join(channel, key);
         }
+        #[cfg(feature = "e2ee")]
+        self.encryption_connected();
     }
 
     /// Tell the host what an `sts` policy asks for. True when it asks for an encrypted link and this

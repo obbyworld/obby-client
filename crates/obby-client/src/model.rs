@@ -6,6 +6,7 @@
 use alloc::collections::{BTreeMap, btree_map};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use core::fmt;
 use core::ops::Bound;
 use obby_proto::{CaseFolded, Casemapping, Prefix};
 
@@ -94,11 +95,41 @@ pub enum MessageKind {
     Mode,
 }
 
+/// What encryption has to do with a message in a private chat.
+#[cfg(feature = "e2ee")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum MessageEncryption {
+    /// It travelled encrypted, and this is the text it held.
+    Encrypted,
+    /// It travelled encrypted and carries a file. The text is the caption.
+    File {
+        /// Where the file is and what opens it.
+        file: crate::e2ee::EncryptedFile,
+    },
+    /// It is encrypted and we hold no key that opens it, so the text is empty.
+    Unreadable,
+    /// It arrived as plain text in a chat the user encrypts, or beside a frame that says it is
+    /// encrypted.
+    Unprotected,
+}
+
+#[cfg(feature = "e2ee")]
+impl MessageEncryption {
+    /// Whether the text came out of an encrypted message, so nothing may repeat it in the clear.
+    pub(crate) fn hides_text(&self) -> bool {
+        matches!(self, Self::Encrypted | Self::File { .. })
+    }
+}
+
 /// One message, as the model holds it.
 ///
 /// A host may store one as JSON for years, so a field that joins this struct needs a default for
 /// the messages that were stored without it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "ts", ts(rename = "ChatMessage"))]
@@ -141,6 +172,9 @@ pub struct ChatMessage {
     /// A preview of the first link in this message, when the server built one.
     #[cfg(feature = "obby")]
     pub link_preview: Option<crate::extensions::LinkPreview>,
+    /// What encryption had to do with it, or `None` in a chat that is not encrypted.
+    #[cfg(feature = "e2ee")]
+    pub encryption: Option<MessageEncryption>,
     /// Who deleted the message and why, once someone did. The original is kept, because throwing it
     /// away leaves no way to show who deleted what.
     pub redacted: Option<Redaction>,
@@ -155,6 +189,61 @@ pub struct Redaction {
     pub by: String,
     /// Why, when they said.
     pub reason: Option<String>,
+}
+
+/// Printing a message leaves out a text that travelled encrypted, so no log holds it.
+impl fmt::Debug for ChatMessage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            key,
+            msgid,
+            sender,
+            kind,
+            text,
+            account,
+            host,
+            context,
+            recipient,
+            mentions_me,
+            tags,
+            historical,
+            own,
+            reply_to,
+            reactions,
+            #[cfg(feature = "obby")]
+            link_preview,
+            #[cfg(feature = "e2ee")]
+            encryption,
+            redacted,
+        } = self;
+        #[cfg(feature = "e2ee")]
+        let text = match encryption {
+            Some(encryption) if encryption.hides_text() => "<redacted>",
+            _ => text,
+        };
+        let mut printed = f.debug_struct("ChatMessage");
+        printed
+            .field("key", key)
+            .field("msgid", msgid)
+            .field("sender", sender)
+            .field("kind", kind)
+            .field("text", &text)
+            .field("account", account)
+            .field("host", host)
+            .field("context", context)
+            .field("recipient", recipient)
+            .field("mentions_me", mentions_me)
+            .field("tags", tags)
+            .field("historical", historical)
+            .field("own", own)
+            .field("reply_to", reply_to)
+            .field("reactions", reactions);
+        #[cfg(feature = "obby")]
+        printed.field("link_preview", link_preview);
+        #[cfg(feature = "e2ee")]
+        printed.field("encryption", encryption);
+        printed.field("redacted", redacted).finish()
+    }
 }
 
 impl ChatMessage {
@@ -178,6 +267,8 @@ impl ChatMessage {
             reactions: BTreeMap::new(),
             #[cfg(feature = "obby")]
             link_preview: None,
+            #[cfg(feature = "e2ee")]
+            encryption: None,
             redacted: None,
         }
     }

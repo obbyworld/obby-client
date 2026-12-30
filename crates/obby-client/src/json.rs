@@ -1,9 +1,8 @@
 //! A minimal JSON value, just enough for the shapes the Obby extensions put on the wire.
 //!
-//! Voice signalling and the channel-bots announcements both carry JSON, and this crate has no JSON
-//! library in its dependency graph to lean on: everything here has to build for
-//! `wasm32-unknown-unknown` and for `no_std`. The write half lives in `voice.rs`, which is the only
-//! thing here that builds JSON; everything else reads it.
+//! Voice signalling, encryption and the channel-bots announcements all carry JSON, and
+//! this crate has no JSON library in its dependency graph to lean on: everything here has to build
+//! for `wasm32-unknown-unknown` and for `no_std`. [`Json`] reads, and [`Object`] writes.
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -55,6 +54,14 @@ impl Json {
         }
     }
 
+    #[cfg(feature = "e2ee")]
+    pub(crate) fn as_u32(&self) -> Option<u32> {
+        match self {
+            Json::Num(n) => u32::try_from(*n).ok(),
+            _ => None,
+        }
+    }
+
     pub(crate) fn as_array(&self) -> Option<&[Json]> {
         match self {
             Json::Array(items) => Some(items),
@@ -63,7 +70,7 @@ impl Json {
     }
 }
 
-#[cfg(feature = "voice")]
+#[cfg(any(feature = "voice", feature = "e2ee"))]
 mod write {
     use alloc::string::{String, ToString};
     use core::fmt::Write as _;
@@ -90,9 +97,16 @@ mod write {
             self
         }
 
-        pub(crate) fn number(mut self, key: &str, value: u32) -> Self {
+        pub(crate) fn number(mut self, key: &str, value: impl Into<u64>) -> Self {
             self.key(key);
-            self.0.push_str(&value.to_string());
+            self.0.push_str(&value.into().to_string());
+            self
+        }
+
+        #[cfg(feature = "e2ee")]
+        pub(crate) fn object(mut self, key: &str, value: Object) -> Self {
+            self.key(key);
+            self.0.push_str(&value.close());
             self
         }
 
@@ -121,8 +135,10 @@ mod write {
     }
 }
 
+#[cfg(any(feature = "voice", feature = "e2ee"))]
+pub(crate) use write::Object;
 #[cfg(feature = "voice")]
-pub(crate) use write::{Object, write_json_string};
+pub(crate) use write::write_json_string;
 
 pub(crate) fn field_string(value: &Json, key: &str) -> Option<String> {
     value.field(key)?.as_str().map(str::to_string)

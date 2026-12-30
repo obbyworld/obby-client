@@ -251,6 +251,8 @@ impl Client {
             channel.modes.clear();
             channel.named_modes.clear();
         }
+        #[cfg(feature = "e2ee")]
+        self.encryption_disconnected();
         self.pending_joins.clear();
         self.listings = Listings::default();
         self.named_modes = NamedModes::default();

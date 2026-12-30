@@ -17,7 +17,7 @@ const OUTPUT: u8 = 1;
 ///
 /// Every request ends by replacing the key with a value derived from it, so reading the state later
 /// does not reveal bytes already handed out.
-pub struct Random {
+pub(crate) struct Random {
     key: Zeroizing<[u8; 32]>,
 }
 
@@ -25,7 +25,7 @@ impl Random {
     /// Start from 32 bytes of the platform's own randomness.
     ///
     /// Two generators started from one seed hand out the same bytes, so a seed is used once.
-    pub fn seeded(seed: [u8; 32]) -> Self {
+    pub(crate) fn seeded(seed: [u8; 32]) -> Self {
         Self {
             key: Zeroizing::new(seed),
         }
@@ -35,12 +35,12 @@ impl Random {
     ///
     /// The state so far stays part of the next one, so a host that hands over the same seed twice
     /// never gets the same bytes twice.
-    pub fn reseed(&mut self, seed: [u8; 32]) {
+    pub(crate) fn reseed(&mut self, seed: [u8; 32]) {
         self.key = self.mac(&[&seed]);
     }
 
     /// Fill `out` with random bytes.
-    pub fn fill(&mut self, out: &mut [u8]) {
+    pub(crate) fn fill(&mut self, out: &mut [u8]) {
         for (index, chunk) in (0u64..).zip(out.chunks_mut(32)) {
             let block = self.derive(OUTPUT, index);
             for (byte, random) in chunk.iter_mut().zip(block.iter()) {
@@ -51,7 +51,7 @@ impl Random {
     }
 
     /// `N` random bytes.
-    pub fn bytes<const N: usize>(&mut self) -> [u8; N] {
+    pub(crate) fn bytes<const N: usize>(&mut self) -> [u8; N] {
         let mut out = [0u8; N];
         self.fill(&mut out);
         out

@@ -2,6 +2,9 @@
 
 from typing import Any
 
+def decrypt_file(download: bytes, key: str, nonce: str) -> bytes: ...
+
+
 class Client:
     def __init__(
         self,
@@ -17,6 +20,9 @@ class Client:
     @classmethod
     def from_config(cls, config: dict[str, Any] | str) -> Client: ...
     def seed_random(self, seed: bytes) -> None: ...
+    def load_keys(self, saved: SavedKeys | dict[str, Any] | str) -> None: ...
+    def safety_number(self) -> str | None: ...
+    def encrypt_file(self, file: bytes) -> tuple[str, str, bytes]: ...
     def handle_connected(self, secure: bool) -> None: ...
     def handle_disconnected(self) -> None: ...
     def update_config(self, config: dict[str, Any] | str) -> None: ...
@@ -257,6 +263,7 @@ class ChatMessage(TypedDict):
     reply_to: str | None
     reactions: dict[str, list[str]]
     link_preview: LinkPreview | None
+    encryption: MessageEncryption | None
     redacted: Redaction | None
 
 
@@ -290,6 +297,7 @@ class CommandSend(TypedDict):
     reply_to: str
     context: str
     tags: dict[str, str]
+    file: EncryptedFile
 
 class CommandSetNick(TypedDict):
     type: Literal["set_nick"]
@@ -493,11 +501,19 @@ class CommandQuit(TypedDict):
     type: Literal["quit"]
     reason: str | None
 
+class CommandEncryption(TypedDict):
+    type: Literal["encryption"]
+    nick: str
+    action: EncryptionAction
+
+class CommandResetEncryptionIdentity(TypedDict):
+    type: Literal["reset_encryption_identity"]
+
 class CommandSendRawLine(TypedDict):
     type: Literal["send_raw_line"]
     line: str
 
-Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandHistory, CommandKick, CommandSetMode, CommandSetNamedMode, CommandRequestModes, CommandListMasks, CommandListChannels, CommandInvite, CommandSetRealname, CommandFetchMetadata, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandSendRawLine]
+Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandHistory, CommandKick, CommandSetMode, CommandSetNamedMode, CommandRequestModes, CommandListMasks, CommandListChannels, CommandInvite, CommandSetRealname, CommandFetchMetadata, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandEncryption, CommandResetEncryptionIdentity, CommandSendRawLine]
 
 
 class _ConfigRequired(TypedDict):
@@ -525,6 +541,69 @@ class Conversation(TypedDict):
     mentions: int
     read_marker: ReadMarker
     typing: list[CaseFolded]
+
+
+class EncryptedFile(TypedDict):
+    url: str
+    key: Secret
+    nonce: str
+    mime: str
+    name: str
+    size: int
+
+
+class EncryptionActionStart(TypedDict):
+    type: Literal["start"]
+
+class EncryptionActionAccept(TypedDict):
+    type: Literal["accept"]
+    safety_number: str
+
+class EncryptionActionReject(TypedDict):
+    type: Literal["reject"]
+
+class EncryptionActionEnd(TypedDict):
+    type: Literal["end"]
+
+class EncryptionActionTrustNewKey(TypedDict):
+    type: Literal["trust_new_key"]
+    safety_number: str
+
+class EncryptionActionMarkVerified(TypedDict):
+    type: Literal["mark_verified"]
+
+EncryptionAction = Union[EncryptionActionStart, EncryptionActionAccept, EncryptionActionReject, EncryptionActionEnd, EncryptionActionTrustNewKey, EncryptionActionMarkVerified]
+
+
+EncryptionProblem = Literal["session_lost", "no_response", "rejected", "unsupported_version", "unsupported_server", "not_seeded", "keys_unavailable"]
+
+
+class EncryptionStateNone(TypedDict):
+    type: Literal["none"]
+
+class EncryptionStateNegotiating(TypedDict):
+    type: Literal["negotiating"]
+
+class EncryptionStateOfferReceived(TypedDict):
+    type: Literal["offer_received"]
+
+class EncryptionStateEstablished(TypedDict):
+    type: Literal["established"]
+    verified: bool
+    peer_closed: bool
+
+class EncryptionStateKeyChanged(TypedDict):
+    type: Literal["key_changed"]
+    previous_safety_number: str | None
+
+class EncryptionStateStopped(TypedDict):
+    type: Literal["stopped"]
+    reason: EncryptionProblem
+
+EncryptionState = Union[EncryptionStateNone, EncryptionStateNegotiating, EncryptionStateOfferReceived, EncryptionStateEstablished, EncryptionStateKeyChanged, EncryptionStateStopped]
+
+
+FileError = Literal["too_large", "no_randomness", "bad_key", "altered"]
 
 
 class HistoryEdit(TypedDict):
@@ -564,6 +643,9 @@ class Invitation(TypedDict):
     created_ms: int | None
     redeemed: int
     description: str | None
+
+
+KeysProblem = Literal["unsupported_version", "malformed", "identity_missing"]
 
 
 class LinkPreview(TypedDict):
@@ -651,6 +733,22 @@ class MessageEditPreview(TypedDict):
     preview: LinkPreview
 
 MessageEdit = Union[MessageEditReact, MessageEditUnreact, MessageEditRedact, MessageEditPreview]
+
+
+class MessageEncryptionEncrypted(TypedDict):
+    type: Literal["encrypted"]
+
+class MessageEncryptionFile(TypedDict):
+    type: Literal["file"]
+    file: EncryptedFile
+
+class MessageEncryptionUnreadable(TypedDict):
+    type: Literal["unreadable"]
+
+class MessageEncryptionUnprotected(TypedDict):
+    type: Literal["unprotected"]
+
+MessageEncryption = Union[MessageEncryptionEncrypted, MessageEncryptionFile, MessageEncryptionUnreadable, MessageEncryptionUnprotected]
 
 
 class MessageKey(TypedDict):
@@ -926,6 +1024,26 @@ class ObbyEventCallEnded(TypedDict):
     channel: str
     reason: CallEnd
 
+class ObbyEventEncryptionChanged(TypedDict):
+    type: Literal["encryption_changed"]
+    nick: str
+    state: EncryptionState
+    safety_number: str | None
+
+class ObbyEventKeysChanged(TypedDict):
+    type: Literal["keys_changed"]
+    saved: SavedKeys
+
+class ObbyEventKeysRejected(TypedDict):
+    type: Literal["keys_rejected"]
+    reason: KeysProblem
+
+class ObbyEventMessageWithheld(TypedDict):
+    type: Literal["message_withheld"]
+    nick: str
+    text: Secret
+    reason: WithheldReason
+
 class ObbyEventTypingChanged(TypedDict):
     type: Literal["typing_changed"]
     target: str
@@ -1020,7 +1138,7 @@ class ObbyEventTagMessage(TypedDict):
     tags: dict[str, str]
     historical: bool
 
-ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventPersistenceChanged, ObbyEventBouncerNetworkChanged, ObbyEventBouncerNetworkRemoved, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventServicesChanged, ObbyEventPushRegistered, ObbyEventPushUnregistered, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventHistoryPage, ObbyEventHistoryFailed, ObbyEventHistoryGap, ObbyEventMaskListed, ObbyEventChannelListed, ObbyEventInviteLinks, ObbyEventNamedModesOffered, ObbyEventInvited, ObbyEventCommandRefused, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
+ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventPersistenceChanged, ObbyEventBouncerNetworkChanged, ObbyEventBouncerNetworkRemoved, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventServicesChanged, ObbyEventPushRegistered, ObbyEventPushUnregistered, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventEncryptionChanged, ObbyEventKeysChanged, ObbyEventKeysRejected, ObbyEventMessageWithheld, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventHistoryPage, ObbyEventHistoryFailed, ObbyEventHistoryGap, ObbyEventMaskListed, ObbyEventChannelListed, ObbyEventInviteLinks, ObbyEventNamedModesOffered, ObbyEventInvited, ObbyEventCommandRefused, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
 
 
 OnOff = Literal["on", "off"]
@@ -1139,6 +1257,24 @@ SaslCredentials = Union[SaslCredentialsPassword, SaslCredentialsExternal, SaslCr
 SaslFailure = Literal["rejected", "code_rejected", "too_long", "aborted", "already_authenticated", "not_offered", "no_shared_mechanism", "server_not_verified", "insecure_link", "account_required", "server_password_rejected", "unfinished", "no_randomness"]
 
 
+class SavedIdentity(TypedDict):
+    agreement_key: Secret
+    signing_key: Secret
+
+
+class SavedKeys(TypedDict):
+    version: int
+    identity: SavedIdentity | None
+    peers: list[SavedPeer]
+
+
+class SavedPeer(TypedDict):
+    nick: str
+    safety_number: str | None
+    verified: bool
+    encrypted: bool
+
+
 class SavedTarget(TypedDict):
     name: str
     is_channel: bool
@@ -1170,7 +1306,11 @@ class SendFailureUnanswered(TypedDict):
 class SendFailureDisconnected(TypedDict):
     type: Literal["disconnected"]
 
-SendFailure = Union[SendFailureRefused, SendFailureMissingCapability, SendFailureInvalid, SendFailureUnanswered, SendFailureDisconnected]
+class SendFailureWithheld(TypedDict):
+    type: Literal["withheld"]
+    reason: WithheldReason
+
+SendFailure = Union[SendFailureRefused, SendFailureMissingCapability, SendFailureInvalid, SendFailureUnanswered, SendFailureDisconnected, SendFailureWithheld]
 
 
 SendKind = Literal["message", "notice", "action"]
@@ -1184,6 +1324,7 @@ class SendOptions(_SendOptionsRequired, total=False):
     reply_to: str
     context: str
     tags: dict[str, str]
+    file: EncryptedFile
 
 
 class Services(TypedDict):
@@ -1478,5 +1619,8 @@ class WhoisSession(TypedDict):
     country_code: str | None
     country: str | None
     network: str | None
+
+
+WithheldReason = Literal["not_ready", "key_changed", "keys_unavailable", "too_long", "not_encryptable", "unconfirmed"]
 
 # --- generated model types: end ---

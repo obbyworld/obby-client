@@ -409,9 +409,18 @@ impl Client {
 
         let key = self.isupport.fold(target);
         let mut page = Page::new(target, key.clone());
-        for line in &batch.messages {
+        let mut rest = batch.messages.as_slice();
+        while let Some((line, later)) = rest.split_first() {
+            rest = later;
+            #[cfg(feature = "e2ee")]
+            let Some(line) = &self.open_replayed(target, line, later) else {
+                continue;
+            };
+            let is_private = self.is_reading_private();
             let Some(changes) = session::apply(&mut self.context(Some(&mut page)), line) else {
-                self.surface_unmodelled(line, Some(&mut page));
+                if !is_private {
+                    self.surface_unmodelled(line, Some(&mut page));
+                }
                 continue;
             };
             for change in changes {

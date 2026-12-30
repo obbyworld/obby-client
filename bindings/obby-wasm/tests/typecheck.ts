@@ -3,7 +3,15 @@
 // The package's types are generated from the Rust, so this file is what proves they are still
 // usable: every shape a host touches, under `tsc --strict`, with no `any` anywhere.
 
-import init, { ObbyClient, type Command, type Model, type ObbyEvent, type VoiceRoom } from "../pkg/obby_wasm.js";
+import init, {
+  ObbyClient,
+  decryptFile,
+  type Command,
+  type Model,
+  type ObbyEvent,
+  type SavedKeys,
+  type VoiceRoom,
+} from "../pkg/obby_wasm.js";
 
 await init();
 
@@ -42,6 +50,15 @@ for (const person of Object.values(call?.participants ?? {})) {
 const join: Command = { type: "join", channel: "#obby", key: null };
 client.command(join);
 
+// keys come from the last run, and what changed goes back to the store
+const stored: SavedKeys = { version: 1, identity: null, peers: [] };
+client.loadKeys(stored);
+client.command({ type: "encryption", nick: "alice", action: { type: "start" } });
+const safetyNumber: string | undefined = client.safetyNumber();
+const sealed = client.encryptFile(new Uint8Array([1, 2, 3]));
+const opened: Uint8Array = decryptFile(sealed.upload, sealed.key, sealed.nonce);
+console.log(safetyNumber, opened.length);
+
 const events: ObbyEvent[] = client.pollEvents();
 for (const event of events) {
   switch (event.type) {
@@ -54,6 +71,21 @@ for (const event of events) {
       } else if (event.change.type === "message_edited" && event.change.edit.type === "react") {
         console.log(event.change.msgid, event.change.edit.emoji);
       }
+      break;
+    case "encryption_changed":
+      if (event.state.type === "stopped") {
+        console.log(event.state.reason, event.safety_number);
+      }
+      if (event.state.type === "offer_received" && event.safety_number) {
+        const action = { type: "accept", safety_number: event.safety_number } as const;
+        client.command({ type: "encryption", nick: event.nick, action });
+      }
+      break;
+    case "keys_changed":
+      console.log(event.saved.peers.length);
+      break;
+    case "message_withheld":
+      console.log(event.nick, event.text, event.reason);
       break;
     case "call_ended":
       console.log(event.channel, event.reason.type === "kicked" ? event.reason.by : null);

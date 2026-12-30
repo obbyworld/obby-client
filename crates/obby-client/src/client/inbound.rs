@@ -106,7 +106,21 @@ impl Client {
             isupport: &self.isupport,
             latest_ms: &mut self.latest_ms,
             history,
+            #[cfg(feature = "e2ee")]
+            encryption: self.reading.take(),
         }
+    }
+
+    /// Whether the line about to be folded holds text that travelled encrypted, which we never
+    /// repeat outside the message itself.
+    pub(super) fn is_reading_private(&self) -> bool {
+        #[cfg(feature = "e2ee")]
+        return self
+            .reading
+            .as_ref()
+            .is_some_and(crate::model::MessageEncryption::hides_text);
+        #[cfg(not(feature = "e2ee"))]
+        false
     }
 
     /// Tell the host about a line the model has no place for.
@@ -145,8 +159,11 @@ impl Client {
     pub(super) fn fold(&mut self, message: &Message, sent: Option<u64>) {
         #[cfg(feature = "voice")]
         self.watch_call(message);
+        let is_private = self.is_reading_private();
         let Some(mut changes) = session::apply(&mut self.context(None), message) else {
-            self.surface_unmodelled(message, None);
+            if !is_private {
+                self.surface_unmodelled(message, None);
+            }
             return;
         };
         for change in &mut changes {

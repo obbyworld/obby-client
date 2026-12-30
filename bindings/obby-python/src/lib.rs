@@ -24,7 +24,7 @@ use ::obby_client::proto::Casemapping;
 use ::obby_client::{Client as CoreClient, Command, Config, MessageKey, Now, SendOptions, Typing};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyType;
+use pyo3::types::{PyBytes, PyType};
 
 mod convert;
 
@@ -128,6 +128,37 @@ impl Client {
     /// needs them.
     fn seed_random(&mut self, seed: [u8; 32]) {
         self.inner.seed_random(seed);
+    }
+
+    /// Load the encryption keys the last run stored, before connecting.
+    ///
+    /// `saved` is what the last `keys_changed` event carried, or
+    /// `{"version": 1, "identity": None, "peers": []}` on a first run. Anything unreadable is
+    /// reported as `keys_rejected`, and nothing private is sent until the user decides.
+    fn load_keys(&mut self, saved: &Bound<'_, PyAny>) {
+        // a value json cannot write reads as damaged keys, the same as text that is no JSON
+        let json = python_to_json(saved).unwrap_or_default();
+        self.inner.load_keys(convert::saved_keys_from_json(&json));
+    }
+
+    /// The number others compare to be sure they encrypt with us, or `None` before the first
+    /// encrypted chat.
+    fn safety_number(&self) -> Option<String> {
+        self.inner.safety_number()
+    }
+
+    /// Encrypt a file with a key of its own. Returns the key, the nonce and the bytes to upload.
+    fn encrypt_file(
+        &mut self,
+        py: Python<'_>,
+        file: Vec<u8>,
+    ) -> PyResult<(String, String, Py<PyBytes>)> {
+        let inner = &mut self.inner;
+        let sealed = py
+            .detach(move || inner.encrypt_file(&file))
+            .map_err(|err| PyValueError::new_err(format!("could not encrypt the file: {err:?}")))?;
+        let upload = PyBytes::new(py, &sealed.upload).unbind();
+        Ok((sealed.key.expose().to_owned(), sealed.nonce, upload))
     }
 
     /// Tell the engine the transport is up. `secure` is true when it is encrypted to a server whose
@@ -582,9 +613,24 @@ fn python_to_json(value: &Bound<'_, PyAny>) -> PyResult<String> {
         .extract()
 }
 
+/// Open the bytes of an encrypted file after downloading them, with the key and nonce its message
+/// carried. Raises `ValueError` when the key is wrong or a single byte changed.
+#[pyfunction]
+fn decrypt_file(
+    py: Python<'_>,
+    download: Vec<u8>,
+    key: String,
+    nonce: String,
+) -> PyResult<Bound<'_, PyBytes>> {
+    py.detach(move || ::obby_client::decrypt_file(&download, &key, &nonce))
+        .map(|file| PyBytes::new(py, &file))
+        .map_err(|err| PyValueError::new_err(format!("could not open the file: {err:?}")))
+}
+
 /// The extension module Python imports as `obby_client`.
 #[pymodule]
 fn obby_client(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Client>()?;
+    m.add_function(wrap_pyfunction!(decrypt_file, m)?)?;
     Ok(())
 }

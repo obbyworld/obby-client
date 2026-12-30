@@ -186,6 +186,22 @@ typedef enum obby_event_kind {
      * The server has messages between two times that nobody fetched.
      */
     OBBY_EVENT_KIND_HISTORY_GAP,
+    /**
+     * How far a private chat has got towards being encrypted changed.
+     */
+    OBBY_EVENT_KIND_ENCRYPTION_CHANGED,
+    /**
+     * The encryption keys to store changed. They are in [`obby_event_json`] under `saved`.
+     */
+    OBBY_EVENT_KIND_KEYS_CHANGED,
+    /**
+     * The stored encryption keys cannot be used, so nothing private is sent.
+     */
+    OBBY_EVENT_KIND_KEYS_REJECTED,
+    /**
+     * Something for a person whose chat is encrypted was not sent, or may not have arrived.
+     */
+    OBBY_EVENT_KIND_MESSAGE_WITHHELD,
 } obby_event_kind;
 
 /**
@@ -309,6 +325,14 @@ typedef enum obby_event_field {
      * The time a gap in history ends, in milliseconds. Read with [`obby_event_number`].
      */
     OBBY_EVENT_FIELD_BEFORE_MS,
+    /**
+     * Where the encryption of a chat stands, such as `established`.
+     */
+    OBBY_EVENT_FIELD_STATE,
+    /**
+     * The number two people compare to be sure of each other's key.
+     */
+    OBBY_EVENT_FIELD_SAFETY_NUMBER,
 } obby_event_field;
 
 /**
@@ -1023,5 +1047,74 @@ const char *obby_event_json(const struct obby_event_t *event);
  * passed here. Every string read from it is invalid afterwards.
  */
 void obby_event_free(struct obby_event_t *event);
+
+/**
+ * Load the encryption keys the last run stored, before connecting.
+ *
+ * `saved_json` is the `saved` value of the last [`ObbyEventKind::KeysChanged`] event, or
+ * `{"version":1,"peers":[]}` on a first run. Anything unreadable, null included, is reported as
+ * [`ObbyEventKind::KeysRejected`], and nothing private is sent until the user decides.
+ *
+ * Returns whether `saved_json` could be read.
+ *
+ * # Safety
+ * `client` must be null or valid. `saved_json` must be null or point to a NUL-terminated, valid
+ * UTF-8 C string, valid for reads for the duration of this call.
+ *
+ * The handle must not be in use on another thread while this call runs.
+ */
+bool obby_client_load_keys(struct obby_client_t *client, const char *saved_json);
+
+/**
+ * The number others compare to be sure they encrypt with us, or null before the first encrypted
+ * chat. Free it with [`obby_client_free_string`](crate::obby_client_free_string).
+ *
+ * # Safety
+ * `client` must be null or valid.
+ *
+ * The handle must not be in use on another thread while this call runs.
+ */
+char *obby_client_safety_number(struct obby_client_t *client);
+
+/**
+ * Encrypt a file with a key of its own, ready to upload.
+ *
+ * On success this writes the bytes to upload to `*out_upload` and what opens them to
+ * `*out_opener_json`, as `{"key":…,"nonce":…}`. Free them with
+ * [`obby_client_free_bytes`](crate::obby_client_free_bytes) and
+ * [`obby_client_free_string`](crate::obby_client_free_string). It fails for a file over 25 MiB, or
+ * before [`obby_client_seed_random`](crate::obby_client_seed_random), and then writes the empty
+ * buffer and null.
+ *
+ * # Safety
+ * `client` must be null or valid. `data` must be null or point to at least `len` readable bytes.
+ * `out_upload` and `out_opener_json` must each be null or writable. All must stay valid for the
+ * duration of this call.
+ *
+ * The handle must not be in use on another thread while this call runs.
+ */
+bool obby_client_encrypt_file(struct obby_client_t *client,
+                              const uint8_t *data,
+                              size_t len,
+                              struct obby_bytes_t *out_upload,
+                              char **out_opener_json);
+
+/**
+ * Open the bytes of an encrypted file after downloading them, with the `key` and `nonce` its
+ * message carried.
+ *
+ * Returns false, and writes the empty buffer, when the key is wrong or a single byte changed.
+ * Free the buffer with [`obby_client_free_bytes`](crate::obby_client_free_bytes).
+ *
+ * # Safety
+ * `data` must be null or point to at least `len` readable bytes. `key` and `nonce` must each be
+ * null or a NUL-terminated, valid UTF-8 C string. `out` must be null or writable. All must stay
+ * valid for the duration of this call.
+ */
+bool obby_decrypt_file(const uint8_t *data,
+                       size_t len,
+                       const char *key,
+                       const char *nonce,
+                       struct obby_bytes_t *out);
 
 #endif  /* OBBY_FFI_H */

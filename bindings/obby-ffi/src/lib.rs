@@ -43,6 +43,8 @@ use obby_client::{
 };
 
 mod account;
+#[cfg(feature = "e2ee")]
+mod encryption;
 
 /// One connection's engine state.
 ///
@@ -765,6 +767,14 @@ pub enum ObbyEventKind {
     HistoryFailed,
     /// The server has messages between two times that nobody fetched.
     HistoryGap,
+    /// How far a private chat has got towards being encrypted changed.
+    EncryptionChanged,
+    /// The encryption keys to store changed. They are in [`obby_event_json`] under `saved`.
+    KeysChanged,
+    /// The stored encryption keys cannot be used, so nothing private is sent.
+    KeysRejected,
+    /// Something for a person whose chat is encrypted was not sent, or may not have arrived.
+    MessageWithheld,
 }
 
 /// One value on an [`ObbyEvent`].
@@ -832,6 +842,10 @@ pub enum ObbyEventField {
     DurationS,
     /// The time a gap in history ends, in milliseconds. Read with [`obby_event_number`].
     BeforeMs,
+    /// Where the encryption of a chat stands, such as `established`.
+    State,
+    /// The number two people compare to be sure of each other's key.
+    SafetyNumber,
 }
 
 /// One event, owned by the caller until [`obby_event_free`].
@@ -992,6 +1006,12 @@ fn send_failure_out(out: &mut ObbyEvent, reason: &SendFailure) {
         }
         SendFailure::Unanswered => "unanswered",
         SendFailure::Disconnected => "disconnected",
+        #[cfg(feature = "e2ee")]
+        SendFailure::Withheld { reason } => {
+            let reason = serde_json::to_value(reason).unwrap_or_default();
+            out.text(ObbyEventField::Code, reason.as_str().unwrap_or_default());
+            "withheld"
+        }
         _ => "unknown",
     };
     out.text(ObbyEventField::Reason, word);
@@ -1087,6 +1107,8 @@ fn event_out(event: &Event) -> ObbyEvent {
         other => {
             outcome_out(&mut out, other);
             account::event_out(&mut out, other);
+            #[cfg(feature = "e2ee")]
+            encryption::event_out(&mut out, other);
         }
     }
     out

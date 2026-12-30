@@ -24,6 +24,10 @@ mod calls;
 mod checks;
 mod commands;
 mod compose;
+#[cfg(feature = "e2ee")]
+mod encryption;
+#[cfg(all(test, feature = "e2ee"))]
+mod encryption_tests;
 mod history;
 mod inbound;
 mod link;
@@ -370,6 +374,41 @@ pub enum Event {
         /// Why.
         reason: crate::call::CallEnd,
     },
+    /// How far a private chat has got towards being encrypted.
+    #[cfg(feature = "e2ee")]
+    EncryptionChanged {
+        /// The other person.
+        nick: String,
+        /// Where it stands now.
+        state: crate::e2ee::EncryptionState,
+        /// The number of the key they use, for the user to compare with them.
+        safety_number: Option<String>,
+    },
+    /// The keys to store have changed. The host replaces what it stored for this network.
+    #[cfg(feature = "e2ee")]
+    KeysChanged {
+        /// Everything to store, private keys included.
+        saved: crate::e2ee::SavedKeys,
+    },
+    /// The stored keys cannot be used, so nothing private is sent until the user decides.
+    #[cfg(feature = "e2ee")]
+    KeysRejected {
+        /// What is wrong with them.
+        reason: crate::e2ee::KeysProblem,
+    },
+    /// Something for a person whose chat is encrypted was not sent, and nothing shows it as sent.
+    ///
+    /// With [`crate::e2ee::WithheldReason::Unconfirmed`] it did leave, encrypted, and may have
+    /// arrived, so a host that offers to send it again says so.
+    #[cfg(feature = "e2ee")]
+    MessageWithheld {
+        /// Who it was for.
+        nick: String,
+        /// What it said, so the host can keep it as a draft.
+        text: Secret,
+        /// Why.
+        reason: crate::e2ee::WithheldReason,
+    },
     /// Someone started or stopped composing a message.
     TypingChanged {
         /// The channel or conversation they are composing in.
@@ -508,7 +547,7 @@ pub enum Event {
         /// Why.
         reason: Refusal,
     },
-    /// A line we were about to send held a CR, LF or NUL, so we did not send it.
+    /// A line we were about to send held a CR, LF or NUL, or no command, so we did not send it.
     LineRefused {
         /// The IRC command it started with. The rest may hold a secret.
         command: String,
@@ -592,6 +631,14 @@ pub struct Client {
     partial: Vec<u8>,
     outbox: VecDeque<Vec<u8>>,
     events: VecDeque<Event>,
+    #[cfg(feature = "e2ee")]
+    chats: crate::e2ee::Chats,
+    /// The raw lines we encrypted that the server has not echoed yet.
+    #[cfg(feature = "e2ee")]
+    awaited: VecDeque<encryption::Sealed>,
+    /// What encryption had to do with the line being folded.
+    #[cfg(feature = "e2ee")]
+    reading: Option<crate::model::MessageEncryption>,
 }
 
 impl core::fmt::Debug for Client {
@@ -666,6 +713,12 @@ impl Client {
             partial: Vec::new(),
             outbox: VecDeque::new(),
             events: VecDeque::new(),
+            #[cfg(feature = "e2ee")]
+            chats: crate::e2ee::Chats::new(),
+            #[cfg(feature = "e2ee")]
+            awaited: VecDeque::new(),
+            #[cfg(feature = "e2ee")]
+            reading: None,
         }
     }
 
@@ -714,6 +767,8 @@ impl Client {
         for channel in self.pending_joins.expire(now.monotonic_ms) {
             self.rejoin(channel);
         }
+        #[cfg(feature = "e2ee")]
+        self.encryption_tick();
         self.chase_sends();
         self.expire_history();
         self.release_paced();
@@ -734,6 +789,8 @@ impl Client {
             self.sending.next_deadline(),
             self.history.next_deadline(),
             self.pacer.next_at(),
+            #[cfg(feature = "e2ee")]
+            self.chats.next_deadline(),
         ]
         .into_iter()
         .flatten()
@@ -1151,8 +1208,21 @@ impl Client {
     /// Queue a message to be written. Use this for anything the engine does not model yet.
     ///
     /// A line holding a CR, LF or NUL is refused with [`Event::LineRefused`] and returns false,
-    /// because the server would read whatever follows the break as a command of its own.
+    /// because the server would read whatever follows the break as a command of its own. So is one
+    /// without a command, because a server can skip the gap and take the first parameter for it.
+    ///
+    /// Text for somebody whose chat is encrypted goes out encrypted, or is refused with
+    /// `Event::MessageWithheld`.
     pub fn send_line(&mut self, message: &Message) -> bool {
+        #[cfg(feature = "e2ee")]
+        if let Some(is_out) = self.send_privately(message) {
+            return is_out;
+        }
+        self.write_counted(message)
+    }
+
+    /// Write a line and count it against what the server takes.
+    fn write_counted(&mut self, message: &Message) -> bool {
         let is_out = self.write_line(message);
         if is_out {
             let bytes = self.outbox.back().map_or(0, Vec::len);
@@ -1166,7 +1236,7 @@ impl Client {
             return false;
         }
         let line = alloc::format!("{message}");
-        if line.contains(['\r', '\n', '\0']) {
+        if line.contains(['\r', '\n', '\0']) || Message::parse(&line).is_err() {
             self.events.push_back(Event::LineRefused {
                 command: message.command.clone(),
             });
@@ -1329,6 +1399,10 @@ impl Client {
         if self.handle_login_reply(message) {
             return;
         }
+        #[cfg(feature = "e2ee")]
+        let Some(message) = &self.open_private(message, None) else {
+            return;
+        };
         self.fold_and_settle(message);
     }
 

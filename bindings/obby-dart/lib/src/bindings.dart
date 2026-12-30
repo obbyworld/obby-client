@@ -126,5 +126,35 @@ external bool restore(Handle client, Pointer<Utf8> saved);
 @Native<Bool Function(Handle, Pointer<Utf8>)>(symbol: 'obby_client_command_from_json')
 external bool command(Handle client, Pointer<Utf8> command);
 
+@Native<Bool Function(Handle, Pointer<Utf8>)>(symbol: 'obby_client_load_keys')
+external bool loadKeys(Handle client, Pointer<Utf8> saved);
+
+@Native<Pointer<Utf8> Function(Handle)>(symbol: 'obby_client_safety_number')
+external Pointer<Utf8> safetyNumber(Handle client);
+
+@Native<Bool Function(Handle, Pointer<Uint8>, Size, Pointer<ObbyBytes>, Pointer<Pointer<Utf8>>)>(
+  symbol: 'obby_client_encrypt_file',
+  isLeaf: true,
+)
+external bool encryptFile(
+  Handle client,
+  Pointer<Uint8> file,
+  int len,
+  Pointer<ObbyBytes> outUpload,
+  Pointer<Pointer<Utf8>> outOpener,
+);
+
+@Native<Bool Function(Pointer<Uint8>, Size, Pointer<Utf8>, Pointer<Utf8>, Pointer<ObbyBytes>)>(
+  symbol: 'obby_decrypt_file',
+  isLeaf: true,
+)
+external bool decryptFile(
+  Pointer<Uint8> download,
+  int len,
+  Pointer<Utf8> key,
+  Pointer<Utf8> nonce,
+  Pointer<ObbyBytes> out,
+);
+
 @Native<Pointer<Utf8> Function()>(symbol: 'obby_client_version')
 external Pointer<Utf8> version();

@@ -240,6 +240,9 @@ pub(crate) struct Context<'a> {
     pub(crate) latest_ms: &'a mut u64,
     /// The page of history being read, or `None` for live traffic.
     pub(crate) history: Option<&'a mut Page>,
+    /// What encryption had to do with the line, for a private message.
+    #[cfg(feature = "e2ee")]
+    pub(crate) encryption: Option<crate::model::MessageEncryption>,
 }
 
 impl Context<'_> {
@@ -1034,6 +1037,8 @@ mod tests {
                 isupport: &self.isupport,
                 latest_ms: &mut self.latest_ms,
                 history: None,
+                #[cfg(feature = "e2ee")]
+                encryption: None,
             };
             apply(&mut ctx, &line).unwrap_or_default()
         }

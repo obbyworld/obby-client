@@ -36,6 +36,10 @@ impl Client {
                 text,
                 options,
             } => self.send_message_with_id(id, &target, &text, &options),
+            #[cfg(feature = "e2ee")]
+            Command::Encryption { nick, action } => self.act_on_encryption(&nick, action),
+            #[cfg(feature = "e2ee")]
+            Command::ResetEncryptionIdentity => self.reset_identity(),
             // both are remembered, because a reconnect has to reproduce them and the server will
             // not tell us what we asked for last time
             Command::Join { channel, key }

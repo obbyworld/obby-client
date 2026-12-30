@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import init, { ObbyClient } from "../pkg/obby_wasm.js";
+import init, { ObbyClient, decryptFile } from "../pkg/obby_wasm.js";
 
 const wasm = fileURLToPath(new URL("../pkg/obby_wasm_bg.wasm", import.meta.url));
 await init({ module_or_path: readFileSync(wasm) });
@@ -64,6 +64,32 @@ const [stored] = JSON.parse(
 const edited = ObbyClient.edited(stored, { type: "react", by: "carol", emoji: "👍" }, "ascii");
 assert.deepEqual(edited.reactions, { "👍": ["bob", "carol"] }, "an edit applies to a stored message");
 assert.equal(ObbyClient.fold("[Bob]"), "{bob}", "names fold as RFC 1459 says by default");
+
+client.seedRandom(new Uint8Array(32).fill(7));
+client.loadKeys({ version: 1, identity: null, peers: [] });
+while (client.pollTransmit());
+client.command({ type: "encryption", nick: "bob", action: { type: "start" } });
+assert.throws(() => client.command({ type: "encryption", nick: "bob", action: { type: "accept" } }));
+client.command({ type: "send_raw_line", line: "PRIVMSG bob :a secret" });
+assert.equal(client.pollTransmit(), undefined, "plain text stays here");
+const refused = client.pollEvents().find((event) => event.type === "message_withheld");
+assert.deepEqual([refused.nick, refused.text], ["bob", "a secret"]);
+
+client.command({ type: "reset_encryption_identity" });
+assert.match(client.safetyNumber(), /^[0-9A-F ]+$/i);
+const { saved } = client.pollEvents().findLast((event) => event.type === "keys_changed");
+assert.equal(typeof saved.identity.signing_key, "string", "a key crosses as text to store");
+const restarted = new ObbyClient({ nick: "runtime" });
+restarted.loadKeys(JSON.parse(JSON.stringify(saved)));
+assert.equal(restarted.safetyNumber(), client.safetyNumber());
+restarted.loadKeys(null);
+assert.ok(restarted.pollEvents().some((event) => event.type === "keys_rejected"));
+restarted.free();
+
+const photo = new Uint8Array([1, 2, 3]);
+const sealed = client.encryptFile(photo);
+assert.deepEqual(decryptFile(sealed.upload, sealed.key, sealed.nonce), photo);
+assert.throws(() => decryptFile(photo, sealed.key, sealed.nonce));
 
 client.free();
 console.log("the runtime shapes match the definitions");

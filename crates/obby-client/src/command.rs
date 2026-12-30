@@ -66,6 +66,11 @@ pub struct SendOptions {
     /// Client tags to send with it. Every name starts with `+`.
     #[cfg_attr(feature = "ts", ts(as = "Option<BTreeMap<String, String>>", optional))]
     pub tags: BTreeMap<String, String>,
+    /// A file to somebody we encrypt with, after the host uploaded it. The text is its caption, and
+    /// may be empty.
+    #[cfg(feature = "e2ee")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub file: Option<crate::e2ee::EncryptedFile>,
 }
 
 /// A place in the history of a chat: one message, or a moment.
@@ -459,6 +464,17 @@ pub enum Command {
         /// Why.
         reason: Option<String>,
     },
+    /// Carry out what the user decided about encrypting a private chat.
+    #[cfg(feature = "e2ee")]
+    Encryption {
+        /// The other person.
+        nick: String,
+        /// What the user decided.
+        action: crate::e2ee::EncryptionAction,
+    },
+    /// Make a new encryption identity, after the user agreed. Everyone we know sees a changed key.
+    #[cfg(feature = "e2ee")]
+    ResetEncryptionIdentity,
     /// Send a line we do not model. The escape hatch, so a host is never stuck waiting for us.
     SendRawLine {
         /// The line, without its terminator.

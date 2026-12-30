@@ -179,6 +179,10 @@ pub(super) fn message(ctx: &mut Context<'_>, line: &Line, command: &str) -> Opti
         .param(0)
         .filter(|to| chat.is_whisper || to.starts_with(|c| ctx.isupport.is_statusmsg(c)))
         .map(ToString::to_string);
+    #[cfg(feature = "e2ee")]
+    {
+        message.encryption = ctx.encryption.take();
+    }
     message.mentions_me = !message.own && addresses_us(ctx, &chat, &message);
     insert(ctx, &chat, message)
 }

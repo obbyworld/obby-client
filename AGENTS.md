@@ -54,7 +54,8 @@ crates/
     src/room.rs        who is in the call and what they are doing
     src/sdp.rs         session descriptions larger than one line
     src/turn.rs        which relay addresses are well formed
-    src/e2ee.rs        X3DH and the double ratchet
+    src/e2ee/          encrypted private chats: handshake, ratchet, wire format, who may send what
+    src/random.rs      the generator the host seeds
   tests/chat/          sending, history, unread counts and where a message lands, through the public API
   tests/transcripts/   recorded sessions, replayed and snapshotted
   examples/echo-bot.rs a working client in one file, built by CI

@@ -149,6 +149,51 @@ int main(void) {
     expect_sent(client, "QUIT bye");
     obby_client_reconnect_now(client);
 
+    obby_client_handle_disconnected(client);
+    assert(obby_client_safety_number(client) == NULL);
+    assert(!obby_client_load_keys(client, "{}"));
+    assert(obby_client_load_keys(client, "{\"version\":1,\"peers\":[]}"));
+    assert(obby_client_command_from_json(
+        client, "{\"type\":\"encryption\",\"nick\":\"bob\",\"action\":{\"type\":\"start\"}}"));
+    assert(obby_client_command_from_json(
+        client, "{\"type\":\"send_raw_line\",\"line\":\"PRIVMSG bob :a secret\"}"));
+    /* nobody can agree on keys without a connection, so nothing may go out */
+    assert(obby_client_poll_transmit(client).len == 0);
+    bool withheld = false;
+    for (event = obby_client_poll_event(client); event != NULL;
+         event = obby_client_poll_event(client)) {
+        if (obby_event_get_kind(event) == OBBY_EVENT_KIND_ENCRYPTION_CHANGED) {
+            assert(strcmp(obby_event_text(event, OBBY_EVENT_FIELD_STATE), "stopped") == 0);
+        }
+        if (obby_event_get_kind(event) == OBBY_EVENT_KIND_MESSAGE_WITHHELD) {
+            assert(strcmp(obby_event_text(event, OBBY_EVENT_FIELD_TEXT), "a secret") == 0);
+            assert(obby_event_text(event, OBBY_EVENT_FIELD_REASON) != NULL);
+            withheld = true;
+        }
+        obby_event_free(event);
+    }
+    assert(withheld);
+    assert(obby_client_command_from_json(client, "{\"type\":\"reset_encryption_identity\"}"));
+    char *number = obby_client_safety_number(client);
+    assert(number != NULL);
+    obby_client_free_string(number);
+
+    const char *photo = "a photo";
+    obby_bytes_t upload = {0};
+    char *opener = NULL;
+    assert(obby_client_encrypt_file(client, (const uint8_t *)photo, strlen(photo), &upload,
+                                    &opener));
+    char key[64] = {0};
+    char nonce[64] = {0};
+    assert(sscanf(opener, "{\"key\":\"%63[^\"]\",\"nonce\":\"%63[^\"]\"}", key, nonce) == 2);
+    obby_bytes_t opened = {0};
+    assert(obby_decrypt_file(upload.ptr, upload.len, key, nonce, &opened));
+    assert(opened.len == strlen(photo) && memcmp(opened.ptr, photo, opened.len) == 0);
+    obby_client_free_bytes(opened);
+    assert(!obby_decrypt_file(upload.ptr, upload.len - 1, key, nonce, &opened));
+    obby_client_free_bytes(upload);
+    obby_client_free_string(opener);
+
     uint64_t timeout = 0;
     obby_client_poll_timeout(client, &timeout);
 

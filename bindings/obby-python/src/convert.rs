@@ -9,7 +9,7 @@
 
 use ::obby_client::proto::Casemapping;
 use ::obby_client::{
-    Client, Command, Config, Credentials, Event, SavedTarget, SendOptions, Signal,
+    Client, Command, Config, Credentials, Event, SavedKeys, SavedTarget, SendOptions, Signal,
 };
 
 /// Parse a config sent as JSON text, in the shape `Config`'s serde derive expects.
@@ -36,6 +36,11 @@ pub(crate) fn send_options_from_json(json: &str) -> Result<SendOptions, serde_js
 /// Parse the chats a host stored, in the shape `SavedTarget`'s serde derive expects.
 pub(crate) fn saved_from_json(json: &str) -> Result<Vec<SavedTarget>, serde_json::Error> {
     serde_json::from_str(json)
+}
+
+/// Read stored encryption keys. Text we cannot read becomes keys the engine rejects out loud.
+pub(crate) fn saved_keys_from_json(json: &str) -> SavedKeys {
+    serde_json::from_str(json).unwrap_or_else(|_| SavedKeys::malformed())
 }
 
 /// Apply an edit to a stored message, both as JSON text.
@@ -141,6 +146,15 @@ mod tests {
     #[test]
     fn command_from_json_rejects_an_object_without_a_command_tag() {
         assert!(command_from_json("{}").is_err());
+    }
+
+    #[test]
+    fn stored_keys_that_cannot_be_read_never_pass_for_a_first_run() {
+        let first_run = saved_keys_from_json(r#"{"version":1,"peers":[]}"#);
+        assert_eq!(first_run, SavedKeys::default());
+        for damaged in ["", "{}", "null", "[]", "not json"] {
+            assert_eq!(saved_keys_from_json(damaged), SavedKeys::malformed());
+        }
     }
 
     #[test]

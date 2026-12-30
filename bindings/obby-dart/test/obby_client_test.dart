@@ -40,6 +40,52 @@ void main() {
     expect(sent.join(), contains('NICK me'));
   });
 
+  Uint8List seed() => Uint8List.fromList(List.filled(32, 7));
+
+  test('a chat the user encrypts never sends plain text', () {
+    final client = open();
+    addTearDown(client.close);
+    client.handleBytes(Uint8List.fromList(utf8.encode(':s 001 me :Welcome\r\n')));
+    client.seedRandom(seed());
+    client.loadKeys(jsonEncode(const SavedKeys(version: 1, peers: []).toJson()));
+    client.send(const CommandEncryption(nick: 'bob', action: EncryptionActionStart()));
+    client.send(const CommandSend(id: 1, target: 'bob', text: 'a secret'));
+    client.send(const CommandSendRawLine(line: 'PRIVMSG bob :a secret'));
+
+    expect(client.pollTransmit(), isNull);
+    final events = client.pollEvents();
+    final failed = events.whereType<ObbyEventSendFailed>().single;
+    expect(failed.reason, isA<SendFailureWithheld>());
+    final withheld = events.whereType<ObbyEventMessageWithheld>().single;
+    expect((withheld.nick, withheld.text), ('bob', 'a secret'));
+    final changed = events.whereType<ObbyEventEncryptionChanged>().single;
+    expect(changed.state, isA<EncryptionStateStopped>());
+    final saved = events.whereType<ObbyEventKeysChanged>().last.saved;
+    expect(saved.peers.single.encrypted, isTrue);
+  });
+
+  test('keys that cannot be read are reported', () {
+    final client = open();
+    addTearDown(client.close);
+    client.loadKeys('half a fi');
+    expect(client.pollEvents().single, isA<ObbyEventKeysRejected>());
+    expect(client.safetyNumber, isNull);
+    client.seedRandom(seed());
+    client.send(const CommandResetEncryptionIdentity());
+    expect(client.safetyNumber, isNotNull);
+  });
+
+  test('a file opens with the key it was sealed with and no other', () {
+    final client = open();
+    addTearDown(client.close);
+    expect(() => client.encryptFile(Uint8List(3)), throwsArgumentError);
+    client.seedRandom(seed());
+    final file = Uint8List.fromList([1, 2, 3]);
+    final sealed = client.encryptFile(file);
+    expect(client.decryptFile(sealed.upload, sealed.key, sealed.nonce), file);
+    expect(client.decryptFile(file, sealed.key, sealed.nonce), isNull);
+  });
+
   test('a ping is answered with the same token', () {
     final client = open();
     addTearDown(client.close);

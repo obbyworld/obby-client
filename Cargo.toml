@@ -23,14 +23,14 @@ serde_json = "1"
 base64 = { version = "0.22", default-features = false, features = ["alloc"] }
 # the e2ee primitives the wire format names: X25519, Ed25519, XChaCha20-Poly1305, HKDF-SHA256.
 # all pure Rust so the ratchet builds for wasm, which is the whole reason it can live in the core
-x25519-dalek = { version = "2", default-features = false, features = ["static_secrets"] }
-ed25519-dalek = { version = "2", default-features = false }
+x25519-dalek = { version = "2", default-features = false, features = ["static_secrets", "zeroize"] }
+ed25519-dalek = { version = "2", default-features = false, features = ["zeroize"] }
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
 hkdf = { version = "0.12", default-features = false }
 hmac = { version = "0.12", default-features = false }
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 sha2 = { version = "0.10", default-features = false }
-zeroize = { version = "1", default-features = false }
+zeroize = { version = "1", default-features = false, features = ["alloc"] }
 insta = "1.47"
 # generates the TypeScript definitions from the Rust types, so the two cannot drift. Behind the
 # `ts` feature, which nothing but the generator turns on

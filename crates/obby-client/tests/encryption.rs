@@ -1,0 +1,1029 @@
+//! Two whole clients on one small server, encrypting to each other.
+//!
+//! What matters here is what crosses the wire, so every test that expects a refusal reads all the
+//! bytes a client sent and looks for the text it must not have sent.
+#![cfg(feature = "e2ee")]
+
+use obby_client::{
+    ChatMessage, Client, Command, Config, EncryptedFile, EncryptionAction, EncryptionProblem,
+    EncryptionState, Event, KeysProblem, MessageEncryption, Now, SavedKeys, SendFailure, SendKind,
+    SendOptions, Typing, WithheldReason, decrypt_file,
+};
+use obby_proto::{Message, Source, Tag};
+
+const SECRET: &str = "the text nobody else may read";
+const ECHO: &str = "message-tags echo-message labeled-response batch server-time";
+const NO_ECHO: &str = "message-tags batch server-time";
+
+struct Person {
+    client: Client,
+    nick: String,
+    events: Vec<Event>,
+    /// Every line this person ever sent.
+    sent: Vec<String>,
+    saved: Option<SavedKeys>,
+    now_ms: u64,
+    /// How many messages this person sent, which is the id of the last one.
+    said: u64,
+}
+
+impl Person {
+    fn new(nick: &str, seed: u8, keys: SavedKeys) -> Self {
+        let mut person = Self::unloaded(nick, seed);
+        person.client.load_keys(keys);
+        person.collect();
+        person
+    }
+
+    fn unloaded(nick: &str, seed: u8) -> Self {
+        let mut client = Client::new(Config::new(nick));
+        client.seed_random([seed; 32]);
+        Self {
+            client,
+            nick: nick.to_owned(),
+            events: Vec::new(),
+            sent: Vec::new(),
+            saved: None,
+            now_ms: 0,
+            said: 0,
+        }
+    }
+
+    fn feed(&mut self, line: &str) {
+        self.client.handle_bytes(format!("{line}\r\n").as_bytes());
+        self.collect();
+    }
+
+    fn wait(&mut self, ms: u64) {
+        self.now_ms += ms;
+        self.client.tick(Now {
+            monotonic_ms: self.now_ms,
+            unix_ms: 1_788_688_800_000,
+        });
+        self.collect();
+    }
+
+    /// Let the pacing of long texts run, and nothing that waits for longer. Says whether it did.
+    fn catch_up(&mut self) -> bool {
+        let is_soon = |due_ms: &u64| *due_ms <= self.now_ms + 11_000;
+        let due_ms = self.client.poll_timeout().filter(is_soon);
+        if let Some(due_ms) = due_ms {
+            self.wait(due_ms.saturating_sub(self.now_ms));
+        }
+        due_ms.is_some()
+    }
+
+    fn collect(&mut self) {
+        while let Some(event) = self.client.poll_event() {
+            if let Event::KeysChanged { saved } = &event {
+                self.saved = Some(saved.clone());
+            }
+            self.events.push(event);
+        }
+    }
+
+    fn take_lines(&mut self) -> Vec<Message> {
+        let mut lines = Vec::new();
+        while let Some(bytes) = self.client.poll_transmit() {
+            let text = String::from_utf8_lossy(&bytes).into_owned();
+            for line in text.lines() {
+                self.sent.push(line.to_owned());
+                lines.extend(Message::parse(line));
+            }
+        }
+        lines
+    }
+
+    fn connect(&mut self, caps: &str) {
+        self.client.handle_connected(true);
+        self.take_lines();
+        let nick = self.nick.clone();
+        self.feed(&format!(":srv CAP * LS :{caps}"));
+        self.feed(&format!(":srv CAP {nick} ACK :{caps}"));
+        self.feed(&format!(":srv 001 {nick} :hi"));
+        self.feed(&format!(
+            ":srv 005 {nick} CHANTYPES=# CASEMAPPING=ascii STATUSMSG=~&@%+ :are supported"
+        ));
+        self.collect();
+    }
+
+    fn act(&mut self, nick: &str, action: EncryptionAction) {
+        self.client.command(Command::Encryption {
+            nick: nick.to_owned(),
+            action,
+        });
+        self.collect();
+    }
+
+    fn send_file(&mut self, nick: &str, file: EncryptedFile, caption: &str) {
+        let options = SendOptions {
+            file: Some(file),
+            ..SendOptions::default()
+        };
+        self.send(nick, caption, options);
+    }
+
+    /// Accept the offer whose number is on screen.
+    fn accept(&mut self, nick: &str) {
+        let shown = self.events.iter().rev().find_map(|event| match event {
+            Event::EncryptionChanged { safety_number, .. } => safety_number.clone(),
+            _ => None,
+        });
+        let safety_number = shown.unwrap_or_default();
+        self.act(nick, EncryptionAction::Accept { safety_number });
+    }
+
+    fn say(&mut self, nick: &str, text: &str) {
+        self.send(nick, text, SendOptions::default());
+    }
+
+    fn act_out(&mut self, nick: &str, text: &str) {
+        self.send(nick, text, of_kind(SendKind::Action));
+    }
+
+    /// Each message gets the next id.
+    fn send(&mut self, nick: &str, text: &str, options: SendOptions) {
+        self.said += 1;
+        self.client.send(self.said, nick, text, options);
+        self.collect();
+    }
+
+    fn write(&mut self, line: impl Into<String>) {
+        self.client
+            .command(Command::SendRawLine { line: line.into() });
+        self.collect();
+    }
+
+    /// How each message ended, with nothing for one that arrived.
+    fn endings(&self) -> Vec<(u64, Option<SendFailure>)> {
+        self.events
+            .iter()
+            .filter_map(|event| match event {
+                Event::SendConfirmed { id } => Some((*id, None)),
+                Event::SendFailed { id, reason } => Some((*id, Some(reason.clone()))),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn assert_all_arrived(&self) {
+        let arrived: Vec<_> = (1..=self.said).map(|id| (id, None)).collect();
+        assert_eq!(self.endings(), arrived);
+        assert_eq!(self.handed_back(), []);
+    }
+
+    /// Why each message that stayed here did.
+    fn refusals(&self) -> Vec<WithheldReason> {
+        self.endings()
+            .into_iter()
+            .filter_map(|(_, ending)| match ending? {
+                SendFailure::Withheld { reason } => Some(reason),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn messages(&self, with: &str) -> Vec<&ChatMessage> {
+        let folded = self.client.isupport().fold(with);
+        self.client
+            .model()
+            .conversation(&folded)
+            .map(|conversation| conversation.log.iter().collect())
+            .unwrap_or_default()
+    }
+
+    fn last(&self, with: &str) -> Option<&ChatMessage> {
+        self.messages(with).pop()
+    }
+
+    fn last_text(&self, with: &str) -> Option<&str> {
+        self.last(with).map(|message| message.text.as_str())
+    }
+
+    fn state(&self) -> &EncryptionState {
+        self.events
+            .iter()
+            .rev()
+            .find_map(|event| match event {
+                Event::EncryptionChanged { state, .. } => Some(state),
+                _ => None,
+            })
+            .unwrap_or(&EncryptionState::None)
+    }
+
+    fn is_live(&self) -> bool {
+        matches!(self.state(), EncryptionState::Established { .. })
+    }
+
+    /// The raw lines we refused to send: who each was for, what it said, and why.
+    fn handed_back(&self) -> Vec<(&str, &str, WithheldReason)> {
+        self.events
+            .iter()
+            .filter_map(|event| match event {
+                Event::MessageWithheld { nick, text, reason } => {
+                    Some((nick.as_str(), text.expose(), *reason))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn assert_never_sent(&self, text: &str) {
+        let leaked: Vec<&String> = self
+            .sent
+            .iter()
+            .filter(|line| line.contains(text))
+            .collect();
+        assert!(leaked.is_empty(), "plain text left: {leaked:?}");
+    }
+}
+
+fn of_kind(kind: SendKind) -> SendOptions {
+    SendOptions {
+        kind,
+        ..SendOptions::default()
+    }
+}
+
+fn withheld(reason: WithheldReason) -> SendFailure {
+    SendFailure::Withheld { reason }
+}
+
+/// Deliver what both sent until neither has more to say.
+fn relay(alice: &mut Person, bob: &mut Person, caps: &str) {
+    let mut msgid = alice.sent.len() + bob.sent.len();
+    for _ in 0..200 {
+        let is_pacing = alice.catch_up() | bob.catch_up();
+        let from_alice = alice.take_lines();
+        let from_bob = bob.take_lines();
+        if !is_pacing && from_alice.is_empty() && from_bob.is_empty() {
+            return;
+        }
+        for line in from_alice {
+            msgid += 1;
+            deliver(alice, bob, line, msgid, caps);
+        }
+        for line in from_bob {
+            msgid += 1;
+            deliver(bob, alice, line, msgid, caps);
+        }
+    }
+    let unsettled = alice.take_lines().len() + bob.take_lines().len();
+    assert_eq!(unsettled, 0, "the two clients never settle");
+}
+
+fn deliver(from: &mut Person, to: &mut Person, mut line: Message, msgid: usize, caps: &str) {
+    if line.is("PING") {
+        from.feed(&format!(
+            ":srv PONG srv {}",
+            line.trailing().unwrap_or_default()
+        ));
+    }
+    if !["PRIVMSG", "NOTICE", "TAGMSG"].contains(&line.command.as_str()) {
+        return;
+    }
+    line.source = Some(Source {
+        name: from.nick.clone(),
+        user: Some("u".to_owned()),
+        host: Some("h".to_owned()),
+    });
+    line.tags.set(Tag::new("msgid", format!("m{msgid}")));
+    let echo = line.to_string();
+    let label = line.tag("label").map(str::to_owned);
+    line.tags.remove("label");
+    if line.param(0) == Some(to.nick.as_str()) {
+        to.feed(&line.to_string());
+    }
+    if caps.contains("echo-message") {
+        from.feed(&echo);
+    } else if let Some(label) = label {
+        from.feed(&format!("@label={label} :srv ACK"));
+    }
+}
+
+fn pair(caps: &str) -> (Person, Person) {
+    let mut alice = Person::new("alice", 1, SavedKeys::default());
+    let mut bob = Person::new("bob", 2, SavedKeys::default());
+    alice.connect(caps);
+    bob.connect(caps);
+    alice.act("bob", EncryptionAction::Start);
+    relay(&mut alice, &mut bob, caps);
+    bob.accept("alice");
+    relay(&mut alice, &mut bob, caps);
+    assert!(alice.is_live() && bob.is_live());
+    // the server counts the handshake as well, and what follows it has to go out at once
+    alice.wait(20_000);
+    bob.wait(20_000);
+    (alice, bob)
+}
+
+/// A file the host sealed and uploaded, and the bytes it uploaded.
+fn sealed_file(person: &mut Person) -> Option<(EncryptedFile, Vec<u8>)> {
+    let sealed = person.client.encrypt_file(b"a photo").ok()?;
+    let file = EncryptedFile {
+        url: "https://files.example/1".to_owned(),
+        key: sealed.key,
+        nonce: sealed.nonce,
+        mime: "image/png".to_owned(),
+        name: "photo.png".to_owned(),
+        size: 7,
+    };
+    Some((file, sealed.upload))
+}
+
+/// Send the secret through every way there is to say something to a person.
+fn say_it_every_way(person: &mut Person, to: &str) {
+    for target in [
+        to,
+        &format!("{to}!u@h"),
+        &to.to_uppercase(),
+        &format!("#room,{to}"),
+        &format!("{to} x"),
+        &format!("@{to}"),
+    ] {
+        person.say(target, SECRET);
+        person.say(target, &format!("{SECRET}\n{SECRET}"));
+    }
+    person.send(to, SECRET, of_kind(SendKind::Notice));
+    person.act_out(to, SECRET);
+    let client = &mut person.client;
+    client.send_line(&Message::new("PRIVMSG", [to, SECRET]));
+    client.send_line(&Message::new(format!("PRIVMSG {to}"), [SECRET]));
+    client.send_line_labeled(&Message::new("notice", [to, SECRET]));
+    client.send_line(&Message::new("", ["PRIVMSG", to, SECRET]));
+    client.send_line(&Message::new("", [&format!("PRIVMSG {to}"), SECRET]));
+    client.send_line(&Message::new(" ", ["PRIVMSG", to, SECRET]));
+    client.send_line(&Message::new("CPRIVMSG", [to, "#room", SECRET]));
+    for line in [
+        format!("PRIVMSG {to} :{SECRET}"),
+        format!("privmsg #room,{to} :{SECRET}"),
+        format!("@+draft/reply=x PRIVMSG {to} :{SECRET}"),
+        format!("@batch=1 PRIVMSG {to} :{SECRET}"),
+        format!("CNOTICE {to} #room :{SECRET}"),
+        format!(":alice PRIVMSG {to} :{SECRET}"),
+    ] {
+        client.command(Command::SendRawLine { line });
+    }
+    while person.catch_up() {}
+    person.take_lines();
+}
+
+#[test]
+fn an_encrypted_chat_reads_the_same_on_both_sides_and_not_on_the_wire() {
+    for caps in [ECHO, NO_ECHO] {
+        let (mut alice, mut bob) = pair(caps);
+        alice.say("bob", SECRET);
+        relay(&mut alice, &mut bob, caps);
+        let received = bob.last("alice").expect("arrived");
+        assert_eq!(received.text, SECRET);
+        assert_eq!(received.encryption, Some(MessageEncryption::Encrypted));
+        let own = alice.last("bob").expect("shown");
+        assert_eq!((own.text.as_str(), own.own), (SECRET, true));
+        assert_eq!(own.encryption, Some(MessageEncryption::Encrypted));
+        assert_eq!(own.msgid.is_some(), caps == ECHO);
+        assert_eq!(alice.messages("bob").len(), 1, "one row for one message");
+
+        bob.say("alice", "and back");
+        relay(&mut alice, &mut bob, caps);
+        assert_eq!(alice.last_text("bob"), Some("and back"));
+        alice.assert_never_sent(SECRET);
+    }
+}
+
+#[test]
+fn a_text_of_several_lines_and_an_action_stay_one_message() {
+    let (mut alice, mut bob) = pair(ECHO);
+    let text = format!("one\ntwo {}\nthree", "x".repeat(500));
+    alice.say("bob", &text);
+    alice.act_out("bob", "waves");
+    relay(&mut alice, &mut bob, ECHO);
+    let received = bob.messages("alice");
+    assert_eq!(received.len(), 2);
+    assert_eq!(received[0].text, text);
+    assert_eq!(received[1].text, "waves");
+    assert_eq!(alice.messages("bob").len(), 2);
+    assert_eq!(alice.messages("bob")[0].text, text);
+}
+
+#[test]
+fn every_message_of_a_long_text_is_one_line_on_the_wire() {
+    let (mut alice, mut bob) = pair(ECHO);
+    let lines: Vec<String> = (0..40).map(|n| format!("line {n} {SECRET}")).collect();
+    let words: Vec<String> = (0..400).map(|n| format!("wörd{n}")).collect();
+    for (text, separator) in [
+        (lines.join("\n"), "\n"),
+        (words.join(" "), ""),
+        ("é".repeat(2_000), ""),
+    ] {
+        let (sent, before) = (alice.sent.len(), bob.messages("alice").len());
+        alice.say("bob", &text);
+        alice.act_out("bob", &text);
+        relay(&mut alice, &mut bob, ECHO);
+        let received: Vec<&str> = bob.messages("alice")[before..]
+            .iter()
+            .map(|message| message.text.as_str())
+            .collect();
+        assert_eq!(received.len(), alice.sent.len() - sent, "one line each");
+        assert_eq!(
+            received.join(separator),
+            [text.clone(), text].join(separator)
+        );
+        assert_eq!(alice.messages("bob").len(), bob.messages("alice").len());
+    }
+    alice.assert_all_arrived();
+}
+
+#[test]
+fn a_message_is_confirmed_once_and_shown_once() {
+    let labels_only = "message-tags labeled-response batch";
+    for caps in [ECHO, "message-tags echo-message", labels_only, NO_ECHO] {
+        let (mut alice, mut bob) = pair(caps);
+        let text = format!("{SECRET}\n").repeat(60).trim_end().to_owned();
+        alice.say("bob", &text);
+        relay(&mut alice, &mut bob, caps);
+        alice.assert_all_arrived();
+        for messages in [alice.messages("bob"), bob.messages("alice")] {
+            assert!(messages.len() > 1);
+            let texts: Vec<&str> = messages.iter().map(|shown| shown.text.as_str()).collect();
+            assert_eq!(texts.join("\n"), text, "{caps}");
+            let is_encrypted =
+                |shown: &&ChatMessage| shown.encryption == Some(MessageEncryption::Encrypted);
+            assert!(messages.iter().all(is_encrypted), "{caps}");
+        }
+        alice.assert_never_sent(SECRET);
+    }
+}
+
+#[test]
+fn a_message_that_stays_here_ends_once_and_says_why() {
+    let mut offered = Person::new("alice", 1, SavedKeys::default());
+    offered.connect(ECHO);
+    offered.act("bob", EncryptionAction::Start);
+    offered.say("bob", SECRET);
+    let not_ready = withheld(WithheldReason::NotReady);
+    assert_eq!(offered.endings(), [(1, Some(not_ready))]);
+
+    let (mut live, _) = pair(ECHO);
+    live.send("bob", SECRET, of_kind(SendKind::Notice));
+    let not_encryptable = withheld(WithheldReason::NotEncryptable);
+    assert_eq!(live.endings(), [(1, Some(not_encryptable))]);
+
+    let (mut dropped, _) = pair(ECHO);
+    for _ in 0..30 {
+        dropped.say("bob", SECRET);
+    }
+    dropped.client.handle_disconnected();
+    dropped.collect();
+    let endings = dropped.endings();
+    assert_eq!(endings.len(), 30);
+    assert_eq!(endings[0].1, Some(SendFailure::Unanswered));
+    assert_eq!(endings[29].1, Some(SendFailure::Disconnected));
+
+    for person in [offered, live, dropped] {
+        assert_eq!(person.handed_back(), []);
+        person.assert_never_sent(SECRET);
+    }
+}
+
+#[test]
+fn what_was_said_in_private_stays_private_when_encryption_ends_before_its_turn() {
+    let (mut alice, mut bob) = pair(ECHO);
+    for _ in 0..20 {
+        alice.say("bob", SECRET);
+    }
+    alice.act("bob", EncryptionAction::End);
+    relay(&mut alice, &mut bob, ECHO);
+    alice.assert_never_sent(SECRET);
+    let endings = alice.endings();
+    assert_eq!(endings.len(), 20);
+    let not_ready = withheld(WithheldReason::NotReady);
+    assert!(endings.contains(&(20, Some(not_ready))));
+}
+
+#[test]
+fn a_message_cut_for_a_batch_opens_none_once_the_chat_is_encrypted() {
+    let caps = format!("{ECHO} draft/multiline=max-bytes=4096,max-lines=15");
+    let mut alice = Person::new("alice", 1, SavedKeys::default());
+    alice.connect(&caps);
+    for _ in 0..20 {
+        alice.say("bob", "said\nin the open");
+    }
+    alice.act("bob", EncryptionAction::Start);
+    let before = alice.take_lines().len();
+    assert!(before > 0);
+    while alice.catch_up() {}
+    let later = alice.take_lines();
+    assert!(
+        later
+            .iter()
+            .all(|line| !line.is("BATCH") && !line.is("PRIVMSG"))
+    );
+}
+
+#[test]
+fn a_message_that_never_ends_shows_as_unreadable() {
+    let (mut alice, mut bob) = pair(ECHO);
+    let (mut file, _) = sealed_file(&mut alice).expect("seeded");
+    file.url.push_str(&"x".repeat(500));
+    alice.send_file("bob", file, "");
+    let mut lines = alice.take_lines();
+    assert_eq!(lines.len(), 2);
+    let mut first = lines.swap_remove(0);
+    first.source = Some(Source::parse("alice!u@h"));
+    bob.feed(&first.to_string());
+    for ms in [1_000, 30_000] {
+        assert_eq!(bob.last("alice"), None);
+        bob.wait(ms);
+    }
+    let lost = bob.last("alice").expect("shown");
+    assert_eq!(lost.encryption, Some(MessageEncryption::Unreadable));
+    assert_eq!((lost.text.as_str(), lost.own), ("", false));
+}
+
+#[test]
+fn a_caption_with_no_room_beside_its_file_follows_as_a_text() {
+    let (mut alice, mut bob) = pair(ECHO);
+    let (file, _) = sealed_file(&mut alice).expect("seeded");
+    let caption = "look ".repeat(300).trim_end().to_owned();
+    alice.send_file("bob", file.clone(), &caption);
+    relay(&mut alice, &mut bob, ECHO);
+    let received = bob.messages("alice");
+    let (shown, rest) = received.split_first().expect("arrives");
+    assert_eq!(
+        shown.encryption,
+        Some(MessageEncryption::File { file: file.clone() })
+    );
+    assert_eq!(shown.text, "");
+    let texts: Vec<&str> = rest.iter().map(|message| message.text.as_str()).collect();
+    assert_eq!(texts.concat(), caption);
+
+    let mut endless = file;
+    endless.url.push_str(&"x".repeat(1_000));
+    alice.wait(20_000);
+    let before = alice.sent.len();
+    alice.send_file("bob", endless, &caption);
+    alice.take_lines();
+    assert_eq!(
+        alice.sent.len(),
+        before,
+        "a caption never goes without its file"
+    );
+    assert_eq!(alice.refusals(), [WithheldReason::TooLong]);
+}
+
+#[test]
+fn a_reply_stays_a_reply() {
+    let (mut alice, mut bob) = pair(ECHO);
+    let mut line = Message::new("PRIVMSG", ["bob", SECRET]);
+    line.tags.set(Tag::new("+draft/reply", "earlier"));
+    line.tags.set(Tag::new("+secret/tag", "do not send"));
+    alice.client.send_line(&line);
+    relay(&mut alice, &mut bob, ECHO);
+    assert_eq!(
+        bob.last("alice")
+            .and_then(|message| message.reply_to.as_deref()),
+        Some("earlier")
+    );
+    alice.assert_never_sent("+secret/tag");
+}
+
+#[test]
+fn no_way_of_saying_something_sends_plain_text_in_any_stopped_state() {
+    let mut started = Person::new("alice", 1, SavedKeys::default());
+    started.connect(ECHO);
+    started.act("bob", EncryptionAction::Start);
+
+    let (mut disconnected, _) = pair(ECHO);
+    disconnected.client.handle_disconnected();
+
+    let (mut reconnected, _) = pair(ECHO);
+    reconnected.client.handle_disconnected();
+    reconnected.connect(ECHO);
+
+    let (mut live, _) = pair(ECHO);
+    let keys = live.saved.clone().expect("saved");
+    let mut restarted = Person::new("alice", 9, keys.clone());
+    restarted.connect(ECHO);
+
+    let mut damaged = keys;
+    damaged.version = 99;
+    let mut unreadable = Person::new("alice", 9, damaged);
+    unreadable.connect(ECHO);
+    assert!(unreadable.events.contains(&Event::KeysRejected {
+        reason: KeysProblem::UnsupportedVersion
+    }));
+
+    let mut no_tags = Person::new("alice", 9, SavedKeys::default());
+    no_tags.connect("batch");
+    no_tags.act("bob", EncryptionAction::Start);
+    assert_eq!(
+        no_tags.state(),
+        &EncryptionState::Stopped {
+            reason: EncryptionProblem::UnsupportedServer
+        }
+    );
+
+    for person in [
+        &mut live,
+        &mut started,
+        &mut disconnected,
+        &mut reconnected,
+        &mut restarted,
+        &mut unreadable,
+        &mut no_tags,
+    ] {
+        say_it_every_way(person, "bob");
+        person.assert_never_sent(SECRET);
+        person.client.handle_disconnected();
+        person.collect();
+        assert_eq!(person.endings().len() as u64, person.said, "each ends once");
+        assert_ne!(person.handed_back(), []);
+    }
+}
+
+#[test]
+fn a_server_cannot_turn_a_person_into_a_channel() {
+    for tokens in [
+        "CHANTYPES=#b",
+        "STATUSMSG=bo",
+        "CHANTYPES=#br STATUSMSG=bo@",
+        "CHANTYPES=abBR@",
+    ] {
+        let (mut live, _) = pair(ECHO);
+        let mut unreadable = Person::new("alice", 9, SavedKeys::malformed());
+        unreadable.connect(ECHO);
+        for person in [&mut live, &mut unreadable] {
+            person.feed(&format!(":srv 005 alice {tokens} :are supported"));
+            say_it_every_way(person, "bob");
+            person.assert_never_sent(SECRET);
+        }
+    }
+}
+
+#[test]
+fn a_line_the_server_might_read_in_another_way_never_leaves() {
+    let mut alice = Person::new("alice", 1, SavedKeys::default());
+    alice.connect(ECHO);
+    alice.take_lines();
+    let line = Message::new("", ["PRIVMSG", "bob", "hi"]);
+    assert!(!alice.client.send_line(&line));
+    alice.collect();
+    assert_eq!(alice.take_lines(), []);
+    let refused = Event::LineRefused {
+        command: String::new(),
+    };
+    assert!(alice.events.contains(&refused));
+}
+
+#[test]
+fn a_channel_is_nobody_to_encrypt_with() {
+    let (mut alice, _) = pair(ECHO);
+    let (file, _) = sealed_file(&mut alice).expect("seeded");
+    alice.act("#room", EncryptionAction::Start);
+    alice.act("@#room", EncryptionAction::Start);
+    alice.send_file("#room", file, "");
+    assert_eq!(alice.refusals(), [WithheldReason::NotEncryptable]);
+    alice.say("#room", "hello room");
+    let sent = alice.take_lines();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].trailing(), Some("hello room"));
+}
+
+#[test]
+fn a_nick_with_a_hostmask_is_the_same_person() {
+    let mut alice = Person::new("alice", 1, SavedKeys::default());
+    alice.connect(ECHO);
+    alice.act("bob!u@h", EncryptionAction::Start);
+    say_it_every_way(&mut alice, "bob");
+    alice.assert_never_sent(SECRET);
+}
+
+#[test]
+fn a_refused_line_hands_back_its_text() {
+    let (mut alice, _) = pair(ECHO);
+    let line = Message::new("CPRIVMSG", ["bob", "#room", SECRET]);
+    alice.client.send_line(&line);
+    alice.write(format!("NOTICE bob :{SECRET}"));
+    let refused = ("bob", SECRET, WithheldReason::NotEncryptable);
+    assert_eq!(alice.handed_back(), [refused, refused]);
+}
+
+#[test]
+fn loading_keys_late_or_twice_forgets_no_encrypted_chat() {
+    let mut late = Person::unloaded("alice", 1);
+    late.act("Bob[1]", EncryptionAction::Start);
+    late.client.load_keys(SavedKeys::default());
+
+    let (mut twice, _) = pair(ECHO);
+    twice.client.load_keys(SavedKeys::default());
+    let (mut unreadable, _) = pair(ECHO);
+    unreadable.client.load_keys(SavedKeys::malformed());
+
+    for (person, nick) in [
+        (&mut late, "Bob[1]"),
+        (&mut twice, "bob"),
+        (&mut unreadable, "bob"),
+    ] {
+        person.connect(ECHO);
+        say_it_every_way(person, nick);
+        person.assert_never_sent(SECRET);
+    }
+    let saved = late
+        .saved
+        .expect("the choice is stored once the keys are known");
+    assert!(saved.peers[0].encrypted);
+}
+
+#[test]
+fn a_nick_change_leaks_nothing_to_either_name() {
+    let (mut alice, mut bob) = pair(ECHO);
+    alice.feed(":bob!u@h NICK robert");
+    bob.feed(":bob!u@h NICK robert");
+    bob.nick = "robert".to_owned();
+    say_it_every_way(&mut alice, "bob");
+    alice.assert_never_sent(SECRET);
+    alice.say("robert", "same person");
+    relay(&mut alice, &mut bob, ECHO);
+    assert_eq!(bob.last_text("alice"), Some("same person"));
+}
+
+#[test]
+fn a_raw_line_the_server_never_returned_comes_back_to_the_host() {
+    let (mut alice, mut bob) = pair(ECHO);
+    alice.write("PRIVMSG bob arrived");
+    relay(&mut alice, &mut bob, ECHO);
+    assert_eq!(bob.last_text("alice"), Some("arrived"));
+    alice.write(format!("PRIVMSG bob :{SECRET}"));
+    alice.client.handle_disconnected();
+    alice.collect();
+    let lost = ("bob", SECRET, WithheldReason::Unconfirmed);
+    assert_eq!(alice.handed_back(), [lost]);
+
+    let (mut alice, _) = pair(ECHO);
+    for index in 0..70 {
+        alice.write(format!("PRIVMSG bob :message {index}"));
+    }
+    let texts: Vec<&str> = alice.handed_back().iter().map(|lost| lost.1).collect();
+    assert_eq!(texts.len(), 6);
+    assert_eq!(texts[0], "message 0");
+}
+
+#[test]
+fn our_own_nick_change_offers_again_under_the_new_name() {
+    for bob_sees_it in [true, false] {
+        let (mut alice, mut bob) = pair(ECHO);
+        alice.feed(":alice!u@h NICK alicia");
+        alice.nick = "alicia".to_owned();
+        if bob_sees_it {
+            bob.feed(":alice!u@h NICK alicia");
+        }
+        relay(&mut alice, &mut bob, ECHO);
+        if !bob_sees_it {
+            assert_eq!(bob.state(), &EncryptionState::OfferReceived);
+            bob.accept("alicia");
+            relay(&mut alice, &mut bob, ECHO);
+        }
+        alice.say("bob", "it is still me");
+        relay(&mut alice, &mut bob, ECHO);
+        assert_eq!(bob.last_text("alicia"), Some("it is still me"));
+        alice.assert_all_arrived();
+    }
+}
+
+#[test]
+fn an_encrypted_chat_tells_the_server_neither_typing_nor_reasons() {
+    let (mut alice, _) = pair(&format!("{ECHO} draft/message-redaction"));
+    let earlier = alice.sent.len();
+    for state in [Typing::Active, Typing::Done] {
+        alice.client.set_typing("bob", state);
+        alice.client.set_typing("#room", state);
+    }
+    alice.client.add_reaction("bob", "m1", "+1");
+    alice
+        .client
+        .redact_message("bob", "m1", Some(SECRET.to_owned()));
+    alice
+        .client
+        .redact_message("#room", "m1", Some("spam".to_owned()));
+    alice.take_lines();
+    let sent: Vec<&str> = alice.sent[earlier..]
+        .iter()
+        .map(|line| line.split_once(' ').map_or("", |(_, rest)| rest))
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            "TAGMSG #room",
+            "TAGMSG #room",
+            "TAGMSG bob",
+            "REDACT bob m1",
+            "REDACT #room m1 spam",
+        ]
+    );
+}
+
+#[test]
+fn a_raw_line_event_never_holds_what_was_encrypted() {
+    let (mut alice, mut bob) = pair(ECHO);
+    bob.say("alice", SECRET);
+    let mut line = bob.take_lines().pop().expect("one frame");
+    line.source = Some(Source::parse("bob!u@h"));
+    line.tags.set(Tag::new("msgid", "m900"));
+    let first = Message::parse("@msgid=m900 :bob!u@h PRIVMSG alice :taken").expect("parses");
+    alice.feed(&first.to_string());
+    alice.feed(&line.to_string());
+    assert!(alice.events.iter().all(|event| match event {
+        Event::RawLine { message } => !message.to_string().contains(SECRET),
+        _ => true,
+    }));
+}
+
+#[test]
+fn printing_a_client_shows_no_private_text() {
+    let (mut alice, mut bob) = pair(ECHO);
+    let (file, _) = sealed_file(&mut alice).expect("seeded");
+    alice.say("bob", SECRET);
+    alice.send_file("bob", file, SECRET);
+    let waiting = format!("{:?}", alice.client);
+    relay(&mut alice, &mut bob, ECHO);
+    alice.client.handle_disconnected();
+    alice.say("bob", SECRET);
+    alice
+        .client
+        .send_line(&Message::new("PRIVMSG", ["bob", SECRET]));
+    let refused = format!("{:?}", alice.client);
+    alice.collect();
+    let printed = format!("{:?} {:?} {:?}", alice.client, bob.client, alice.events);
+    for printed in [waiting, refused, printed] {
+        assert!(!printed.contains(SECRET), "{printed}");
+    }
+    bob.feed(":alice!u@h PRIVMSG bob :in the clear");
+    assert!(format!("{:?}", bob.last("alice")).contains("in the clear"));
+}
+
+#[test]
+fn ending_encryption_is_what_brings_plain_text_back() {
+    let (mut alice, mut bob) = pair(ECHO);
+    alice.act("bob", EncryptionAction::End);
+    alice.say("bob", "in the clear");
+    relay(&mut alice, &mut bob, ECHO);
+    let received = bob.last("alice").expect("arrived");
+    assert_eq!(received.text, "in the clear");
+    assert_eq!(
+        received.encryption,
+        Some(MessageEncryption::Unprotected),
+        "bob did not end it, so bob is told"
+    );
+    assert_eq!(
+        alice.last("bob").map(|message| &message.encryption),
+        Some(&None)
+    );
+}
+
+#[test]
+fn a_reconnect_resumes_and_a_restart_resumes_on_the_next_message() {
+    let (mut alice, mut bob) = pair(ECHO);
+    alice.client.handle_disconnected();
+    alice.connect(ECHO);
+    relay(&mut alice, &mut bob, ECHO);
+    alice.say("bob", "after the reconnect");
+    relay(&mut alice, &mut bob, ECHO);
+    assert_eq!(bob.last_text("alice"), Some("after the reconnect"));
+
+    let mut alice = Person::new("alice", 9, alice.saved.clone().expect("saved"));
+    alice.connect(ECHO);
+    bob.say("alice", "you cannot open this");
+    relay(&mut alice, &mut bob, ECHO);
+    let lost = alice.last("bob").expect("shown");
+    assert_eq!(lost.text, "");
+    assert_eq!(lost.encryption, Some(MessageEncryption::Unreadable));
+    assert!(alice.is_live() && bob.is_live());
+    bob.say("alice", "and now you can");
+    relay(&mut alice, &mut bob, ECHO);
+    assert_eq!(alice.last_text("bob"), Some("and now you can"));
+}
+
+#[test]
+fn an_offer_nobody_answers_wakes_the_host_when_it_runs_out() {
+    let mut alice = Person::new("alice", 1, SavedKeys::default());
+    alice.connect(ECHO);
+    alice.act("bob", EncryptionAction::Start);
+    for expected_ms in [0, 25_000] {
+        assert_eq!(alice.client.poll_timeout(), Some(expected_ms));
+        alice.client.tick(Now {
+            monotonic_ms: expected_ms.max(5_000),
+            unix_ms: 1_788_688_800_000,
+        });
+    }
+    alice.collect();
+    assert_eq!(
+        alice.state(),
+        &EncryptionState::Stopped {
+            reason: EncryptionProblem::NoResponse
+        }
+    );
+}
+
+#[test]
+fn the_same_seed_twice_never_makes_the_same_key() {
+    let mut alice = Person::unloaded("alice", 1);
+    let (first, _) = sealed_file(&mut alice).expect("seeded");
+    alice.client.seed_random([1; 32]);
+    let (second, _) = sealed_file(&mut alice).expect("seeded");
+    assert_ne!((first.key, first.nonce), (second.key, second.nonce));
+}
+
+#[test]
+fn a_file_is_opened_by_the_person_it_was_for() {
+    let (mut alice, mut bob) = pair(ECHO);
+    let (file, upload) = sealed_file(&mut alice).expect("seeded");
+    alice.send_file("bob", file.clone(), "look");
+    relay(&mut alice, &mut bob, ECHO);
+    for message in [bob.last("alice"), alice.last("bob")] {
+        let message = message.expect("shown on both sides");
+        assert_eq!(message.text, "look");
+        let Some(MessageEncryption::File { file: received }) = &message.encryption else {
+            panic!("carries a file");
+        };
+        assert_eq!(received, &file);
+        assert_eq!(
+            decrypt_file(&upload, received.key.expose(), &received.nonce),
+            Ok(b"a photo".to_vec())
+        );
+    }
+    alice.assert_never_sent("files.example");
+}
+
+#[test]
+fn history_never_replaces_what_we_already_read() {
+    let (mut alice, mut bob) = pair(ECHO);
+    bob.say("alice", SECRET);
+    let line = bob.take_lines().pop().expect("one frame");
+    let value = line.tag("+obby.world/e2ee").expect("carries a frame");
+    let raw = format!("msgid=h1;+obby.world/e2ee={value} :bob!u@h PRIVMSG alice :?obe2ee:");
+    alice.feed(&format!("@{raw}"));
+    assert_eq!(alice.last_text("bob"), Some(SECRET));
+    alice.feed(":srv BATCH +1 chathistory bob");
+    alice.feed(&format!("@batch=1;{raw}"));
+    alice.feed("@batch=1;msgid=h2 :bob!u@h PRIVMSG alice :?obe2ee:");
+    alice.feed("@batch=1;msgid=h3 :bob!u@h PRIVMSG alice :what the server put there");
+    alice.feed(":srv BATCH -1");
+    let messages = alice.messages("bob");
+    let read = messages
+        .iter()
+        .find(|message| message.msgid.as_deref() == Some("h1"))
+        .expect("still there");
+    assert_eq!(read.text, SECRET);
+    let lost = messages
+        .iter()
+        .find(|message| message.msgid.as_deref() == Some("h2"))
+        .expect("shown");
+    assert_eq!(lost.encryption, Some(MessageEncryption::Unreadable));
+    let plain = messages
+        .iter()
+        .find(|message| message.msgid.as_deref() == Some("h3"))
+        .expect("shown");
+    assert_eq!(plain.encryption, Some(MessageEncryption::Unprotected));
+}
+
+#[test]
+fn plain_text_beside_a_frame_is_shown_as_plain_text() {
+    let (mut alice, mut bob) = pair(ECHO);
+    bob.say("alice", SECRET);
+    let mut line = bob.take_lines().pop().expect("one frame");
+    line.source = Some(Source::parse("bob!u@h"));
+    line.params[1] = "read this instead".to_owned();
+    alice.feed(&line.to_string());
+    let shown = alice.last("bob").expect("shown");
+    assert_eq!(shown.text, "read this instead");
+    assert_eq!(shown.encryption, Some(MessageEncryption::Unprotected));
+}
+
+#[test]
+fn channels_and_people_we_do_not_encrypt_with_see_no_difference() {
+    let (mut alice, _) = pair(ECHO);
+    alice.say("#room", "one\ntwo");
+    alice.say("carol", "hi");
+    alice.take_lines();
+    for text in ["#room one", "#room two", "carol hi"] {
+        let (target, text) = text.split_once(' ').expect("two words");
+        assert!(
+            alice
+                .sent
+                .iter()
+                .any(|line| line.contains(&format!("PRIVMSG {target} {text}"))
+                    || line.contains(&format!("PRIVMSG {target} :{text}"))),
+            "{target} {text}"
+        );
+    }
+    assert_eq!(alice.endings(), []);
+}
+
+#[test]
+fn printing_a_client_and_its_events_shows_no_key() {
+    let (alice, _) = pair(ECHO);
+    let printed = format!("{:?} {:?}", alice.client, alice.events);
+    let identity = alice.saved.expect("saved").identity.expect("has one");
+    assert!(!printed.contains(identity.agreement_key.expose()));
+    assert!(!printed.contains(identity.signing_key.expose()));
+}

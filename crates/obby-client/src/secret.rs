@@ -3,9 +3,11 @@
 use alloc::string::{String, ToString};
 use core::fmt;
 
-/// A password, a token or a one-time code.
+use zeroize::Zeroize;
+
+/// A password, a token, a one-time code, a key, or a message nobody else may read.
 ///
-/// It travels as plain text in JSON, and prints as `<redacted>`.
+/// It travels as plain text in JSON, prints as `<redacted>`, and is wiped when dropped.
 #[derive(Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
@@ -33,6 +35,12 @@ impl From<&str> for Secret {
 impl fmt::Debug for Secret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("<redacted>")
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        self.0.zeroize();
     }
 }
 

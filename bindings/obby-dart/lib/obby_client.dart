@@ -96,6 +96,63 @@ class ObbyClient implements Finalizable {
     }
   }
 
+  /// Load the encryption keys the last run stored, before connecting, as the JSON of a [SavedKeys].
+  ///
+  /// On a first run that is `SavedKeys(version: 1, peers: [])`. The engine reads the text itself, so
+  /// a damaged store arrives as [ObbyEventKeysRejected] and stops everything private.
+  void loadKeys(String json) {
+    _alive();
+    _withString(json, (saved) => native.loadKeys(_handle, saved));
+  }
+
+  /// The number others compare to be sure they encrypt with us, or null before the first encrypted
+  /// chat.
+  String? get safetyNumber {
+    _alive();
+    return _takeString(native.safetyNumber(_handle));
+  }
+
+  /// Encrypt a file with a key of its own, ready to upload.
+  ///
+  /// Throws an [ArgumentError] for a file over 25 MiB, or before [seedRandom].
+  ({String key, String nonce, Uint8List upload}) encryptFile(Uint8List file) {
+    _alive();
+    final upload = calloc<native.ObbyBytes>();
+    final opener = calloc<Pointer<Utf8>>();
+    try {
+      if (!native.encryptFile(_handle, file.address, file.length, upload, opener)) {
+        throw ArgumentError('the file is too large, or the engine has no seed');
+      }
+      final json = _takeJson(opener.value) as Map<String, dynamic>;
+      return (
+        key: json['key'] as String,
+        nonce: json['nonce'] as String,
+        upload: _takeBytes(upload.ref) ?? Uint8List(0),
+      );
+    } finally {
+      calloc.free(upload);
+      calloc.free(opener);
+    }
+  }
+
+  /// Open the bytes of an encrypted file after downloading them, or null when the key is wrong or a
+  /// single byte changed.
+  Uint8List? decryptFile(Uint8List download, String key, String nonce) {
+    final out = calloc<native.ObbyBytes>();
+    try {
+      final opened = _withString(
+        key,
+        (key) => _withString(
+          nonce,
+          (nonce) => native.decryptFile(download.address, download.length, key, nonce, out),
+        ),
+      );
+      return opened ? _takeBytes(out.ref) ?? Uint8List(0) : null;
+    } finally {
+      calloc.free(out);
+    }
+  }
+
   /// Tell the engine the transport is up. [secure] says that it is encrypted to a server whose
   /// certificate was checked. Call [tick] right after it, so the engine knows the time.
   void handleConnected({required bool secure}) {
@@ -151,14 +208,7 @@ class ObbyClient implements Finalizable {
   /// Bytes to write to the transport, or null when there are none.
   Uint8List? pollTransmit() {
     _alive();
-    final bytes = native.pollTransmit(_handle);
-    if (bytes.ptr == nullptr || bytes.len == 0) {
-      return null;
-    }
-    // copy before freeing: the returned list would otherwise view memory we are about to release
-    final copy = Uint8List.fromList(bytes.ptr.asTypedList(bytes.len));
-    native.freeBytes(bytes);
-    return copy;
+    return _takeBytes(native.pollTransmit(_handle));
   }
 
   /// Every event queued since the last call, as the typed [ObbyEvent].
@@ -381,6 +431,17 @@ class ObbyClient implements Finalizable {
     for (final item in _takeJson(pointer) as List<dynamic>? ?? const [])
       fromJson(item as Map<String, dynamic>),
   ];
+
+  /// Copy a buffer the engine allocated, then hand it back to the engine to free. An empty one is
+  /// null.
+  Uint8List? _takeBytes(native.ObbyBytes bytes) {
+    if (bytes.ptr == nullptr || bytes.len == 0) {
+      return null;
+    }
+    final copy = Uint8List.fromList(bytes.ptr.asTypedList(bytes.len));
+    native.freeBytes(bytes);
+    return copy;
+  }
 
   /// Lend the engine a string for the length of one call.
   T _withString<T>(String value, T Function(Pointer<Utf8>) use) {

@@ -702,6 +702,7 @@ class ChatMessage {
     this.replyTo,
     required this.reactions,
     this.linkPreview,
+    this.encryption,
     this.redacted,
   });
 
@@ -722,6 +723,7 @@ class ChatMessage {
     replyTo: json['reply_to'] == null ? null : json['reply_to'] as String,
     reactions: (json['reactions'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, (v as List? ?? const []).map((e) => e as String).toList())),
     linkPreview: json['link_preview'] == null ? null : LinkPreview.fromJson(json['link_preview'] as Map<String, dynamic>),
+    encryption: json['encryption'] == null ? null : MessageEncryption.fromJson(json['encryption'] as Map<String, dynamic>),
     redacted: json['redacted'] == null ? null : Redaction.fromJson(json['redacted'] as Map<String, dynamic>),
   );
 
@@ -742,6 +744,7 @@ class ChatMessage {
     'reply_to': replyTo,
     'reactions': reactions.map((k, v) => MapEntry(k, v.map((e) => e).toList())),
     'link_preview': linkPreview?.toJson(),
+    'encryption': encryption?.toJson(),
     'redacted': redacted?.toJson(),
   };
 
@@ -796,6 +799,9 @@ class ChatMessage {
 
   /// A preview of the first link in this message, when the server built one.
   final LinkPreview? linkPreview;
+
+  /// What encryption had to do with it, or `None` in a chat that is not encrypted.
+  final MessageEncryption? encryption;
 
   /// Who deleted the message and why, once someone did. The original is kept, because throwing it
   /// away leaves no way to show who deleted what.
@@ -919,6 +925,8 @@ sealed class Command {
       'set_persistence' => CommandSetPersistence.fromJson(json),
       'manage_bouncer' => CommandManageBouncer.fromJson(json),
       'quit' => CommandQuit.fromJson(json),
+      'encryption' => CommandEncryption.fromJson(json),
+      'reset_encryption_identity' => CommandResetEncryptionIdentity.fromJson(json),
       'send_raw_line' => CommandSendRawLine.fromJson(json),
       _ => throw ArgumentError.value(tag, 'type', 'unknown Command variant'),
     };
@@ -984,6 +992,7 @@ class CommandSend extends Command {
     this.replyTo,
     this.context,
     this.tags,
+    this.file,
   });
 
   factory CommandSend.fromJson(Map<String, dynamic> json) => CommandSend(
@@ -994,6 +1003,7 @@ class CommandSend extends Command {
     replyTo: json['reply_to'] == null ? null : json['reply_to'] as String,
     context: json['context'] == null ? null : json['context'] as String,
     tags: json['tags'] == null ? null : (json['tags'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
+    file: json['file'] == null ? null : EncryptedFile.fromJson(json['file'] as Map<String, dynamic>),
   );
 
   @override
@@ -1006,6 +1016,7 @@ class CommandSend extends Command {
     if (replyTo != null) 'reply_to': replyTo,
     if (context != null) 'context': context,
     if (tags != null) 'tags': tags?.map((k, v) => MapEntry(k, v)),
+    if (file != null) 'file': file?.toJson(),
   };
 
   /// The host's own id for this message.
@@ -1028,6 +1039,10 @@ class CommandSend extends Command {
 
   /// Client tags to send with it. Every name starts with `+`.
   final Map<String, String>? tags;
+
+  /// A file to somebody we encrypt with, after the host uploaded it. The text is its caption, and
+  /// may be empty.
+  final EncryptedFile? file;
 }
 
 class CommandSetNick extends Command {
@@ -2026,6 +2041,40 @@ class CommandQuit extends Command {
   final String? reason;
 }
 
+class CommandEncryption extends Command {
+  const CommandEncryption({
+    required this.nick,
+    required this.action,
+  });
+
+  factory CommandEncryption.fromJson(Map<String, dynamic> json) => CommandEncryption(
+    nick: json['nick'] as String,
+    action: EncryptionAction.fromJson(json['action'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'encryption',
+    'nick': nick,
+    'action': action.toJson(),
+  };
+
+  /// The other person.
+  final String nick;
+
+  /// What the user decided.
+  final EncryptionAction action;
+}
+
+class CommandResetEncryptionIdentity extends Command {
+  const CommandResetEncryptionIdentity();
+
+  factory CommandResetEncryptionIdentity.fromJson(Map<String, dynamic> json) => const CommandResetEncryptionIdentity();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'reset_encryption_identity'};
+}
+
 class CommandSendRawLine extends Command {
   const CommandSendRawLine({
     required this.line,
@@ -2186,6 +2235,300 @@ class Conversation {
 
   /// Who is composing a message here right now.
   final List<CaseFolded> typing;
+}
+
+/// An encrypted file as a message carries it: where it is, what opens it, what it claims to be.
+class EncryptedFile {
+  const EncryptedFile({
+    required this.url,
+    required this.key,
+    required this.nonce,
+    required this.mime,
+    required this.name,
+    required this.size,
+  });
+
+  factory EncryptedFile.fromJson(Map<String, dynamic> json) => EncryptedFile(
+    url: json['url'] as String,
+    key: json['key'] as Secret,
+    nonce: json['nonce'] as String,
+    mime: json['mime'] as String,
+    name: json['name'] as String,
+    size: json['size'] as int,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'url': url,
+    'key': key,
+    'nonce': nonce,
+    'mime': mime,
+    'name': name,
+    'size': size,
+  };
+
+  /// Where the sealed bytes are.
+  final String url;
+
+  /// The key, as base64.
+  final Secret key;
+
+  /// The nonce, as base64.
+  final String nonce;
+
+  /// The content type the sender gave it. A host renders only the types it trusts.
+  final String mime;
+
+  /// The file name, with path separators and invisible characters taken out.
+  final String name;
+
+  /// The size the sender gave it, in bytes.
+  final int size;
+}
+
+/// What the user decided about encrypting a chat.
+/// A decision about a key carries the safety number the user was looking at. When another key took
+/// its place in the meantime the decision does nothing, and the host already has the event that
+/// shows the new one.
+sealed class EncryptionAction {
+  const EncryptionAction();
+
+  Map<String, dynamic> toJson();
+
+  factory EncryptionAction.fromJson(Map<String, dynamic> json) {
+    final tag = json['type'] as String;
+    return switch (tag) {
+      'start' => EncryptionActionStart.fromJson(json),
+      'accept' => EncryptionActionAccept.fromJson(json),
+      'reject' => EncryptionActionReject.fromJson(json),
+      'end' => EncryptionActionEnd.fromJson(json),
+      'trust_new_key' => EncryptionActionTrustNewKey.fromJson(json),
+      'mark_verified' => EncryptionActionMarkVerified.fromJson(json),
+      _ => throw ArgumentError.value(tag, 'type', 'unknown EncryptionAction variant'),
+    };
+  }
+}
+
+class EncryptionActionStart extends EncryptionAction {
+  const EncryptionActionStart();
+
+  factory EncryptionActionStart.fromJson(Map<String, dynamic> json) => const EncryptionActionStart();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'start'};
+}
+
+class EncryptionActionAccept extends EncryptionAction {
+  const EncryptionActionAccept({
+    required this.safetyNumber,
+  });
+
+  factory EncryptionActionAccept.fromJson(Map<String, dynamic> json) => EncryptionActionAccept(
+    safetyNumber: json['safety_number'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'accept',
+    'safety_number': safetyNumber,
+  };
+
+  /// The number shown with the offer.
+  final String safetyNumber;
+}
+
+class EncryptionActionReject extends EncryptionAction {
+  const EncryptionActionReject();
+
+  factory EncryptionActionReject.fromJson(Map<String, dynamic> json) => const EncryptionActionReject();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'reject'};
+}
+
+class EncryptionActionEnd extends EncryptionAction {
+  const EncryptionActionEnd();
+
+  factory EncryptionActionEnd.fromJson(Map<String, dynamic> json) => const EncryptionActionEnd();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'end'};
+}
+
+class EncryptionActionTrustNewKey extends EncryptionAction {
+  const EncryptionActionTrustNewKey({
+    required this.safetyNumber,
+  });
+
+  factory EncryptionActionTrustNewKey.fromJson(Map<String, dynamic> json) => EncryptionActionTrustNewKey(
+    safetyNumber: json['safety_number'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'trust_new_key',
+    'safety_number': safetyNumber,
+  };
+
+  /// The number shown for the new key.
+  final String safetyNumber;
+}
+
+class EncryptionActionMarkVerified extends EncryptionAction {
+  const EncryptionActionMarkVerified();
+
+  factory EncryptionActionMarkVerified.fromJson(Map<String, dynamic> json) => const EncryptionActionMarkVerified();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'mark_verified'};
+}
+
+/// Why a chat the user wants encrypted has no session.
+enum EncryptionProblem {
+  sessionLost('session_lost'),
+  noResponse('no_response'),
+  rejected('rejected'),
+  unsupportedVersion('unsupported_version'),
+  unsupportedServer('unsupported_server'),
+  notSeeded('not_seeded'),
+  keysUnavailable('keys_unavailable');
+
+  const EncryptionProblem(this.wire);
+
+  static EncryptionProblem fromWire(String wire) =>
+      values.firstWhere((value) => value.wire == wire);
+
+  final String wire;
+}
+
+/// How far a chat has got towards being encrypted.
+/// Plain text leaves in [`EncryptionState::None`] and [`EncryptionState::OfferReceived`] only.
+/// Encryption covers texts, captions and files. The server still sees who writes to whom and when,
+/// how long a message is, what we reply to or redact, how far we have read, and every reaction. In
+/// a chat the user encrypts we tell it neither that the user is typing nor why they redact.
+sealed class EncryptionState {
+  const EncryptionState();
+
+  Map<String, dynamic> toJson();
+
+  factory EncryptionState.fromJson(Map<String, dynamic> json) {
+    final tag = json['type'] as String;
+    return switch (tag) {
+      'none' => EncryptionStateNone.fromJson(json),
+      'negotiating' => EncryptionStateNegotiating.fromJson(json),
+      'offer_received' => EncryptionStateOfferReceived.fromJson(json),
+      'established' => EncryptionStateEstablished.fromJson(json),
+      'key_changed' => EncryptionStateKeyChanged.fromJson(json),
+      'stopped' => EncryptionStateStopped.fromJson(json),
+      _ => throw ArgumentError.value(tag, 'type', 'unknown EncryptionState variant'),
+    };
+  }
+}
+
+class EncryptionStateNone extends EncryptionState {
+  const EncryptionStateNone();
+
+  factory EncryptionStateNone.fromJson(Map<String, dynamic> json) => const EncryptionStateNone();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'none'};
+}
+
+class EncryptionStateNegotiating extends EncryptionState {
+  const EncryptionStateNegotiating();
+
+  factory EncryptionStateNegotiating.fromJson(Map<String, dynamic> json) => const EncryptionStateNegotiating();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'negotiating'};
+}
+
+class EncryptionStateOfferReceived extends EncryptionState {
+  const EncryptionStateOfferReceived();
+
+  factory EncryptionStateOfferReceived.fromJson(Map<String, dynamic> json) => const EncryptionStateOfferReceived();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'offer_received'};
+}
+
+class EncryptionStateEstablished extends EncryptionState {
+  const EncryptionStateEstablished({
+    required this.verified,
+    required this.peerClosed,
+  });
+
+  factory EncryptionStateEstablished.fromJson(Map<String, dynamic> json) => EncryptionStateEstablished(
+    verified: json['verified'] as bool? ?? false,
+    peerClosed: json['peer_closed'] as bool? ?? false,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'established',
+    'verified': verified,
+    'peer_closed': peerClosed,
+  };
+
+  /// True when the user compared the safety number with them.
+  final bool verified;
+
+  /// True when they said they closed the session and nothing has proved otherwise since.
+  /// Nobody signs that claim, so the session still reads. We send nothing into it, and the
+  /// next message offers a new one.
+  final bool peerClosed;
+}
+
+class EncryptionStateKeyChanged extends EncryptionState {
+  const EncryptionStateKeyChanged({
+    this.previousSafetyNumber,
+  });
+
+  factory EncryptionStateKeyChanged.fromJson(Map<String, dynamic> json) => EncryptionStateKeyChanged(
+    previousSafetyNumber: json['previous_safety_number'] == null ? null : json['previous_safety_number'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'key_changed',
+    'previous_safety_number': previousSafetyNumber,
+  };
+
+  /// The number of the key we know. The event carries the number of the new one.
+  final String? previousSafetyNumber;
+}
+
+class EncryptionStateStopped extends EncryptionState {
+  const EncryptionStateStopped({
+    required this.reason,
+  });
+
+  factory EncryptionStateStopped.fromJson(Map<String, dynamic> json) => EncryptionStateStopped(
+    reason: EncryptionProblem.fromWire(json['reason'] as String),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'stopped',
+    'reason': reason.wire,
+  };
+
+  /// Why there is no session.
+  final EncryptionProblem reason;
+}
+
+/// Why a file did not seal or open.
+enum FileError {
+  tooLarge('too_large'),
+  noRandomness('no_randomness'),
+  badKey('bad_key'),
+  altered('altered');
+
+  const FileError(this.wire);
+
+  static FileError fromWire(String wire) =>
+      values.firstWhere((value) => value.wire == wire);
+
+  final String wire;
 }
 
 /// Something a page of history says happened to a message that is not in the page.
@@ -2393,6 +2736,20 @@ class Invitation {
 
   /// What it is for.
   final String? description;
+}
+
+/// Why saved keys could not be used.
+enum KeysProblem {
+  unsupportedVersion('unsupported_version'),
+  malformed('malformed'),
+  identityMissing('identity_missing');
+
+  const KeysProblem(this.wire);
+
+  static KeysProblem fromWire(String wire) =>
+      values.firstWhere((value) => value.wire == wire);
+
+  final String wire;
 }
 
 /// A preview of a link someone posted, built by the server and attached to the message.
@@ -2826,6 +3183,70 @@ class MessageEditPreview extends MessageEdit {
 
   /// The preview.
   final LinkPreview preview;
+}
+
+/// What encryption has to do with a message in a private chat.
+sealed class MessageEncryption {
+  const MessageEncryption();
+
+  Map<String, dynamic> toJson();
+
+  factory MessageEncryption.fromJson(Map<String, dynamic> json) {
+    final tag = json['type'] as String;
+    return switch (tag) {
+      'encrypted' => MessageEncryptionEncrypted.fromJson(json),
+      'file' => MessageEncryptionFile.fromJson(json),
+      'unreadable' => MessageEncryptionUnreadable.fromJson(json),
+      'unprotected' => MessageEncryptionUnprotected.fromJson(json),
+      _ => throw ArgumentError.value(tag, 'type', 'unknown MessageEncryption variant'),
+    };
+  }
+}
+
+class MessageEncryptionEncrypted extends MessageEncryption {
+  const MessageEncryptionEncrypted();
+
+  factory MessageEncryptionEncrypted.fromJson(Map<String, dynamic> json) => const MessageEncryptionEncrypted();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'encrypted'};
+}
+
+class MessageEncryptionFile extends MessageEncryption {
+  const MessageEncryptionFile({
+    required this.file,
+  });
+
+  factory MessageEncryptionFile.fromJson(Map<String, dynamic> json) => MessageEncryptionFile(
+    file: EncryptedFile.fromJson(json['file'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'file',
+    'file': file.toJson(),
+  };
+
+  /// Where the file is and what opens it.
+  final EncryptedFile file;
+}
+
+class MessageEncryptionUnreadable extends MessageEncryption {
+  const MessageEncryptionUnreadable();
+
+  factory MessageEncryptionUnreadable.fromJson(Map<String, dynamic> json) => const MessageEncryptionUnreadable();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'unreadable'};
+}
+
+class MessageEncryptionUnprotected extends MessageEncryption {
+  const MessageEncryptionUnprotected();
+
+  factory MessageEncryptionUnprotected.fromJson(Map<String, dynamic> json) => const MessageEncryptionUnprotected();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'unprotected'};
 }
 
 /// Where a message is ordered and how it is found again.
@@ -3676,6 +4097,10 @@ sealed class ObbyEvent {
       'voice' => ObbyEventVoice.fromJson(json),
       'call_offer_needed' => ObbyEventCallOfferNeeded.fromJson(json),
       'call_ended' => ObbyEventCallEnded.fromJson(json),
+      'encryption_changed' => ObbyEventEncryptionChanged.fromJson(json),
+      'keys_changed' => ObbyEventKeysChanged.fromJson(json),
+      'keys_rejected' => ObbyEventKeysRejected.fromJson(json),
+      'message_withheld' => ObbyEventMessageWithheld.fromJson(json),
       'typing_changed' => ObbyEventTypingChanged.fromJson(json),
       'presence_changed' => ObbyEventPresenceChanged.fromJson(json),
       'server_reply' => ObbyEventServerReply.fromJson(json),
@@ -4228,6 +4653,106 @@ class ObbyEventCallEnded extends ObbyEvent {
 
   /// Why.
   final CallEnd reason;
+}
+
+class ObbyEventEncryptionChanged extends ObbyEvent {
+  const ObbyEventEncryptionChanged({
+    required this.nick,
+    required this.state,
+    this.safetyNumber,
+  });
+
+  factory ObbyEventEncryptionChanged.fromJson(Map<String, dynamic> json) => ObbyEventEncryptionChanged(
+    nick: json['nick'] as String,
+    state: EncryptionState.fromJson(json['state'] as Map<String, dynamic>),
+    safetyNumber: json['safety_number'] == null ? null : json['safety_number'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'encryption_changed',
+    'nick': nick,
+    'state': state.toJson(),
+    'safety_number': safetyNumber,
+  };
+
+  /// The other person.
+  final String nick;
+
+  /// Where it stands now.
+  final EncryptionState state;
+
+  /// The number of the key they use, for the user to compare with them.
+  final String? safetyNumber;
+}
+
+class ObbyEventKeysChanged extends ObbyEvent {
+  const ObbyEventKeysChanged({
+    required this.saved,
+  });
+
+  factory ObbyEventKeysChanged.fromJson(Map<String, dynamic> json) => ObbyEventKeysChanged(
+    saved: SavedKeys.fromJson(json['saved'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'keys_changed',
+    'saved': saved.toJson(),
+  };
+
+  /// Everything to store, private keys included.
+  final SavedKeys saved;
+}
+
+class ObbyEventKeysRejected extends ObbyEvent {
+  const ObbyEventKeysRejected({
+    required this.reason,
+  });
+
+  factory ObbyEventKeysRejected.fromJson(Map<String, dynamic> json) => ObbyEventKeysRejected(
+    reason: KeysProblem.fromWire(json['reason'] as String),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'keys_rejected',
+    'reason': reason.wire,
+  };
+
+  /// What is wrong with them.
+  final KeysProblem reason;
+}
+
+class ObbyEventMessageWithheld extends ObbyEvent {
+  const ObbyEventMessageWithheld({
+    required this.nick,
+    required this.text,
+    required this.reason,
+  });
+
+  factory ObbyEventMessageWithheld.fromJson(Map<String, dynamic> json) => ObbyEventMessageWithheld(
+    nick: json['nick'] as String,
+    text: json['text'] as Secret,
+    reason: WithheldReason.fromWire(json['reason'] as String),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'message_withheld',
+    'nick': nick,
+    'text': text,
+    'reason': reason.wire,
+  };
+
+  /// Who it was for.
+  final String nick;
+
+  /// What it said, so the host can keep it as a draft.
+  final Secret text;
+
+  /// Why.
+  final WithheldReason reason;
 }
 
 class ObbyEventTypingChanged extends ObbyEvent {
@@ -5268,6 +5793,99 @@ enum SaslFailure {
   final String wire;
 }
 
+/// The two private keys that make up our identity, as base64.
+class SavedIdentity {
+  const SavedIdentity({
+    required this.agreementKey,
+    required this.signingKey,
+  });
+
+  factory SavedIdentity.fromJson(Map<String, dynamic> json) => SavedIdentity(
+    agreementKey: json['agreement_key'] as Secret,
+    signingKey: json['signing_key'] as Secret,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'agreement_key': agreementKey,
+    'signing_key': signingKey,
+  };
+
+  /// The X25519 private key.
+  final Secret agreementKey;
+
+  /// The Ed25519 private key.
+  final Secret signingKey;
+}
+
+/// Our identity and everyone's pinned key, as the host stores them for one network.
+/// The host keeps this in the platform's protected store. The default value means that this is the
+/// first run and there is nothing to lose, so an empty store that should not be empty is for the
+/// host to notice before it passes one.
+class SavedKeys {
+  const SavedKeys({
+    required this.version,
+    this.identity,
+    required this.peers,
+  });
+
+  factory SavedKeys.fromJson(Map<String, dynamic> json) => SavedKeys(
+    version: json['version'] as int,
+    identity: json['identity'] == null ? null : SavedIdentity.fromJson(json['identity'] as Map<String, dynamic>),
+    peers: (json['peers'] as List? ?? const []).map((e) => SavedPeer.fromJson(e as Map<String, dynamic>)).toList(),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'version': version,
+    'identity': identity?.toJson(),
+    'peers': peers.map((e) => e.toJson()).toList(),
+  };
+
+  /// The version of this shape, which is 1 when this engine wrote it.
+  final int version;
+
+  /// Who we are, absent until the first encrypted chat.
+  final SavedIdentity? identity;
+
+  /// Everyone we have encrypted with or tried to.
+  final List<SavedPeer> peers;
+}
+
+/// What we remember about one person.
+class SavedPeer {
+  const SavedPeer({
+    required this.nick,
+    this.safetyNumber,
+    required this.verified,
+    required this.encrypted,
+  });
+
+  factory SavedPeer.fromJson(Map<String, dynamic> json) => SavedPeer(
+    nick: json['nick'] as String,
+    safetyNumber: json['safety_number'] == null ? null : json['safety_number'] as String,
+    verified: json['verified'] as bool? ?? false,
+    encrypted: json['encrypted'] as bool? ?? false,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'nick': nick,
+    'safety_number': safetyNumber,
+    'verified': verified,
+    'encrypted': encrypted,
+  };
+
+  /// Their nick.
+  final String nick;
+
+  /// The key we saw them use, as the number people compare.
+  final String? safetyNumber;
+
+  /// True when the user compared the number with them.
+  final bool verified;
+
+  /// True while the chat is one the user encrypts. Plain text to them is refused.
+  final bool encrypted;
+}
+
 /// A chat a host stored and hands back to a new client.
 class SavedTarget {
   const SavedTarget({
@@ -5316,8 +5934,8 @@ class SavedTarget {
   final List<ChatMessage> messages;
 }
 
-/// A password, a token or a one-time code.
-/// It travels as plain text in JSON, and prints as `<redacted>`.
+/// A password, a token, a one-time code, a key, or a message nobody else may read.
+/// It travels as plain text in JSON, prints as `<redacted>`, and is wiped when dropped.
 typedef Secret = String;
 
 /// Why a message did not arrive, or a page of history did not come.
@@ -5334,6 +5952,7 @@ sealed class SendFailure {
       'invalid' => SendFailureInvalid.fromJson(json),
       'unanswered' => SendFailureUnanswered.fromJson(json),
       'disconnected' => SendFailureDisconnected.fromJson(json),
+      'withheld' => SendFailureWithheld.fromJson(json),
       _ => throw ArgumentError.value(tag, 'type', 'unknown SendFailure variant'),
     };
   }
@@ -5420,6 +6039,25 @@ class SendFailureDisconnected extends SendFailure {
   Map<String, dynamic> toJson() => {'type': 'disconnected'};
 }
 
+class SendFailureWithheld extends SendFailure {
+  const SendFailureWithheld({
+    required this.reason,
+  });
+
+  factory SendFailureWithheld.fromJson(Map<String, dynamic> json) => SendFailureWithheld(
+    reason: WithheldReason.fromWire(json['reason'] as String),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'withheld',
+    'reason': reason.wire,
+  };
+
+  /// Why.
+  final WithheldReason reason;
+}
+
 /// How a message reads to the people who get it.
 enum SendKind {
   message('message'),
@@ -5441,6 +6079,7 @@ class SendOptions {
     this.replyTo,
     this.context,
     this.tags,
+    this.file,
   });
 
   factory SendOptions.fromJson(Map<String, dynamic> json) => SendOptions(
@@ -5448,6 +6087,7 @@ class SendOptions {
     replyTo: json['reply_to'] == null ? null : json['reply_to'] as String,
     context: json['context'] == null ? null : json['context'] as String,
     tags: json['tags'] == null ? null : (json['tags'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
+    file: json['file'] == null ? null : EncryptedFile.fromJson(json['file'] as Map<String, dynamic>),
   );
 
   Map<String, dynamic> toJson() => {
@@ -5455,6 +6095,7 @@ class SendOptions {
     if (replyTo != null) 'reply_to': replyTo,
     if (context != null) 'context': context,
     if (tags != null) 'tags': tags?.map((k, v) => MapEntry(k, v)),
+    if (file != null) 'file': file?.toJson(),
   };
 
   /// How it reads.
@@ -5468,6 +6109,10 @@ class SendOptions {
 
   /// Client tags to send with it. Every name starts with `+`.
   final Map<String, String>? tags;
+
+  /// A file to somebody we encrypt with, after the host uploaded it. The text is its caption, and
+  /// may be empty.
+  final EncryptedFile? file;
 }
 
 /// Where the services of this server are.
@@ -6967,4 +7612,21 @@ class WhoisSession {
 
   /// The network it comes from, such as `AS15169 [Google LLC]`, from `569`.
   final String? network;
+}
+
+/// Why a message was not sent.
+enum WithheldReason {
+  notReady('not_ready'),
+  keyChanged('key_changed'),
+  keysUnavailable('keys_unavailable'),
+  tooLong('too_long'),
+  notEncryptable('not_encryptable'),
+  unconfirmed('unconfirmed');
+
+  const WithheldReason(this.wire);
+
+  static WithheldReason fromWire(String wire) =>
+      values.firstWhere((value) => value.wire == wire);
+
+  final String wire;
 }

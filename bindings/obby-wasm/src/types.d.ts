@@ -310,6 +310,10 @@ reactions: { [key in string]?: Array<string> },
  */
 link_preview: LinkPreview | null, 
 /**
+ * What encryption had to do with it, or `None` in a chat that is not encrypted.
+ */
+encryption: MessageEncryption | null, 
+/**
  * Who deleted the message and why, once someone did. The original is kept, because throwing it
  * away leaves no way to show who deleted what.
  */
@@ -402,7 +406,12 @@ context?: string,
 /**
  * Client tags to send with it. Every name starts with `+`.
  */
-tags?: { [key in string]?: string }, } | { "type": "set_nick", 
+tags?: { [key in string]?: string }, 
+/**
+ * A file to somebody we encrypt with, after the host uploaded it. The text is its caption, and
+ * may be empty.
+ */
+file?: EncryptedFile, } | { "type": "set_nick", 
 /**
  * The nick to take.
  */
@@ -697,7 +706,15 @@ request: BouncerRequest, } | { "type": "quit",
 /**
  * Why.
  */
-reason: string | null, } | { "type": "send_raw_line", 
+reason: string | null, } | { "type": "encryption", 
+/**
+ * The other person.
+ */
+nick: string, 
+/**
+ * What the user decided.
+ */
+action: EncryptionAction, } | { "type": "reset_encryption_identity" } | { "type": "send_raw_line", 
 /**
  * The line, without its terminator.
  */
@@ -794,6 +811,92 @@ read_marker: ReadMarker,
 typing: Array<CaseFolded>, };
 
 /**
+ * An encrypted file as a message carries it: where it is, what opens it, what it claims to be.
+ */
+export type EncryptedFile = { 
+/**
+ * Where the sealed bytes are.
+ */
+url: string, 
+/**
+ * The key, as base64.
+ */
+key: Secret, 
+/**
+ * The nonce, as base64.
+ */
+nonce: string, 
+/**
+ * The content type the sender gave it. A host renders only the types it trusts.
+ */
+mime: string, 
+/**
+ * The file name, with path separators and invisible characters taken out.
+ */
+name: string, 
+/**
+ * The size the sender gave it, in bytes.
+ */
+size: number, };
+
+/**
+ * What the user decided about encrypting a chat.
+ *
+ * A decision about a key carries the safety number the user was looking at. When another key took
+ * its place in the meantime the decision does nothing, and the host already has the event that
+ * shows the new one.
+ */
+export type EncryptionAction = { "type": "start" } | { "type": "accept", 
+/**
+ * The number shown with the offer.
+ */
+safety_number: string, } | { "type": "reject" } | { "type": "end" } | { "type": "trust_new_key", 
+/**
+ * The number shown for the new key.
+ */
+safety_number: string, } | { "type": "mark_verified" };
+
+/**
+ * Why a chat the user wants encrypted has no session.
+ */
+export type EncryptionProblem = "session_lost" | "no_response" | "rejected" | "unsupported_version" | "unsupported_server" | "not_seeded" | "keys_unavailable";
+
+/**
+ * How far a chat has got towards being encrypted.
+ *
+ * Plain text leaves in [`EncryptionState::None`] and [`EncryptionState::OfferReceived`] only.
+ *
+ * Encryption covers texts, captions and files. The server still sees who writes to whom and when,
+ * how long a message is, what we reply to or redact, how far we have read, and every reaction. In
+ * a chat the user encrypts we tell it neither that the user is typing nor why they redact.
+ */
+export type EncryptionState = { "type": "none" } | { "type": "negotiating" } | { "type": "offer_received" } | { "type": "established", 
+/**
+ * True when the user compared the safety number with them.
+ */
+verified: boolean, 
+/**
+ * True when they said they closed the session and nothing has proved otherwise since.
+ *
+ * Nobody signs that claim, so the session still reads. We send nothing into it, and the
+ * next message offers a new one.
+ */
+peer_closed: boolean, } | { "type": "key_changed", 
+/**
+ * The number of the key we know. The event carries the number of the new one.
+ */
+previous_safety_number: string | null, } | { "type": "stopped", 
+/**
+ * Why there is no session.
+ */
+reason: EncryptionProblem, };
+
+/**
+ * Why a file did not seal or open.
+ */
+export type FileError = "too_large" | "no_randomness" | "bad_key" | "altered";
+
+/**
  * Something a page of history says happened to a message that is not in the page.
  */
 export type HistoryEdit = { 
@@ -873,6 +976,11 @@ redeemed: number,
  * What it is for.
  */
 description: string | null, };
+
+/**
+ * Why saved keys could not be used.
+ */
+export type KeysProblem = "unsupported_version" | "malformed" | "identity_missing";
 
 /**
  * A preview of a link someone posted, built by the server and attached to the message.
@@ -1048,6 +1156,15 @@ reason: string | null, } | { "type": "preview",
  * The preview.
  */
 preview: LinkPreview, };
+
+/**
+ * What encryption has to do with a message in a private chat.
+ */
+export type MessageEncryption = { "type": "encrypted" } | { "type": "file", 
+/**
+ * Where the file is and what opens it.
+ */
+file: EncryptedFile, } | { "type": "unreadable" } | { "type": "unprotected" };
 
 /**
  * Where a message is ordered and how it is found again.
@@ -1458,7 +1575,39 @@ channel: string,
 /**
  * Why.
  */
-reason: CallEnd, } | { "type": "typing_changed", 
+reason: CallEnd, } | { "type": "encryption_changed", 
+/**
+ * The other person.
+ */
+nick: string, 
+/**
+ * Where it stands now.
+ */
+state: EncryptionState, 
+/**
+ * The number of the key they use, for the user to compare with them.
+ */
+safety_number: string | null, } | { "type": "keys_changed", 
+/**
+ * Everything to store, private keys included.
+ */
+saved: SavedKeys, } | { "type": "keys_rejected", 
+/**
+ * What is wrong with them.
+ */
+reason: KeysProblem, } | { "type": "message_withheld", 
+/**
+ * Who it was for.
+ */
+nick: string, 
+/**
+ * What it said, so the host can keep it as a draft.
+ */
+text: Secret, 
+/**
+ * Why.
+ */
+reason: WithheldReason, } | { "type": "typing_changed", 
 /**
  * The channel or conversation they are composing in.
  */
@@ -1832,6 +1981,61 @@ username: string, } | { "mechanism": "anonymous" };
 export type SaslFailure = "rejected" | "code_rejected" | "too_long" | "aborted" | "already_authenticated" | "not_offered" | "no_shared_mechanism" | "server_not_verified" | "insecure_link" | "account_required" | "server_password_rejected" | "unfinished" | "no_randomness";
 
 /**
+ * The two private keys that make up our identity, as base64.
+ */
+export type SavedIdentity = { 
+/**
+ * The X25519 private key.
+ */
+agreement_key: Secret, 
+/**
+ * The Ed25519 private key.
+ */
+signing_key: Secret, };
+
+/**
+ * Our identity and everyone's pinned key, as the host stores them for one network.
+ *
+ * The host keeps this in the platform's protected store. The default value means that this is the
+ * first run and there is nothing to lose, so an empty store that should not be empty is for the
+ * host to notice before it passes one.
+ */
+export type SavedKeys = { 
+/**
+ * The version of this shape, which is 1 when this engine wrote it.
+ */
+version: number, 
+/**
+ * Who we are, absent until the first encrypted chat.
+ */
+identity: SavedIdentity | null, 
+/**
+ * Everyone we have encrypted with or tried to.
+ */
+peers: Array<SavedPeer>, };
+
+/**
+ * What we remember about one person.
+ */
+export type SavedPeer = { 
+/**
+ * Their nick.
+ */
+nick: string, 
+/**
+ * The key we saw them use, as the number people compare.
+ */
+safety_number: string | null, 
+/**
+ * True when the user compared the number with them.
+ */
+verified: boolean, 
+/**
+ * True while the chat is one the user encrypts. Plain text to them is refused.
+ */
+encrypted: boolean, };
+
+/**
  * A chat a host stored and hands back to a new client.
  */
 export type SavedTarget = { 
@@ -1861,9 +2065,9 @@ read_marker: ReadMarker,
 messages: Array<ChatMessage>, };
 
 /**
- * A password, a token or a one-time code.
+ * A password, a token, a one-time code, a key, or a message nobody else may read.
  *
- * It travels as plain text in JSON, and prints as `<redacted>`.
+ * It travels as plain text in JSON, prints as `<redacted>`, and is wiped when dropped.
  */
 export type Secret = string;
 
@@ -1886,7 +2090,11 @@ capability: string, } | { "type": "invalid",
 /**
  * Which argument.
  */
-argument: string, } | { "type": "unanswered" } | { "type": "disconnected" };
+argument: string, } | { "type": "unanswered" } | { "type": "disconnected" } | { "type": "withheld", 
+/**
+ * Why.
+ */
+reason: WithheldReason, };
 
 /**
  * How a message reads to the people who get it.
@@ -1912,7 +2120,12 @@ context?: string,
 /**
  * Client tags to send with it. Every name starts with `+`.
  */
-tags?: { [key in string]?: string }, };
+tags?: { [key in string]?: string }, 
+/**
+ * A file to somebody we encrypt with, after the host uploaded it. The text is its caption, and
+ * may be empty.
+ */
+file?: EncryptedFile, };
 
 /**
  * Where the services of this server are.
@@ -2522,3 +2735,8 @@ country: string | null,
  * The network it comes from, such as `AS15169 [Google LLC]`, from `569`.
  */
 network: string | null, };
+
+/**
+ * Why a message was not sent.
+ */
+export type WithheldReason = "not_ready" | "key_changed" | "keys_unavailable" | "too_long" | "not_encryptable" | "unconfirmed";

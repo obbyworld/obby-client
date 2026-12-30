@@ -6,7 +6,10 @@
 //! separately from events, matching `poll_transmit` versus `poll_event` in the wrapped API.
 
 use obby_client::proto::Casemapping;
-use obby_client::{Client, Command, Config, Event, MessageKey, Now, SendOptions, Signal, Typing};
+use obby_client::{
+    Client, Command, Config, Event, FileError, MessageKey, Now, SavedKeys, SendOptions, Signal,
+    Typing,
+};
 use wasm_bindgen::JsCast as _;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -83,6 +86,10 @@ unsafe extern "C" {
     /// A [`obby_client::Person`] we may not know, as TypeScript sees them.
     #[wasm_bindgen(typescript_type = "Person | null")]
     pub type PersonValue;
+
+    /// [`SavedKeys`], as TypeScript sees them.
+    #[wasm_bindgen(typescript_type = "SavedKeys")]
+    pub type SavedKeysValue;
 }
 
 /// Serialise the way the generated types say we do.
@@ -126,6 +133,31 @@ fn as_u64(value: f64) -> u64 {
 /// The engine's `u64` of milliseconds, as a JavaScript number.
 fn as_js_number(value: u64) -> f64 {
     value as f64
+}
+
+/// A file ready to upload, and what opens it again.
+#[wasm_bindgen(getter_with_clone)]
+pub struct SealedFile {
+    /// The key, as base64.
+    #[wasm_bindgen(readonly)]
+    pub key: String,
+    /// The nonce, as base64.
+    #[wasm_bindgen(readonly)]
+    pub nonce: String,
+    /// The bytes to upload, under any name that ends in `.obb`.
+    #[wasm_bindgen(readonly)]
+    pub upload: Vec<u8>,
+}
+
+/// Open the bytes of an encrypted file after downloading them, with the key and nonce its message
+/// carried. Throws when the key is wrong or a single byte changed.
+#[wasm_bindgen(js_name = decryptFile)]
+pub fn decrypt_file(download: &[u8], key: &str, nonce: &str) -> Result<Vec<u8>, JsValue> {
+    obby_client::decrypt_file(download, key, nonce).map_err(file_error)
+}
+
+fn file_error(error: FileError) -> JsValue {
+    to_js(&error).unwrap_or_else(JsValue::from)
 }
 
 /// One connection, wrapped for JavaScript.
@@ -194,6 +226,37 @@ impl ObbyClient {
             .map_err(|_| JsValue::from_str("the seed is 32 bytes long"))?;
         self.inner.seed_random(seed);
         Ok(())
+    }
+
+    /// Load the encryption keys the last run stored, before connecting.
+    ///
+    /// `saved` is what the last `keys_changed` event carried, or
+    /// `{ version: 1, identity: null, peers: [] }` on a first run. Anything unreadable is reported as
+    /// `keys_rejected`, and nothing private is sent until the user decides.
+    #[wasm_bindgen(js_name = loadKeys)]
+    pub fn load_keys(&mut self, saved: SavedKeysValue) {
+        let saved = from_js(saved.into());
+        self.inner
+            .load_keys(saved.unwrap_or_else(|_| SavedKeys::malformed()));
+    }
+
+    /// The number others compare to be sure they encrypt with us, or `undefined` before the first
+    /// encrypted chat.
+    #[wasm_bindgen(js_name = safetyNumber)]
+    pub fn safety_number(&self) -> Option<String> {
+        self.inner.safety_number()
+    }
+
+    /// Encrypt a file with a key of its own, ready to upload. Throws for a file over 25 MiB, or
+    /// before [`Self::seed_random`].
+    #[wasm_bindgen(js_name = encryptFile)]
+    pub fn encrypt_file(&mut self, file: &[u8]) -> Result<SealedFile, JsValue> {
+        let sealed = self.inner.encrypt_file(file).map_err(file_error)?;
+        Ok(SealedFile {
+            key: sealed.key.expose().to_owned(),
+            nonce: sealed.nonce,
+            upload: sealed.upload,
+        })
     }
 
     /// Tell the engine the transport is up. `secure` is true for a `wss:` or a TLS connection.

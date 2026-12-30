@@ -67,21 +67,20 @@ pub use client::{
 pub use command::{At, Command, HistoryRange, SendKind, SendOptions, Typing};
 #[cfg(feature = "e2ee")]
 pub use e2ee::{
-    Error as E2eeError, Fingerprint, Frag, Frame, HandshakeResponse, Identity, IdentityPublic,
-    MAX_SKIP, MAX_SKIPPED_KEYS, PROTOCOL_VERSION as E2EE_PROTOCOL_VERSION, PeerTrust, PendingOffer,
-    PinOutcome, PreKeyBundle, RandomSource, Ratchet, RatchetMessage, Role as E2eeRole, Session,
-    SessionState, accept_offer, complete_handshake, create_offer, keeps_own_offer, reassemble,
+    EncryptedFile, EncryptionAction, EncryptionProblem, EncryptionState, FileError, KeysProblem,
+    MAX_FILE_BYTES, SavedIdentity, SavedKeys, SavedPeer, SealedFile, WithheldReason, decrypt_file,
 };
 #[cfg(feature = "obby")]
 pub use extensions::{
     Bot, BotCommand, Bots, Commands, LinkPreview, PRIVILEGED_COMMANDS, is_privileged,
 };
+#[cfg(feature = "e2ee")]
+pub use model::MessageEncryption;
 pub use model::{
     Channel, ChatMessage, Conversation, DEFAULT_RETENTION, LocalUser, Member, Membership,
     MessageKey, MessageKind, MessageLog, Model, Person, ReadMarker, Redaction, Whois, WhoisSession,
 };
 pub use monitor::WatchList;
-pub use random::Random;
 #[cfg(feature = "voice")]
 pub use room::{Participant, Room};
 pub use sasl::{Credentials, SaslFailure, TokenKind};

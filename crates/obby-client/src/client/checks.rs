@@ -126,6 +126,10 @@ pub(super) fn name(command: &Command) -> &'static str {
         Command::SetPersistence { .. } => "set_persistence",
         Command::ManageBouncer { .. } => "manage_bouncer",
         Command::Quit { .. } => "quit",
+        #[cfg(feature = "e2ee")]
+        Command::Encryption { .. } => "encryption",
+        #[cfg(feature = "e2ee")]
+        Command::ResetEncryptionIdentity => "reset_encryption_identity",
         Command::SendRawLine { .. } => "send_raw_line",
     }
 }
@@ -257,6 +261,33 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
         Command::DeleteInviteLink { share_id } => &[("share_id", is_name(share_id))],
         Command::RedeemInviteCode { code } => &[("code", is_name(code))],
         #[cfg(feature = "obby")]
+        Command::RegisterPush { .. }
+        | Command::UnregisterPush { .. }
+        | Command::GenerateToken { .. } => return bad_service_argument(command),
+        Command::Register { .. }
+        | Command::Verify { .. }
+        | Command::RequestRecovery { .. }
+        | Command::ConfirmRecovery { .. }
+        | Command::SetPassword { .. } => return bad_account_argument(command),
+        Command::ManageTwoFactor { request } => return bad_two_factor_argument(request),
+        Command::ManageBouncer { request } => return bad_bouncer_argument(request),
+        #[cfg(feature = "e2ee")]
+        Command::Encryption { nick, .. } => &[("nick", is_name(nick))],
+        #[cfg(feature = "e2ee")]
+        Command::ResetEncryptionIdentity => &[],
+        Command::SetAway { .. }
+        | Command::ListInviteLinks
+        | Command::AnswerLogin { .. }
+        | Command::SetPersistence { .. }
+        | Command::Quit { .. }
+        | Command::SendRawLine { .. } => &[],
+    };
+    first_bad(checks)
+}
+
+#[cfg(feature = "obby")]
+fn bad_service_argument(command: &Command) -> Option<&'static str> {
+    let checks: &[(&'static str, bool)] = match command {
         Command::RegisterPush {
             endpoint,
             p256dh,
@@ -266,23 +297,9 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
             ("p256dh", is_push_key(p256dh)),
             ("auth", is_push_key(auth.expose())),
         ],
-        #[cfg(feature = "obby")]
         Command::UnregisterPush { endpoint } => &[("endpoint", is_safe_service_url(endpoint))],
-        #[cfg(feature = "obby")]
         Command::GenerateToken { service } => &[("service", is_name(service))],
-        Command::Register { .. }
-        | Command::Verify { .. }
-        | Command::RequestRecovery { .. }
-        | Command::ConfirmRecovery { .. }
-        | Command::SetPassword { .. } => return bad_account_argument(command),
-        Command::ManageTwoFactor { request } => return bad_two_factor_argument(request),
-        Command::ManageBouncer { request } => return bad_bouncer_argument(request),
-        Command::SetAway { .. }
-        | Command::ListInviteLinks
-        | Command::AnswerLogin { .. }
-        | Command::SetPersistence { .. }
-        | Command::Quit { .. }
-        | Command::SendRawLine { .. } => &[],
+        _ => &[],
     };
     first_bad(checks)
 }

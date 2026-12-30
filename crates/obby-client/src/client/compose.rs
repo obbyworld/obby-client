@@ -50,7 +50,7 @@ pub(super) struct Piece {
 }
 
 impl Piece {
-    fn line(text: impl Into<String>) -> Self {
+    pub(super) fn line(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
             continues: false,
@@ -160,6 +160,19 @@ pub(super) fn batches(lines: &[String], line_bytes: usize, limits: BatchLimits) 
     // a server refuses a batch of nothing but blank lines
     batches.retain(|batch| batch.iter().any(|piece| !piece.text.trim().is_empty()));
     batches
+}
+
+/// The messages a text becomes when each may hold line breaks and at most `max` bytes.
+#[cfg(feature = "e2ee")]
+pub(super) fn packed(lines: &[String], max: usize) -> Vec<Piece> {
+    let limits = BatchLimits {
+        lines: usize::MAX,
+        bytes: max,
+    };
+    // two pieces of a line cut at this length fill a message, line breaks included
+    let messages = batches(lines, max / 2 - 1, limits);
+    let whole = |pieces: &Vec<Piece>| Piece::line(joined(pieces));
+    messages.iter().map(whole).collect()
 }
 
 /// What a reader sees once the pieces are put back together.

@@ -14,6 +14,8 @@ use alloc::vec::Vec;
 use obby_proto::{CaseFolded, Isupport, MAX_CLIENT_TAG_BYTES, MAX_LINE_BYTES, Message, Tag};
 
 use super::compose::{BatchLimits, Piece, batches, cut, joined, lines_of};
+#[cfg(feature = "e2ee")]
+use super::encryption::{Gate, Private, private_parts, stays_readable};
 use super::pacing::{Lane, Paced, Ticket};
 use super::{Client, Event, checks};
 use crate::command::{SendKind, SendOptions};
@@ -48,6 +50,12 @@ pub enum SendFailure {
     Unanswered,
     /// The connection is down. A message never left, so it is safe to send again.
     Disconnected,
+    /// The chat is encrypted and this could not be, so none of it left as plain text.
+    #[cfg(feature = "e2ee")]
+    Withheld {
+        /// Why.
+        reason: crate::e2ee::WithheldReason,
+    },
 }
 
 /// How long names may be when the server does not say: a username, and a host by RFC 1123.
@@ -99,6 +107,9 @@ struct Outgoing {
     target: CaseFolded,
     parts: Vec<Part>,
     proof: Proof,
+    /// Set when only its reader may read it.
+    #[cfg(feature = "e2ee")]
+    private: Option<Private>,
     /// When to ask whether the server is past this message, unless it answers before.
     deadline_ms: Option<u64>,
 }
@@ -225,7 +236,12 @@ impl Client {
         options: &SendOptions,
     ) {
         match self.compose(target, text, options) {
-            Ok(parts) => self.queue_parts(id, target, parts),
+            Ok(parts) => {
+                self.queue_parts(id, target, parts);
+                #[cfg(feature = "e2ee")]
+                self.mark_private(target, options);
+                self.release_paced();
+            }
             Err(reason) => self.events.push_back(Event::SendFailed { id, reason }),
         }
     }
@@ -244,8 +260,12 @@ impl Client {
             return Err(SendFailure::Disconnected);
         }
         let lines = lines_of(text);
+        #[cfg(feature = "e2ee")]
+        let has_file = options.file.is_some();
+        #[cfg(not(feature = "e2ee"))]
+        let has_file = false;
         // a text between two \x01 would be a request to the other client
-        if lines.is_empty() || text.contains(['\0', '\u{1}']) {
+        if lines.is_empty() && !has_file || text.contains(['\0', '\u{1}']) {
             return Err(invalid("text"));
         }
         let tags = client_tags(options).ok_or_else(|| invalid("tags"))?;
@@ -260,6 +280,19 @@ impl Client {
             SendKind::Notice => ("NOTICE", "", ""),
             SendKind::Action => ("PRIVMSG", "\u{1}ACTION ", "\u{1}"),
         };
+        #[cfg(feature = "e2ee")]
+        if has_file && options.kind != SendKind::Message {
+            return Err(SendFailure::Withheld {
+                reason: crate::e2ee::WithheldReason::NotEncryptable,
+            });
+        }
+        #[cfg(feature = "e2ee")]
+        let is_private = self.is_private(target, options);
+        #[cfg(feature = "e2ee")]
+        let tags: Vec<Tag> = tags
+            .into_iter()
+            .filter(|tag| !is_private || stays_readable(tag))
+            .collect();
         let room = self.text_bytes(command, target) - open.len() - close.len();
         // a server refuses a CTCP in a batch, and relays a whisper line by line
         let can_batch = options.kind != SendKind::Action && options.context.is_none();
@@ -270,6 +303,8 @@ impl Client {
             .and_then(BatchLimits::parse);
 
         let pieces: Vec<Vec<Piece>> = match limits {
+            #[cfg(feature = "e2ee")]
+            _ if is_private => private_parts(&lines, open.len() + close.len(), options),
             Some(limits) => batches(&lines, room, limits),
             None => lines
                 .iter()
@@ -363,19 +398,20 @@ impl Client {
             target: chat_key(target, &self.isupport),
             parts: waiting,
             proof,
+            #[cfg(feature = "e2ee")]
+            private: None,
             deadline_ms: None,
         };
         if proof == Proof::Pong {
             self.pacer.queue(Lane::Send, send.ping().into());
         }
         self.sending.outgoing.push_back(send);
-        self.release_paced();
     }
 
     /// Send as much of what is waiting as the server has room for.
     pub(super) fn release_paced(&mut self) {
         while let Some(paced) = self.pacer.pop_due(self.monotonic_ms) {
-            let is_out = paced.lines.iter().all(|line| self.send_line(line));
+            let is_out = self.release(&paced);
             let deadline_ms = self.monotonic_ms.saturating_add(DEFAULT_TIMEOUT_MS);
             match paced.ticket {
                 Some(Ticket::Part { serial, index }) => {
@@ -387,14 +423,34 @@ impl Client {
         }
     }
 
-    fn part_went_out(&mut self, serial: u64, index: usize, is_out: bool, deadline_ms: u64) {
+    /// Write lines that waited their turn, up to the first one that cannot go.
+    fn release(&mut self, paced: &Paced) -> Result<(), SendFailure> {
+        for line in &paced.lines {
+            #[cfg(feature = "e2ee")]
+            if self.release_private(line, paced.ticket)? {
+                continue;
+            }
+            if !self.write_counted(line) {
+                let argument = "text".to_string();
+                return Err(SendFailure::Invalid { argument });
+            }
+        }
+        Ok(())
+    }
+
+    fn part_went_out(
+        &mut self,
+        serial: u64,
+        index: usize,
+        is_out: Result<(), SendFailure>,
+        deadline_ms: u64,
+    ) {
         let is_it = |send: &Outgoing| send.serial == serial;
         let Some(at) = self.sending.outgoing.iter().position(is_it) else {
             return;
         };
-        if !is_out {
-            let argument = "text".to_string();
-            self.fail_send(at, SendFailure::Invalid { argument });
+        if let Err(reason) = is_out {
+            self.fail_send(at, reason);
             return;
         }
         if let Some(send) = self.sending.outgoing.get_mut(at) {
@@ -490,6 +546,12 @@ impl Client {
                 user: None,
                 host: None,
             });
+            #[cfg(feature = "e2ee")]
+            {
+                self.reading = send
+                    .and_then(|send| send.private.as_ref())
+                    .map(|private| private.encryption_of(found.1));
+            }
             self.fold(&echo, self.sending.id_at(found));
         }
         self.finish_part(found);
@@ -557,6 +619,73 @@ impl Client {
             };
             self.fail_send(0, reason);
         }
+    }
+}
+
+#[cfg(feature = "e2ee")]
+impl Client {
+    /// Encrypt or refuse one line of a message. True when it left that way, and false when it may
+    /// go as it is.
+    fn release_private(
+        &mut self,
+        line: &Message,
+        ticket: Option<Ticket>,
+    ) -> Result<bool, SendFailure> {
+        let Some(Ticket::Part { serial, index }) = ticket else {
+            return Ok(false);
+        };
+        let is_it = |send: &Outgoing| send.serial == serial;
+        let at = self.sending.outgoing.iter().position(is_it);
+        let private = at
+            .and_then(|at| self.sending.outgoing.get(at))
+            .and_then(|send| send.private.as_ref());
+        let is_private = private.is_some();
+        let file = private.and_then(|private| private.file_of(index)).cloned();
+        match self.gate(line, file.as_ref()) {
+            Gate::Sealed(sealed) => {
+                if let Some(send) = at.and_then(|at| self.sending.outgoing.get_mut(at)) {
+                    let private = send.private.get_or_insert_default();
+                    private.went_out(index, sealed);
+                }
+                Ok(true)
+            }
+            Gate::Withheld(withheld) => Err(SendFailure::Withheld {
+                reason: withheld.reason,
+            }),
+            // the user ended encryption while this waited its turn
+            Gate::Open if is_private => Err(SendFailure::Withheld {
+                reason: crate::e2ee::WithheldReason::NotReady,
+            }),
+            Gate::Open => Ok(false),
+            Gate::Changed(_) => Ok(true),
+        }
+    }
+}
+
+#[cfg(feature = "e2ee")]
+impl Sending {
+    /// Say what is private about the newest message.
+    pub(super) fn set_private(&mut self, private: Option<Private>) {
+        if let Some(send) = self.outgoing.back_mut() {
+            send.private = private;
+        }
+    }
+
+    /// The part we encrypted into this tag value, as its text and what it was.
+    pub(super) fn sealed_as(
+        &self,
+        target: &CaseFolded,
+        value: &str,
+    ) -> Option<(&str, crate::model::MessageEncryption)> {
+        self.outgoing
+            .iter()
+            .filter(|send| send.target == *target)
+            .find_map(|send| {
+                let private = send.private.as_ref()?;
+                let index = private.part_sent_as(value)?;
+                let text = send.parts.get(index)?.echo.param(1)?;
+                Some((text, private.encryption_of(index)))
+            })
     }
 }
 
