@@ -5,7 +5,7 @@
 // writes it once for every consumer. The manual loop in the package README keeps working; this is
 // an optional convenience over it.
 
-import { ObbyClient, type Config, type ObbyEvent } from "./pkg/obby_wasm.js";
+import { ObbyClient, type Command, type Config, type ObbyEvent } from "./pkg/obby_wasm.js";
 
 /** The slice of `WebSocket` the driver needs, so a Node `ws` socket fits without a DOM lib. */
 export interface SocketLike {
@@ -20,10 +20,15 @@ export interface SocketLike {
   onopen: (() => void) | null;
 }
 
-/** A live connection: commands go through `client`, events come out of `events()`. */
+/** A live connection: commands go in through `send`, events come out of `events()`. */
 export interface DriverHandle {
-  readonly client: ObbyClient;
+  /** The engine, for its reads. */
+  readonly client: Omit<ObbyClient, "send" | "checkLink">;
   events(): AsyncGenerator<ObbyEvent, void, void>;
+  /** Do something on this connection now. */
+  send(command: Command): void;
+  /** Ask the server for a sign of life now. Call it when the page resumes or the network changes. */
+  checkLink(): void;
   close(): void;
 }
 
@@ -48,80 +53,56 @@ function toBytes(data: unknown): Uint8Array {
  * ```ts
  * const socket = new WebSocket("wss://irc.example.org/webirc");
  * socket.binaryType = "arraybuffer";
- * const { client, events, close } = connect(socket, { nick: "mynick" });
+ * const { send, events } = connect(socket, { nick: "mynick" });
  * for await (const event of events()) {
- *   if (event.type === "registered") client.send({ type: "join", channel: "#obby", key: null });
+ *   if (event.type === "registered") send({ type: "join", channel: "#obby", key: null });
  * }
  * ```
  */
 export function connect(socket: SocketLike, config: Config): DriverHandle {
   const client = new ObbyClient(config);
   const queue: ObbyEvent[] = [];
-  let wake: (() => void) | null = null;
-  let closed = false;
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  let wake: (() => void) | undefined;
+  let state: "opening" | "open" | "closed" = "opening";
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const flush = () => {
-    for (let bytes = client.pollTransmit(); bytes; bytes = client.pollTransmit()) {
-      socket.send(bytes);
+  const pump = () => {
+    client.tick(performance.now(), Date.now());
+    // a browser throws when we write to a socket that is still opening
+    if (state === "open") {
+      for (let bytes = client.pollTransmit(); bytes; bytes = client.pollTransmit()) {
+        socket.send(bytes);
+      }
     }
-  };
-
-  const scheduleTick = () => {
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
-    const deadline = client.pollTimeout();
-    if (deadline === undefined || closed) return;
-    const delay = Math.max(0, deadline - performance.now());
-    timer = setTimeout(() => {
-      client.tick(performance.now(), Date.now());
-      flush();
-      drain();
-      scheduleTick();
-    }, delay);
-  };
-
-  const drain = () => {
     for (const event of client.pollEvents()) queue.push(event);
-    if (queue.length > 0 && wake) {
-      const resolve = wake;
-      wake = null;
-      resolve();
+    wake?.();
+    clearTimeout(timer);
+    const deadline = client.pollTimeout();
+    if (deadline !== undefined && state === "open") {
+      timer = setTimeout(pump, Math.max(0, deadline - performance.now()));
     }
   };
 
   const start = () => {
+    state = "open";
     client.seedRandom(crypto.getRandomValues(new Uint8Array(32)));
     client.handleConnected(socket.url?.startsWith("wss:") ?? false);
-    client.tick(performance.now(), Date.now());
-    flush();
-    scheduleTick();
+    pump();
   };
 
   socket.onopen = start;
 
   socket.onmessage = (event) => {
-    if (closed) return;
+    if (state === "closed") return;
     client.handleBytes(toBytes(event.data));
-    client.tick(performance.now(), Date.now());
-    flush();
-    drain();
-    scheduleTick();
+    pump();
   };
 
   socket.onclose = () => {
-    if (closed) return;
+    if (state === "closed") return;
+    state = "closed";
     client.handleDisconnected();
-    drain();
-    closed = true;
-    if (timer !== null) clearTimeout(timer);
-    if (wake) {
-      const resolve = wake;
-      wake = null;
-      resolve();
-    }
+    pump();
   };
 
   // a socket handed to us already open never fires `onopen` again, and the registration burst would
@@ -129,7 +110,7 @@ export function connect(socket: SocketLike, config: Config): DriverHandle {
   if (socket.readyState === OPEN) start();
 
   async function* events(): AsyncGenerator<ObbyEvent, void, void> {
-    while (!closed || queue.length > 0) {
+    while (state !== "closed" || queue.length > 0) {
       if (queue.length === 0) {
         await new Promise<void>((resolve) => {
           wake = resolve;
@@ -143,20 +124,24 @@ export function connect(socket: SocketLike, config: Config): DriverHandle {
   return {
     client,
     events,
+    send: (command) => {
+      client.send(command);
+      pump();
+    },
+    checkLink: () => {
+      client.checkLink(performance.now(), Date.now());
+      pump();
+    },
     close: () => {
-      closed = true;
-      if (timer !== null) clearTimeout(timer);
+      state = "closed";
+      clearTimeout(timer);
       // the socket delivers its close asynchronously, so a handler still attached would reach a
       // freed client
       socket.onmessage = null;
       socket.onclose = null;
       socket.onopen = null;
       socket.close();
-      if (wake) {
-        const resolve = wake;
-        wake = null;
-        resolve();
-      }
+      wake?.();
       client.free();
     },
   };

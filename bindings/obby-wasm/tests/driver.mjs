@@ -40,6 +40,26 @@ assert.equal(client.model().me.nick, "driver", "the underlying client is reachab
 
 close();
 
+// what the host asks for leaves at once, not with the next line from the server
+const asking = new FakeSocket();
+const asked = connect(asking, { nick: "asking" });
+const answers = asked.events();
+asked.send({ type: "send", id: 1, target: "bob", text: "too early" });
+assert.equal(asking.sent.length, 0, "nothing is written to a socket that is still opening");
+assert.equal((await answers.next()).value.type, "send_failed");
+asking.onopen();
+asking.onmessage({ data: ":server 001 asking :Welcome\r\n" });
+assert.equal((await answers.next()).value.type, "registered");
+const wrote = () => new TextDecoder().decode(Buffer.concat(asking.sent.splice(0)));
+wrote();
+asked.send({ type: "join", channel: "#obby", key: null });
+assert.equal(wrote(), "JOIN #obby\r\n");
+asked.checkLink();
+assert.equal(wrote(), "PING asking\r\n");
+asked.send({ type: "set_topic", channel: "", topic: null });
+assert.equal((await answers.next()).value.type, "command_refused", "a refusal arrives at once too");
+asked.close();
+
 // a server without server-time leaves the time of a message to us, from the very first chunk on
 const early = new FakeSocket();
 const clocked = connect(early, { nick: "early" });

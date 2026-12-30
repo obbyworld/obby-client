@@ -174,9 +174,9 @@ until the engine's next deadline, and the manual loop above keeps working.
 ```ts
 import { connect } from "obby-client/driver";
 
-const { client, events } = connect(new WebSocket("wss://irc.example.org/webirc"), { nick: "mynick" });
+const { send, events } = connect(new WebSocket("wss://irc.example.org/webirc"), { nick: "mynick" });
 for await (const event of events()) {
-  if (event.type === "registered") client.send({ type: "join", channel: "#obby", key: null });
+  if (event.type === "registered") send({ type: "join", channel: "#obby", key: null });
 }
 ```
 

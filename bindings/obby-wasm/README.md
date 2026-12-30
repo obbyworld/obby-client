@@ -49,9 +49,9 @@ import { connect } from "obby-client/driver";
 const socket = new WebSocket("wss://irc.example.org/webirc");
 socket.binaryType = "arraybuffer";
 
-const { client, events } = connect(socket, { nick: "mynick" });
+const { send, events } = connect(socket, { nick: "mynick" });
 for await (const event of events()) {
-  if (event.type === "registered") client.send({ type: "join", channel: "#obby", key: null });
+  if (event.type === "registered") send({ type: "join", channel: "#obby", key: null });
 }
 ```
 
