@@ -260,19 +260,22 @@ impl Isupport {
     /// True when this name starts with a character the server treats as a channel prefix.
     ///
     /// `CHANTYPES` defaults to `#&` when absent, and Obby adds `^` for voice channels and `$` for
-    /// stream channels, which arrive in this token like any other.
+    /// stream channels, which arrive in this token like any other. A character that starts nicks is
+    /// never a prefix, whatever the server says, because it would turn people into channels.
     pub fn is_channel(&self, name: &str) -> bool {
         let types = if self.chantypes.is_empty() {
             "#&"
         } else {
             &self.chantypes
         };
-        name.chars().next().is_some_and(|c| types.contains(c))
+        name.chars()
+            .next()
+            .is_some_and(|c| types.contains(c) && !starts_a_nick(c))
     }
 
     /// True when this character targets a channel subset, as in `@#channel`.
     pub fn is_statusmsg(&self, c: char) -> bool {
-        self.statusmsg.contains(c)
+        self.statusmsg.contains(c) && !starts_a_nick(c)
     }
 
     /// The most messages of one command that may share a line, from `TARGMAX`.
@@ -284,6 +287,12 @@ impl Isupport {
             .find(|(name, _)| name.eq_ignore_ascii_case(command))
             .and_then(|(_, limit)| limit.parse().ok())
     }
+}
+
+/// Whether nicks start with this character. `^` can as well, and Obby puts it in front of voice
+/// channels.
+fn starts_a_nick(c: char) -> bool {
+    c.is_alphanumeric() || "[]{}\\|_`".contains(c)
 }
 
 /// Undo the `\xHH` escaping an ISUPPORT value may carry.
@@ -321,6 +330,22 @@ mod tests {
             let _ = isupport.apply(token);
         }
         isupport
+    }
+
+    #[test]
+    fn a_letter_never_makes_a_nick_a_channel() {
+        let isupport = isupport(&["CHANTYPES=#^b[_", "STATUSMSG=@b"]);
+        assert!(
+            ["#room", "^room"]
+                .iter()
+                .all(|name| isupport.is_channel(name))
+        );
+        assert!(
+            !["bob", "[bob]", "_bob"]
+                .iter()
+                .any(|name| isupport.is_channel(name))
+        );
+        assert!(isupport.is_statusmsg('@') && !isupport.is_statusmsg('b'));
     }
 
     #[test]

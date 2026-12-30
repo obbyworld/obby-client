@@ -265,7 +265,7 @@ impl Client {
     }
 
     /// Who a target names, or `None` for a channel. A server also takes `nick!user@host`.
-    fn person_in<'a>(&self, target: &'a str) -> Option<&'a str> {
+    pub(super) fn person_in<'a>(&self, target: &'a str) -> Option<&'a str> {
         let casemapping = self.isupport.casemapping();
         let nick_in = |target: &'a str| target.split(['!', '@', '%']).next();
         let known = nick_in(target.trim_start_matches(['@', '%'])).filter(|nick| {

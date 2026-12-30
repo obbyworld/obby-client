@@ -6,8 +6,8 @@
 
 use obby_client::{
     ChatMessage, Client, Command, Config, EncryptedFile, EncryptionAction, EncryptionProblem,
-    EncryptionState, Event, KeysProblem, MessageEncryption, Now, SavedKeys, SendFailure, SendKind,
-    SendOptions, Typing, WithheldReason, decrypt_file,
+    EncryptionState, Event, KeysProblem, MessageEncryption, Now, Refusal, SavedKeys, SendFailure,
+    SendKind, SendOptions, Typing, WithheldReason, decrypt_file,
 };
 use obby_proto::{Message, Source, Tag};
 
@@ -95,6 +95,10 @@ impl Person {
     }
 
     fn connect(&mut self, caps: &str) {
+        self.connect_with(caps, "ascii");
+    }
+
+    fn connect_with(&mut self, caps: &str, casemapping: &str) {
         self.client.handle_connected(true);
         self.take_lines();
         let nick = self.nick.clone();
@@ -102,7 +106,7 @@ impl Person {
         self.feed(&format!(":srv CAP {nick} ACK :{caps}"));
         self.feed(&format!(":srv 001 {nick} :hi"));
         self.feed(&format!(
-            ":srv 005 {nick} CHANTYPES=# CASEMAPPING=ascii STATUSMSG=~&@%+ :are supported"
+            ":srv 005 {nick} CHANTYPES=# CASEMAPPING={casemapping} STATUSMSG=~&@%+ :are supported"
         ));
         self.collect();
     }
@@ -123,13 +127,18 @@ impl Person {
         self.send(nick, caption, options);
     }
 
-    /// Accept the offer whose number is on screen.
-    fn accept(&mut self, nick: &str) {
+    /// The number on screen.
+    fn shown(&self) -> String {
         let shown = self.events.iter().rev().find_map(|event| match event {
             Event::EncryptionChanged { safety_number, .. } => safety_number.clone(),
             _ => None,
         });
-        let safety_number = shown.unwrap_or_default();
+        shown.unwrap_or_default()
+    }
+
+    /// Accept the offer whose number is on screen.
+    fn accept(&mut self, nick: &str) {
+        let safety_number = self.shown();
         self.act(nick, EncryptionAction::Accept { safety_number });
     }
 
@@ -1026,4 +1035,39 @@ fn printing_a_client_and_its_events_shows_no_key() {
     let identity = alice.saved.expect("saved").identity.expect("has one");
     assert!(!printed.contains(identity.agreement_key.expose()));
     assert!(!printed.contains(identity.signing_key.expose()));
+}
+
+#[test]
+fn a_server_that_calls_letters_channel_prefixes_changes_nothing() {
+    for tokens in ["CHANTYPES=#b", "STATUSMSG=b@"] {
+        let mut alice = Person::new("alice", 1, SavedKeys::default());
+        alice.connect(ECHO);
+        alice.feed(&format!(":srv 005 alice {tokens} :are supported"));
+        alice.act("bob", EncryptionAction::Start);
+        assert_eq!(alice.state(), &EncryptionState::Negotiating, "{tokens}");
+        say_it_every_way(&mut alice, "bob");
+        alice.assert_never_sent(SECRET);
+    }
+    let (mut alice, mut bob) = pair(ECHO);
+    alice.feed(":srv 005 alice CHANTYPES=#a :are supported");
+    bob.say("alice", SECRET);
+    relay(&mut alice, &mut bob, ECHO);
+    assert_eq!(alice.last_text("bob"), Some(SECRET));
+}
+
+#[test]
+fn encrypting_with_what_is_no_person_is_refused() {
+    let mut alice = Person::new("alice", 1, SavedKeys::default());
+    alice.connect(ECHO);
+    for target in ["#room", "@#room", "bob,carol", "bob carol", ""] {
+        let before = alice.events.len();
+        alice.act(target, EncryptionAction::Start);
+        let refused = Event::CommandRefused {
+            command: "encryption".to_owned(),
+            reason: Refusal::Invalid {
+                argument: "nick".to_owned(),
+            },
+        };
+        assert_eq!(alice.events[before..], [refused], "{target}");
+    }
 }

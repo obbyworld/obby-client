@@ -784,20 +784,18 @@ impl Chats {
         Ok(values_of(&frame, env))
     }
 
-    /// Whether this names a person whose chat is encrypted, or may be one while we do not know
-    /// which chats are. The server says what a channel looks like, so it has no say in this.
+    /// Whether we know that this names a person whose chat is encrypted. A nick can start with a
+    /// `^`, so the server has no say in this.
     pub(crate) fn is_guarded(&self, nick: &str, casemapping: Casemapping) -> bool {
-        self.is_withheld(nick, casemapping)
-            && (nick.starts_with(char::is_alphabetic) || self.position(nick, casemapping).is_some())
+        self.position(nick, casemapping)
+            .and_then(|index| self.peers.get(index))
+            .is_some_and(Peer::is_withheld)
     }
 
-    /// Whether plain text to this person has to be encrypted or refused.
+    /// Whether plain text to this person has to be encrypted or refused, which it also is while we
+    /// do not know which chats are encrypted.
     pub(crate) fn is_withheld(&self, nick: &str, casemapping: Casemapping) -> bool {
-        matches!(self.keys, Keys::Rejected)
-            || self
-                .position(nick, casemapping)
-                .and_then(|index| self.peers.get(index))
-                .is_some_and(Peer::is_withheld)
+        matches!(self.keys, Keys::Rejected) || self.is_guarded(nick, casemapping)
     }
 
     /// Make sure we have what a session needs, and an identity.

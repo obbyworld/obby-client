@@ -39,6 +39,14 @@ impl Client {
                 argument: argument.to_string(),
             });
         }
+        #[cfg(feature = "e2ee")]
+        if let Command::Encryption { nick, .. } = command
+            && self.person_in(nick).is_none()
+        {
+            return Some(Refusal::Invalid {
+                argument: "nick".to_string(),
+            });
+        }
         let needed = checks::needed_capabilities(command);
         if let Some(first) = needed.first()
             && !needed.iter().any(|name| self.caps.has(name))
