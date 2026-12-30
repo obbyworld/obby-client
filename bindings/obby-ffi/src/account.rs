@@ -28,7 +28,7 @@ pub(crate) fn event_out(out: &mut ObbyEvent, event: &Event) {
                 out.number(ObbyEventField::Port, u64::from(*port));
             }
             if let Some(duration_s) = duration_s {
-                out.number(ObbyEventField::DurationS, *duration_s);
+                out.number(ObbyEventField::DurationS, u64::from(*duration_s));
             }
         }
         Event::Account { update } => {

@@ -690,8 +690,6 @@ pub enum ObbyEventKind {
     LinkDead,
     /// Redial after this many milliseconds.
     ReconnectAfter,
-    /// Reconnection gave up.
-    ReconnectAbandoned,
     /// A command we labelled went unanswered.
     CommandTimedOut,
     /// The commands the server lets us use changed.
@@ -797,8 +795,6 @@ pub enum ObbyEventField {
     Endpoint,
     /// A bearer token. `Token` is already the name of a `005` token, which this is not.
     BearerToken,
-    /// A protocol line, as it would have gone out.
-    Line,
     /// The id the host gave a message, read with [`obby_event_number`], or the text a bouncer knows
     /// a network by.
     Id,
@@ -906,9 +902,9 @@ fn outcome_out(out: &mut ObbyEvent, event: &Event) {
             out.member(ObbyEventField::Capability, &reason, "capability");
             out.member(ObbyEventField::Argument, &reason, "argument");
         }
-        Event::LineRefused { line } => {
+        Event::LineRefused { command } => {
             out.kind = ObbyEventKind::LineRefused;
-            out.text(ObbyEventField::Line, line);
+            out.text(ObbyEventField::Command, command);
         }
         Event::AuthToken {
             service,
@@ -993,7 +989,6 @@ fn event_out(event: &Event) -> ObbyEvent {
             out.kind = ObbyEventKind::ReconnectAfter;
             out.number(ObbyEventField::AfterMs, *after_ms);
         }
-        Event::ReconnectAbandoned => out.kind = ObbyEventKind::ReconnectAbandoned,
         Event::CommandTimedOut { command } => {
             out.kind = ObbyEventKind::CommandTimedOut;
             out.text(ObbyEventField::Command, command);

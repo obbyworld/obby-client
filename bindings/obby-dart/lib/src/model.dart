@@ -3225,7 +3225,6 @@ sealed class ObbyEvent {
       'model_changed' => ObbyEventModelChanged.fromJson(json),
       'link_dead' => ObbyEventLinkDead.fromJson(json),
       'reconnect_after' => ObbyEventReconnectAfter.fromJson(json),
-      'reconnect_abandoned' => ObbyEventReconnectAbandoned.fromJson(json),
       'command_timed_out' => ObbyEventCommandTimedOut.fromJson(json),
       'allowed_commands_changed' => ObbyEventAllowedCommandsChanged.fromJson(json),
       'bots_changed' => ObbyEventBotsChanged.fromJson(json),
@@ -3575,15 +3574,6 @@ class ObbyEventReconnectAfter extends ObbyEvent {
 
   /// How long the host should wait first.
   final int afterMs;
-}
-
-class ObbyEventReconnectAbandoned extends ObbyEvent {
-  const ObbyEventReconnectAbandoned();
-
-  factory ObbyEventReconnectAbandoned.fromJson(Map<String, dynamic> json) => const ObbyEventReconnectAbandoned();
-
-  @override
-  Map<String, dynamic> toJson() => {'type': 'reconnect_abandoned'};
 }
 
 class ObbyEventCommandTimedOut extends ObbyEvent {
@@ -3968,21 +3958,21 @@ class ObbyEventCommandRefused extends ObbyEvent {
 
 class ObbyEventLineRefused extends ObbyEvent {
   const ObbyEventLineRefused({
-    required this.line,
+    required this.command,
   });
 
   factory ObbyEventLineRefused.fromJson(Map<String, dynamic> json) => ObbyEventLineRefused(
-    line: json['line'] as String,
+    command: json['command'] as String,
   );
 
   @override
   Map<String, dynamic> toJson() => {
     'type': 'line_refused',
-    'line': line,
+    'command': command,
   };
 
-  /// The line as it would have gone out.
-  final String line;
+  /// The IRC command it started with. The rest may hold a secret.
+  final String command;
 }
 
 class ObbyEventRawLine extends ObbyEvent {
@@ -4368,7 +4358,6 @@ sealed class SaslCredentials {
     final tag = json['mechanism'] as String;
     return switch (tag) {
       'password' => SaslCredentialsPassword.fromJson(json),
-      'plain' => SaslCredentialsPlain.fromJson(json),
       'external' => SaslCredentialsExternal.fromJson(json),
       'scram' => SaslCredentialsScram.fromJson(json),
       'bearer' => SaslCredentialsBearer.fromJson(json),
@@ -4393,31 +4382,6 @@ class SaslCredentialsPassword extends SaslCredentials {
   @override
   Map<String, dynamic> toJson() => {
     'mechanism': 'password',
-    'username': username,
-    'password': password,
-  };
-
-  /// The account to log in as.
-  final String username;
-
-  /// Its password.
-  final Secret password;
-}
-
-class SaslCredentialsPlain extends SaslCredentials {
-  const SaslCredentialsPlain({
-    required this.username,
-    required this.password,
-  });
-
-  factory SaslCredentialsPlain.fromJson(Map<String, dynamic> json) => SaslCredentialsPlain(
-    username: json['username'] as String,
-    password: json['password'] as Secret,
-  );
-
-  @override
-  Map<String, dynamic> toJson() => {
-    'mechanism': 'plain',
     'username': username,
     'password': password,
   };
@@ -4708,7 +4672,6 @@ class Services {
     required this.openFileHosts,
     required this.tokenServices,
     this.pushKey,
-    this.oauthConfiguration,
   });
 
   factory Services.fromJson(Map<String, dynamic> json) => Services(
@@ -4716,7 +4679,6 @@ class Services {
     openFileHosts: (json['open_file_hosts'] as List? ?? const []).map((e) => e as String).toList(),
     tokenServices: (json['token_services'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
     pushKey: json['push_key'] == null ? null : json['push_key'] as String,
-    oauthConfiguration: json['oauth_configuration'] == null ? null : json['oauth_configuration'] as String,
   );
 
   Map<String, dynamic> toJson() => {
@@ -4724,7 +4686,6 @@ class Services {
     'open_file_hosts': openFileHosts.map((e) => e).toList(),
     'token_services': tokenServices.map((k, v) => MapEntry(k, v)),
     'push_key': pushKey,
-    'oauth_configuration': oauthConfiguration,
   };
 
   /// Where to upload files with a token from [`Client::generate_token`].
@@ -4738,10 +4699,6 @@ class Services {
 
   /// The key to subscribe to web push with.
   final String? pushKey;
-
-  /// The `OpenID` configuration of the provider whose tokens this server takes. The server names
-  /// it when it refuses a token.
-  final String? oauthConfiguration;
 }
 
 /// How serious a `standard-replies` message is.

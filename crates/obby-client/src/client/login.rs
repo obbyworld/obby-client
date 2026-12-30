@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use core::fmt::Write as _;
 use obby_proto::Message;
 
-use super::link::Transport;
+use super::link::{AfterLoss, Transport};
 use super::{Client, Event, Phase};
 use crate::sasl::{self, CHUNK, Credentials, Mechanism, SaslFailure, TokenKind};
 use crate::scram::Scram;
@@ -279,7 +279,12 @@ impl Client {
         );
     }
 
+    /// Ask for something only the person can give, unless their answer would leave in the clear.
     fn ask_host(&mut self, stage: Stage, step: LoginStep) {
+        if !self.may_send_secrets() {
+            self.fail_login(SaslFailure::InsecureLink);
+            return;
+        }
         self.login.stage = stage;
         self.timers.clear(&Deadline::Login);
         self.events.push_back(Event::LoginStep { step });
@@ -348,11 +353,7 @@ impl Client {
             }
             Stage::SecondFactorOpened => self.send_second_factor(),
             // the server explains a refused token first, and gives its verdict after this answer
-            Stage::Responded(Mechanism::OauthBearer) => {
-                #[cfg(feature = "obby")]
-                self.note_oauth_refusal(challenge);
-                self.send_sasl(b"\x01");
-            }
+            Stage::Responded(Mechanism::OauthBearer) => self.send_sasl(b"\x01"),
             _ => {}
         }
         Ok(())
@@ -365,7 +366,6 @@ impl Client {
         };
         let payload = match &credentials {
             Credentials::Password { username, password }
-            | Credentials::Plain { username, password }
             | Credentials::Scram { username, password } => {
                 if mechanism == Mechanism::Scram {
                     return self.open_scram(username, password);
@@ -402,7 +402,7 @@ impl Client {
             // writing to a string always succeeds
             let _ = write!(nonce, "{byte:02x}");
         }
-        let scram = Scram::new(username, password.expose(), &nonce);
+        let scram = Scram::new(username, password, &nonce);
         self.send_sasl(&scram.client_first());
         self.login.scram = Some(scram);
         self.await_server(Stage::ScramSent);
@@ -412,9 +412,7 @@ impl Client {
     /// Prove we know the password, over the salt and nonce the server just sent.
     fn prove_password(&mut self, challenge: &[u8]) -> Result<(), SaslFailure> {
         let scram = self.login.scram.as_mut().ok_or(SaslFailure::Aborted)?;
-        let proof = scram
-            .client_final(challenge)
-            .map_err(|_| SaslFailure::ServerNotVerified)?;
+        let proof = scram.client_final(challenge)?;
         self.send_sasl(&proof);
         self.await_server(Stage::ScramProved);
         Ok(())
@@ -423,9 +421,7 @@ impl Client {
     /// Check that the server knows the password too, so nobody else can pose as it.
     fn verify_server(&mut self, challenge: &[u8]) -> Result<(), SaslFailure> {
         let scram = self.login.scram.take().ok_or(SaslFailure::Aborted)?;
-        scram
-            .verify(challenge)
-            .map_err(|_| SaslFailure::ServerNotVerified)?;
+        scram.verify(challenge)?;
         self.await_server(Stage::Responded(Mechanism::Scram));
         // most servers wait for this empty answer, but one that can ask for a second factor goes
         // straight on and would take it for that factor
@@ -451,10 +447,6 @@ impl Client {
                 self.name_mechanism("TOTP", Stage::SecondFactorOpened);
             }
             (Stage::AskedSecondFactor, answer @ LoginAnswer::Bearer { .. }) => {
-                if !self.may_send_secrets() {
-                    self.fail_login(SaslFailure::InsecureLink);
-                    return;
-                }
                 self.login.second_factor = Some(answer);
                 self.name_mechanism(Mechanism::Ircv3Bearer.name(), Stage::SecondFactorOpened);
             }
@@ -480,20 +472,6 @@ impl Client {
         for line in sasl::encode_response(payload) {
             self.send_line(&Message::new("AUTHENTICATE", [line]));
         }
-    }
-
-    /// Send a line that carries a secret, and keep the secret out of the report if we refuse it.
-    pub(super) fn send_secret(&mut self, command: &str, params: Vec<String>) -> bool {
-        if params
-            .iter()
-            .any(|param| param.contains(['\r', '\n', '\0']))
-        {
-            self.events.push_back(Event::LineRefused {
-                line: alloc::format!("{command} <redacted>"),
-            });
-            return false;
-        }
-        self.send_line(&Message::new(command, params))
     }
 
     /// `903`: the server is satisfied, so registration may go on.
@@ -524,6 +502,10 @@ impl Client {
         if !self.login.in_flight() {
             return;
         }
+        if self.login.stage == Stage::ScramSent && self.may_send_password() {
+            self.name_mechanism(Mechanism::Plain.name(), Stage::Opened(Mechanism::Plain));
+            return;
+        }
         let refused_code = reason == SaslFailure::Rejected && self.login.second_factor.is_some();
         self.fail_login(if refused_code {
             SaslFailure::CodeRejected
@@ -532,20 +514,33 @@ impl Client {
         });
     }
 
-    /// Say why we cannot log in, and stop before anything else happens on this connection.
+    /// An account from before the server spoke SCRAM has no keys for it, and the server refuses it
+    /// before we prove anything. The password still opens it.
+    fn may_send_password(&self) -> bool {
+        matches!(self.config.sasl, Some(Credentials::Password { .. }))
+            && self.may_send_secrets()
+            && (self.caps.value("sasl")).is_some_and(|offered| Mechanism::Plain.is_in(offered))
+    }
+
+    /// Say why we cannot log in, and end this connection before anything else happens on it.
+    ///
+    /// A server that offers no login now may offer one later, and every other reason needs the
+    /// person to change something first.
     pub(super) fn fail_login(&mut self, reason: SaslFailure) {
         self.events.push_back(Event::SaslFailed { reason });
-        self.stop();
+        self.abandon(if reason == SaslFailure::NotOffered {
+            AfterLoss::Wait
+        } else {
+            AfterLoss::StayDown
+        });
     }
 
     /// The server let a step of the login run out of time.
     pub(super) fn login_timed_out(&mut self) {
-        if self.link.listed {
-            self.events.push_back(Event::LinkDead);
-        } else if self.would_leak_server_password() {
+        if !self.link.listed && self.would_leak_server_password() {
             self.fail_login(SaslFailure::InsecureLink);
         } else {
-            self.fail_login(SaslFailure::NotOffered);
+            self.abandon(AfterLoss::Wait);
         }
     }
 
@@ -609,6 +604,13 @@ mod tests {
         }
     }
 
+    fn scram() -> Credentials {
+        Credentials::Scram {
+            username: "alice".into(),
+            password: "hunter2".into(),
+        }
+    }
+
     /// Connect to a server that offers these capabilities and acknowledges `sasl`.
     fn offered(config: Config, secure: bool, caps: &str) -> Client {
         let mut client = Client::new(config);
@@ -639,6 +641,14 @@ mod tests {
 
     /// Check that nothing more leaves this client and that it stays down.
     fn assert_stopped(client: &mut Client, reason: SaslFailure) {
+        assert_given_up(client, reason);
+        assert_eq!(events(client), [] as [Event; 0]);
+        client.reconnect_now();
+        assert_eq!(events(client), [Event::ReconnectAfter { after_ms: 0 }]);
+    }
+
+    /// Check that nothing more leaves this client on this connection, and end it.
+    fn assert_given_up(client: &mut Client, reason: SaslFailure) {
         let seen = events(client);
         assert!(
             seen.ends_with(&[Event::SaslFailed { reason }, Event::LinkDead]),
@@ -652,9 +662,13 @@ mod tests {
             assert!(!line.contains(refused), "got: {line}");
         }
         client.handle_disconnected();
-        assert_eq!(events(client), [] as [Event; 0]);
-        client.reconnect_now();
-        assert_eq!(events(client), [Event::ReconnectAfter { after_ms: 0 }]);
+    }
+
+    fn assert_comes_back(client: &mut Client) {
+        assert!(matches!(
+            events(client).as_slice(),
+            [Event::ReconnectAfter { after_ms }] if *after_ms > 0
+        ));
     }
 
     #[test]
@@ -695,14 +709,21 @@ mod tests {
     #[test]
     fn a_login_that_cannot_happen_stops_before_any_join() {
         let cases = [
-            ("multi-prefix", SaslFailure::NotOffered),
-            ("sasl=EXTERNAL", SaslFailure::NoSharedMechanism),
+            (password(), "sasl=EXTERNAL"),
+            (scram(), "sasl=PLAIN,EXTERNAL"),
         ];
-        for (caps, reason) in cases {
-            let mut client = offered(with(password()), true, caps);
-            hears(&mut client, ":s CAP * ACK :multi-prefix");
-            assert_stopped(&mut client, reason);
+        for (credentials, caps) in cases {
+            let mut client = offered(with(credentials), true, caps);
+            assert_stopped(&mut client, SaslFailure::NoSharedMechanism);
         }
+    }
+
+    #[test]
+    fn a_login_the_server_misses_for_a_while_is_tried_again() {
+        let mut client = offered(with(password()), true, "multi-prefix");
+        hears(&mut client, ":s CAP * ACK :multi-prefix");
+        assert_given_up(&mut client, SaslFailure::NotOffered);
+        assert_comes_back(&mut client);
     }
 
     #[test]
@@ -733,26 +754,23 @@ mod tests {
         let mut client = Client::new(with(password()));
         client.handle_connected(true);
         hears(&mut client, ":s 421 * CAP :Unknown command");
-        assert_stopped(&mut client, SaslFailure::NotOffered);
-
-        let mut client = Client::new(with(password()));
-        client.handle_connected(true);
-        tick(&mut client, 0);
-        tick(&mut client, LOGIN_STEP_MS);
-        assert_stopped(&mut client, SaslFailure::NotOffered);
+        assert_given_up(&mut client, SaslFailure::NotOffered);
+        assert_comes_back(&mut client);
     }
 
     #[test]
-    fn a_login_the_server_stops_answering_is_tried_again() {
-        let mut client = invited(with(password()), "sasl=PLAIN");
-        tick(&mut client, 0);
-        tick(&mut client, LOGIN_STEP_MS);
-        assert_eq!(events(&mut client), [Event::LinkDead]);
-        client.handle_disconnected();
-        assert!(matches!(
-            events(&mut client).as_slice(),
-            [Event::ReconnectAfter { .. }]
-        ));
+    fn a_silent_server_is_tried_again() {
+        let mut silent = Client::new(with(password()));
+        silent.handle_connected(true);
+        for mut client in [silent, invited(with(password()), "sasl=PLAIN")] {
+            tick(&mut client, 0);
+            tick(&mut client, LOGIN_STEP_MS);
+            assert_eq!(events(&mut client), [Event::LinkDead]);
+            hears(&mut client, ":s 903 me :ok");
+            assert!(!sent(&mut client).contains("NICK"));
+            client.handle_disconnected();
+            assert_comes_back(&mut client);
+        }
     }
 
     #[test]
@@ -799,6 +817,64 @@ mod tests {
     }
 
     #[test]
+    fn no_answer_to_a_login_step_crosses_a_link_in_the_clear() {
+        let mut client = offered(with(Credentials::Anonymous), false, "sasl=ANONYMOUS");
+        hears(&mut client, ":s AUTHENTICATE +");
+        hears(&mut client, ":s AUTHENTICATE 2FA-REQUIRED");
+        assert_stopped(&mut client, SaslFailure::InsecureLink);
+
+        let passkey = Credentials::Passkey {
+            username: "alice".into(),
+        };
+        let mut client = offered(with(passkey), false, "sasl=DRAFT-WEBAUTHN-BIO");
+        hears(&mut client, ":s AUTHENTICATE +");
+        challenge(&mut client, "{}");
+        assert_stopped(&mut client, SaslFailure::InsecureLink);
+    }
+
+    #[test]
+    fn an_account_without_scram_keys_logs_in_with_the_password() {
+        let caps = "sasl=SCRAM-SHA-256,PLAIN";
+        let mut client = invited(with(password()), caps);
+        sent(&mut client);
+        hears(&mut client, ":s 904 me :Failed");
+        assert_eq!(sent(&mut client), "AUTHENTICATE PLAIN\r\n");
+        hears(&mut client, ":s AUTHENTICATE +");
+        assert_eq!(answered(&mut client), "\0alice\0hunter2");
+        hears(&mut client, ":s 904 me :Failed");
+        assert_stopped(&mut client, SaslFailure::Rejected);
+
+        let mut client = invited(with(scram()), caps);
+        hears(&mut client, ":s 904 me :Failed");
+        assert_stopped(&mut client, SaslFailure::Rejected);
+
+        let mut client = offered(with(password()), false, caps);
+        hears(&mut client, ":s AUTHENTICATE +");
+        hears(&mut client, ":s 904 me :Failed");
+        assert_stopped(&mut client, SaslFailure::Rejected);
+    }
+
+    #[test]
+    fn a_wrong_password_never_follows_its_proof() {
+        let mut client = invited(with(password()), "sasl=SCRAM-SHA-256,PLAIN");
+        let opening = answered(&mut client);
+        challenge(&mut client, &server::first(&opening));
+        sent(&mut client);
+        hears(&mut client, ":s 904 me :Failed");
+        assert_eq!(sent(&mut client), "");
+        assert_stopped(&mut client, SaslFailure::Rejected);
+    }
+
+    #[test]
+    fn a_proof_the_server_refuses_is_a_wrong_password() {
+        let mut client = invited(with(password()), "sasl=SCRAM-SHA-256");
+        let opening = answered(&mut client);
+        challenge(&mut client, &server::first(&opening));
+        challenge(&mut client, "e=invalid-proof");
+        assert_stopped(&mut client, SaslFailure::Rejected);
+    }
+
+    #[test]
     fn a_server_the_person_trusts_gets_the_password_in_the_clear() {
         let mut config = with(password());
         config.password = Some("server".into());
@@ -816,24 +892,49 @@ mod tests {
 
     #[test]
     fn a_server_that_asks_for_tls_ends_a_plaintext_connection() {
-        let mut client = Client::new(with(password()));
-        client.handle_connected(false);
-        sent(&mut client);
+        let mut trusting = with(password());
+        trusting.allow_insecure_login = true;
+        for config in [with(password()), trusting] {
+            let mut client = Client::new(config);
+            client.handle_connected(false);
+            sent(&mut client);
+            hears(
+                &mut client,
+                ":s CAP * LS * :sasl=PLAIN sts=port=6697,duration=60",
+            );
+            hears(&mut client, ":s CAP * LS :multi-prefix");
+            assert_eq!(sent(&mut client), "");
+            assert_eq!(
+                events(&mut client),
+                [
+                    Event::StsPolicy {
+                        port: Some(6697),
+                        duration_s: None
+                    },
+                    Event::LinkDead
+                ]
+            );
+            for _ in 0..2 {
+                client.handle_disconnected();
+                assert_comes_back(&mut client);
+            }
+        }
+    }
+
+    #[test]
+    fn a_policy_holds_no_longer_than_every_host_can_count() {
+        let mut client = Client::new(Config::new("me"));
+        client.handle_connected(true);
         hears(
             &mut client,
-            ":s CAP * LS * :sasl=PLAIN sts=port=6697,duration=60",
+            ":s CAP * LS :sts=duration=18446744073709551615",
         );
-        hears(&mut client, ":s CAP * LS :multi-prefix");
-        assert_eq!(sent(&mut client), "");
         assert_eq!(
             events(&mut client),
-            [
-                Event::StsPolicy {
-                    port: Some(6697),
-                    duration_s: None
-                },
-                Event::LinkDead
-            ]
+            [Event::StsPolicy {
+                port: None,
+                duration_s: Some(u32::MAX)
+            }]
         );
     }
 
@@ -1087,7 +1188,7 @@ mod tests {
 
     #[test]
     fn no_secret_shows_up_in_a_log() {
-        let mut config = with(Credentials::Plain {
+        let mut config = with(Credentials::Password {
             username: "alice".into(),
             password: "hunter2".into(),
         });
@@ -1113,7 +1214,7 @@ mod tests {
         assert_eq!(
             events(&mut client),
             [Event::LineRefused {
-                line: "PASS <redacted>".into()
+                command: "PASS".into()
             }]
         );
     }

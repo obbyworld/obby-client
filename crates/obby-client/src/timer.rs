@@ -36,6 +36,9 @@ pub(crate) const RECLAIM_NICK_MS: u64 = 60_000;
 /// How long a link the host doubts gets to answer before we call it dead.
 pub(crate) const CHECK_LINK_MS: u64 = 4_000;
 
+/// How long a server has to keep us before the next loss starts with a short wait again.
+pub(crate) const STEADY_LINK_MS: u64 = 60_000;
+
 /// How long a typing indicator stands before it goes stale.
 ///
 /// The `done` that would clear it can be lost, and a client that waits for one shows someone typing
@@ -59,6 +62,8 @@ pub(crate) enum Deadline {
     DeadLink,
     /// Give up on a login the server stopped answering.
     Login,
+    /// This connection lasted, so the next loss starts with a short wait.
+    SteadyLink,
     /// Time to ask for the nick we wanted again.
     ReclaimNick,
     /// Time to ask for the next channel's missed history.
@@ -120,70 +125,28 @@ impl Timers {
     }
 }
 
-/// Exponential reconnect backoff: `base * 2^attempt`, capped, giving up after a bounded number of
-/// attempts.
+/// The wait before each reconnect, which doubles up to five minutes.
 ///
-/// The core never adds randomness: the same sequence of calls always produces the same delays, which
-/// is what makes it testable by feeding in attempt counts. A host that wants to avoid a reconnect
-/// storm across many clients adds jitter on top of the delay [`ReconnectBackoff::next_delay_ms`]
-/// returns.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A host that wants to avoid a reconnect storm across many clients adds jitter on top.
+#[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ReconnectBackoff {
-    base_ms: u64,
-    cap_ms: u64,
-    max_attempts: u32,
     attempts: u32,
 }
 
 impl ReconnectBackoff {
-    /// The reference client's starting delay, before any doubling.
-    pub(crate) const DEFAULT_BASE_MS: u64 = 2_000;
-    /// The reference client's ceiling: no delay grows past this.
-    pub(crate) const DEFAULT_CAP_MS: u64 = 300_000;
-    /// The reference client's give-up point.
-    pub(crate) const DEFAULT_MAX_ATTEMPTS: u32 = 100;
+    const BASE_MS: u64 = 2_000;
+    const CAP_MS: u64 = 300_000;
 
-    /// A backoff with its own base delay, cap and attempt limit.
-    pub(crate) fn new(base_ms: u64, cap_ms: u64, max_attempts: u32) -> Self {
-        Self {
-            base_ms,
-            cap_ms,
-            max_attempts,
-            attempts: 0,
-        }
+    /// The wait before the next attempt.
+    pub(crate) fn next_delay_ms(&mut self) -> u64 {
+        let factor = 2u64.saturating_pow(self.attempts);
+        self.attempts = self.attempts.saturating_add(1);
+        Self::BASE_MS.saturating_mul(factor).min(Self::CAP_MS)
     }
 
-    /// The delay before the next attempt, or `None` once `max_attempts` is exhausted.
-    ///
-    /// Each call advances the attempt counter, so the first call returns `base_ms`, the second
-    /// `base_ms * 2`, and so on up to the cap, then `None` forever until [`Self::reset`].
-    pub(crate) fn next_delay_ms(&mut self) -> Option<u64> {
-        if self.attempts >= self.max_attempts {
-            return None;
-        }
-        // `checked_shl` rather than `<<` because a bounded attempt count can still exceed 63 with a
-        // generous `max_attempts`, and shifting that far is what would otherwise panic
-        let factor = 1u64.checked_shl(self.attempts).unwrap_or(u64::MAX);
-        let delay = self.base_ms.saturating_mul(factor).min(self.cap_ms);
-        self.attempts += 1;
-        Some(delay)
-    }
-
-    /// Start the sequence over, for after a connection succeeds.
+    /// Start over, for after a connection that lasted.
     pub(crate) fn reset(&mut self) {
         self.attempts = 0;
-    }
-}
-
-impl Default for ReconnectBackoff {
-    /// The reference client's own values: a 2 second base doubling to a 5 minute cap, giving up
-    /// after 100 attempts.
-    fn default() -> Self {
-        Self::new(
-            Self::DEFAULT_BASE_MS,
-            Self::DEFAULT_CAP_MS,
-            Self::DEFAULT_MAX_ATTEMPTS,
-        )
     }
 }
 
@@ -288,40 +251,12 @@ mod tests {
     }
 
     #[test]
-    fn reconnect_backoff_doubles_then_caps_then_gives_up() {
-        let mut backoff = ReconnectBackoff::new(1_000, 5_000, 4);
-        assert_eq!(backoff.next_delay_ms(), Some(1_000));
-        assert_eq!(backoff.next_delay_ms(), Some(2_000));
-        assert_eq!(backoff.next_delay_ms(), Some(4_000));
-        assert_eq!(
-            backoff.next_delay_ms(),
-            Some(5_000),
-            "8000 would exceed the 5000 cap"
-        );
-        assert_eq!(
-            backoff.next_delay_ms(),
-            None,
-            "the fifth attempt exceeds max_attempts"
-        );
-    }
-
-    #[test]
-    fn reconnect_backoff_resets_back_to_the_base_delay() {
-        let mut backoff = ReconnectBackoff::new(1_000, 5_000, 4);
-        assert_eq!(backoff.next_delay_ms(), Some(1_000));
-        assert_eq!(backoff.next_delay_ms(), Some(2_000));
-        backoff.reset();
-        assert_eq!(
-            backoff.next_delay_ms(),
-            Some(1_000),
-            "a connection that succeeded means the next failure starts over"
-        );
-    }
-
-    #[test]
-    fn default_reconnect_backoff_matches_the_reference_client() {
+    fn the_wait_doubles_up_to_five_minutes_and_starts_over() {
         let mut backoff = ReconnectBackoff::default();
-        assert_eq!(backoff.next_delay_ms(), Some(2_000));
-        assert_eq!(backoff.next_delay_ms(), Some(4_000));
+        let waits: Vec<u64> = (0..100).map(|_| backoff.next_delay_ms()).collect();
+        assert_eq!(waits[..3], [2_000, 4_000, 8_000]);
+        assert_eq!(waits[8..], [300_000; 92]);
+        backoff.reset();
+        assert_eq!(backoff.next_delay_ms(), 2_000);
     }
 }

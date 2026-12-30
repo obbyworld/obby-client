@@ -803,9 +803,6 @@ class ObbyEventReconnectAfter(TypedDict):
     type: Literal["reconnect_after"]
     after_ms: int
 
-class ObbyEventReconnectAbandoned(TypedDict):
-    type: Literal["reconnect_abandoned"]
-
 class ObbyEventCommandTimedOut(TypedDict):
     type: Literal["command_timed_out"]
     command: str
@@ -885,7 +882,7 @@ class ObbyEventCommandRefused(TypedDict):
 
 class ObbyEventLineRefused(TypedDict):
     type: Literal["line_refused"]
-    line: str
+    command: str
 
 class ObbyEventRawLine(TypedDict):
     type: Literal["raw_line"]
@@ -898,7 +895,7 @@ class ObbyEventTagMessage(TypedDict):
     tags: dict[str, str]
     historical: bool
 
-ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventPersistenceChanged, ObbyEventBouncerNetworkChanged, ObbyEventBouncerNetworkRemoved, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventReconnectAbandoned, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventServicesChanged, ObbyEventPushRegistered, ObbyEventPushUnregistered, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventCommandRefused, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
+ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventPersistenceChanged, ObbyEventBouncerNetworkChanged, ObbyEventBouncerNetworkRemoved, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventServicesChanged, ObbyEventPushRegistered, ObbyEventPushUnregistered, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventCommandRefused, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
 
 
 OnOff = Literal["on", "off"]
@@ -974,11 +971,6 @@ class SaslCredentialsPassword(TypedDict):
     username: str
     password: Secret
 
-class SaslCredentialsPlain(TypedDict):
-    mechanism: Literal["plain"]
-    username: str
-    password: Secret
-
 class SaslCredentialsExternal(TypedDict):
     mechanism: Literal["external"]
 
@@ -1000,7 +992,7 @@ class SaslCredentialsPasskey(TypedDict):
 class SaslCredentialsAnonymous(TypedDict):
     mechanism: Literal["anonymous"]
 
-SaslCredentials = Union[SaslCredentialsPassword, SaslCredentialsPlain, SaslCredentialsExternal, SaslCredentialsScram, SaslCredentialsBearer, SaslCredentialsPasskey, SaslCredentialsAnonymous]
+SaslCredentials = Union[SaslCredentialsPassword, SaslCredentialsExternal, SaslCredentialsScram, SaslCredentialsBearer, SaslCredentialsPasskey, SaslCredentialsAnonymous]
 
 
 SaslFailure = Literal["rejected", "code_rejected", "too_long", "aborted", "already_authenticated", "not_offered", "no_shared_mechanism", "server_not_verified", "insecure_link", "account_required", "server_password_rejected", "unfinished", "no_randomness"]
@@ -1049,7 +1041,6 @@ class Services(TypedDict):
     open_file_hosts: list[str]
     token_services: dict[str, str]
     push_key: str | None
-    oauth_configuration: str | None
 
 
 Severity = Literal["fail", "warn", "note"]

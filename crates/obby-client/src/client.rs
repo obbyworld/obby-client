@@ -205,6 +205,7 @@ pub enum Event {
     ///
     /// [`Event::LinkDead`] follows, and no reconnect does. The host fixes the cause, with
     /// [`Client::update_config`] when it is in the settings, and calls [`Client::reconnect_now`].
+    /// Only after [`SaslFailure::NotOffered`] we try again on our own.
     SaslFailed {
         /// Why it ended.
         reason: SaslFailure,
@@ -241,15 +242,14 @@ pub enum Event {
     },
     /// The server says which links it accepts, through `sts`.
     ///
-    /// With a `port`, the host connects there over TLS. [`Event::LinkDead`] follows, and no
-    /// reconnect does. With a `duration_s`, the host connects to this server over TLS only, for that
+    /// With a `port`, the host connects there over TLS from now on. While we are not registered yet,
+    /// [`Event::LinkDead`] follows and then [`Event::ReconnectAfter`], as after any loss. With a `duration_s`, the host connects to this server over TLS only, for that
     /// long from now on, and forgets an earlier policy when it is 0.
     StsPolicy {
         /// The port to connect to over TLS.
         port: Option<u16>,
         /// For how many seconds this holds.
-        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
-        duration_s: Option<u64>,
+        duration_s: Option<u32>,
     },
     /// The server refused a nick and the engine is trying another.
     NickInUse {
@@ -272,8 +272,6 @@ pub enum Event {
         #[cfg_attr(feature = "ts", ts(type = "number"))]
         after_ms: u64,
     },
-    /// Reconnecting has been given up on after too many attempts.
-    ReconnectAbandoned,
     /// A command we labelled never got its reply.
     CommandTimedOut {
         /// The command that went unanswered.
@@ -398,8 +396,8 @@ pub enum Event {
     },
     /// A line we were about to send held a CR, LF or NUL, so we did not send it.
     LineRefused {
-        /// The line as it would have gone out.
-        line: String,
+        /// The IRC command it started with. The rest may hold a secret.
+        command: String,
     },
     /// A line arrived that the engine has no dedicated handling for yet. Everything is surfaced, so
     /// a host is never blind to traffic the engine does not model.
@@ -587,6 +585,7 @@ impl Client {
                 }
                 Deadline::DeadLink => self.events.push_back(Event::LinkDead),
                 Deadline::Login => self.login_timed_out(),
+                Deadline::SteadyLink => self.link.backoff.reset(),
                 Deadline::ReclaimNick => self.reclaim_nick(),
                 Deadline::CatchUp => self.send_catch_up(1),
                 Deadline::Typing(target, who) => self.expire_typing(&target, &who),
@@ -1078,7 +1077,9 @@ impl Client {
         }
         let line = alloc::format!("{message}");
         if line.contains(['\r', '\n', '\0']) {
-            self.events.push_back(Event::LineRefused { line });
+            self.events.push_back(Event::LineRefused {
+                command: message.command.clone(),
+            });
             return false;
         }
         let mut line = line.into_bytes();
@@ -1367,10 +1368,10 @@ mod tests {
             events(&mut client),
             [
                 Event::LineRefused {
-                    line: "PRIVMSG #c hi\nQUIT".to_string()
+                    command: "PRIVMSG".to_string()
                 },
                 Event::LineRefused {
-                    line: "PART #c bye\0".to_string()
+                    command: "PART".to_string()
                 },
             ]
         );

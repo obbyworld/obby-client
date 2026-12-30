@@ -20,15 +20,11 @@ pub(crate) const CHUNK: usize = 400;
 #[cfg_attr(feature = "serde", serde(tag = "mechanism", rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Credentials {
-    /// A username and password, by the safest mechanism the server offers: SCRAM, then PLAIN.
+    /// A username and password, by SCRAM when the server offers it.
+    ///
+    /// Without SCRAM, or for an account the server has no SCRAM keys for, the password itself goes
+    /// out by PLAIN, over an encrypted link.
     Password {
-        /// The account to log in as.
-        username: String,
-        /// Its password.
-        password: Secret,
-    },
-    /// A username and password in the clear, so only over TLS.
-    Plain {
         /// The account to log in as.
         username: String,
         /// Its password.
@@ -116,6 +112,13 @@ impl Mechanism {
         }
     }
 
+    /// True when a server's list of mechanisms has this one.
+    pub(crate) fn is_in(self, offered: &str) -> bool {
+        offered
+            .split(',')
+            .any(|offer| offer.eq_ignore_ascii_case(self.name()))
+    }
+
     /// True when whoever reads the line can log in as us afterwards.
     pub(crate) fn sends_secret(self) -> bool {
         matches!(self, Self::Plain | Self::Ircv3Bearer | Self::OauthBearer)
@@ -129,7 +132,6 @@ impl Credentials {
     pub(crate) fn mechanism(&self, offered: Option<&str>) -> Option<Mechanism> {
         let ours: &[Mechanism] = match self {
             Self::Password { .. } => &[Mechanism::Scram, Mechanism::Plain],
-            Self::Plain { .. } => &[Mechanism::Plain],
             Self::Scram { .. } => &[Mechanism::Scram],
             Self::External => &[Mechanism::External],
             Self::Bearer { .. } => &[Mechanism::Ircv3Bearer, Mechanism::OauthBearer],
@@ -138,10 +140,7 @@ impl Credentials {
         };
         match offered {
             None | Some("") => ours.last().copied(),
-            Some(list) => ours.iter().copied().find(|mechanism| {
-                list.split(',')
-                    .any(|offer| offer.eq_ignore_ascii_case(mechanism.name()))
-            }),
+            Some(list) => ours.iter().copied().find(|mechanism| mechanism.is_in(list)),
         }
     }
 }
@@ -231,7 +230,8 @@ pub enum SaslFailure {
     Aborted,
     /// 907: this connection already authenticated.
     AlreadyAuthenticated,
-    /// The server has no login at all, or it has none before connecting.
+    /// The server offers no login right now, or none before connecting. This passes when its
+    /// account services come back, so [`crate::Event::ReconnectAfter`] follows as after any loss.
     NotOffered,
     /// The server offers no mechanism we can speak.
     NoSharedMechanism,
@@ -356,7 +356,7 @@ mod tests {
     fn a_password_never_appears_in_a_debug_rendering() {
         let rendered = alloc::format!(
             "{:?}",
-            Credentials::Plain {
+            Credentials::Password {
                 username: "alice".into(),
                 password: "hunter2".into(),
             }

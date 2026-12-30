@@ -90,11 +90,11 @@ mod tests {
     #[test]
     fn credentials_from_json_parses_a_mechanism() {
         let credentials =
-            credentials_from_json(r#"{"mechanism":"plain","username":"me","password":"pw"}"#)
+            credentials_from_json(r#"{"mechanism":"password","username":"me","password":"pw"}"#)
                 .expect("a well-formed mechanism parses");
         assert_eq!(
             credentials,
-            Credentials::Plain {
+            Credentials::Password {
                 username: "me".to_string(),
                 password: "pw".into(),
             }

@@ -7,7 +7,6 @@ use obby_proto::Message;
 
 use super::{Client, Event};
 use crate::extensions::is_safe_service_url;
-use crate::json::Json;
 
 /// How many addresses of each kind we keep.
 const MAX_SERVICES: usize = 32;
@@ -29,9 +28,6 @@ pub struct Services {
     pub token_services: BTreeMap<String, String>,
     /// The key to subscribe to web push with.
     pub push_key: Option<String>,
-    /// The `OpenID` configuration of the provider whose tokens this server takes. The server names
-    /// it when it refuses a token.
-    pub oauth_configuration: Option<String>,
 }
 
 fn safe(url: &str) -> Option<String> {
@@ -88,19 +84,6 @@ impl Client {
             }
             _ => {}
         });
-    }
-
-    /// A server that refuses an OAuth token may say where its provider is.
-    pub(super) fn note_oauth_refusal(&mut self, refusal: &[u8]) {
-        let configuration = core::str::from_utf8(refusal)
-            .ok()
-            .and_then(Json::parse)
-            .and_then(|json| {
-                json.field("openid-configuration")
-                    .and_then(Json::as_str)
-                    .and_then(safe)
-            });
-        self.update_services(|services| services.oauth_configuration = configuration);
     }
 
     /// `TOKEN GENERATE <service> <address> <token>` and `TOKEN SERVICE <service> <address>`.
@@ -164,7 +147,6 @@ mod tests {
     use super::super::Config;
     use super::super::testing::{events, hears, sent, welcomed};
     use super::*;
-    use crate::{Credentials, TokenKind};
 
     fn client() -> Client {
         welcomed(Config::new("me"), "draft/authtoken")
@@ -330,33 +312,5 @@ mod tests {
             ":s TOKEN GENERATE filehost https://a.example tok3n",
         );
         assert!(!format!("{:?}", events(&mut client)).contains("tok3n"));
-    }
-
-    #[test]
-    fn a_refused_oauth_token_names_the_provider_only_over_https() {
-        for (address, kept) in [
-            ("https://id.example/.well-known/openid-configuration", true),
-            ("http://id.example/.well-known/openid-configuration", false),
-        ] {
-            let mut config = Config::new("me");
-            config.sasl = Some(Credentials::Bearer {
-                token: "tok".into(),
-                kind: TokenKind::Oauth2,
-                provider: None,
-            });
-            let mut client = super::super::testing::negotiated(config, true, "sasl=OAUTHBEARER");
-            hears(&mut client, ":s AUTHENTICATE +");
-            let refusal =
-                format!("{{\"status\":\"invalid_token\",\"openid-configuration\":\"{address}\"}}");
-            hears(
-                &mut client,
-                &format!(
-                    ":s AUTHENTICATE {}",
-                    crate::sasl::encode(refusal.as_bytes())
-                ),
-            );
-            let expected = kept.then_some(address);
-            assert_eq!(client.services().oauth_configuration.as_deref(), expected);
-        }
     }
 }

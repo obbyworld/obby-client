@@ -64,10 +64,6 @@ typedef enum obby_event_kind {
      */
     OBBY_EVENT_KIND_RECONNECT_AFTER,
     /**
-     * Reconnection gave up.
-     */
-    OBBY_EVENT_KIND_RECONNECT_ABANDONED,
-    /**
      * A command we labelled went unanswered.
      */
     OBBY_EVENT_KIND_COMMAND_TIMED_OUT,
@@ -266,10 +262,6 @@ typedef enum obby_event_field {
      * A bearer token. `Token` is already the name of a `005` token, which this is not.
      */
     OBBY_EVENT_FIELD_BEARER_TOKEN,
-    /**
-     * A protocol line, as it would have gone out.
-     */
-    OBBY_EVENT_FIELD_LINE,
     /**
      * The id the host gave a message, read with [`obby_event_number`], or the text a bouncer knows
      * a network by.

@@ -1225,7 +1225,7 @@ change: ModelChange, } | { "type": "link_dead" } | { "type": "reconnect_after",
 /**
  * How long the host should wait first.
  */
-after_ms: number, } | { "type": "reconnect_abandoned" } | { "type": "command_timed_out", 
+after_ms: number, } | { "type": "command_timed_out", 
 /**
  * The command that went unanswered.
  */
@@ -1345,9 +1345,9 @@ command: string,
  */
 reason: Refusal, } | { "type": "line_refused", 
 /**
- * The line as it would have gone out.
+ * The IRC command it started with. The rest may hold a secret.
  */
-line: string, } | { "type": "raw_line", 
+command: string, } | { "type": "raw_line", 
 /**
  * The parsed line.
  */
@@ -1512,14 +1512,6 @@ username: string,
 /**
  * Its password.
  */
-password: Secret, } | { "mechanism": "plain", 
-/**
- * The account to log in as.
- */
-username: string, 
-/**
- * Its password.
- */
 password: Secret, } | { "mechanism": "external" } | { "mechanism": "scram", 
 /**
  * The account to log in as.
@@ -1626,12 +1618,7 @@ token_services: { [key in string]?: string },
 /**
  * The key to subscribe to web push with.
  */
-push_key: string | null, 
-/**
- * The `OpenID` configuration of the provider whose tokens this server takes. The server names
- * it when it refuses a token.
- */
-oauth_configuration: string | null, };
+push_key: string | null, };
 
 /**
  * How serious a `standard-replies` message is.

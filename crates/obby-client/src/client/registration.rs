@@ -64,7 +64,7 @@ impl Client {
             return;
         }
         if let Some(password) = self.config.password.clone() {
-            self.send_secret("PASS", alloc::vec![password.expose().to_string()]);
+            self.send_line(&Message::new("PASS", [password.expose()]));
         }
         self.send_line(&Message::new("NICK", [self.config.nick.clone()]));
         self.send_line(&Message::new(
@@ -80,6 +80,9 @@ impl Client {
 
     /// `001`: the server let us in, under the nick it names.
     pub(super) fn handle_welcome(&mut self, message: &Message) {
+        if self.phase == Phase::Registered {
+            return;
+        }
         if self.login_is_missing() {
             self.fail_login(SaslFailure::Unfinished);
             return;
@@ -87,7 +90,7 @@ impl Client {
         self.phase = Phase::Registered;
         #[cfg(feature = "voice")]
         self.welcome_calls(message);
-        self.link.backoff.reset();
+        self.arm_steady_link();
         if let Some(nick) = message.param(0) {
             self.set_own_nick(nick.to_string());
         }
@@ -111,7 +114,7 @@ impl Client {
     }
 
     /// Tell the host what an `sts` policy asks for. True when it asks for an encrypted link and this
-    /// one is not, which ends this connection.
+    /// one is not, which ends this connection even for a person who trusts the server in the clear.
     fn heed_sts(&mut self, offered: &str) -> bool {
         let Some(policy) = offered
             .split_whitespace()
@@ -126,7 +129,9 @@ impl Client {
         };
         // the specification has each kind of link read only its own half of the policy
         let (port, duration_s) = if self.link.transport == Transport::Encrypted {
-            (None, key("duration").and_then(|value| value.parse().ok()))
+            let seconds = key("duration").and_then(|value| value.parse::<u64>().ok());
+            let duration_s = seconds.map(|seconds| u32::try_from(seconds).unwrap_or(u32::MAX));
+            (None, duration_s)
         } else {
             let port = key("port").and_then(|value| value.parse().ok());
             (port.filter(|port| *port != 0), None)
@@ -135,10 +140,9 @@ impl Client {
             return false;
         }
         self.events.push_back(Event::StsPolicy { port, duration_s });
-        let leaves =
-            port.is_some() && self.phase == Phase::Negotiating && !self.config.allow_insecure_login;
+        let leaves = port.is_some() && self.phase == Phase::Negotiating;
         if leaves {
-            self.stop();
+            self.abandon(AfterLoss::Wait);
         }
         leaves
     }

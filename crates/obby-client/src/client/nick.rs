@@ -3,6 +3,7 @@
 use alloc::string::{String, ToString};
 use obby_proto::Message;
 
+use super::link::AfterLoss;
 use super::{Client, Event, Phase};
 use crate::timer::{Deadline, RECLAIM_NICK_MS};
 
@@ -38,12 +39,16 @@ impl Client {
             }
             return;
         }
+        // a server cannot refuse a nick we never sent, and an answer would introduce us before the login
+        if !self.link.introduced {
+            return;
+        }
         let Some(trying) = fallback(
             &self.config.nick,
             &self.config.alt_nicks,
             self.nick_refusals,
         ) else {
-            self.events.push_back(Event::LinkDead);
+            self.abandon(AfterLoss::Wait);
             return;
         };
         self.nick_refusals += 1;
@@ -88,7 +93,9 @@ impl Client {
 
     /// Whoever has our wanted nick is leaving it, so we take it at once.
     pub(super) fn notice_free_nick(&mut self, message: &Message) {
-        let leaves = (message.is("QUIT") || message.is("NICK")) && message.tag("batch").is_none();
+        let takes_another =
+            message.is("NICK") && (message.param(0)).is_some_and(|nick| !self.is_wanted_nick(nick));
+        let leaves = (message.is("QUIT") || takes_another) && message.tag("batch").is_none();
         if leaves
             && self.wants_nick_back()
             && let Some(source) = &message.source
@@ -180,9 +187,31 @@ mod tests {
             hears(&mut client, line);
             assert_eq!(sent(&mut client), "NICK me\r\n", "{line}");
         }
-        let mut client = renamed();
-        hears(&mut client, "@batch=h1 :me!u@h QUIT :a long time ago");
+        for line in ["@batch=h1 :me!u@h QUIT :a long time ago", ":me!u@h NICK ME"] {
+            let mut client = renamed();
+            hears(&mut client, line);
+            assert_eq!(sent(&mut client), "", "{line}");
+        }
+    }
+
+    #[test]
+    fn a_nick_we_never_asked_for_cannot_be_refused() {
+        let mut config = Config::new("me");
+        config.sasl = Some(crate::Credentials::Anonymous);
+        let mut client = Client::new(config);
+        client.handle_connected(true);
+        sent(&mut client);
+        hears(&mut client, ":s 433 * me :Nickname is already in use");
         assert_eq!(sent(&mut client), "");
+        assert_eq!(client.nick(), "me");
+    }
+
+    #[test]
+    fn a_second_welcome_changes_nothing() {
+        let mut client = renamed();
+        hears(&mut client, ":s 001 other :Welcome");
+        assert_eq!(events(&mut client), [] as [Event; 0]);
+        assert_eq!(client.nick(), "me_");
     }
 
     #[test]

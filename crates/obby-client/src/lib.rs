@@ -84,7 +84,6 @@ pub use random::Random;
 #[cfg(feature = "voice")]
 pub use room::{Participant, Room};
 pub use sasl::{Credentials, SaslFailure, TokenKind};
-pub use scram::{Scram, ScramError};
 pub use secret::Secret;
 pub use session::{Change, MessageEdit};
 pub use timer::Now;

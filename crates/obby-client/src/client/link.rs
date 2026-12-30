@@ -7,7 +7,9 @@ use super::markers::Markers;
 use super::{Client, Config, Event, Phase};
 use crate::caps::Capabilities;
 use crate::label::Labels;
-use crate::timer::{CHECK_LINK_MS, Deadline, Now, PING_KEEPALIVE_MS, ReconnectBackoff};
+use crate::timer::{
+    CHECK_LINK_MS, Deadline, Now, PING_KEEPALIVE_MS, ReconnectBackoff, STEADY_LINK_MS,
+};
 
 /// The transport, as the host described it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -53,16 +55,13 @@ impl Client {
     pub fn handle_disconnected(&mut self) {
         self.forget_connection();
         self.link.transport = Transport::Down;
-        let delay = match self.link.after_loss {
+        let after_ms = match self.link.after_loss {
             AfterLoss::StayDown => return,
-            AfterLoss::ReconnectAtOnce => Some(0),
+            AfterLoss::ReconnectAtOnce => 0,
             AfterLoss::Wait => self.link.backoff.next_delay_ms(),
         };
         self.link.after_loss = AfterLoss::Wait;
-        self.events
-            .push_back(delay.map_or(Event::ReconnectAbandoned, |after_ms| {
-                Event::ReconnectAfter { after_ms }
-            }));
+        self.events.push_back(Event::ReconnectAfter { after_ms });
     }
 
     /// Replace the settings this client was built with.
@@ -93,7 +92,12 @@ impl Client {
     /// Give up on this connection: the host closes it, and nothing starts another one until the host
     /// changes something and calls [`Client::reconnect_now`].
     pub(super) fn stop(&mut self) {
-        self.link.after_loss = AfterLoss::StayDown;
+        self.abandon(AfterLoss::StayDown);
+    }
+
+    /// End this connection: nothing more is sent or read on it, and the host closes it.
+    pub(super) fn abandon(&mut self, after_loss: AfterLoss) {
+        self.link.after_loss = after_loss;
         self.link.halted = true;
         self.forget_login();
         self.held_joins.clear();
@@ -120,8 +124,7 @@ impl Client {
             self.link.after_loss = AfterLoss::Wait;
             self.events.push_back(Event::ReconnectAfter { after_ms: 0 });
         } else {
-            self.link.after_loss = AfterLoss::ReconnectAtOnce;
-            self.events.push_back(Event::LinkDead);
+            self.abandon(AfterLoss::ReconnectAtOnce);
         }
     }
 
@@ -150,7 +153,19 @@ impl Client {
             if self.timers.is_set(&Deadline::Login) {
                 self.arm_login();
             }
+            if self.timers.is_set(&Deadline::SteadyLink) {
+                self.arm_steady_link();
+            }
         }
+    }
+
+    /// A server that lets us in and drops us at once keeps the waits growing, so only a connection
+    /// that lasted ends them.
+    pub(super) fn arm_steady_link(&mut self) {
+        self.timers.set(
+            Deadline::SteadyLink,
+            self.monotonic_ms.saturating_add(STEADY_LINK_MS),
+        );
     }
 
     pub(super) fn arm_keepalive(&mut self) {
@@ -205,6 +220,7 @@ impl Client {
         self.timers.clear(&Deadline::CatchUp);
         self.timers.clear(&Deadline::PingKeepalive);
         self.timers.clear(&Deadline::DeadLink);
+        self.timers.clear(&Deadline::SteadyLink);
     }
 
     pub(super) fn set_own_nick(&mut self, nick: String) {
@@ -294,10 +310,26 @@ mod tests {
         }
         assert_eq!(waits, [2_000, 4_000, 8_000]);
 
-        client.handle_connected(true);
-        client.handle_bytes(b":s 001 me :Welcome\r\n");
-        client.handle_disconnected();
-        assert_eq!(delays(&mut client), [2_000]);
+        let mut lasts = |ms| {
+            client.handle_connected(true);
+            client.tick(at(0));
+            client.handle_bytes(b":s 001 me :Welcome\r\n");
+            client.tick(at(ms));
+            client.handle_disconnected();
+            delays(&mut client)
+        };
+        assert_eq!(lasts(STEADY_LINK_MS - 1), [16_000]);
+        assert_eq!(lasts(STEADY_LINK_MS), [2_000]);
+    }
+
+    #[test]
+    fn we_never_stop_trying() {
+        let mut client = Client::new(Config::new("me"));
+        for _ in 0..200 {
+            client.handle_disconnected();
+        }
+        let waits = delays(&mut client);
+        assert_eq!((waits.len(), waits[199]), (200, 300_000));
     }
 
     #[test]
@@ -325,7 +357,10 @@ mod tests {
     fn reconnecting_now_drops_a_live_link_first() {
         let mut client = registered();
         client.reconnect_now();
+        client.handle_bytes(b":s PONG s :me\r\n:s PING :late\r\n");
+        client.tick(at(PING_KEEPALIVE_MS));
         assert_eq!(events(&mut client), [Event::LinkDead]);
+        assert_eq!(sent(&mut client), "", "the old link is over");
         client.handle_disconnected();
         assert_eq!(delays(&mut client), [0]);
 
