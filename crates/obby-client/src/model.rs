@@ -397,6 +397,12 @@ pub(crate) fn is_server(name: &str) -> bool {
     name.contains('.')
 }
 
+/// True for the services of a network and the modules of a bouncer. People send them passwords.
+pub(crate) fn is_service(nick: &str) -> bool {
+    let nick = nick.to_ascii_lowercase();
+    nick.starts_with('*') || nick.ends_with("serv") || ["q", "x", "global"].contains(&&*nick)
+}
+
 /// The messages of one channel or conversation, ordered and bounded.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

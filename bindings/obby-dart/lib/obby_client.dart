@@ -313,6 +313,15 @@ class ObbyClient implements Finalizable {
     }
   }
 
+  /// Whether you may store what the user writes to this target. False when it is encrypted or
+  /// withheld, for services such as `NickServ`, and for a target that no message can go to.
+  ///
+  /// Ask for each message. Before [loadKeys] only channels allow it.
+  bool mayKeep(String target) {
+    _alive();
+    return _withString(target, (target) => native.mayKeep(_handle, target));
+  }
+
   /// What we know about someone, or null when we know nothing.
   Person? person(String nick) {
     _alive();

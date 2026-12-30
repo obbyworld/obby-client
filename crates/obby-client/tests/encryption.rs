@@ -756,6 +756,84 @@ fn loading_keys_late_or_twice_forgets_no_encrypted_chat() {
 }
 
 #[test]
+fn only_a_text_that_leaves_as_plain_text_for_a_person_or_a_channel_may_be_kept() {
+    let (mut alice, _) = pair(ECHO);
+    alice.feed(":srv 005 alice CHANTYPES=#^ :are supported");
+    for kept in [
+        "#obby",
+        "@#obby",
+        "#nickserv",
+        "^voice",
+        "carol",
+        "@carol",
+        "carol!u@h",
+        "carol%irc.test",
+        "carol,#obby",
+        "qx",
+    ] {
+        assert!(alice.client.may_keep(kept), "{kept}");
+    }
+    let encrypted = [
+        "bob",
+        "BOB",
+        "@bob",
+        "%bob",
+        "bob@irc.test",
+        "bob!u@h",
+        "bob%host",
+        "carol,bob",
+        "bob,#obby",
+    ];
+    let services = [
+        "NickServ",
+        "nickserv@services.dal.net",
+        "@NickServ",
+        "NICKSERV!s@h",
+        "Q",
+        "Q@CServe.quakenet.org",
+        "x@channels.undernet.org",
+        "AuthServ",
+        "Global",
+        "*status",
+        "#obby,NickServ",
+    ];
+    let nobody = [
+        "",
+        ",",
+        "carol,",
+        "carol bob",
+        "#obby bob",
+        "carol\r\nx",
+        ":carol",
+        "irc.example.org",
+        "$*.org",
+        "$$*",
+        "@",
+        "!u@h",
+    ];
+    for unkept in encrypted.into_iter().chain(services).chain(nobody) {
+        assert!(!alice.client.may_keep(unkept), "{unkept:?}");
+    }
+
+    alice.act("bob", EncryptionAction::End);
+    assert!(alice.client.may_keep("bob"));
+}
+
+#[test]
+fn without_the_stored_keys_only_what_goes_to_a_channel_may_be_kept() {
+    let mut unread = Person::unloaded("alice", 1);
+    let mut broken = Person::new("alice", 1, SavedKeys::malformed());
+    for person in [&mut unread, &mut broken] {
+        person.connect(ECHO);
+        assert!(!person.client.may_keep("carol"));
+        assert!(!person.client.may_keep("#obby,carol"));
+        assert!(person.client.may_keep("#obby"));
+        person.client.load_keys(SavedKeys::default());
+        assert!(person.client.may_keep("carol"));
+    }
+}
+
+#[test]
 fn a_nick_change_leaks_nothing_to_either_name() {
     let (mut alice, mut bob) = pair(ECHO);
     alice.feed(":bob!u@h NICK robert");

@@ -166,6 +166,9 @@ Every change event carries what changed, so most hosts update their screen from 
 rest is readable at any moment, one part at a time: `state()` for the connection, `targets()` for the
 chat list, `members(channel)`, `messages(target, before, limit)` and `person(nick)`.
 
+Before you store a message, ask `may_keep(target)`. It says no for encrypted chats, and for services
+such as `NickServ`, because people send them passwords.
+
 ### If you would rather not write the loop
 
 TypeScript and Dart ship an optional driver that owns it, so a host only reads events. Both sleep

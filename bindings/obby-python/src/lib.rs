@@ -334,6 +334,14 @@ impl Client {
         })
     }
 
+    /// Whether you may store what the user writes to this target. False when it is encrypted or
+    /// withheld, for services such as `NickServ`, and for a target that no message can go to.
+    ///
+    /// Ask for each message. Before `load_keys` only channels allow it.
+    fn may_keep(&self, target: &str) -> bool {
+        self.inner.may_keep(target)
+    }
+
     /// What we know about someone, or `None` when we know nothing.
     fn person(&self, py: Python<'_>, nick: &str) -> PyResult<Py<PyAny>> {
         self.read(py, |inner| serde_json::to_string(&inner.person(nick)))

@@ -93,6 +93,9 @@ external Pointer<Utf8> messagesJson(
   int limit,
 );
 
+@Native<Bool Function(Handle, Pointer<Utf8>)>(symbol: 'obby_client_may_keep')
+external bool mayKeep(Handle client, Pointer<Utf8> target);
+
 @Native<Pointer<Utf8> Function(Handle, Pointer<Utf8>)>(symbol: 'obby_client_person_json')
 external Pointer<Utf8> personJson(Handle client, Pointer<Utf8> nick);
 

@@ -264,23 +264,6 @@ impl Client {
         }
     }
 
-    /// Who a target names, or `None` for a channel. A server also takes `nick!user@host`.
-    pub(super) fn person_in<'a>(&self, target: &'a str) -> Option<&'a str> {
-        let casemapping = self.isupport.casemapping();
-        let nick_in = |target: &'a str| target.split(['!', '@', '%']).next();
-        let known = nick_in(target.trim_start_matches(['@', '%'])).filter(|nick| {
-            casemapping.eq(nick, self.nick()) || self.chats.is_guarded(nick, casemapping)
-        });
-        if known.is_some() {
-            return known;
-        }
-        let bare = target.trim_start_matches(|c| self.isupport.is_statusmsg(c));
-        if self.isupport.is_channel(bare) {
-            return None;
-        }
-        nick_in(bare)
-    }
-
     fn is_withheld(&self, target: &str) -> bool {
         let casemapping = self.isupport.casemapping();
         self.person_in(target)

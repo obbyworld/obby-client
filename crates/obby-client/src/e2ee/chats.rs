@@ -802,6 +802,11 @@ impl Chats {
         self.has_no_keys() || self.is_guarded(nick, casemapping)
     }
 
+    /// Whether we know that plain text to this person goes out as it is.
+    pub(crate) fn is_plain(&self, nick: &str, casemapping: Casemapping) -> bool {
+        matches!(self.keys, Keys::Fresh | Keys::Ready(_)) && !self.is_guarded(nick, casemapping)
+    }
+
     /// True while the stored keys are ones we cannot use.
     pub(crate) fn has_no_keys(&self) -> bool {
         matches!(self.keys, Keys::Rejected)

@@ -10,6 +10,7 @@ use super::{Client, Phase};
 use crate::caps::Capability;
 use crate::model::{
     Channel, ChatMessage, Conversation, LocalUser, Member, MessageKey, Person, ReadMarker,
+    is_server, is_service,
 };
 use crate::session::MessageEdit;
 
@@ -173,6 +174,57 @@ impl Client {
     /// Someone we know about.
     pub fn person(&self, nick: &str) -> Option<&Person> {
         self.model.person(&self.isupport.fold(nick))
+    }
+
+    /// Whether a host may store what the user writes to this target, for example on a disk.
+    ///
+    /// It may not when the text is encrypted or withheld, when it goes to a service such as
+    /// `NickServ`, because it can hold a password, and when no message can go to this target. Of a
+    /// list like `bob,#obby` every target has to allow it.
+    ///
+    /// Before [`Client::load_keys`], and with keys we cannot use, only channels allow it, because
+    /// any other chat can be an encrypted one. Ask for each message, since the answer changes.
+    ///
+    /// ```
+    /// # use obby_client::{Client, Config, SavedKeys};
+    /// let mut client = Client::new(Config::new("me"));
+    /// client.load_keys(SavedKeys::default());
+    /// assert!(client.may_keep("#obby") && client.may_keep("bob"));
+    /// assert!(!client.may_keep("NickServ@services.example.org"));
+    /// ```
+    pub fn may_keep(&self, target: &str) -> bool {
+        target.split(',').all(|target| {
+            !target.contains(|c: char| c.is_whitespace() || c.is_control())
+                && self.person_in(target).is_none_or(|nick| {
+                    #[cfg(feature = "e2ee")]
+                    if !self.chats.is_plain(nick, self.isupport.casemapping()) {
+                        return false;
+                    }
+                    let is_nick =
+                        !nick.is_empty() && !nick.starts_with([':', '$', '#', '&', '+', '~']);
+                    is_nick && !is_server(nick) && !is_service(nick)
+                })
+        })
+    }
+
+    /// Who a target names, or `None` for a channel. A server also takes `nick!user@host`.
+    pub(super) fn person_in<'a>(&self, target: &'a str) -> Option<&'a str> {
+        let nick_in = |target: &'a str| target.split(['!', '@', '%']).next();
+        #[cfg(feature = "e2ee")]
+        {
+            let casemapping = self.isupport.casemapping();
+            let known = nick_in(target.trim_start_matches(['@', '%'])).filter(|nick| {
+                casemapping.eq(nick, self.nick()) || self.chats.is_guarded(nick, casemapping)
+            });
+            if known.is_some() {
+                return known;
+            }
+        }
+        let bare = target.trim_start_matches(|c| self.isupport.is_statusmsg(c));
+        if self.isupport.is_channel(bare) {
+            return None;
+        }
+        nick_in(bare)
     }
 
     /// A message a host stored, with an edit applied the way we apply it to the ones we hold.

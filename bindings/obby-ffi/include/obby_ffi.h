@@ -681,6 +681,17 @@ char *obby_client_messages_json(struct obby_client_t *client,
                                 size_t limit);
 
 /**
+ * Whether the caller may store what the user writes to this target. See
+ * [`obby_client::Client::may_keep`].
+ *
+ * Returns `false` when a pointer is null or `target` is not valid UTF-8.
+ *
+ * # Safety
+ * As [`obby_client_command_from_json`].
+ */
+bool obby_client_may_keep(struct obby_client_t *client, const char *target);
+
+/**
  * Read what we know about someone as JSON.
  *
  * Returns null when we know nothing about them, `client` is null, or `nick` is null or not valid

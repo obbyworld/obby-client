@@ -566,6 +566,24 @@ pub unsafe extern "C" fn obby_client_messages_json(
     ))
 }
 
+/// Whether the caller may store what the user writes to this target. See
+/// [`obby_client::Client::may_keep`].
+///
+/// Returns `false` when a pointer is null or `target` is not valid UTF-8.
+///
+/// # Safety
+/// As [`obby_client_command_from_json`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_may_keep(
+    client: *mut ObbyClient,
+    target: *const c_char,
+) -> bool {
+    let (client, target) = unsafe { (as_client(client), str_from_ptr(target)) };
+    client
+        .zip(target)
+        .is_some_and(|(client, target)| client.may_keep(target))
+}
+
 /// Read what we know about someone as JSON.
 ///
 /// Returns null when we know nothing about them, `client` is null, or `nick` is null or not valid
@@ -1372,6 +1390,7 @@ mod tests {
                     .is_null()
             );
             assert!(obby_client_person_json(ptr::null_mut(), c"a".as_ptr()).is_null());
+            assert!(!obby_client_may_keep(ptr::null_mut(), c"#a".as_ptr()));
         }
     }
 
@@ -1452,6 +1471,9 @@ mod tests {
             "bob"
         );
         assert!(unsafe { obby_client_person_json(client, c"nobody".as_ptr()) }.is_null());
+        assert!(unsafe { obby_client_may_keep(client, c"#c".as_ptr()) });
+        assert!(!unsafe { obby_client_may_keep(client, c"NickServ".as_ptr()) });
+        assert!(!unsafe { obby_client_may_keep(client, ptr::null()) });
         unsafe { obby_client_free(client) };
     }
 

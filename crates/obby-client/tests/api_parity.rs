@@ -197,37 +197,39 @@ const READS: [&str; 6] = [
 ];
 
 #[test]
-fn every_binding_can_restore_what_a_host_stored() {
+fn every_binding_has_what_a_host_needs_to_store_its_chats() {
     let Some(root) = workspace_root() else {
         return;
     };
-    for (binding, file, declaration) in [
+    for (binding, file, declarations) in [
         (
             "the C ABI",
             "bindings/obby-ffi/src/lib.rs",
-            "fn obby_client_restore(",
+            ["fn obby_client_restore(", "fn obby_client_may_keep("],
         ),
         (
             "the WebAssembly binding",
             "bindings/obby-wasm/src/lib.rs",
-            "pub fn restore(",
+            ["pub fn restore(", "pub fn may_keep("],
         ),
         (
             "the Python binding",
             "bindings/obby-python/src/lib.rs",
-            "fn restore(",
+            ["fn restore(", "fn may_keep("],
         ),
         (
             "the Dart package",
             "bindings/obby-dart/lib/obby_client.dart",
-            "void restore(",
+            ["void restore(", "bool mayKeep("],
         ),
     ] {
         let source = source(&root.join(file));
-        assert!(
-            source.contains(declaration),
-            "{binding} has no way to restore"
-        );
+        for declaration in declarations {
+            assert!(
+                source.contains(declaration),
+                "{binding} has no `{declaration}`"
+            );
+        }
     }
 }
 

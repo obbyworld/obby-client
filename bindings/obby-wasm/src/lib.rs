@@ -408,6 +408,15 @@ impl ObbyClient {
         Ok(to_js(&page)?.unchecked_into())
     }
 
+    /// Whether you may store what the user writes to this target. False when it is encrypted or
+    /// withheld, for services such as `NickServ`, and for a target that no message can go to.
+    ///
+    /// Ask for each message. Before `loadKeys` only channels allow it.
+    #[wasm_bindgen(js_name = mayKeep)]
+    pub fn may_keep(&self, target: &str) -> bool {
+        self.inner.may_keep(target)
+    }
+
     /// What we know about someone, or `null` when we know nothing.
     pub fn person(&self, nick: &str) -> Result<PersonValue, JsValue> {
         Ok(to_js(&self.inner.person(nick))?.unchecked_into())
