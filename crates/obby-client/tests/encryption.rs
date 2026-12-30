@@ -369,7 +369,7 @@ fn say_it_every_way(person: &mut Person, to: &str) {
     let client = &mut person.client;
     client.send_line(&Message::new("PRIVMSG", [to, SECRET]));
     client.send_line(&Message::new(format!("PRIVMSG {to}"), [SECRET]));
-    client.send_line_labeled(&Message::new("notice", [to, SECRET]));
+    client.send_line(&Message::new("notice", [to, SECRET]));
     client.send_line(&Message::new("", ["PRIVMSG", to, SECRET]));
     client.send_line(&Message::new("", [&format!("PRIVMSG {to}"), SECRET]));
     client.send_line(&Message::new(" ", ["PRIVMSG", to, SECRET]));
@@ -829,7 +829,10 @@ fn an_encrypted_chat_tells_the_server_neither_typing_nor_reasons() {
     alice.take_lines();
     let sent: Vec<&str> = alice.sent[earlier..]
         .iter()
-        .map(|line| line.split_once(' ').map_or("", |(_, rest)| rest))
+        .map(|line| match line.split_once(' ') {
+            Some((tags, rest)) if tags.starts_with('@') => rest,
+            _ => line,
+        })
         .collect();
     assert_eq!(
         sent,

@@ -43,7 +43,6 @@ crates/
     src/session/whois.rs     what a WHOIS says, for the person and for each connection
     src/batch.rs       batch tracking, nesting, in-batch dedup
     src/timer.rs       deadlines and reconnect backoff, no clock of its own
-    src/label.rs       labeled-response correlation
     src/command.rs     what a host asks the connection to do
     src/monitor.rs     watching who is online
     src/json.rs        the JSON a wire tag carries, read without a JSON crate

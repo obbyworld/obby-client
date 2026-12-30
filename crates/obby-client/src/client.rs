@@ -8,7 +8,6 @@ use obby_proto::{Casemapping, Isupport, Message};
 use crate::batch::Batches;
 use crate::caps::Capabilities;
 use crate::command::{Command, HistoryRange, SendOptions};
-use crate::label::{DEFAULT_TIMEOUT_MS, Labels};
 use crate::model::{ChatMessage, Model};
 use crate::monitor::WatchList;
 use crate::random::Random;
@@ -304,11 +303,6 @@ pub enum Event {
         /// How long the host should wait first.
         #[cfg_attr(feature = "ts", ts(type = "number"))]
         after_ms: u64,
-    },
-    /// A command we labelled never got its reply.
-    CommandTimedOut {
-        /// The command that went unanswered.
-        command: String,
     },
     /// The set of commands the server allows us changed.
     #[cfg(feature = "obby")]
@@ -607,7 +601,8 @@ pub struct Client {
     #[cfg(feature = "obby")]
     bots: crate::extensions::Bots,
     timers: Timers,
-    labels: Labels<String>,
+    /// How many labels we made.
+    labels: u64,
     sending: Sending,
     pacer: Pacer,
     markers: Markers,
@@ -698,7 +693,7 @@ impl Client {
             #[cfg(feature = "obby")]
             bots: crate::extensions::Bots::new(),
             timers: Timers::new(),
-            labels: Labels::new(),
+            labels: 0,
             sending: Sending::default(),
             pacer: Pacer::default(),
             markers: Markers::default(),
@@ -767,9 +762,6 @@ impl Client {
             }
         }
 
-        for command in self.labels.expire(now.monotonic_ms) {
-            self.events.push_back(Event::CommandTimedOut { command });
-        }
         for channel in self.pending_joins.expire(now.monotonic_ms) {
             self.rejoin(channel);
         }
@@ -790,7 +782,6 @@ impl Client {
         }
         [
             self.timers.next(),
-            self.labels.next_deadline(),
             self.pending_joins.next_deadline(),
             self.sending.next_deadline(),
             self.history.next_deadline(),
@@ -1086,38 +1077,13 @@ impl Client {
             .is_some_and(|channel| channel.members.contains_key(&self.our_key()))
     }
 
-    /// Send a command and correlate whatever the server sends back with it.
-    ///
-    /// Returns the label when `labeled-response` is in force. Without that capability the command
-    /// still goes out, unlabelled, because a server that does not support it would only be confused
-    /// by the tag.
-    pub fn send_line_labeled(&mut self, message: &Message) -> Option<String> {
-        self.send_labeled(message).ok().flatten()
-    }
-
-    /// Send a command with a label when the server takes one, and `Err` when the line was refused.
-    fn send_labeled(&mut self, message: &Message) -> Result<Option<String>, ()> {
+    /// A label no other line has, when the server repeats labels in its replies.
+    fn next_label(&mut self) -> Option<String> {
         if !self.caps.has("labeled-response") {
-            return if self.send_line(message) {
-                Ok(None)
-            } else {
-                Err(())
-            };
+            return None;
         }
-        let label = self.labels.generate();
-        let mut message = message.clone();
-        message
-            .tags
-            .set(obby_proto::Tag::new("label", label.clone()));
-        if !self.send_line(&message) {
-            return Err(());
-        }
-        self.labels.register(
-            label.clone(),
-            self.monotonic_ms.saturating_add(DEFAULT_TIMEOUT_MS),
-            message.command.clone(),
-        );
-        Ok(Some(label))
+        self.labels += 1;
+        Some(alloc::format!("l{}", self.labels))
     }
 
     /// Feed whatever the transport read. Partial lines are held until the rest arrives.
@@ -1313,7 +1279,6 @@ impl Client {
         if self.link.halted {
             return;
         }
-        self.labels.resolve(&message);
         if message.is("BATCH") {
             self.handle_batch(&message);
             return;
@@ -2111,69 +2076,6 @@ mod time_tests {
             "each attempt waits longer than the last, got {delays:?}"
         );
     }
-
-    #[test]
-    fn a_command_is_labelled_only_when_the_server_can_correlate_it() {
-        let mut client = Client::new(Config::new("me"));
-        assert_eq!(
-            client.send_line_labeled(&Message::new("WHO", ["#obby"])),
-            None,
-            "labelling a server that never agreed to it only confuses it"
-        );
-        assert_eq!(sent(&mut client), "WHO #obby\r\n");
-
-        client.handle_connected(true);
-        sent(&mut client);
-        client.handle_bytes(b":s CAP * LS :labeled-response\r\n");
-        client.handle_bytes(b":s CAP * ACK :labeled-response\r\n");
-        sent(&mut client);
-
-        let label = client
-            .send_line_labeled(&Message::new("WHO", ["#obby"]))
-            .expect("the capability is in force");
-        assert_eq!(
-            sent(&mut client),
-            alloc::format!("@label={label} WHO #obby\r\n")
-        );
-    }
-
-    #[test]
-    fn a_labelled_command_that_is_never_answered_times_out() {
-        let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
-        client.handle_bytes(b":s CAP * LS :labeled-response\r\n");
-        client.handle_bytes(b":s CAP * ACK :labeled-response\r\n");
-        client.send_line_labeled(&Message::new("WHO", ["#obby"]));
-        events(&mut client);
-
-        client.tick(at(DEFAULT_TIMEOUT_MS));
-        assert_eq!(
-            events(&mut client),
-            [Event::CommandTimedOut {
-                command: "WHO".to_string()
-            }]
-        );
-    }
-
-    #[test]
-    fn an_answered_command_does_not_time_out() {
-        let mut client = Client::new(Config::new("me"));
-        client.handle_connected(true);
-        client.handle_bytes(b":s CAP * LS :labeled-response\r\n");
-        client.handle_bytes(b":s CAP * ACK :labeled-response\r\n");
-        let label = client
-            .send_line_labeled(&Message::new("WHO", ["#obby"]))
-            .expect("labelled");
-        client.handle_bytes(alloc::format!("@label={label} :s 315 me #obby :End\r\n").as_bytes());
-        events(&mut client);
-
-        client.tick(at(DEFAULT_TIMEOUT_MS));
-        assert!(
-            !events(&mut client)
-                .iter()
-                .any(|e| matches!(e, Event::CommandTimedOut { .. }))
-        );
-    }
 }
 
 /// Regression tests for defects found in review. Each names the input that used to break it.
@@ -2511,7 +2413,7 @@ mod resume_tests {
         assert_eq!(sent(&mut client), "JOIN #fail\r\nJOIN #linked\r\n");
 
         client.tick(Now {
-            monotonic_ms: DEFAULT_TIMEOUT_MS,
+            monotonic_ms: crate::timer::ANSWER_TIMEOUT_MS,
             unix_ms: 0,
         });
         sent(&mut client);

@@ -19,7 +19,7 @@ use super::encryption::{Gate, Private, private_parts, stays_readable};
 use super::pacing::{Lane, Paced, Ticket};
 use super::{Client, Event, checks};
 use crate::command::{SendKind, SendOptions};
-use crate::label::DEFAULT_TIMEOUT_MS;
+use crate::timer::ANSWER_TIMEOUT_MS;
 
 /// Why a message did not arrive, or a page of history did not come.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -404,7 +404,7 @@ impl Client {
         };
         let mut waiting = Vec::with_capacity(parts.len());
         for (index, (mut lines, echo)) in parts.into_iter().enumerate() {
-            let label = has_labels.then(|| self.labels.generate());
+            let label = self.next_label();
             if let (Some(label), Some(first)) = (&label, lines.first_mut()) {
                 first.tags.set(Tag::new("label", label.clone()));
             }
@@ -446,7 +446,7 @@ impl Client {
     pub(super) fn release_paced(&mut self) {
         while let Some(paced) = self.pacer.pop_due(self.monotonic_ms) {
             let is_out = self.release(&paced);
-            let deadline_ms = self.monotonic_ms.saturating_add(DEFAULT_TIMEOUT_MS);
+            let deadline_ms = self.monotonic_ms.saturating_add(ANSWER_TIMEOUT_MS);
             match paced.ticket {
                 Some(Ticket::Part { serial, index }) => {
                     self.part_went_out(serial, index, is_out, deadline_ms);
@@ -601,7 +601,7 @@ impl Client {
     /// Mark one part as delivered, and the message with its last one.
     fn finish_part(&mut self, (at, index): (usize, usize)) {
         // the server is working through what we sent, so what we sent after this gets more time
-        let deadline_ms = self.monotonic_ms.saturating_add(DEFAULT_TIMEOUT_MS);
+        let deadline_ms = self.monotonic_ms.saturating_add(ANSWER_TIMEOUT_MS);
         for send in self.sending.outgoing.iter_mut().skip(at) {
             if let Some(due) = &mut send.deadline_ms {
                 *due = deadline_ms;
@@ -646,7 +646,7 @@ impl Client {
         for send in &mut self.sending.outgoing {
             if is_overdue(send) {
                 send.is_chased = true;
-                send.deadline_ms = Some(now_ms.saturating_add(DEFAULT_TIMEOUT_MS));
+                send.deadline_ms = Some(now_ms.saturating_add(ANSWER_TIMEOUT_MS));
                 pings.push(send.ping());
             }
         }

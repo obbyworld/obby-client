@@ -58,7 +58,7 @@ impl Client {
                 }
                 let mut params = alloc::vec!["*".to_string(), "SUB".to_string()];
                 params.extend(keys);
-                self.send_line_labeled(&Message::new("METADATA", params));
+                self.send_line(&Message::new("METADATA", params));
             }
             Command::MarkRead { target, at_ms } => self.set_marker(&target, at_ms),
             Command::WatchNicks { nicks } => self.set_watching(&nicks, true),
@@ -89,7 +89,7 @@ impl Client {
                 value,
             } => {
                 let line = self.named_mode_line(channel, &name, set, value);
-                self.send_line_labeled(&line);
+                self.send_line(&line);
             }
             Command::FetchMetadata { targets } => {
                 for target in targets {
@@ -101,14 +101,14 @@ impl Client {
             other => {
                 match &other {
                     Command::RequestModes { channel } if self.caps.has("draft/named-modes") => {
-                        self.send_line_labeled(&Message::new("PROP", [channel.clone()]));
+                        self.send_line(&Message::new("PROP", [channel.clone()]));
                     }
                     Command::SetNick { .. } => self.keep_this_nick(),
                     Command::SetAway { message } => self.away.clone_from(message),
                     _ => {}
                 }
                 if let Some(line) = self.run_request(other).and_then(Self::wire) {
-                    self.send_line_labeled(&line);
+                    self.send_line(&line);
                 }
             }
         }
@@ -130,7 +130,7 @@ impl Client {
             Some(key) => self.channel_keys.insert(folded, key.clone()),
             None => self.channel_keys.remove(&folded),
         };
-        self.send_line_labeled(&join_line(channel, key));
+        self.send_line(&join_line(channel, key));
     }
 
     /// Forget a channel we hold and are not in. False when only the server can take us out of it.

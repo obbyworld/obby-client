@@ -10,7 +10,6 @@ use super::markers::Markers;
 use super::named_modes::NamedModes;
 use super::{Client, Config, Event, Phase};
 use crate::caps::Capabilities;
-use crate::label::Labels;
 use crate::timer::{
     CHECK_LINK_MS, DEAD_LINK_MS, Deadline, Now, PING_KEEPALIVE_MS, ReconnectBackoff, STEADY_LINK_MS,
 };
@@ -229,7 +228,6 @@ impl Client {
         self.outbox.clear();
         self.partial.clear();
         self.discarding = false;
-        self.labels = Labels::new();
         self.batches.drop_all();
         self.caps = Capabilities::default();
         self.forget_login();

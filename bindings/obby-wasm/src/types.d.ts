@@ -1277,10 +1277,6 @@ export type ModelChange = { "type": "message_added",
  */
 target: string, 
 /**
- * Where it sits in that target's log.
- */
-key: MessageKey, 
-/**
  * The message.
  */
 message: ChatMessage, 
@@ -1531,11 +1527,7 @@ change: ModelChange, } | { "type": "link_dead" } | { "type": "reconnect_after",
 /**
  * How long the host should wait first.
  */
-after_ms: number, } | { "type": "command_timed_out", 
-/**
- * The command that went unanswered.
- */
-command: string, } | { "type": "allowed_commands_changed" } | { "type": "bots_changed", 
+after_ms: number, } | { "type": "allowed_commands_changed" } | { "type": "bots_changed", 
 /**
  * The bot the server told us about.
  */

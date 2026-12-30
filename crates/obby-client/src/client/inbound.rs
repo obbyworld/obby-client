@@ -9,11 +9,10 @@ use super::pacing::Lane;
 use super::sending::refusal;
 use super::{Client, Event, Phase, Severity};
 use crate::batch::{ClosedBatch, is_history};
-use crate::label::DEFAULT_TIMEOUT_MS;
 use crate::monitor;
 use crate::sasl::SaslFailure;
 use crate::session::{self, Change, Parted};
-use crate::timer::{Deadline, TYPING_EXPIRY_MS};
+use crate::timer::{ANSWER_TIMEOUT_MS, Deadline, TYPING_EXPIRY_MS};
 
 /// The tags of a `TAGMSG` that only mean something while they are fresh.
 const LIVE_ONLY_TAGS: &[&str] = &[
@@ -535,7 +534,7 @@ impl PendingJoins {
     }
 
     fn wait(&mut self, channel: CaseFolded, now_ms: u64, is_retry: bool) {
-        let until_ms = now_ms.saturating_add(DEFAULT_TIMEOUT_MS);
+        let until_ms = now_ms.saturating_add(ANSWER_TIMEOUT_MS);
         self.0.insert(channel, PendingJoin { until_ms, is_retry });
     }
 

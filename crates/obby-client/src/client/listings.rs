@@ -149,7 +149,7 @@ impl Client {
                 self.events.push_back(Event::InviteLinks { links });
             }
             Some("CREATED" | "DELETED") => {
-                self.send_line_labeled(&Message::new("INVITELINK", ["LIST"]));
+                self.send_line(&Message::new("INVITELINK", ["LIST"]));
             }
             _ => return false,
         }

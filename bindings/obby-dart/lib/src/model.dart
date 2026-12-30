@@ -3602,7 +3602,6 @@ sealed class ModelChange {
 class ModelChangeMessageAdded extends ModelChange {
   const ModelChangeMessageAdded({
     required this.target,
-    required this.key,
     required this.message,
     this.sendId,
     required this.unread,
@@ -3611,7 +3610,6 @@ class ModelChangeMessageAdded extends ModelChange {
 
   factory ModelChangeMessageAdded.fromJson(Map<String, dynamic> json) => ModelChangeMessageAdded(
     target: json['target'] as String,
-    key: MessageKey.fromJson(json['key'] as Map<String, dynamic>),
     message: ChatMessage.fromJson(json['message'] as Map<String, dynamic>),
     sendId: json['send_id'] == null ? null : json['send_id'] as int,
     unread: json['unread'] as int,
@@ -3622,7 +3620,6 @@ class ModelChangeMessageAdded extends ModelChange {
   Map<String, dynamic> toJson() => {
     'type': 'message_added',
     'target': target,
-    'key': key.toJson(),
     'message': message.toJson(),
     'send_id': sendId,
     'unread': unread,
@@ -3631,9 +3628,6 @@ class ModelChangeMessageAdded extends ModelChange {
 
   /// The channel or nick it belongs to, as the server spells it.
   final String target;
-
-  /// Where it sits in that target's log.
-  final MessageKey key;
 
   /// The message.
   final ChatMessage message;
@@ -4098,7 +4092,6 @@ sealed class ObbyEvent {
       'model_changed' => ObbyEventModelChanged.fromJson(json),
       'link_dead' => ObbyEventLinkDead.fromJson(json),
       'reconnect_after' => ObbyEventReconnectAfter.fromJson(json),
-      'command_timed_out' => ObbyEventCommandTimedOut.fromJson(json),
       'allowed_commands_changed' => ObbyEventAllowedCommandsChanged.fromJson(json),
       'bots_changed' => ObbyEventBotsChanged.fromJson(json),
       'auth_token' => ObbyEventAuthToken.fromJson(json),
@@ -4459,25 +4452,6 @@ class ObbyEventReconnectAfter extends ObbyEvent {
 
   /// How long the host should wait first.
   final int afterMs;
-}
-
-class ObbyEventCommandTimedOut extends ObbyEvent {
-  const ObbyEventCommandTimedOut({
-    required this.command,
-  });
-
-  factory ObbyEventCommandTimedOut.fromJson(Map<String, dynamic> json) => ObbyEventCommandTimedOut(
-    command: json['command'] as String,
-  );
-
-  @override
-  Map<String, dynamic> toJson() => {
-    'type': 'command_timed_out',
-    'command': command,
-  };
-
-  /// The command that went unanswered.
-  final String command;
 }
 
 class ObbyEventAllowedCommandsChanged extends ObbyEvent {

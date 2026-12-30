@@ -328,7 +328,6 @@ fn insert(ctx: &mut Context<'_>, chat: &Chat, message: ChatMessage) -> Option<Ve
     let (_, unread, mentions) = held.unread();
     Some(alloc::vec![Change::MessageAdded {
         target: chat.name.clone(),
-        key: message.key,
         message: Box::new(message),
         send_id: None,
         unread,

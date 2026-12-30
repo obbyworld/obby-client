@@ -368,9 +368,9 @@ impl Client {
             return false;
         };
         for piece in sasl::chunks(link.token.expose()) {
-            self.send_line_labeled(&Message::new("2FA", ["TOKEN", &piece]));
+            self.send_line(&Message::new("2FA", ["TOKEN", &piece]));
         }
-        self.send_line_labeled(&Message::new("2FA", ["ADD", "oauth", &link.name]));
+        self.send_line(&Message::new("2FA", ["ADD", "oauth", &link.name]));
         true
     }
 

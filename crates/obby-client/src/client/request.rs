@@ -111,7 +111,7 @@ impl Client {
             _ => return Some(command),
         };
         if self.fits(&line) {
-            self.send_line_labeled(&line);
+            self.send_line(&line);
             self.remember_request(command);
         } else {
             self.refuse(checks::name(&command), Refusal::TooLong);

@@ -58,7 +58,7 @@ impl Client {
 
     fn tell_marker(&mut self, target: &str, time_ms: u64) {
         let time = alloc::format!("timestamp={}", obby_proto::format_server_time(time_ms));
-        self.send_line_labeled(&Message::new("MARKREAD", [target.to_string(), time]));
+        self.send_line(&Message::new("MARKREAD", [target.to_string(), time]));
     }
 
     /// The server says how far we read a chat.

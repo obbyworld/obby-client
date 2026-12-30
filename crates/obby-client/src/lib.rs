@@ -35,7 +35,6 @@ mod e2ee;
 mod extensions;
 #[cfg(feature = "obby")]
 mod json;
-mod label;
 mod model;
 mod monitor;
 mod random;

@@ -281,10 +281,7 @@ impl Client {
         }
         params.push(limit.to_string());
         let mut line = Message::new("CHATHISTORY", params);
-        let label = self
-            .caps
-            .has("labeled-response")
-            .then(|| self.labels.generate());
+        let label = self.next_label();
         if let Some(label) = &label {
             line.tags.set(Tag::new("label", label.clone()));
         }

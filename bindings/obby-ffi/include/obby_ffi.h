@@ -64,10 +64,6 @@ typedef enum obby_event_kind {
      */
     OBBY_EVENT_KIND_RECONNECT_AFTER,
     /**
-     * A command we labelled went unanswered.
-     */
-    OBBY_EVENT_KIND_COMMAND_TIMED_OUT,
-    /**
      * The commands the server lets us use changed.
      */
     OBBY_EVENT_KIND_ALLOWED_COMMANDS_CHANGED,

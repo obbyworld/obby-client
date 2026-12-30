@@ -34,7 +34,7 @@ const MAX_WHOIS_RECORDS: usize = 64;
 
 /// How long it can take from when a server has a message of ours until we know: once to miss the
 /// answer, and once more to miss the answer to our `PING`.
-const LONGEST_SEND_MS: u64 = 2 * crate::label::DEFAULT_TIMEOUT_MS;
+const LONGEST_SEND_MS: u64 = 2 * crate::timer::ANSWER_TIMEOUT_MS;
 
 /// How many different emoji one message holds, and how many people behind each. Later ones are
 /// dropped, because anyone in a channel can react as often as the server lets them.

@@ -148,7 +148,7 @@ impl Client {
             "DELNETWORK" => self.forget_bouncer_network(id),
             // a bouncer that does not announce changes has to be asked what came of ours
             "ADDNETWORK" | "CHANGENETWORK" if !self.caps.has(NOTIFY) => {
-                self.send_line_labeled(&bouncer_line(&BouncerRequest::List));
+                self.send_line(&bouncer_line(&BouncerRequest::List));
             }
             "ADDNETWORK" | "CHANGENETWORK" => {}
             _ => return false,

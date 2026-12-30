@@ -71,8 +71,6 @@ pub enum Change {
     MessageAdded {
         /// The channel or nick it belongs to, as the server spells it.
         target: String,
-        /// Where it sits in that target's log.
-        key: crate::model::MessageKey,
         /// The message.
         message: Box<ChatMessage>,
         /// The host's id for the [`Command::Send`](crate::Command::Send) this came from, when it is
@@ -1996,7 +1994,6 @@ mod tests {
         let [
             Change::MessageAdded {
                 target,
-                key,
                 message,
                 send_id: None,
                 unread: 1,
@@ -2007,7 +2004,6 @@ mod tests {
             panic!("one message is one change, got {changes:?}");
         };
         assert_eq!(target, "#obby");
-        assert_eq!(*key, message.key);
         assert_eq!(message.text, "hello");
         assert_eq!(Some(&**message), h.channel("#obby").log.get("m1"));
     }

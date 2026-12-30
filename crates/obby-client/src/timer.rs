@@ -24,6 +24,9 @@ pub struct Now {
 /// How long the server is silent before we ask it for a sign of life.
 pub(crate) const PING_KEEPALIVE_MS: u64 = 60_000;
 
+/// How long we wait for the answer to a command.
+pub(crate) const ANSWER_TIMEOUT_MS: u64 = 30_000;
+
 /// How long the server gets for that sign. It reads our `PING` only after the lines of ours it holds
 /// back, which takes up to 40 seconds when we send a lot.
 pub(crate) const DEAD_LINK_MS: u64 = 45_000;
@@ -145,8 +148,8 @@ impl ReconnectBackoff {
 /// Remove every entry whose deadline has passed, earliest first.
 ///
 /// Deadlines are the value in the map rather than the key, so the map's own ordering is by whatever
-/// names the entry and says nothing about when it falls due. Both the timer wheel and the labelled
-/// commands need the same drain, and having it once is what keeps "due" meaning one thing.
+/// names the entry and says nothing about when it falls due. Both the timer wheel and the joins we
+/// wait for need the same drain, and having it once is what keeps "due" meaning one thing.
 pub(crate) fn drain_due<K, V>(
     map: &mut alloc::collections::BTreeMap<K, V>,
     now_ms: u64,

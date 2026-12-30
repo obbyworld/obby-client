@@ -698,8 +698,6 @@ pub enum ObbyEventKind {
     LinkDead,
     /// Redial after this many milliseconds.
     ReconnectAfter,
-    /// A command we labelled went unanswered.
-    CommandTimedOut,
     /// The commands the server lets us use changed.
     AllowedCommandsChanged,
     /// A voice signalling frame. The frame is in [`obby_event_json`].
@@ -1055,10 +1053,6 @@ fn event_out(event: &Event) -> ObbyEvent {
         Event::ReconnectAfter { after_ms } => {
             out.kind = ObbyEventKind::ReconnectAfter;
             out.number(ObbyEventField::AfterMs, *after_ms);
-        }
-        Event::CommandTimedOut { command } => {
-            out.kind = ObbyEventKind::CommandTimedOut;
-            out.text(ObbyEventField::Command, command);
         }
         #[cfg(feature = "obby")]
         Event::AllowedCommandsChanged => out.kind = ObbyEventKind::AllowedCommandsChanged,
