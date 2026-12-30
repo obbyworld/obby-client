@@ -400,12 +400,19 @@ class ObbyClient implements Finalizable {
   /// const hello = CommandSend(id: 1, target: '#obby', text: 'hello there');
   /// client.send(hello, monotonicMs, unixMs);
   /// ```
+  ///
+  /// Throws an [ArgumentError] for a number that is negative or too large, or a mode of more than
+  /// one letter.
   void send(Command command, int monotonicMs, int unixMs) {
     _alive();
     final json = jsonEncode(command.toJson()).toNativeUtf8();
     try {
       if (!native.command(_handle, json, monotonicMs, unixMs)) {
-        throw ArgumentError.value(command, 'command', 'the engine refused it');
+        throw ArgumentError.value(
+          command,
+          'command',
+          'a number in it is negative or too large, or its mode is not one letter',
+        );
       }
     } finally {
       calloc.free(json);

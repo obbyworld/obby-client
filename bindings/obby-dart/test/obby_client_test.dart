@@ -194,6 +194,16 @@ void main() {
     expect(client.messages('bob').single.key.timeMs, 1788688800123);
   });
 
+  test('a command the engine cannot read says what is wrong with it', () {
+    final client = open();
+    addTearDown(client.close);
+    final saysWhy = throwsA(
+      isA<ArgumentError>().having((error) => error.message, 'message', contains('negative')),
+    );
+    expect(() => client.send(const CommandSend(id: -1, target: 'bob', text: 'hi'), 0, 0), saysWhy);
+    expect(() => client.send(const CommandListMasks(channel: '#c', mode: 'bans'), 0, 0), saysWhy);
+  });
+
   test('a message sends a PRIVMSG', () {
     final client = open();
     addTearDown(client.close);
