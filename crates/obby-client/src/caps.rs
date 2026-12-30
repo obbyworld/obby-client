@@ -91,9 +91,6 @@ pub struct Capability {
 
 /// What the server offers and what we hold.
 #[derive(Debug, Clone, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "ts", ts(rename = "Capabilities"))]
 pub struct Capabilities {
     available: BTreeMap<String, Option<String>>,
     acknowledged: BTreeMap<String, Option<String>>,
@@ -104,7 +101,7 @@ pub struct Capabilities {
 
 impl Capabilities {
     /// Record one `CAP LS` or `CAP NEW` line's worth of advertisements.
-    pub fn advertise(&mut self, list: &str) {
+    pub(crate) fn advertise(&mut self, list: &str) {
         for token in list.split_whitespace() {
             let (name, value) = split_value(token);
             self.available
@@ -113,7 +110,7 @@ impl Capabilities {
     }
 
     /// Forget capabilities the server withdrew with `CAP DEL`.
-    pub fn withdraw(&mut self, list: &str) {
+    pub(crate) fn withdraw(&mut self, list: &str) {
         for token in list.split_whitespace() {
             let (name, _) = split_value(token);
             self.available.remove(name);
@@ -133,7 +130,7 @@ impl Capabilities {
     }
 
     /// Note that we sent a `CAP REQ` for these.
-    pub fn requested(&mut self, names: &[String]) {
+    pub(crate) fn requested(&mut self, names: &[String]) {
         self.pending.extend_from_slice(names);
     }
 
@@ -143,7 +140,7 @@ impl Capabilities {
     }
 
     /// Apply a `CAP ACK`, returning the names that were acknowledged.
-    pub fn acknowledge(&mut self, list: &str) -> Vec<String> {
+    pub(crate) fn acknowledge(&mut self, list: &str) -> Vec<String> {
         let mut acked = Vec::new();
         for token in list.split_whitespace() {
             // an ack may arrive prefixed with `-`, meaning the server dropped a capability we held
@@ -166,7 +163,7 @@ impl Capabilities {
     }
 
     /// Apply a `CAP NAK`. Nothing is enabled, we only stop waiting.
-    pub fn reject(&mut self, list: &str) {
+    pub(crate) fn reject(&mut self, list: &str) {
         for token in list.split_whitespace() {
             let (name, _) = split_value(token);
             self.pending.retain(|p| p != name);

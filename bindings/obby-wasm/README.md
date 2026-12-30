@@ -32,8 +32,8 @@ client.send({ type: "join", channel: "#obby", key: null }, performance.now(), Da
 
 `client.send()` takes every command, as an object of the type `Command`.
 
-`client.model()` returns everything the connection knows: channels, members, conversations and
-their messages. `client.pollTimeout()` says when to call `client.tick(performance.now(), Date.now())`,
+`client.state()`, `client.targets()`, `client.members()`, `client.messages()` and `client.person()`
+read what the connection knows. `client.pollTimeout()` says when to call `client.tick(performance.now(), Date.now())`,
 so you can sleep until then.
 
 ## The driver

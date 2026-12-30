@@ -36,10 +36,6 @@ unsafe extern "C" {
     #[wasm_bindgen(typescript_type = "ObbyEvent[]")]
     pub type EventsValue;
 
-    /// A [`obby_client::Model`], as TypeScript sees it.
-    #[wasm_bindgen(typescript_type = "Model")]
-    pub type ModelValue;
-
     /// A [`obby_client::State`], as TypeScript sees it.
     #[wasm_bindgen(typescript_type = "ClientState")]
     pub type StateValue;
@@ -373,12 +369,6 @@ impl ObbyClient {
         Ok(to_js(&self.drain_events())?.unchecked_into())
     }
 
-    /// Everything the connection knows, as a JS value: channels, members, conversations and
-    /// messages. For a host that only wants the model, not a diff of what changed.
-    pub fn model(&self) -> Result<ModelValue, JsValue> {
-        Ok(to_js(self.inner.model())?.unchecked_into())
-    }
-
     /// The connection itself: phase, nick, capabilities, server settings, bots and calls.
     pub fn state(&self) -> Result<StateValue, JsValue> {
         Ok(to_js(&self.inner.state())?.unchecked_into())
@@ -506,6 +496,8 @@ mod tests {
     #[test]
     fn handle_bytes_feeds_a_line_to_the_engine() {
         let mut client = new_client();
+        client.handle_connected(true, 0.0, 0.0);
+        while client.poll_transmit().is_some() {}
         client.handle_bytes(b"PING :abc\r\n", 0.0, 0.0);
         let reply = client.poll_transmit().expect("a PING gets a PONG");
         assert_eq!(reply, b"PONG abc\r\n");

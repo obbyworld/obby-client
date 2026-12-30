@@ -26,17 +26,11 @@ assert.ok(Array.isArray(events), "pollEvents returns an array");
 const registered = events.find((event) => event.type === "registered");
 assert.equal(registered.nick, "runtime");
 
-const model = client.model();
-assert.equal(model.channels instanceof Map, false, "a map crosses as a plain object");
-assert.ok("#obby" in model.channels, "the channel we joined is keyed by its folded name");
-assert.equal(model.me.account, null, "an absent option crosses as null");
-assert.equal(typeof model.next_seq, "number", "a 64-bit number crosses as a number");
-assert.ok(JSON.stringify(model).length > 0, "the model survives JSON.stringify");
-
-const channel = model.channels["#obby"];
-assert.equal(channel.name, "#obby");
-assert.equal(channel.members instanceof Map, false);
-assert.ok(Array.isArray(channel.log.messages), "the log is a list");
+const state = client.state();
+assert.equal(state.isupport instanceof Map, false, "a map crosses as a plain object");
+assert.equal(state.me.account, null, "an absent option crosses as null");
+assert.ok(JSON.stringify(state).length > 0, "the state survives JSON.stringify");
+assert.deepEqual(client.targets().map((target) => target.name), ["#obby"]);
 
 client.send({ type: "send", id: 1, target: "#obby", text: "hello" }, 0, 0);
 const sent = new TextDecoder().decode(client.pollTransmit());

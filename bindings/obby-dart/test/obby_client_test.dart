@@ -93,7 +93,7 @@ void main() {
     expect(utf8.decode(client.pollTransmit()!), 'PONG abc\r\n');
   });
 
-  test('events drain as a batch and the model comes back typed', () {
+  test('events drain as a batch and the state comes back typed', () {
     final client = open();
     addTearDown(client.close);
     client.handleBytes(
@@ -113,9 +113,8 @@ void main() {
       reason: 'a drain takes everything, so the next call has nothing left',
     );
 
-    final model = client.model();
-    expect(model.me.nick, 'me');
-    expect(model.channels, isEmpty);
+    expect(client.state().me.nick, 'me');
+    expect(client.targets(), isEmpty);
   });
 
   test('each part of the model reads on its own, typed', () {

@@ -310,15 +310,6 @@ impl Client {
         json_to_python(py, &json)
     }
 
-    /// Everything the connection knows: channels, members, conversations and messages. For a host
-    /// that only wants the model, not a diff of what changed.
-    ///
-    /// A call rather than a property, because it serialises the whole model, and an attribute
-    /// would hide that cost from a caller reading two fields in a row.
-    fn model(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        self.read(py, |inner| serde_json::to_string(inner.model()))
-    }
-
     /// The connection itself: phase, nick, capabilities, server settings, bots and calls.
     fn state(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         self.read(py, |inner| serde_json::to_string(&inner.state()))

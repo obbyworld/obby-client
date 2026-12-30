@@ -77,9 +77,6 @@ external void freeBytes(ObbyBytes bytes);
 @Native<Pointer<Utf8> Function(Handle)>(symbol: 'obby_client_poll_events_json')
 external Pointer<Utf8> pollEvents(Handle client);
 
-@Native<Pointer<Utf8> Function(Handle)>(symbol: 'obby_client_model_json')
-external Pointer<Utf8> modelJson(Handle client);
-
 @Native<Pointer<Utf8> Function(Handle)>(symbol: 'obby_client_state_json')
 external Pointer<Utf8> stateJson(Handle client);
 

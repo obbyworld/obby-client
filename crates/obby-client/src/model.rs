@@ -434,24 +434,16 @@ pub(crate) fn is_service(nick: &str) -> bool {
 
 /// The messages of one channel or conversation, ordered and bounded.
 #[derive(Debug, Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "ts", ts(rename = "MessageLog"))]
 pub struct MessageLog {
-    #[cfg_attr(feature = "serde", serde(with = "messages_as_list"))]
-    #[cfg_attr(feature = "ts", ts(as = "Vec<ChatMessage>"))]
     messages: BTreeMap<MessageKey, ChatMessage>,
     by_msgid: BTreeMap<String, MessageKey>,
     retention: usize,
     /// When the server last told us something here, or 0. A message of ours that it did not send
     /// back has the time of our own clock, so it does not count.
-    #[cfg_attr(feature = "serde", serde(skip))]
     heard_ms: u64,
     /// When we came here, or 0 while we cannot tell. What was said before that was never news to us.
-    #[cfg_attr(feature = "serde", serde(skip))]
     start_ms: u64,
     /// Set while we may have missed messages here.
-    #[cfg_attr(feature = "serde", serde(skip))]
     pub(crate) missed: Option<Missed>,
 }
 
@@ -461,34 +453,6 @@ pub(crate) struct Missed {
     pub(crate) after_ms: u64,
     /// The host knows that something is missing here.
     is_told: bool,
-}
-
-/// Carry the message log as a list rather than a map.
-///
-/// The map is keyed by a [`MessageKey`], and JSON has no way to spell a structured object key, so
-/// every binding that serialises the model would otherwise fail on the first channel that has said
-/// anything. Each message already carries its own key, so the map rebuilds from the list exactly.
-#[cfg(feature = "serde")]
-mod messages_as_list {
-    use super::{BTreeMap, ChatMessage, MessageKey};
-    use alloc::vec::Vec;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    pub(super) fn serialize<S: Serializer>(
-        messages: &BTreeMap<MessageKey, ChatMessage>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        messages.values().collect::<Vec<_>>().serialize(serializer)
-    }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<BTreeMap<MessageKey, ChatMessage>, D::Error> {
-        Ok(Vec::<ChatMessage>::deserialize(deserializer)?
-            .into_iter()
-            .map(|message| (message.key, message))
-            .collect())
-    }
 }
 
 impl Default for MessageLog {
@@ -559,7 +523,7 @@ impl MessageLog {
     /// the messages sharing its exact timestamp, which is enough to catch a replay while staying
     /// bounded: an unbounded content scan would be the only alternative. Somebody can say the same
     /// thing twice in a moment, so a live one always counts.
-    pub fn insert(&mut self, message: ChatMessage) -> bool {
+    pub(crate) fn insert(&mut self, message: ChatMessage) -> bool {
         self.push(message).is_some()
     }
 
@@ -684,7 +648,7 @@ impl MessageLog {
     }
 
     /// Borrow one mutably by its network id, to attach a reaction or mark it redacted.
-    pub fn get_mut(&mut self, msgid: &str) -> Option<&mut ChatMessage> {
+    pub(crate) fn get_mut(&mut self, msgid: &str) -> Option<&mut ChatMessage> {
         let key = *self.by_msgid.get(msgid)?;
         self.messages.get_mut(&key)
     }
@@ -754,8 +718,6 @@ impl<'a> IntoIterator for &'a MessageLog {
 /// are the same everywhere, so they live once on [`Person`] rather than being copied into every
 /// channel they are in and drifting apart.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 pub struct Membership {
     /// The prefix characters they hold here, highest rank first.
     pub prefixes: String,
@@ -768,7 +730,7 @@ impl Membership {
     }
 
     /// Add a prefix, keeping the list in the server's rank order.
-    pub fn grant(&mut self, prefix: char, order: &Prefix) {
+    pub(crate) fn grant(&mut self, prefix: char, order: &Prefix) {
         if self.prefixes.contains(prefix) {
             return;
         }
@@ -779,7 +741,7 @@ impl Membership {
     }
 
     /// Remove a prefix.
-    pub fn revoke(&mut self, prefix: char) {
+    pub(crate) fn revoke(&mut self, prefix: char) {
         self.prefixes.retain(|c| c != prefix);
     }
 }
@@ -892,8 +854,6 @@ pub struct WhoisSession {
 
 /// A channel we are in.
 #[derive(Debug, Clone, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 pub struct Channel {
     /// The name as the server spells it.
     pub name: String,
@@ -902,7 +862,6 @@ pub struct Channel {
     /// Who set the topic.
     pub topic_by: Option<String>,
     /// When, in milliseconds since the Unix epoch.
-    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
     pub topic_at_ms: Option<u64>,
     /// Channel modes currently set, with their arguments.
     pub modes: BTreeMap<char, Option<String>>,
@@ -943,9 +902,6 @@ impl Channel {
 
 /// A private conversation with one other person.
 #[derive(Debug, Clone, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "ts", ts(rename = "Conversation"))]
 pub struct Conversation {
     /// Their nick, as they spell it.
     pub nick: String,
@@ -984,8 +940,6 @@ pub struct LocalUser {
 
 /// Everything the connection knows.
 #[derive(Debug, Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 pub struct Model {
     /// Who we are.
     pub me: LocalUser,
@@ -994,7 +948,6 @@ pub struct Model {
     people: BTreeMap<CaseFolded, Person>,
     whois: BTreeMap<CaseFolded, Whois>,
     retention: usize,
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
     next_seq: u64,
 }
 
@@ -1031,7 +984,7 @@ impl Model {
     }
 
     /// The next sequence number, which breaks timestamp ties in arrival order.
-    pub fn next_message_key(&mut self, time_ms: u64) -> MessageKey {
+    pub(crate) fn next_message_key(&mut self, time_ms: u64) -> MessageKey {
         let seq = self.next_seq;
         self.next_seq = self.next_seq.wrapping_add(1);
         MessageKey { time_ms, seq }
@@ -1075,7 +1028,7 @@ impl Model {
     }
 
     /// A channel, created if we have not seen it.
-    pub fn channel_or_insert(&mut self, key: CaseFolded, name: &str) -> &mut Channel {
+    pub(crate) fn channel_or_insert(&mut self, key: CaseFolded, name: &str) -> &mut Channel {
         let retention = self.retention;
         self.channels.entry(key).or_insert_with(|| Channel {
             name: name.to_string(),
@@ -1085,17 +1038,17 @@ impl Model {
     }
 
     /// Every channel, for changing what is in them.
-    pub fn channels_mut(&mut self) -> btree_map::IterMut<'_, CaseFolded, Channel> {
+    pub(crate) fn channels_mut(&mut self) -> btree_map::IterMut<'_, CaseFolded, Channel> {
         self.channels.iter_mut()
     }
 
     /// A channel we already know, for changing what is in it.
-    pub fn channel_mut(&mut self, key: &CaseFolded) -> Option<&mut Channel> {
+    pub(crate) fn channel_mut(&mut self, key: &CaseFolded) -> Option<&mut Channel> {
         self.channels.get_mut(key)
     }
 
     /// Forget a channel, which is what leaving one means.
-    pub fn remove_channel(&mut self, key: &CaseFolded) -> Option<Channel> {
+    pub(crate) fn remove_channel(&mut self, key: &CaseFolded) -> Option<Channel> {
         self.channels.remove(key)
     }
 
@@ -1111,7 +1064,11 @@ impl Model {
 
     /// A private conversation, created if we have not seen it. When we hold too many, the one we
     /// heard from the longest ago makes room.
-    pub fn conversation_or_insert(&mut self, key: CaseFolded, nick: &str) -> &mut Conversation {
+    pub(crate) fn conversation_or_insert(
+        &mut self,
+        key: CaseFolded,
+        nick: &str,
+    ) -> &mut Conversation {
         if self.conversations.len() >= MAX_CONVERSATIONS && !self.conversations.contains_key(&key) {
             let heard = |chat: &(&CaseFolded, &Conversation)| chat.1.log.heard_ms;
             let stale = self.conversations.iter().min_by_key(heard);
@@ -1139,7 +1096,12 @@ impl Model {
     ///
     /// Returns true when this changed anything, so a caller does not report a state that already
     /// held. A typing indicator repeats on a timer, and re-reporting each repeat makes it flicker.
-    pub fn set_typing(&mut self, target: &CaseFolded, who: CaseFolded, typing: bool) -> bool {
+    pub(crate) fn set_typing(
+        &mut self,
+        target: &CaseFolded,
+        who: CaseFolded,
+        typing: bool,
+    ) -> bool {
         let set = match self.channels.get_mut(target) {
             Some(channel) => &mut channel.typing,
             None => match self.conversations.get_mut(target) {
@@ -1200,7 +1162,7 @@ impl Model {
     }
 
     /// Someone we know about, remembered from now on if we did not already.
-    pub fn person_or_insert(&mut self, key: CaseFolded, nick: &str) -> &mut Person {
+    pub(crate) fn person_or_insert(&mut self, key: CaseFolded, nick: &str) -> &mut Person {
         if self.people.len() >= MAX_PEOPLE && !self.people.contains_key(&key) {
             self.people.pop_first();
         }
@@ -1208,11 +1170,6 @@ impl Model {
             nick: nick.to_string(),
             ..Person::default()
         })
-    }
-
-    /// Someone we already know, for changing what we hold about them.
-    pub fn person_mut(&mut self, key: &CaseFolded) -> Option<&mut Person> {
-        self.people.get_mut(key)
     }
 
     /// What the last `WHOIS` said about someone.
@@ -1225,7 +1182,7 @@ impl Model {
     /// A record whose `318` already arrived is replaced rather than added to, because the numerics a
     /// second reply leaves out are the ones that stopped being true: an operator who deopered sends
     /// no `313` to say so.
-    pub fn whois_or_insert(&mut self, key: CaseFolded, nick: &str) -> &mut Whois {
+    pub(crate) fn whois_or_insert(&mut self, key: CaseFolded, nick: &str) -> &mut Whois {
         // a server decides how many nicks it names in these numerics, so without a ceiling it
         // decides how much memory we hold; the oldest complete record goes first
         if self.whois.len() >= MAX_WHOIS_RECORDS && !self.whois.contains_key(&key) {
@@ -1255,13 +1212,8 @@ impl Model {
     }
 
     /// A `WHOIS` record we already hold, for filling in as its numerics arrive.
-    pub fn whois_mut(&mut self, key: &CaseFolded) -> Option<&mut Whois> {
+    pub(crate) fn whois_mut(&mut self, key: &CaseFolded) -> Option<&mut Whois> {
         self.whois.get_mut(key)
-    }
-
-    /// A private conversation we already know, for changing what is in it.
-    pub fn conversation_mut(&mut self, key: &CaseFolded) -> Option<&mut Conversation> {
-        self.conversations.get_mut(key)
     }
 
     /// Every private conversation.
@@ -1278,7 +1230,7 @@ impl Model {
     /// Membership is keyed by the folded nick, so a rename has to move every entry rather than edit
     /// one field, and a fold that only lowercases ASCII would leave duplicates behind on any server
     /// that folds the bracket alphabet.
-    pub fn rename(&mut self, casemapping: Casemapping, from: &str, to: &str) {
+    pub(crate) fn rename(&mut self, casemapping: Casemapping, from: &str, to: &str) {
         let (old, new) = (casemapping.fold(from), casemapping.fold(to));
         for channel in self.channels.values_mut() {
             if let Some(membership) = channel.members.remove(&old) {
@@ -1302,7 +1254,12 @@ impl Model {
     ///
     /// The map is keyed by the folded name, so a rename has to move the entry: editing the name in
     /// place leaves every later lookup of the new name missing a channel we are still sitting in.
-    pub fn rename_channel(&mut self, casemapping: Casemapping, from: &str, to: &str) -> bool {
+    pub(crate) fn rename_channel(
+        &mut self,
+        casemapping: Casemapping,
+        from: &str,
+        to: &str,
+    ) -> bool {
         let Some(mut channel) = self.channels.remove(&casemapping.fold(from)) else {
             return false;
         };
@@ -1315,7 +1272,7 @@ impl Model {
     ///
     /// Without this a long session accumulates one permanent record per nick it has ever seen,
     /// which a busy channel supplies for free.
-    pub fn forget_strangers(&mut self) {
+    pub(crate) fn forget_strangers(&mut self) {
         let mut keep: alloc::collections::BTreeSet<CaseFolded> =
             self.conversations.keys().cloned().collect();
         for channel in self.channels.values() {
@@ -1331,12 +1288,12 @@ impl Model {
     ///
     /// A record describes someone as the server saw them on one connection. A reply cut short by a
     /// dead link would otherwise leave fields behind for the next connection to merge into.
-    pub fn forget_whois(&mut self) {
+    pub(crate) fn forget_whois(&mut self) {
         self.whois.clear();
     }
 
     /// Remove someone from every channel, which is what a QUIT means. Returns where they were.
-    pub fn remove_everywhere(&mut self, who: &CaseFolded) -> Vec<CaseFolded> {
+    pub(crate) fn remove_everywhere(&mut self, who: &CaseFolded) -> Vec<CaseFolded> {
         let mut left = Vec::new();
         for (key, channel) in &mut self.channels {
             if channel.members.remove(who).is_some() {
@@ -1670,50 +1627,5 @@ mod serde_tests {
                 MessageKind::Quit { netsplit }
             ]
         );
-    }
-
-    #[test]
-    fn a_log_survives_a_json_round_trip() {
-        let mut log = MessageLog::default();
-        for (seq, text) in ["first", "second"].into_iter().enumerate() {
-            let mut message = ChatMessage::new(
-                MessageKey {
-                    time_ms: 100 + seq as u64,
-                    seq: seq as u64,
-                },
-                "bob",
-                MessageKind::Privmsg,
-            );
-            message.text = text.to_string();
-            message.msgid = Some(alloc::format!("m{seq}"));
-            log.insert(message);
-        }
-
-        // JSON cannot spell a structured object key, so the log travels as a list
-        let json = serde_json::to_string(&log).expect("a log serialises");
-        assert!(json.contains('['), "the messages are a list, not an object");
-
-        let restored: MessageLog = serde_json::from_str(&json).expect("and comes back");
-        assert_eq!(restored.len(), 2);
-        assert_eq!(restored.get("m1").map(|m| m.text.as_str()), Some("second"));
-        let texts: Vec<&str> = restored.iter().map(|m| m.text.as_str()).collect();
-        assert_eq!(texts, ["first", "second"], "and keeps its order");
-    }
-
-    #[test]
-    fn a_whole_model_serialises() {
-        let map = Casemapping::Ascii;
-        let mut model = Model::default();
-        let mut message = ChatMessage::new(
-            MessageKey { time_ms: 1, seq: 0 },
-            "bob",
-            MessageKind::Privmsg,
-        );
-        message.text = "hello".to_string();
-        model
-            .channel_or_insert(map.fold("#obby"), "#obby")
-            .log
-            .insert(message);
-        serde_json::to_string(&model).expect("the model a host reads must serialise");
     }
 }

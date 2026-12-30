@@ -53,14 +53,6 @@ account: string, } | { "type": "recovery_verified",
 account: string, } | { "type": "password_changed" };
 
 /**
- * The set of commands the server says we may currently use.
- *
- * The server pushes this on connect and again whenever it changes, such as after an `OPER`. A
- * batch carries additions and removals together, so both are applied at once.
- */
-export type AllowedCommands = { available: Array<string>, };
-
-/**
  * What the server knows about a bot in a channel.
  */
 export type Bot = { 
@@ -175,11 +167,6 @@ export type BotOptionKind = "text" | "integer" | "number" | "boolean" | "user" |
 export type BotOptionProblem = "missing" | "unknown" | "not_integer" | "not_number" | "not_boolean" | "not_a_choice";
 
 /**
- * The bots we know about, keyed by their folded nick.
- */
-export type BotRegistry = { known: { [key in string]: Bot }, };
-
-/**
  * A network the bouncer connects to.
  */
 export type BouncerNetwork = { 
@@ -236,16 +223,6 @@ to: string, } | { "type": "nick_changed" } | { "type": "refused",
 error: string | null, } | { "type": "removed" } | { "type": "unanswered" } | { "type": "not_in_channel" } | { "type": "unsupported" } | { "type": "taken_over" };
 
 /**
- * What the server offers and what we hold.
- */
-export type Capabilities = { available: { [key in string]: string | null }, acknowledged: { [key in string]: string | null }, 
-/**
- * Capabilities we asked for and are still waiting on. Registration cannot finish while this is
- * non-empty, because `CAP END` before the last reply loses the capability.
- */
-pending: Array<string>, };
-
-/**
  * One capability the server advertised, with the value it carried if any.
  */
 export type Capability = { 
@@ -268,70 +245,6 @@ value: string | null, };
  * came from the same connection, which is the only place they are ever used together.
  */
 export type CaseFolded = string;
-
-/**
- * A channel we are in.
- */
-export type Channel = { 
-/**
- * The name as the server spells it.
- */
-name: string, 
-/**
- * The topic, when one is set.
- */
-topic: string | null, 
-/**
- * Who set the topic.
- */
-topic_by: string | null, 
-/**
- * When, in milliseconds since the Unix epoch.
- */
-topic_at_ms: number | null, 
-/**
- * Channel modes currently set, with their arguments.
- */
-modes: { [key in string]: string | null }, 
-/**
- * Who is in it.
- */
-members: { [key in CaseFolded]: Membership }, 
-/**
- * What was said.
- */
-log: MessageLog, 
-/**
- * Messages from others after the read marker.
- */
-unread: number, 
-/**
- * Unread messages that mention us.
- */
-mentions: number, 
-/**
- * Metadata the server holds, such as `display-name`, `color`, `avatar` and `bot`.
- *
- * These are plain `draft/metadata-2` keys with no vendor prefix, despite everything else Obby
- * adds being namespaced.
- */
-metadata: { [key in string]: string }, 
-/**
- * How far we have read.
- */
-read_marker: ReadMarker, 
-/**
- * Who is composing a message here right now.
- */
-typing: Array<CaseFolded>, 
-/**
- * Modes by their name rather than their letter, from `draft/named-modes`.
- *
- * A letter means nothing without the server telling you what it does, and two servers spell
- * the same feature differently. The names are stable, so this is what a user interface should
- * show and what a setting should be keyed by.
- */
-named_modes: { [key in string]: string | null }, };
 
 /**
  * One message, as the model holds it.
@@ -917,35 +830,6 @@ alt_nicks?: Array<string> | null, };
 export type ConnectionPhase = "disconnected" | "negotiating" | "registering" | "registered";
 
 /**
- * A private conversation with one other person.
- */
-export type Conversation = { 
-/**
- * Their nick, as they spell it.
- */
-nick: string, 
-/**
- * What was said.
- */
-log: MessageLog, 
-/**
- * Messages from them after the read marker.
- */
-unread: number, 
-/**
- * Unread messages that mention us.
- */
-mentions: number, 
-/**
- * How far we have read.
- */
-read_marker: ReadMarker, 
-/**
- * Who is composing a message here right now.
- */
-typing: Array<CaseFolded>, };
-
-/**
  * An encrypted file as a message carries it: where it is, what opens it, what it claims to be.
  *
  * Printing one shows its size alone.
@@ -1038,11 +922,6 @@ previous_safety_number: string | null, } | { "type": "stopped",
  * Why there is no session.
  */
 reason: EncryptionProblem, };
-
-/**
- * Why a file did not seal or open.
- */
-export type FileError = "too_large" | "no_randomness" | "bad_key" | "altered";
 
 /**
  * Something a page of history says happened to a message that is not in the page.
@@ -1260,19 +1139,6 @@ person: Person,
 prefixes: string, };
 
 /**
- * What one member holds in one channel.
- *
- * Only the channel-specific part. Who they are, what account they hold and whether they are away
- * are the same everywhere, so they live once on [`Person`] rather than being copied into every
- * channel they are in and drifting apart.
- */
-export type Membership = { 
-/**
- * The prefix characters they hold here, highest rank first.
- */
-prefixes: string, };
-
-/**
  * Something that happened to a message after it was sent.
  */
 export type MessageEdit = { "type": "react", 
@@ -1358,11 +1224,6 @@ target: string, } | { "type": "nick",
 new_nick: string, } | { "type": "topic" } | { "type": "mode" };
 
 /**
- * The messages of one channel or conversation, ordered and bounded.
- */
-export type MessageLog = { messages: Array<ChatMessage>, by_msgid: { [key in string]: MessageKey }, retention: number, };
-
-/**
  * Where a message came from, as sent in the `:`-prefixed source.
  *
  * A server sends its own name; a client's message arrives as `nick!user@host`, though a server may
@@ -1403,15 +1264,6 @@ value: string | null, };
  * because a server may legally send the same key twice.
  */
 export type MessageTags = Array<MessageTag>;
-
-/**
- * Everything the connection knows.
- */
-export type Model = { 
-/**
- * Who we are.
- */
-me: LocalUser, channels: { [key in CaseFolded]: Channel }, conversations: { [key in CaseFolded]: Conversation }, people: { [key in CaseFolded]: Person }, whois: { [key in CaseFolded]: Whois }, retention: number, next_seq: number, };
 
 /**
  * What changed, for a host that wants to react without diffing the whole model.
@@ -2762,11 +2614,6 @@ kind: string,
  * The media line that carries it, once the media server has given it one.
  */
 mid: string | null, };
-
-/**
- * Who we are watching, and whether each is online.
- */
-export type WatchList = { watching: Array<CaseFolded>, online: Array<CaseFolded>, };
 
 /**
  * Someone we watch, and whether they are here.

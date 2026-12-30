@@ -635,18 +635,6 @@ bool obby_client_command_from_json(struct obby_client_t *client,
 bool obby_client_restore(struct obby_client_t *client, const char *saved_json);
 
 /**
- * Read the whole model as JSON, for a host that wants the full state rather than the changes.
- *
- * Returns null only when `client` is null; a working client always produces valid JSON.
- *
- * # Safety
- * `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
- *
- * The handle must not be in use on another thread while this call runs.
- */
-char *obby_client_model_json(struct obby_client_t *client);
-
-/**
  * Read the connection itself as JSON: phase, nick, capabilities, server settings, bots and calls.
  *
  * Returns null only when `client` is null. Freed with [`obby_client_free_string`].

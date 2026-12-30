@@ -7,7 +7,6 @@ import init, {
   ObbyClient,
   decryptFile,
   type Command,
-  type Model,
   type ObbyEvent,
   type SavedKeys,
   type VoiceRoom,
@@ -101,8 +100,7 @@ client.handleBytes(bytes ?? new Uint8Array(), 0, 0);
 client.tick(performance.now(), Date.now());
 
 const timeout: number | undefined = client.pollTimeout();
-const model: Model = client.model();
-console.log(timeout, model.me.nick, Object.keys(model.channels).length);
+console.log(timeout, client.state().me.nick);
 
 // the small reads, for a host that shows one part at a time
 console.log(client.state().phase, client.targets().map((target) => target.unread));

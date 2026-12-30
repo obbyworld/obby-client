@@ -36,7 +36,7 @@ socket.onmessage({ data: new TextEncoder().encode(":server 001 driver :Welcome\r
 const { value: registered } = await stream.next();
 assert.equal(registered.type, "registered", "a 001 produces a registered event on the stream");
 assert.equal(registered.nick, "driver");
-assert.equal(client.model().me.nick, "driver", "the underlying client is reachable directly");
+assert.equal(client.state().me.nick, "driver", "the underlying client is reachable directly");
 
 close();
 

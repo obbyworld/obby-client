@@ -33,7 +33,6 @@ class Client:
     def poll_events(self) -> list[ObbyEvent]: ...
     def poll_timeout(self) -> int | None: ...
     def tick(self, monotonic_ms: int, unix_ms: int) -> None: ...
-    def model(self) -> Model: ...
     def state(self) -> ClientState: ...
     def targets(self) -> list[TargetSummary]: ...
     def members(self, channel: str) -> list[Member]: ...
@@ -93,10 +92,6 @@ class AccountUpdatePasswordChanged(TypedDict):
 AccountUpdate = Union[AccountUpdateRegistered, AccountUpdateVerificationRequired, AccountUpdateVerified, AccountUpdateRecoveryCodeSent, AccountUpdateRecoveryVerified, AccountUpdatePasswordChanged]
 
 
-class AllowedCommands(TypedDict):
-    available: list[str]
-
-
 class Bot(TypedDict):
     nick: str
     id: str | None
@@ -133,10 +128,6 @@ BotOptionKind = Literal["text", "integer", "number", "boolean", "user", "channel
 
 
 BotOptionProblem = Literal["missing", "unknown", "not_integer", "not_number", "not_boolean", "not_a_choice"]
-
-
-class BotRegistry(TypedDict):
-    known: dict[str, Bot]
 
 
 class BouncerNetwork(TypedDict):
@@ -209,34 +200,12 @@ class CallEndTakenOver(TypedDict):
 CallEnd = Union[CallEndLeft, CallEndParted, CallEndKicked, CallEndQuit, CallEndDisconnected, CallEndChannelRenamed, CallEndNickChanged, CallEndRefused, CallEndRemoved, CallEndUnanswered, CallEndNotInChannel, CallEndUnsupported, CallEndTakenOver]
 
 
-class Capabilities(TypedDict):
-    available: dict[str, str | None]
-    acknowledged: dict[str, str | None]
-    pending: list[str]
-
-
 class Capability(TypedDict):
     name: str
     value: str | None
 
 
 CaseFolded = str
-
-
-class Channel(TypedDict):
-    name: str
-    topic: str | None
-    topic_by: str | None
-    topic_at_ms: int | None
-    modes: dict[str, str | None]
-    members: dict[CaseFolded, Membership]
-    log: MessageLog
-    unread: int
-    mentions: int
-    metadata: dict[str, str]
-    read_marker: ReadMarker
-    typing: list[CaseFolded]
-    named_modes: dict[str, str | None]
 
 
 class ChatMessage(TypedDict):
@@ -536,15 +505,6 @@ class Config(TypedDict):
 ConnectionPhase = Literal["disconnected", "negotiating", "registering", "registered"]
 
 
-class Conversation(TypedDict):
-    nick: str
-    log: MessageLog
-    unread: int
-    mentions: int
-    read_marker: ReadMarker
-    typing: list[CaseFolded]
-
-
 class EncryptedFile(TypedDict):
     url: str
     key: Secret
@@ -604,9 +564,6 @@ class EncryptionStateStopped(TypedDict):
     reason: EncryptionProblem
 
 EncryptionState = Union[EncryptionStateNone, EncryptionStateNegotiating, EncryptionStateOfferReceived, EncryptionStateEstablished, EncryptionStateKeyChanged, EncryptionStateStopped]
-
-
-FileError = Literal["too_large", "no_randomness", "bad_key", "altered"]
 
 
 class HistoryEdit(TypedDict):
@@ -712,10 +669,6 @@ class Member(TypedDict):
     prefixes: str
 
 
-class Membership(TypedDict):
-    prefixes: str
-
-
 class MessageEditReact(TypedDict):
     type: Literal["react"]
     by: str
@@ -797,12 +750,6 @@ class MessageKindMode(TypedDict):
 MessageKind = Union[MessageKindPrivmsg, MessageKindNotice, MessageKindCtcp, MessageKindJoin, MessageKindPart, MessageKindQuit, MessageKindKick, MessageKindNick, MessageKindTopic, MessageKindMode]
 
 
-class MessageLog(TypedDict):
-    messages: list[ChatMessage]
-    by_msgid: dict[str, MessageKey]
-    retention: int
-
-
 class MessageSource(TypedDict):
     name: str
     user: str | None
@@ -815,16 +762,6 @@ class MessageTag(TypedDict):
 
 
 MessageTags = list[MessageTag]
-
-
-class Model(TypedDict):
-    me: LocalUser
-    channels: dict[CaseFolded, Channel]
-    conversations: dict[CaseFolded, Conversation]
-    people: dict[CaseFolded, Person]
-    whois: dict[CaseFolded, Whois]
-    retention: int
-    next_seq: int
 
 
 class ModelChangeMessageAdded(TypedDict):
@@ -1588,11 +1525,6 @@ class VoiceTrackHint(TypedDict):
     member: str
     kind: str
     mid: str | None
-
-
-class WatchList(TypedDict):
-    watching: list[CaseFolded]
-    online: list[CaseFolded]
 
 
 class Watched(TypedDict):

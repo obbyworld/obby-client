@@ -168,25 +168,6 @@ class AccountUpdatePasswordChanged extends AccountUpdate {
   Map<String, dynamic> toJson() => {'type': 'password_changed'};
 }
 
-/// The set of commands the server says we may currently use.
-/// The server pushes this on connect and again whenever it changes, such as after an `OPER`. A
-/// batch carries additions and removals together, so both are applied at once.
-class AllowedCommands {
-  const AllowedCommands({
-    required this.available,
-  });
-
-  factory AllowedCommands.fromJson(Map<String, dynamic> json) => AllowedCommands(
-    available: (json['available'] as List? ?? const []).map((e) => e as String).toList(),
-  );
-
-  Map<String, dynamic> toJson() => {
-    'available': available.map((e) => e).toList(),
-  };
-
-  final List<String> available;
-}
-
 /// What the server knows about a bot in a channel.
 class Bot {
   const Bot({
@@ -391,23 +372,6 @@ enum BotOptionProblem {
       values.firstWhere((value) => value.wire == wire);
 
   final String wire;
-}
-
-/// The bots we know about, keyed by their folded nick.
-class BotRegistry {
-  const BotRegistry({
-    required this.known,
-  });
-
-  factory BotRegistry.fromJson(Map<String, dynamic> json) => BotRegistry(
-    known: (json['known'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, Bot.fromJson(v as Map<String, dynamic>))),
-  );
-
-  Map<String, dynamic> toJson() => {
-    'known': known.map((k, v) => MapEntry(k, v.toJson())),
-  };
-
-  final Map<String, Bot> known;
 }
 
 /// A network the bouncer connects to.
@@ -705,35 +669,6 @@ class CallEndTakenOver extends CallEnd {
   Map<String, dynamic> toJson() => {'type': 'taken_over'};
 }
 
-/// What the server offers and what we hold.
-class Capabilities {
-  const Capabilities({
-    required this.available,
-    required this.acknowledged,
-    required this.pending,
-  });
-
-  factory Capabilities.fromJson(Map<String, dynamic> json) => Capabilities(
-    available: (json['available'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
-    acknowledged: (json['acknowledged'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
-    pending: (json['pending'] as List? ?? const []).map((e) => e as String).toList(),
-  );
-
-  Map<String, dynamic> toJson() => {
-    'available': available.map((k, v) => MapEntry(k, v)),
-    'acknowledged': acknowledged.map((k, v) => MapEntry(k, v)),
-    'pending': pending.map((e) => e).toList(),
-  };
-
-  final Map<String, String?> available;
-
-  final Map<String, String?> acknowledged;
-
-  /// Capabilities we asked for and are still waiting on. Registration cannot finish while this is
-  /// non-empty, because `CAP END` before the last reply loses the capability.
-  final List<String> pending;
-}
-
 /// One capability the server advertised, with the value it carried if any.
 class Capability {
   const Capability({
@@ -764,101 +699,6 @@ class Capability {
 /// The mapping that produced it is not stored. Two `CaseFolded` values are only comparable when they
 /// came from the same connection, which is the only place they are ever used together.
 typedef CaseFolded = String;
-
-/// A channel we are in.
-class Channel {
-  const Channel({
-    required this.name,
-    this.topic,
-    this.topicBy,
-    this.topicAtMs,
-    required this.modes,
-    required this.members,
-    required this.log,
-    required this.unread,
-    required this.mentions,
-    required this.metadata,
-    required this.readMarker,
-    required this.typing,
-    required this.namedModes,
-  });
-
-  factory Channel.fromJson(Map<String, dynamic> json) => Channel(
-    name: json['name'] as String,
-    topic: json['topic'] == null ? null : json['topic'] as String,
-    topicBy: json['topic_by'] == null ? null : json['topic_by'] as String,
-    topicAtMs: json['topic_at_ms'] == null ? null : json['topic_at_ms'] as int,
-    modes: (json['modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
-    members: (json['members'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, Membership.fromJson(v as Map<String, dynamic>))),
-    log: MessageLog.fromJson(json['log'] as Map<String, dynamic>),
-    unread: json['unread'] as int,
-    mentions: json['mentions'] as int,
-    metadata: (json['metadata'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
-    readMarker: ReadMarker.fromJson(json['read_marker'] as Map<String, dynamic>),
-    typing: (json['typing'] as List? ?? const []).map((e) => e as CaseFolded).toList(),
-    namedModes: (json['named_modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
-  );
-
-  Map<String, dynamic> toJson() => {
-    'name': name,
-    'topic': topic,
-    'topic_by': topicBy,
-    'topic_at_ms': topicAtMs,
-    'modes': modes.map((k, v) => MapEntry(k, v)),
-    'members': members.map((k, v) => MapEntry(k, v.toJson())),
-    'log': log.toJson(),
-    'unread': unread,
-    'mentions': mentions,
-    'metadata': metadata.map((k, v) => MapEntry(k, v)),
-    'read_marker': readMarker.toJson(),
-    'typing': typing.map((e) => e).toList(),
-    'named_modes': namedModes.map((k, v) => MapEntry(k, v)),
-  };
-
-  /// The name as the server spells it.
-  final String name;
-
-  /// The topic, when one is set.
-  final String? topic;
-
-  /// Who set the topic.
-  final String? topicBy;
-
-  /// When, in milliseconds since the Unix epoch.
-  final int? topicAtMs;
-
-  /// Channel modes currently set, with their arguments.
-  final Map<String, String?> modes;
-
-  /// Who is in it.
-  final Map<CaseFolded, Membership> members;
-
-  /// What was said.
-  final MessageLog log;
-
-  /// Messages from others after the read marker.
-  final int unread;
-
-  /// Unread messages that mention us.
-  final int mentions;
-
-  /// Metadata the server holds, such as `display-name`, `color`, `avatar` and `bot`.
-  /// These are plain `draft/metadata-2` keys with no vendor prefix, despite everything else Obby
-  /// adds being namespaced.
-  final Map<String, String> metadata;
-
-  /// How far we have read.
-  final ReadMarker readMarker;
-
-  /// Who is composing a message here right now.
-  final List<CaseFolded> typing;
-
-  /// Modes by their name rather than their letter, from `draft/named-modes`.
-  /// A letter means nothing without the server telling you what it does, and two servers spell
-  /// the same feature differently. The names are stable, so this is what a user interface should
-  /// show and what a setting should be keyed by.
-  final Map<String, String?> namedModes;
-}
 
 /// One message, as the model holds it.
 /// A host may store one as JSON for years, so a field that joins this struct needs a default for
@@ -2433,54 +2273,6 @@ enum ConnectionPhase {
   final String wire;
 }
 
-/// A private conversation with one other person.
-class Conversation {
-  const Conversation({
-    required this.nick,
-    required this.log,
-    required this.unread,
-    required this.mentions,
-    required this.readMarker,
-    required this.typing,
-  });
-
-  factory Conversation.fromJson(Map<String, dynamic> json) => Conversation(
-    nick: json['nick'] as String,
-    log: MessageLog.fromJson(json['log'] as Map<String, dynamic>),
-    unread: json['unread'] as int,
-    mentions: json['mentions'] as int,
-    readMarker: ReadMarker.fromJson(json['read_marker'] as Map<String, dynamic>),
-    typing: (json['typing'] as List? ?? const []).map((e) => e as CaseFolded).toList(),
-  );
-
-  Map<String, dynamic> toJson() => {
-    'nick': nick,
-    'log': log.toJson(),
-    'unread': unread,
-    'mentions': mentions,
-    'read_marker': readMarker.toJson(),
-    'typing': typing.map((e) => e).toList(),
-  };
-
-  /// Their nick, as they spell it.
-  final String nick;
-
-  /// What was said.
-  final MessageLog log;
-
-  /// Messages from them after the read marker.
-  final int unread;
-
-  /// Unread messages that mention us.
-  final int mentions;
-
-  /// How far we have read.
-  final ReadMarker readMarker;
-
-  /// Who is composing a message here right now.
-  final List<CaseFolded> typing;
-}
-
 /// An encrypted file as a message carries it: where it is, what opens it, what it claims to be.
 /// Printing one shows its size alone.
 class EncryptedFile {
@@ -2775,21 +2567,6 @@ class EncryptionStateStopped extends EncryptionState {
 
   /// Why there is no session.
   final EncryptionProblem reason;
-}
-
-/// Why a file did not seal or open.
-enum FileError {
-  tooLarge('too_large'),
-  noRandomness('no_randomness'),
-  badKey('bad_key'),
-  altered('altered');
-
-  const FileError(this.wire);
-
-  static FileError fromWire(String wire) =>
-      values.firstWhere((value) => value.wire == wire);
-
-  final String wire;
 }
 
 /// Something a page of history says happened to a message that is not in the page.
@@ -3313,27 +3090,6 @@ class Member {
   final String prefixes;
 }
 
-/// What one member holds in one channel.
-/// Only the channel-specific part. Who they are, what account they hold and whether they are away
-/// are the same everywhere, so they live once on [`Person`] rather than being copied into every
-/// channel they are in and drifting apart.
-class Membership {
-  const Membership({
-    required this.prefixes,
-  });
-
-  factory Membership.fromJson(Map<String, dynamic> json) => Membership(
-    prefixes: json['prefixes'] as String,
-  );
-
-  Map<String, dynamic> toJson() => {
-    'prefixes': prefixes,
-  };
-
-  /// The prefix characters they hold here, highest rank first.
-  final String prefixes;
-}
-
 /// Something that happened to a message after it was sent.
 sealed class MessageEdit {
   const MessageEdit();
@@ -3702,33 +3458,6 @@ class MessageKindMode extends MessageKind {
   Map<String, dynamic> toJson() => {'type': 'mode'};
 }
 
-/// The messages of one channel or conversation, ordered and bounded.
-class MessageLog {
-  const MessageLog({
-    required this.messages,
-    required this.byMsgid,
-    required this.retention,
-  });
-
-  factory MessageLog.fromJson(Map<String, dynamic> json) => MessageLog(
-    messages: (json['messages'] as List? ?? const []).map((e) => ChatMessage.fromJson(e as Map<String, dynamic>)).toList(),
-    byMsgid: (json['by_msgid'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, MessageKey.fromJson(v as Map<String, dynamic>))),
-    retention: json['retention'] as int,
-  );
-
-  Map<String, dynamic> toJson() => {
-    'messages': messages.map((e) => e.toJson()).toList(),
-    'by_msgid': byMsgid.map((k, v) => MapEntry(k, v.toJson())),
-    'retention': retention,
-  };
-
-  final List<ChatMessage> messages;
-
-  final Map<String, MessageKey> byMsgid;
-
-  final int retention;
-}
-
 /// Where a message came from, as sent in the `:`-prefixed source.
 /// A server sends its own name; a client's message arrives as `nick!user@host`, though a server may
 /// send only the nick.
@@ -3790,54 +3519,6 @@ class MessageTag {
 /// Order is kept rather than folded into a map because a round trip has to reproduce the line, and
 /// because a server may legally send the same key twice.
 typedef MessageTags = List<MessageTag>;
-
-/// Everything the connection knows.
-class Model {
-  const Model({
-    required this.me,
-    required this.channels,
-    required this.conversations,
-    required this.people,
-    required this.whois,
-    required this.retention,
-    required this.nextSeq,
-  });
-
-  factory Model.fromJson(Map<String, dynamic> json) => Model(
-    me: LocalUser.fromJson(json['me'] as Map<String, dynamic>),
-    channels: (json['channels'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, Channel.fromJson(v as Map<String, dynamic>))),
-    conversations: (json['conversations'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, Conversation.fromJson(v as Map<String, dynamic>))),
-    people: (json['people'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, Person.fromJson(v as Map<String, dynamic>))),
-    whois: (json['whois'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, Whois.fromJson(v as Map<String, dynamic>))),
-    retention: json['retention'] as int,
-    nextSeq: json['next_seq'] as int,
-  );
-
-  Map<String, dynamic> toJson() => {
-    'me': me.toJson(),
-    'channels': channels.map((k, v) => MapEntry(k, v.toJson())),
-    'conversations': conversations.map((k, v) => MapEntry(k, v.toJson())),
-    'people': people.map((k, v) => MapEntry(k, v.toJson())),
-    'whois': whois.map((k, v) => MapEntry(k, v.toJson())),
-    'retention': retention,
-    'next_seq': nextSeq,
-  };
-
-  /// Who we are.
-  final LocalUser me;
-
-  final Map<CaseFolded, Channel> channels;
-
-  final Map<CaseFolded, Conversation> conversations;
-
-  final Map<CaseFolded, Person> people;
-
-  final Map<CaseFolded, Whois> whois;
-
-  final int retention;
-
-  final int nextSeq;
-}
 
 /// What changed, for a host that wants to react without diffing the whole model.
 /// Every change carries the new value, so a host applies it to its own copy without reading the
@@ -7708,28 +7389,6 @@ class VoiceTrackHint {
 
   /// The media line that carries it, once the media server has given it one.
   final String? mid;
-}
-
-/// Who we are watching, and whether each is online.
-class WatchList {
-  const WatchList({
-    required this.watching,
-    required this.online,
-  });
-
-  factory WatchList.fromJson(Map<String, dynamic> json) => WatchList(
-    watching: (json['watching'] as List? ?? const []).map((e) => e as CaseFolded).toList(),
-    online: (json['online'] as List? ?? const []).map((e) => e as CaseFolded).toList(),
-  );
-
-  Map<String, dynamic> toJson() => {
-    'watching': watching.map((e) => e).toList(),
-    'online': online.map((e) => e).toList(),
-  };
-
-  final List<CaseFolded> watching;
-
-  final List<CaseFolded> online;
 }
 
 /// Someone we watch, and whether they are here.

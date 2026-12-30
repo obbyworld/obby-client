@@ -11,9 +11,6 @@ use obby_proto::CaseFolded;
 
 /// Who we are watching, and whether each is online.
 #[derive(Debug, Clone, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "ts", ts(rename = "WatchList"))]
 pub struct WatchList {
     watching: BTreeSet<CaseFolded>,
     online: BTreeSet<CaseFolded>,
@@ -26,33 +23,27 @@ impl WatchList {
     }
 
     /// Note that we asked to watch these.
-    pub fn watch(&mut self, folded: impl IntoIterator<Item = CaseFolded>) {
+    pub(crate) fn watch(&mut self, folded: impl IntoIterator<Item = CaseFolded>) {
         self.watching.extend(folded);
     }
 
     /// Note that we asked to stop watching these.
-    pub fn unwatch(&mut self, folded: &[CaseFolded]) {
+    pub(crate) fn unwatch(&mut self, folded: &[CaseFolded]) {
         for nick in folded {
             self.watching.remove(nick);
             self.online.remove(nick);
         }
     }
 
-    /// Forget everyone, which is what `MONITOR C` does.
-    pub fn clear(&mut self) {
-        self.watching.clear();
-        self.online.clear();
-    }
-
     /// Record that someone we watch is online.
-    pub fn mark_online(&mut self, folded: CaseFolded) {
+    pub(crate) fn mark_online(&mut self, folded: CaseFolded) {
         if self.watching.contains(&folded) {
             self.online.insert(folded);
         }
     }
 
     /// Record that someone is offline.
-    pub fn mark_offline(&mut self, folded: &CaseFolded) {
+    pub(crate) fn mark_offline(&mut self, folded: &CaseFolded) {
         self.online.remove(folded);
     }
 
@@ -82,7 +73,7 @@ impl WatchList {
     }
 
     /// Nobody is online until the server says so, which is what a dropped link resets us to.
-    pub fn forget_presence(&mut self) {
+    pub(crate) fn forget_presence(&mut self) {
         self.online.clear();
     }
 }

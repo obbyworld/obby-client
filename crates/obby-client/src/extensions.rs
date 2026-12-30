@@ -62,9 +62,6 @@ impl LinkPreview {
 /// The server pushes this on connect and again whenever it changes, such as after an `OPER`. A
 /// batch carries additions and removals together, so both are applied at once.
 #[derive(Debug, Clone, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "ts", ts(rename = "AllowedCommands"))]
 pub struct Commands {
     available: alloc::collections::BTreeSet<String>,
 }
@@ -79,7 +76,7 @@ impl Commands {
     ///
     /// A long list is split across several lines inside one batch, so this is called per line and
     /// the effects accumulate.
-    pub fn apply(&mut self, line: &Line) {
+    pub(crate) fn apply(&mut self, line: &Line) {
         for token in line
             .params
             .iter()
@@ -591,9 +588,6 @@ fn bot_commands(value: &Json) -> Vec<BotCommand> {
 
 /// The bots we know about, keyed by their folded nick.
 #[derive(Debug, Clone, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "ts", ts(rename = "BotRegistry"))]
 pub struct Bots {
     known: BTreeMap<String, Bot>,
 }
@@ -605,7 +599,7 @@ impl Bots {
     }
 
     /// Record a bot, returning whether there was room for it.
-    pub fn insert(&mut self, key: String, bot: Bot) -> bool {
+    pub(crate) fn insert(&mut self, key: String, bot: Bot) -> bool {
         if self.known.len() >= MAX_BOTS && !self.known.contains_key(&key) {
             return false;
         }
@@ -614,7 +608,7 @@ impl Bots {
     }
 
     /// Forget a bot.
-    pub fn remove(&mut self, key: &str) -> Option<Bot> {
+    pub(crate) fn remove(&mut self, key: &str) -> Option<Bot> {
         self.known.remove(key)
     }
 
@@ -622,7 +616,7 @@ impl Bots {
     ///
     /// Which bots exist is a live view: a server replays what it knows on connect and says nothing
     /// about one that was removed while we were away.
-    pub fn forget(&mut self) {
+    pub(crate) fn forget(&mut self) {
         self.known.clear();
     }
 
@@ -680,7 +674,7 @@ impl Bots {
     /// A bot we have never been told about is refused outright. Accepting a command list from an
     /// arbitrary nick would let anyone put entries in the command menu, and the reference client
     /// has exactly that gap on its parallel workflow protocol.
-    pub fn set_commands(&mut self, key: &str, commands: Vec<BotCommand>) -> bool {
+    pub(crate) fn set_commands(&mut self, key: &str, commands: Vec<BotCommand>) -> bool {
         let Some(bot) = self.known.get_mut(key) else {
             return false;
         };

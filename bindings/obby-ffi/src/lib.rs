@@ -487,22 +487,6 @@ pub unsafe extern "C" fn obby_client_restore(
     true
 }
 
-/// Read the whole model as JSON, for a host that wants the full state rather than the changes.
-///
-/// Returns null only when `client` is null; a working client always produces valid JSON.
-///
-/// # Safety
-/// `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
-///
-/// The handle must not be in use on another thread while this call runs.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_model_json(client: *mut ObbyClient) -> *mut c_char {
-    let Some(client) = (unsafe { as_client(client) }) else {
-        return ptr::null_mut();
-    };
-    json_out(serde_json::to_string(client.model()))
-}
-
 /// Hand encoded JSON to the caller, freed with [`obby_client_free_string`].
 fn json_out(json: serde_json::Result<String>) -> *mut c_char {
     json.map_or(ptr::null_mut(), string_out)
@@ -1370,15 +1354,8 @@ mod tests {
         assert!(unsafe { obby_client_command_from_json(client, join.as_ptr(), 0, 0) });
         assert_eq!(drain(client), "JOIN #test\r\n");
 
-        let model_raw = unsafe { obby_client_model_json(client) };
-        assert!(!model_raw.is_null());
-        let model_text = unsafe { CStr::from_ptr(model_raw) }
-            .to_str()
-            .unwrap()
-            .to_string();
-        unsafe { obby_client_free_string(model_raw) };
-        let model: serde_json::Value = serde_json::from_str(&model_text).unwrap();
-        assert_eq!(model["me"]["nick"], "tester");
+        let state = unsafe { json(obby_client_state_json(client)) };
+        assert_eq!(state["me"]["nick"], "tester");
 
         unsafe { obby_client_handle_disconnected(client) };
         unsafe { obby_client_free(client) };
@@ -1423,7 +1400,6 @@ mod tests {
                 0
             ));
 
-            assert!(obby_client_model_json(ptr::null_mut()).is_null());
             assert!(obby_client_state_json(ptr::null_mut()).is_null());
             assert!(obby_client_targets_json(ptr::null_mut()).is_null());
             assert!(obby_client_members_json(ptr::null_mut(), c"#a".as_ptr()).is_null());

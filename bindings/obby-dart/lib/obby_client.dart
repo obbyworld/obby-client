@@ -258,16 +258,6 @@ class ObbyClient implements Finalizable {
     return parsed.whereType<Map<String, dynamic>>().toList();
   }
 
-  /// Everything the connection knows: channels, members, conversations, messages.
-  Model model() => Model.fromJson(modelJson());
-
-  /// Everything the connection knows, as the raw wire map, for a host that wants the escape
-  /// hatch rather than the typed [model].
-  Map<String, dynamic> modelJson() {
-    _alive();
-    return _takeJson(native.modelJson(_handle)) as Map<String, dynamic>;
-  }
-
   /// The connection itself: phase, nick, capabilities, server settings, bots and calls.
   ClientState state() {
     _alive();
