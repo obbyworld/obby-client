@@ -104,6 +104,8 @@ wasm: ## browser and bun package
 	sed 's#\./pkg/obby_wasm\.js#./obby_wasm.js#' bindings/obby-wasm/driver.d.ts > bindings/obby-wasm/pkg/driver.d.ts
 	rm bindings/obby-wasm/driver.js bindings/obby-wasm/driver.d.ts
 	node scripts/package-driver.mjs
+	# wasm-bindgen indents the generated types past the right edge of any screen
+	npx --yes prettier@3 --log-level warn --print-width 100 --ignore-path /dev/null --write "bindings/obby-wasm/pkg/*.d.ts"
 	@if command -v wasm-opt >/dev/null; then \
 	  wasm-opt -O --enable-bulk-memory --enable-nontrapping-float-to-int \
 	    bindings/obby-wasm/pkg/obby_wasm_bg.wasm -o bindings/obby-wasm/pkg/obby_wasm_bg.wasm; \
@@ -124,7 +126,7 @@ ts-check: ## typecheck a consumer and the driver, then run each against the buil
 	  --module es2022 --moduleResolution bundler \
 	  bindings/obby-wasm/tests/typecheck.ts bindings/obby-wasm/driver.ts
 	node bindings/obby-wasm/tests/runtime.mjs
-	node bindings/obby-wasm/tests/driver.mjs
+	node --test bindings/obby-wasm/tests/driver.mjs
 
 site: ## build the documentation site into target/site
 	scripts/build-docs.sh

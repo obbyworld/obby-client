@@ -1,166 +1,160 @@
-// The manual drain loop, written once.
-//
-// `ObbyClient` is sans-io: something has to tell it the time with every input, call `pollTransmit`
-// after it, and schedule the next `tick` from `pollTimeout()`. That loop is the same in every host,
-// so this writes it once for every consumer. The manual loop in the package README keeps working;
-// this is an optional convenience over it.
-
 import { ObbyClient, type Command, type Config, type ObbyEvent } from "./pkg/obby_wasm.js";
 
-/** The slice of `WebSocket` the driver needs, so a Node `ws` socket fits without a DOM lib. */
+/** The part of a `WebSocket` we use. A browser's own and the one of the `ws` package both fit. */
 export interface SocketLike {
-  send(data: Uint8Array): void;
-  close(): void;
-  /** `WebSocket.OPEN` is 1 everywhere; a transport that does not report one is treated as opening. */
-  readonly readyState?: number;
-  /** A `wss:` address tells the engine that passwords may go over this socket. */
-  readonly url?: string;
-  onmessage: ((event: { data: unknown }) => void) | null;
-  onclose: (() => void) | null;
-  onopen: (() => void) | null;
-}
-
-/** A live connection: commands go in through `send`, events come out of `events()`. */
-export interface DriverHandle {
-  /** The engine, for its reads and its settings. */
-  readonly client: Omit<ObbyClient, "send" | "checkLink">;
-  events(): AsyncGenerator<ObbyEvent, void, void>;
-  /** Do something on this connection now. */
-  send(command: Command): void;
-  /** Ask the server for a sign of life now. Call it when the page resumes or the network changes. */
-  checkLink(): void;
-  /**
-   * Write and hand out what the engine holds now. Call it after `reconnectNow`, `updateConfig`,
-   * `restore` or `loadKeys` on the client.
-   */
-  pump(): void;
-  /** Close the socket and free the client. A command sent after it does nothing. */
+  binaryType: string;
+  readonly readyState: number;
+  readonly url: string;
+  // `any`, because a browser and `ws` each have an event class of their own
+  onopen: ((event: any) => void) | null;
+  onmessage: ((event: any) => void) | null;
+  onclose: ((event: any) => void) | null;
+  send(data: Uint8Array<ArrayBuffer>): void;
   close(): void;
 }
 
-/** What `readyState` reads when a socket is already usable. */
 const OPEN = 1;
-
-/** Bytes out of `event.data`, whatever shape the transport handed us. */
-function toBytes(data: unknown): Uint8Array {
-  if (data instanceof ArrayBuffer) return new Uint8Array(data);
-  if (data instanceof Uint8Array) return data;
-  if (typeof data === "string") return new TextEncoder().encode(data);
-  throw new TypeError("socket message was neither binary nor text");
-}
+const LINE_END = new TextEncoder().encode("\r\n");
 
 /**
- * Drive an `ObbyClient` off a socket that is already open (or about to open). Owns the poll loop:
- * tells the engine the time, flushes `pollTransmit` after every input, and schedules the next
- * `tick` from `pollTimeout()` with `setTimeout`, so the loop sleeps until the engine has something
- * to do.
+ * Drives one {@link ObbyClient} over one WebSocket after another, so its chats and settings outlive
+ * a lost connection. It owns the clock and the timers.
+ *
+ * Call {@link attach} with every socket you open. When one closes, or never opens, a
+ * `reconnect_after` event says when to open the next. A later one replaces the wait before it.
  *
  * @example
  * ```ts
- * const socket = new WebSocket("wss://irc.example.org/webirc");
- * socket.binaryType = "arraybuffer";
- * const { send, events } = connect(socket, { nick: "mynick" });
- * for await (const event of events()) {
- *   if (event.type === "registered") send({ type: "join", channel: "#obby", key: null });
+ * await init();
+ * const irc = new ObbyAsyncClient({ nick: "mynick" });
+ * const connect = () => irc.attach(new WebSocket("wss://irc.example.org"));
+ * connect();
+ *
+ * let retry;
+ * for await (const event of irc.events) {
+ *   if (event.type === "registered") irc.send({ type: "join", channel: "#obby", key: null });
+ *   if (event.type === "reconnect_after") {
+ *     clearTimeout(retry);
+ *     retry = setTimeout(connect, event.after_ms);
+ *   }
  * }
  * ```
  */
-export function connect(socket: SocketLike, config: Config): DriverHandle {
-  const client = new ObbyClient(config);
-  const queue: ObbyEvent[] = [];
-  let wake: (() => void) | undefined;
-  let isFreed = false;
-  let state: "opening" | "open" | "closed" = "opening";
-  let timer: ReturnType<typeof setTimeout> | undefined;
+export class ObbyAsyncClient {
+  /** The engine. Read from it freely, and call {@link pump} after you changed something on it. */
+  readonly client: ObbyClient;
 
-  const pump = () => {
-    if (isFreed) return;
-    // a browser throws when we write to a socket that is still opening
-    if (state === "open") {
-      for (let bytes = client.pollTransmit(); bytes; bytes = client.pollTransmit()) {
-        socket.send(bytes);
-      }
-    }
-    for (const event of client.pollEvents()) queue.push(event);
-    wake?.();
-    clearTimeout(timer);
-    const deadline = client.pollTimeout();
-    if (deadline !== undefined && state === "open") {
-      timer = setTimeout(tick, Math.max(0, deadline - performance.now()));
-    }
-  };
+  /** What happened, in order, until {@link close}. One loop reads it. */
+  readonly events: AsyncGenerator<ObbyEvent, void, void>;
 
-  const tick = () => {
-    client.tick(performance.now(), Date.now());
-    pump();
-  };
+  #queue: ObbyEvent[] = [];
+  #wake: (() => void) | undefined;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #socket: SocketLike | undefined;
+  #isClosed = false;
 
-  const start = () => {
-    state = "open";
-    client.seedRandom(crypto.getRandomValues(new Uint8Array(32)));
-    const isSecure = socket.url?.startsWith("wss:") ?? false;
-    client.handleConnected(isSecure, performance.now(), Date.now());
-    pump();
-  };
-
-  socket.onopen = start;
-
-  socket.onmessage = (event) => {
-    if (state === "closed") return;
-    client.handleBytes(toBytes(event.data), performance.now(), Date.now());
-    pump();
-  };
-
-  socket.onclose = () => {
-    if (state === "closed") return;
-    state = "closed";
-    client.handleDisconnected();
-    pump();
-  };
-
-  // a socket handed to us already open never fires `onopen` again, and the registration burst would
-  // sit in the engine forever waiting for it
-  if (socket.readyState === OPEN) start();
-
-  async function* events(): AsyncGenerator<ObbyEvent, void, void> {
-    while (state !== "closed" || queue.length > 0) {
-      if (queue.length === 0) {
-        await new Promise<void>((resolve) => {
-          wake = resolve;
-        });
-        continue;
-      }
-      yield queue.shift() as ObbyEvent;
-    }
+  constructor(config: Config) {
+    this.client = new ObbyClient(config);
+    this.events = this.#drain();
   }
 
-  return {
-    client,
-    events,
-    send: (command) => {
-      if (isFreed) return;
-      client.send(command, performance.now(), Date.now());
-      pump();
-    },
-    checkLink: () => {
-      if (isFreed) return;
-      client.checkLink(performance.now(), Date.now());
-      pump();
-    },
-    pump,
-    close: () => {
-      if (isFreed) return;
-      isFreed = true;
-      state = "closed";
-      clearTimeout(timer);
-      // the socket delivers its close asynchronously, so a handler still attached would reach a
-      // freed client
-      socket.onmessage = null;
-      socket.onclose = null;
-      socket.onopen = null;
-      socket.close();
-      wake?.();
-      client.free();
-    },
-  };
+  /**
+   * Starts a new connection over a socket that is open or still opening, in place of the one before
+   * it. A `wss:` address tells the engine that passwords may go over it.
+   */
+  attach(socket: SocketLike): void {
+    this.#dropSocket();
+    if (this.#isClosed) return socket.close();
+    this.#socket = socket;
+    socket.binaryType = "arraybuffer";
+    socket.onopen = () => {
+      this.client.seedRandom(crypto.getRandomValues(new Uint8Array(32)));
+      this.client.handleConnected(socket.url.startsWith("wss:"), performance.now(), Date.now());
+      this.pump();
+    };
+    socket.onmessage = ({ data }) => {
+      const line = typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data);
+      this.client.handleBytes(line, performance.now(), Date.now());
+      // an IRC server sends one line in each message, without the line end the engine waits for
+      this.client.handleBytes(LINE_END, performance.now(), Date.now());
+      this.pump();
+    };
+    socket.onclose = () => this.detach();
+    // a socket that is open already never says so again
+    if (socket.readyState === OPEN) socket.onopen(undefined);
+  }
+
+  /** Closes the connection, for one that died without saying so. Does nothing without one. */
+  detach(): void {
+    if (!this.#socket) return;
+    this.#dropSocket();
+    this.client.handleDisconnected();
+    this.pump();
+  }
+
+  /** Do something on this connection now. */
+  send(command: Command): void {
+    this.client.send(command, performance.now(), Date.now());
+    this.pump();
+  }
+
+  /**
+   * Ask the server for a sign of life now, or for the retry that waits. Call it when the page
+   * resumes or the network changes.
+   */
+  checkLink(): void {
+    this.client.checkLink(performance.now(), Date.now());
+    this.pump();
+  }
+
+  /** Writes what the engine wants to send, hands out its events, and sets the next timer. */
+  pump(): void {
+    if (this.#isClosed) return;
+    clearTimeout(this.#timer);
+    if (this.#socket?.readyState === OPEN) {
+      for (let line = this.client.pollTransmit(); line; line = this.client.pollTransmit()) {
+        this.#socket.send(line.slice(0, -LINE_END.length) as Uint8Array<ArrayBuffer>);
+      }
+      const due = this.client.pollTimeout();
+      if (due !== undefined) {
+        this.#timer = setTimeout(() => this.#tick(), Math.max(0, due - performance.now()));
+      }
+    }
+    const events = this.client.pollEvents();
+    this.#queue.push(...events);
+    this.#wake?.();
+    if (events.some((event) => event.type === "link_dead")) this.detach();
+  }
+
+  /** Closes the connection, ends {@link events} and frees the engine. */
+  close(): void {
+    if (this.#isClosed) return;
+    this.#isClosed = true;
+    clearTimeout(this.#timer);
+    this.#dropSocket();
+    this.#wake?.();
+    this.client.free();
+  }
+
+  #tick(): void {
+    this.client.tick(performance.now(), Date.now());
+    this.pump();
+  }
+
+  /** Closes the socket and stops listening to it, since it reports its end later. */
+  #dropSocket(): void {
+    const socket = this.#socket;
+    if (!socket) return;
+    this.#socket = undefined;
+    socket.onopen = socket.onmessage = socket.onclose = null;
+    socket.close();
+  }
+
+  async *#drain(): AsyncGenerator<ObbyEvent, void, void> {
+    while (true) {
+      yield* this.#queue.splice(0);
+      if (this.#isClosed) return;
+      if (this.#queue.length === 0) await new Promise<void>((resolve) => (this.#wake = resolve));
+    }
+  }
 }
