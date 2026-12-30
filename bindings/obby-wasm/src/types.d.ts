@@ -960,7 +960,7 @@ export type MessageKind = { "type": "privmsg" } | { "type": "notice" } | { "type
 /**
  * The CTCP command, uppercased, such as `ACTION`.
  */
-command: string, } | { "type": "tagmsg" } | { "type": "join" } | { "type": "part" } | { "type": "quit" } | { "type": "kick", 
+command: string, } | { "type": "join" } | { "type": "part" } | { "type": "quit" } | { "type": "kick", 
 /**
  * Who was removed.
  */

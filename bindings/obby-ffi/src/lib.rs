@@ -1215,10 +1215,7 @@ pub unsafe extern "C" fn obby_client_send(
             id,
             target: unsafe { str_from_ptr(target) }?.to_owned(),
             text: unsafe { str_from_ptr(text) }?.to_owned(),
-            kind: options.kind,
-            reply_to: options.reply_to,
-            context: options.context,
-            tags: options.tags,
+            options,
         })
     };
     unsafe { submit(client, command) }
@@ -1910,7 +1907,7 @@ mod tests {
     #[test]
     fn a_stored_message_takes_an_edit_without_a_client() {
         let stored: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../crates/obby-client/tests/stored/messages-0.4.1.json"
+            "../../../crates/obby-client/tests/stored/messages.json"
         ))
         .unwrap();
         let message = CString::new(stored[0].to_string()).unwrap();

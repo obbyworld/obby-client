@@ -73,9 +73,6 @@ pub enum MessageKind {
         /// The CTCP command, uppercased, such as `ACTION`.
         command: String,
     },
-    /// A bodiless message. We report one as an event, so only a message stored by version 0.4.1 or
-    /// older has this kind.
-    Tagmsg,
     /// Someone joined.
     Join,
     /// Someone left the channel.

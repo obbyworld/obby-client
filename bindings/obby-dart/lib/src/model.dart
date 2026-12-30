@@ -2594,7 +2594,6 @@ sealed class MessageKind {
       'privmsg' => MessageKindPrivmsg.fromJson(json),
       'notice' => MessageKindNotice.fromJson(json),
       'ctcp' => MessageKindCtcp.fromJson(json),
-      'tagmsg' => MessageKindTagmsg.fromJson(json),
       'join' => MessageKindJoin.fromJson(json),
       'part' => MessageKindPart.fromJson(json),
       'quit' => MessageKindQuit.fromJson(json),
@@ -2642,15 +2641,6 @@ class MessageKindCtcp extends MessageKind {
 
   /// The CTCP command, uppercased, such as `ACTION`.
   final String command;
-}
-
-class MessageKindTagmsg extends MessageKind {
-  const MessageKindTagmsg();
-
-  factory MessageKindTagmsg.fromJson(Map<String, dynamic> json) => const MessageKindTagmsg();
-
-  @override
-  Map<String, dynamic> toJson() => {'type': 'tagmsg'};
 }
 
 class MessageKindJoin extends MessageKind {

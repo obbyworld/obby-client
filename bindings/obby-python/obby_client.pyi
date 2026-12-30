@@ -616,9 +616,6 @@ class MessageKindCtcp(TypedDict):
     type: Literal["ctcp"]
     command: str
 
-class MessageKindTagmsg(TypedDict):
-    type: Literal["tagmsg"]
-
 class MessageKindJoin(TypedDict):
     type: Literal["join"]
 
@@ -642,7 +639,7 @@ class MessageKindTopic(TypedDict):
 class MessageKindMode(TypedDict):
     type: Literal["mode"]
 
-MessageKind = Union[MessageKindPrivmsg, MessageKindNotice, MessageKindCtcp, MessageKindTagmsg, MessageKindJoin, MessageKindPart, MessageKindQuit, MessageKindKick, MessageKindNick, MessageKindTopic, MessageKindMode]
+MessageKind = Union[MessageKindPrivmsg, MessageKindNotice, MessageKindCtcp, MessageKindJoin, MessageKindPart, MessageKindQuit, MessageKindKick, MessageKindNick, MessageKindTopic, MessageKindMode]
 
 
 class MessageLog(TypedDict):

@@ -154,20 +154,9 @@ pub enum Command {
         target: String,
         /// What to say.
         text: String,
-        /// How it reads.
-        #[cfg_attr(feature = "serde", serde(default))]
-        #[cfg_attr(feature = "ts", ts(as = "Option<SendKind>", optional))]
-        kind: SendKind,
-        /// The id of the message it answers.
-        #[cfg_attr(feature = "ts", ts(optional))]
-        reply_to: Option<String>,
-        /// The channel a private message belongs to, which makes it a whisper there.
-        #[cfg_attr(feature = "ts", ts(optional))]
-        context: Option<String>,
-        /// Client tags to send with it. Every name starts with `+`.
-        #[cfg_attr(feature = "serde", serde(default))]
-        #[cfg_attr(feature = "ts", ts(as = "Option<BTreeMap<String, String>>", optional))]
-        tags: BTreeMap<String, String>,
+        /// Everything else about it.
+        #[cfg_attr(feature = "serde", serde(flatten))]
+        options: SendOptions,
     },
     /// Change our nick.
     SetNick {

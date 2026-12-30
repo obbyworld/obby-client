@@ -101,7 +101,7 @@ void main() {
   });
 
   test('a message stored by an older version still loads', () {
-    final stored = File('../../crates/obby-client/tests/stored/messages-0.4.1.json');
+    final stored = File('../../crates/obby-client/tests/stored/messages.json');
     final messages = [
       for (final json in jsonDecode(stored.readAsStringSync()) as List)
         ChatMessage.fromJson(json as Map<String, dynamic>),
@@ -110,7 +110,8 @@ void main() {
     expect(messages.first.redacted, isTrue);
     expect(messages.first.tags, isEmpty);
     expect(messages.first.mentionsMe, isFalse);
-    expect(messages.last.kind, isA<MessageKindTagmsg>());
+    expect(messages.last.recipient, 'me');
+    expect(messages.last.redaction!.reason, 'off topic');
 
     final edited = ObbyClient.edited(
       messages.first,

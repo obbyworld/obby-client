@@ -740,10 +740,7 @@ impl Client {
             id,
             target: target.into(),
             text: text.into(),
-            kind: options.kind,
-            reply_to: options.reply_to,
-            context: options.context,
-            tags: options.tags,
+            options,
         });
     }
 

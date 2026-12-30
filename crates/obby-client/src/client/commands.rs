@@ -6,7 +6,7 @@ use obby_proto::Message;
 
 use super::link::AfterLoss;
 use super::{Client, Event, Phase, Refusal, SendFailure, checks};
-use crate::command::{Command, SendOptions};
+use crate::command::Command;
 use crate::monitor;
 use crate::secret::Secret;
 
@@ -32,19 +32,8 @@ impl Client {
                 id,
                 target,
                 text,
-                kind,
-                reply_to,
-                context,
-                tags,
-            } => {
-                let options = SendOptions {
-                    kind,
-                    reply_to,
-                    context,
-                    tags,
-                };
-                self.send_message_with_id(id, &target, &text, &options);
-            }
+                options,
+            } => self.send_message_with_id(id, &target, &text, &options),
             // both are remembered, because a reconnect has to reproduce them and the server will
             // not tell us what we asked for last time
             Command::Join { channel, key }

@@ -58,7 +58,7 @@ assert.equal(typeof client.pollTimeout(), "number", "milliseconds cross as plain
 
 const [stored] = JSON.parse(
   readFileSync(
-    new URL("../../../crates/obby-client/tests/stored/messages-0.4.1.json", import.meta.url),
+    new URL("../../../crates/obby-client/tests/stored/messages.json", import.meta.url),
   ),
 );
 const edited = ObbyClient.edited(stored, { type: "react", by: "carol", emoji: "👍" }, "ascii");

@@ -183,14 +183,14 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
             &[("target", is_name(target))]
         }
         Command::Send {
-            target,
-            reply_to,
-            context,
-            ..
+            target, options, ..
         } => &[
             ("target", is_name(target)),
-            ("reply_to", reply_to.as_deref().is_none_or(is_name)),
-            ("context", context.as_deref().is_none_or(is_channel_name)),
+            ("reply_to", options.reply_to.as_deref().is_none_or(is_name)),
+            (
+                "context",
+                options.context.as_deref().is_none_or(is_channel_name),
+            ),
         ],
         Command::AddReaction {
             target,
