@@ -141,11 +141,6 @@ impl Client {
         }
     }
 
-    /// Answer the question an [`Event::LoginStep`] asked.
-    pub fn answer_login(&mut self, answer: LoginAnswer) {
-        self.command(crate::command::Command::AnswerLogin { answer });
-    }
-
     /// True when the nick and the user name wait until the login is through.
     pub(super) fn holds_registration(&self) -> bool {
         self.wants_account() || self.would_leak_server_password()
@@ -565,9 +560,9 @@ mod tests {
     use super::*;
     use crate::client::Config;
     use crate::client::testing::{events, hears, sent};
-    use crate::command::SendOptions;
     use crate::scram::server;
     use crate::timer::Now;
+    use crate::{Command, SendOptions};
 
     const BURST: &str = "NICK me\r\nUSER me 0 * me\r\nCAP END\r\n";
 
@@ -621,7 +616,10 @@ mod tests {
         client.seed_random([7; 32]);
         client.handle_connected(secure);
         assert_eq!(sent(&mut client), "CAP LS 302\r\n");
-        client.join("#held", None);
+        client.command(Command::Join {
+            channel: "#held".into(),
+            key: None,
+        });
         hears(&mut client, &alloc::format!(":s CAP * LS :{caps}"));
         if caps.contains("sasl") {
             hears(&mut client, ":s CAP * ACK :sasl");
@@ -659,8 +657,16 @@ mod tests {
             "got: {seen:?}"
         );
         hears(client, ":s 001 me :Welcome");
-        client.join("#late", None);
-        client.send(1, "#late", "hello", SendOptions::default());
+        client.command(Command::Join {
+            channel: "#late".into(),
+            key: None,
+        });
+        client.command(Command::Send {
+            id: 1,
+            target: "#late".into(),
+            text: "hello".into(),
+            options: SendOptions::default(),
+        });
         let line = sent(client);
         for refused in ["JOIN", "PRIVMSG", "NICK", "CAP END"] {
             assert!(!line.contains(refused), "got: {line}");
@@ -680,7 +686,10 @@ mod tests {
     fn nothing_but_the_login_goes_out_before_the_login_succeeds() {
         let mut client = invited(with(password()), "sasl=PLAIN");
         assert_eq!(answered(&mut client), "\0alice\0hunter2");
-        client.join("#chat", None);
+        client.command(Command::Join {
+            channel: "#chat".into(),
+            key: None,
+        });
 
         hears(&mut client, ":s 900 me me!u@h alice :You are now logged in");
         assert_eq!(sent(&mut client), "");
@@ -748,7 +757,10 @@ mod tests {
         ];
         for (verdict, reason) in cases {
             let mut client = invited(with(password()), "sasl=PLAIN");
-            client.join("#held", None);
+            client.command(Command::Join {
+                channel: "#held".into(),
+                key: None,
+            });
             hears(&mut client, verdict);
             assert_stopped(&mut client, reason);
         }
@@ -1055,8 +1067,10 @@ mod tests {
         assert_eq!(events(&mut client), [] as [Event; 0], "a person takes time");
         sent(&mut client);
 
-        client.answer_login(LoginAnswer::Code {
-            code: "123456".into(),
+        client.command(Command::AnswerLogin {
+            answer: LoginAnswer::Code {
+                code: "123456".into(),
+            },
         });
         assert_eq!(sent(&mut client), "AUTHENTICATE TOTP\r\n");
         hears(&mut client, ":s AUTHENTICATE +");
@@ -1069,8 +1083,10 @@ mod tests {
     fn a_wrong_code_is_told_apart_from_a_wrong_password() {
         let mut client = invited(with(password()), "sasl=PLAIN");
         hears(&mut client, ":s AUTHENTICATE 2FA-REQUIRED");
-        client.answer_login(LoginAnswer::Code {
-            code: "000000".into(),
+        client.command(Command::AnswerLogin {
+            answer: LoginAnswer::Code {
+                code: "000000".into(),
+            },
         });
         hears(&mut client, ":s AUTHENTICATE +");
         hears(&mut client, ":s 904 me :Failed");
@@ -1082,10 +1098,12 @@ mod tests {
         let mut client = invited(with(password()), "sasl=PLAIN");
         sent(&mut client);
         hears(&mut client, ":s AUTHENTICATE 2FA-REQUIRED");
-        client.answer_login(LoginAnswer::Bearer {
-            token: "tok".into(),
-            kind: TokenKind::Opaque,
-            provider: Some("github".into()),
+        client.command(Command::AnswerLogin {
+            answer: LoginAnswer::Bearer {
+                token: "tok".into(),
+                kind: TokenKind::Opaque,
+                provider: Some("github".into()),
+            },
         });
         assert_eq!(sent(&mut client), "AUTHENTICATE IRCV3BEARER\r\n");
         hears(&mut client, ":s AUTHENTICATE +");
@@ -1097,7 +1115,9 @@ mod tests {
         let mut client = invited(with(password()), "sasl=PLAIN");
         sent(&mut client);
         hears(&mut client, ":s AUTHENTICATE 2FA-REQUIRED");
-        client.answer_login(LoginAnswer::Cancel);
+        client.command(Command::AnswerLogin {
+            answer: LoginAnswer::Cancel,
+        });
         assert_eq!(sent(&mut client), "AUTHENTICATE *\r\n");
         assert_stopped(&mut client, SaslFailure::Aborted);
     }
@@ -1125,8 +1145,10 @@ mod tests {
             }]
         );
 
-        client.answer_login(LoginAnswer::Passkey {
-            response: "{\"signature\":\"s\"}".into(),
+        client.command(Command::AnswerLogin {
+            answer: LoginAnswer::Passkey {
+                response: "{\"signature\":\"s\"}".into(),
+            },
         });
         assert_eq!(answered(&mut client), "{\"signature\":\"s\"}");
         hears(&mut client, ":s 903 me :ok");
@@ -1186,8 +1208,10 @@ mod tests {
     fn an_answer_nobody_asked_for_sends_nothing() {
         let mut client = invited(with(password()), "sasl=PLAIN");
         sent(&mut client);
-        client.answer_login(LoginAnswer::Code {
-            code: "123456".into(),
+        client.command(Command::AnswerLogin {
+            answer: LoginAnswer::Code {
+                code: "123456".into(),
+            },
         });
         assert_eq!(sent(&mut client), "");
     }
@@ -1201,9 +1225,14 @@ mod tests {
         config.password = Some("swordfish".into());
         let mut client = Client::new(config.clone());
         client.handle_connected(true);
-        client.join("#staff", Some("opensesame".into()));
-        client.answer_login(LoginAnswer::Code {
-            code: "123456".into(),
+        client.command(Command::Join {
+            channel: "#staff".into(),
+            key: Some("opensesame".into()),
+        });
+        client.command(Command::AnswerLogin {
+            answer: LoginAnswer::Code {
+                code: "123456".into(),
+            },
         });
         let rendered = alloc::format!("{config:?} {client:?}");
         for secret in ["hunter2", "swordfish", "opensesame", "123456"] {

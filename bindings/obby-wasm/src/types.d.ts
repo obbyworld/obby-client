@@ -2113,7 +2113,7 @@ export type SendKind = "message" | "notice" | "action";
  */
 export type Services = { 
 /**
- * Where to upload files with a token from [`Client::generate_token`].
+ * Where to upload files with a token from [`Command::GenerateToken`].
  */
 file_host: string | null, 
 /**

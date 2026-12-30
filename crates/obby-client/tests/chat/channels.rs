@@ -85,13 +85,19 @@ fn the_member_list_is_whole_with_and_without_the_names_a_join_implies() {
 #[test]
 fn a_refused_join_says_why() {
     let mut client = registered("");
-    client.join("#staff", None);
+    client.command(Command::Join {
+        channel: "#staff".into(),
+        key: None,
+    });
     let events = hear(&mut client, &[":s 475 me #staff :Cannot join channel (+k)"]);
     assert_eq!(events.len(), 1, "{events:?}");
     let why = refused("475", "Cannot join channel (+k)");
     assert_eq!(parted(events), [("#staff".to_string(), why)]);
 
-    client.join("#gone", None);
+    client.command(Command::Join {
+        channel: "#gone".into(),
+        key: None,
+    });
     let events = hear(&mut client, &[":s FAIL JOIN CHANNEL_CLOSED #gone :closed"]);
     assert_eq!(events.len(), 1, "{events:?}");
     let why = refused("CHANNEL_CLOSED", "closed");
@@ -131,7 +137,10 @@ fn a_saved_channel_and_its_messages_survive_a_refused_join() {
 
     // nothing on the server says we were ever in it, so leaving it is ours alone
     written(&mut client);
-    client.part("#obby", None);
+    client.command(Command::Part {
+        channel: "#obby".into(),
+        reason: None,
+    });
     assert_eq!(written(&mut client), [] as [&str; 0]);
     let events = hear(&mut client, &[]);
     assert_eq!(parted(events), [("#obby".to_string(), Parted::Left)]);

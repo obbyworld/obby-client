@@ -111,9 +111,10 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
+    use super::super::Config;
     use super::super::testing::{events, hears, negotiated, sent};
-    use super::super::{Command, Config};
     use super::*;
+    use crate::Command;
     use crate::timer::Now;
 
     fn tick(client: &mut Client, monotonic_ms: u64) {

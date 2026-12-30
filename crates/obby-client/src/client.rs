@@ -7,6 +7,7 @@ use obby_proto::{Casemapping, Isupport, Message};
 
 use crate::batch::Batches;
 use crate::caps::Capabilities;
+#[cfg(doc)]
 use crate::command::{Command, HistoryRange, SendOptions};
 use crate::model::{ChatMessage, Model};
 use crate::monitor::WatchList;
@@ -230,7 +231,7 @@ pub enum Event {
     /// The server logged us out of the account.
     LoggedOut,
     /// The login needs something from the person or their device. Answer with
-    /// [`Client::answer_login`].
+    /// [`Command::AnswerLogin`].
     LoginStep {
         /// What it needs.
         step: LoginStep,
@@ -356,7 +357,7 @@ pub enum Event {
         signal: crate::voice::Signal,
     },
     /// The call needs a new offer from us: create one, and send it with
-    /// [`Client::send_voice_signal`].
+    /// [`Command::SendVoiceSignal`].
     #[cfg(feature = "voice")]
     CallOfferNeeded {
         /// The channel the call is in.
@@ -806,283 +807,6 @@ impl Client {
         .min()
     }
 
-    /// Join a channel, with its key when it has one.
-    ///
-    /// ```
-    /// # use obby_client::{Client, Config};
-    /// let mut client = Client::new(Config::new("mynick"));
-    /// client.join("#obby", None);
-    /// client.join("#staff", Some("hunter2".into()));
-    ///
-    /// assert_eq!(client.poll_transmit(), Some(b"JOIN #obby\r\n".to_vec()));
-    /// assert_eq!(client.poll_transmit(), Some(b"JOIN #staff hunter2\r\n".to_vec()));
-    /// ```
-    pub fn join(&mut self, channel: impl Into<String>, key: Option<Secret>) {
-        self.command(Command::Join {
-            channel: channel.into(),
-            key,
-        });
-    }
-
-    /// Leave a channel, with a reason the others in it see.
-    pub fn part(&mut self, channel: impl Into<String>, reason: Option<String>) {
-        self.command(Command::Part {
-            channel: channel.into(),
-            reason,
-        });
-    }
-
-    /// Say something to a channel or a person, under an id of the host's own.
-    ///
-    /// It ends in exactly one [`Event::SendConfirmed`] or [`Event::SendFailed`] with that id,
-    /// whatever the server supports and even when the connection drops.
-    ///
-    /// ```
-    /// # use obby_client::{Client, Config, SendOptions};
-    /// let mut client = Client::new(Config::new("mynick"));
-    /// client.handle_bytes(b":irc.example.org 001 mynick :Welcome\r\n");
-    /// client.send(1, "#obby", "hello there", SendOptions::default());
-    ///
-    /// assert_eq!(
-    ///     client.poll_transmit(),
-    ///     Some(b"PRIVMSG #obby :hello there\r\n".to_vec()),
-    /// );
-    /// ```
-    pub fn send(
-        &mut self,
-        id: u64,
-        target: impl Into<String>,
-        text: impl Into<Secret>,
-        options: SendOptions,
-    ) {
-        self.command(Command::Send {
-            id,
-            target: target.into(),
-            text: text.into(),
-            options,
-        });
-    }
-
-    /// Change our nick.
-    pub fn set_nick(&mut self, nick: impl Into<String>) {
-        self.command(Command::SetNick { nick: nick.into() });
-    }
-
-    /// Set a channel's topic, or ask for the current one with `None`.
-    pub fn set_topic(&mut self, channel: impl Into<String>, topic: Option<String>) {
-        self.command(Command::SetTopic {
-            channel: channel.into(),
-            topic,
-        });
-    }
-
-    /// Go away with a message, or come back with `None`.
-    pub fn set_away(&mut self, message: Option<String>) {
-        self.command(Command::SetAway { message });
-    }
-
-    /// Tell a target we are composing, paused, or done.
-    pub fn set_typing(&mut self, target: impl Into<String>, state: crate::command::Typing) {
-        self.command(Command::SetTyping {
-            target: target.into(),
-            state,
-        });
-    }
-
-    /// React to a message with an emoji.
-    pub fn add_reaction(
-        &mut self,
-        target: impl Into<String>,
-        msgid: impl Into<String>,
-        emoji: impl Into<String>,
-    ) {
-        self.command(Command::AddReaction {
-            target: target.into(),
-            msgid: msgid.into(),
-            emoji: emoji.into(),
-        });
-    }
-
-    /// Take one of our reactions back.
-    pub fn remove_reaction(
-        &mut self,
-        target: impl Into<String>,
-        msgid: impl Into<String>,
-        emoji: impl Into<String>,
-    ) {
-        self.command(Command::RemoveReaction {
-            target: target.into(),
-            msgid: msgid.into(),
-            emoji: emoji.into(),
-        });
-    }
-
-    /// Ask the server to redact a message.
-    pub fn redact_message(
-        &mut self,
-        target: impl Into<String>,
-        msgid: impl Into<String>,
-        reason: Option<String>,
-    ) {
-        self.command(Command::RedactMessage {
-            target: target.into(),
-            msgid: msgid.into(),
-            reason,
-        });
-    }
-
-    /// Move our read marker in a target, at a time in milliseconds since the Unix epoch.
-    pub fn mark_read(&mut self, target: impl Into<String>, at_ms: u64) {
-        self.command(Command::MarkRead {
-            target: target.into(),
-            at_ms,
-        });
-    }
-
-    /// Ask for a page of history, under an id of the host's own.
-    ///
-    /// It ends in exactly one [`Event::HistoryPage`] or [`Event::HistoryFailed`] with that id,
-    /// whatever the server does and even when the connection drops.
-    pub fn history(&mut self, id: u64, target: impl Into<String>, range: HistoryRange, limit: u16) {
-        self.command(Command::History {
-            id,
-            target: target.into(),
-            range,
-            limit,
-        });
-    }
-
-    /// Set one of our own metadata keys, or clear it with `None`.
-    pub fn set_metadata(&mut self, key: impl Into<String>, value: Option<String>) {
-        self.command(Command::SetMetadata {
-            target: None,
-            key: key.into(),
-            value,
-        });
-    }
-
-    /// Subscribe to the metadata keys we want told about.
-    pub fn subscribe_metadata(&mut self, keys: Vec<String>) {
-        self.command(Command::SubscribeMetadata { keys });
-    }
-
-    /// Ask the server everything it will say about someone.
-    ///
-    /// The record lands in the model under the folded nick and arrives as one
-    /// [`Change::WhoisReceived`] when the reply finishes.
-    pub fn whois(&mut self, nick: impl Into<String>) {
-        self.command(Command::Whois { nick: nick.into() });
-    }
-
-    /// Rename a channel, keeping everyone in it and everything said in it.
-    pub fn rename_channel(
-        &mut self,
-        channel: impl Into<String>,
-        new_name: impl Into<String>,
-        reason: Option<String>,
-    ) {
-        self.command(Command::RenameChannel {
-            channel: channel.into(),
-            new_name: new_name.into(),
-            reason,
-        });
-    }
-
-    /// Make an invitation link to a channel, or to the network when no channel is named.
-    pub fn create_invite_link(&mut self, channel: Option<String>, description: Option<String>) {
-        self.command(Command::CreateInviteLink {
-            channel,
-            description,
-        });
-    }
-
-    /// Ask for the invitation links we have made.
-    pub fn list_invite_links(&mut self) {
-        self.command(Command::ListInviteLinks);
-    }
-
-    /// Withdraw an invitation link.
-    pub fn delete_invite_link(&mut self, share_id: impl Into<String>) {
-        self.command(Command::DeleteInviteLink {
-            share_id: share_id.into(),
-        });
-    }
-
-    /// Redeem an invitation code. Only before registering, which is the point of it.
-    pub fn redeem_invite_code(&mut self, code: impl Into<String>) {
-        self.command(Command::RedeemInviteCode { code: code.into() });
-    }
-
-    /// Mint a bearer token for one of the network's services, such as its file host.
-    ///
-    /// The token comes back as an [`Event::AuthToken`].
-    #[cfg(feature = "obby")]
-    pub fn generate_token(&mut self, service: impl Into<String>) {
-        self.command(Command::GenerateToken {
-            service: service.into(),
-        });
-    }
-
-    /// Watch nicks, so we hear when they come online.
-    pub fn watch_nicks(&mut self, nicks: Vec<String>) {
-        self.command(Command::WatchNicks { nicks });
-    }
-
-    /// Stop watching nicks.
-    pub fn unwatch_nicks(&mut self, nicks: Vec<String>) {
-        self.command(Command::UnwatchNicks { nicks });
-    }
-
-    /// Send one voice signalling frame, starting a call with `Join` and ending it with `Leave`.
-    ///
-    /// Wait for [`Change::ChannelJoined`] before joining the call in a channel, after a reconnect
-    /// too: the model lists the channels we had while the server still has to let us back in.
-    ///
-    /// We drop a frame for a call we are not in, because the call may have ended before the host
-    /// heard about it.
-    ///
-    /// We keep one offer in flight at a time and settle it when both sides offer at once. The host
-    /// owns the peer connection, and has to:
-    ///
-    /// - Handle the events of a call one at a time, finishing the work of each before the next.
-    /// - Build a new peer connection on `Joined`, with the TURN servers it carries. Which of them to
-    ///   trust is the host's decision, since every relay it connects to learns the user's address:
-    ///   compare each with the domain of the IRC server, and ask the person about any other.
-    /// - On [`Event::CallOfferNeeded`] and on `Offer`, first roll back a local offer that has no
-    ///   answer. An `Error` alone says nothing about the offer, since any request can cause one.
-    /// - Create and send an offer when [`Event::CallOfferNeeded`] arrives, and at no other time. The
-    ///   first one arrives with the call, and [`Client::request_call_offer`] asks for another.
-    /// - On `Offer`, apply it, create an answer and send that.
-    /// - Send `Leave` when it cannot create an offer or an answer, because the call waits for one.
-    /// - Close the peer connection on [`Event::CallEnded`].
-    #[cfg(feature = "voice")]
-    pub fn send_voice_signal(&mut self, channel: impl Into<String>, signal: crate::voice::Signal) {
-        self.command(Command::SendVoiceSignal {
-            channel: channel.into(),
-            signal,
-        });
-    }
-
-    /// Ask for a new offer once the call can take one, because our tracks changed.
-    ///
-    /// [`Event::CallOfferNeeded`] says when to make it.
-    #[cfg(feature = "voice")]
-    pub fn request_call_offer(&mut self, channel: impl Into<String>) {
-        self.command(Command::RequestCallOffer {
-            channel: channel.into(),
-        });
-    }
-
-    /// Leave the server, with a reason the others see.
-    pub fn quit(&mut self, reason: Option<String>) {
-        self.command(Command::Quit { reason });
-    }
-
-    /// Send one raw protocol line, for anything this API does not name.
-    pub fn send_raw_line(&mut self, line: impl Into<Secret>) {
-        self.command(Command::SendRawLine { line: line.into() });
-    }
-
     fn is_member(&self, channel: &obby_proto::CaseFolded) -> bool {
         self.model
             .channel(channel)
@@ -1194,15 +918,9 @@ impl Client {
         self.events.pop_front()
     }
 
-    /// Queue a message to be written. Use this for anything the engine does not model yet.
-    ///
-    /// A line holding a CR, LF or NUL is refused with [`Event::LineRefused`] and returns false,
-    /// because the server would read whatever follows the break as a command of its own. So is one
-    /// without a command, because a server can skip the gap and take the first parameter for it.
-    ///
-    /// Text for somebody whose chat is encrypted goes out encrypted, or is refused with
-    /// `Event::MessageWithheld`.
-    pub fn send_line(&mut self, message: &Message) -> bool {
+    /// Write a line, and say whether it left. Text for somebody whose chat is encrypted goes out
+    /// encrypted or is refused.
+    fn send_line(&mut self, message: &Message) -> bool {
         #[cfg(feature = "e2ee")]
         if let Some(is_out) = self.send_privately(message) {
             return is_out;
@@ -1487,6 +1205,7 @@ fn severity_of(command: &str) -> Option<Severity> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Command;
 
     fn drain(client: &mut Client) -> String {
         let mut out = String::new();
@@ -1554,8 +1273,13 @@ mod tests {
     #[test]
     fn refuses_to_send_a_line_with_a_break_or_nul() {
         let mut client = Client::new(Config::new("me"));
-        client.send_raw_line("PRIVMSG #c :hi\nQUIT");
-        client.part("#c", Some("bye\0".to_string()));
+        client.command(Command::SendRawLine {
+            line: "PRIVMSG #c :hi\nQUIT".into(),
+        });
+        client.command(Command::Part {
+            channel: "#c".into(),
+            reason: Some("bye\0".to_string()),
+        });
         assert_eq!(drain(&mut client), "");
         assert_eq!(
             events(&mut client),
@@ -1575,7 +1299,11 @@ mod tests {
         let mut client = Client::new(Config::new("me"));
         client.handle_bytes(b":s CAP * ACK :message-tags\r\n");
         drain(&mut client);
-        client.add_reaction("#c", "m1", "a b;c\\d\r\n");
+        client.command(Command::AddReaction {
+            target: "#c".into(),
+            msgid: "m1".into(),
+            emoji: "a b;c\\d\r\n".into(),
+        });
         assert_eq!(
             drain(&mut client),
             "@+draft/react=a\\sb\\:c\\\\d\\r\\n;+draft/reply=m1 TAGMSG #c\r\n"
@@ -1585,8 +1313,29 @@ mod tests {
     #[test]
     fn a_topic_is_one_line_whatever_was_typed() {
         let mut client = Client::new(Config::new("me"));
-        client.set_topic("#c", Some("new\n\ntopic\r".to_string()));
+        client.command(Command::SetTopic {
+            channel: "#c".into(),
+            topic: Some("new\n\ntopic\r".to_string()),
+        });
         assert_eq!(drain(&mut client), "TOPIC #c :new topic\r\n");
+    }
+
+    #[test]
+    fn a_line_without_a_command_never_leaves() {
+        let mut client = Client::new(Config::new("me"));
+        let line = Message::new("", ["PRIVMSG", "bob", "hi"]);
+        assert!(
+            !client.send_line(&line),
+            "its target could pass for a command"
+        );
+        for line in ["", ":me", "@+typing=active"] {
+            client.command(Command::SendRawLine { line: line.into() });
+        }
+        assert_eq!(drain(&mut client), "");
+        let refused = Event::LineRefused {
+            command: String::new(),
+        };
+        assert_eq!(events(&mut client), alloc::vec![refused; 4]);
     }
 
     #[test]
@@ -2191,6 +1940,7 @@ mod hostile_input_tests {
 #[cfg(test)]
 mod command_tests {
     use super::*;
+    use crate::Command;
     use crate::command::Typing;
 
     fn ready(caps: &[u8]) -> Client {
@@ -2358,6 +2108,7 @@ mod command_tests {
 #[cfg(test)]
 mod resume_tests {
     use super::*;
+    use crate::Command;
 
     fn sent(client: &mut Client) -> String {
         let mut out = String::new();
@@ -2408,16 +2159,31 @@ mod resume_tests {
         client.handle_bytes(b":s CAP * LS :\r\n:s 001 me :Welcome back\r\n");
         sent(&mut client);
 
-        client.join("#OBBY", None);
-        client.join("#new", None);
-        client.join("#new", None);
+        client.command(Command::Join {
+            channel: "#OBBY".into(),
+            key: None,
+        });
+        client.command(Command::Join {
+            channel: "#new".into(),
+            key: None,
+        });
+        client.command(Command::Join {
+            channel: "#new".into(),
+            key: None,
+        });
         assert_eq!(sent(&mut client), "JOIN #new\r\n");
 
         client.handle_bytes(b":s 474 me #other :Cannot join channel (+b)\r\n");
         client.handle_bytes(b":me!u@h JOIN #obby\r\n");
         sent(&mut client);
-        client.join("#other", None);
-        client.join("#obby", None);
+        client.command(Command::Join {
+            channel: "#other".into(),
+            key: None,
+        });
+        client.command(Command::Join {
+            channel: "#obby".into(),
+            key: None,
+        });
         assert_eq!(
             sent(&mut client),
             "JOIN #other\r\nJOIN #obby\r\n",
@@ -2429,14 +2195,26 @@ mod resume_tests {
     fn a_join_stops_waiting_on_a_fail_a_link_or_its_deadline() {
         let mut client = established();
         for channel in ["#fail", "#linked", "#silent"] {
-            client.join(channel, None);
+            client.command(Command::Join {
+                channel: channel.into(),
+                key: None,
+            });
         }
         client.handle_bytes(b":s FAIL JOIN CHANNEL_CLOSED #fail :closed\r\n");
         client.handle_bytes(b":s 470 me #linked #overflow :Forwarding\r\n");
         sent(&mut client);
-        client.join("#fail", None);
-        client.join("#linked", None);
-        client.join("#silent", None);
+        client.command(Command::Join {
+            channel: "#fail".into(),
+            key: None,
+        });
+        client.command(Command::Join {
+            channel: "#linked".into(),
+            key: None,
+        });
+        client.command(Command::Join {
+            channel: "#silent".into(),
+            key: None,
+        });
         assert_eq!(sent(&mut client), "JOIN #fail\r\nJOIN #linked\r\n");
 
         client.tick(Now {
@@ -2444,7 +2222,10 @@ mod resume_tests {
             unix_ms: 0,
         });
         sent(&mut client);
-        client.join("#silent", None);
+        client.command(Command::Join {
+            channel: "#silent".into(),
+            key: None,
+        });
         assert_eq!(sent(&mut client), "JOIN #silent\r\n");
     }
 
@@ -2453,8 +2234,14 @@ mod resume_tests {
         let mut client = established();
         client.handle_bytes(b":s 353 me = #obby :me bob\r\n:s 366 me #obby :End\r\n");
         sent(&mut client);
-        client.join("#obby", None);
-        client.join("#obby", None);
+        client.command(Command::Join {
+            channel: "#obby".into(),
+            key: None,
+        });
+        client.command(Command::Join {
+            channel: "#obby".into(),
+            key: None,
+        });
         assert_eq!(sent(&mut client), "JOIN #obby\r\nJOIN #obby\r\n");
     }
 
@@ -2808,12 +2595,16 @@ mod config_tests {
 #[cfg(test)]
 mod live_view_tests {
     use super::*;
+    use crate::Command;
 
     #[test]
     fn a_renamed_channel_keeps_the_key_a_reconnect_needs() {
         let mut client = Client::new(Config::new("me"));
         client.handle_bytes(b":s 001 me :Welcome\r\n");
-        client.join("#obby", Some("hunter2".into()));
+        client.command(Command::Join {
+            channel: "#obby".into(),
+            key: Some("hunter2".into()),
+        });
         client.handle_bytes(b":me!u@h JOIN #obby\r\n");
         while client.poll_transmit().is_some() {}
 

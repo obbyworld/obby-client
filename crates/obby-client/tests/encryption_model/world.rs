@@ -343,9 +343,12 @@ impl World {
             _ => {}
         }
         self.people[me].queued.push_back((id, lines));
-        self.people[me]
-            .client
-            .send(id as u64, target, text, options);
+        self.people[me].client.command(Command::Send {
+            id: id as u64,
+            target,
+            text: text.into(),
+            options,
+        });
         self.settle(me, None);
     }
 

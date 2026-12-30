@@ -40,7 +40,7 @@ pub enum AccountUpdate {
         /// Its name.
         account: String,
     },
-    /// The account waits for the code the server sent. Answer with [`Client::verify`].
+    /// The account waits for the code the server sent. Answer with [`Command::Verify`].
     VerificationRequired {
         /// Its name.
         account: String,
@@ -51,12 +51,12 @@ pub enum AccountUpdate {
         /// The account's name.
         account: String,
     },
-    /// A recovery code is on its way. Answer with [`Client::confirm_recovery`].
+    /// A recovery code is on its way. Answer with [`Command::ConfirmRecovery`].
     RecoveryCodeSent {
         /// The account's name.
         account: String,
     },
-    /// The recovery code was right, so [`Client::set_password`] works now.
+    /// The recovery code was right, so [`Command::SetPassword`] works now.
     RecoveryVerified {
         /// The account's name.
         account: String,
@@ -255,49 +255,6 @@ pub(super) fn two_factor_line(request: &TwoFactorRequest) -> Message {
 }
 
 impl Client {
-    /// Register an account.
-    ///
-    /// The answer is an [`Event::Account`], or an [`Event::ServerReply`] that says what is wrong with
-    /// a value. With [`super::Config::register`] the same happens before the server lets us in.
-    pub fn register(&mut self, registration: Registration) {
-        self.command(Command::Register { registration });
-    }
-
-    /// Give the server the code it sent for a new account. See [`Command::Verify`].
-    pub fn verify(&mut self, account: impl Into<String>, code: impl Into<Secret>) {
-        self.command(Command::Verify {
-            account: account.into(),
-            code: code.into(),
-        });
-    }
-
-    /// Ask the server to send a recovery code to the account's address.
-    pub fn request_recovery(&mut self, account: impl Into<String>) {
-        self.command(Command::RequestRecovery {
-            account: account.into(),
-        });
-    }
-
-    /// Give the server the recovery code.
-    pub fn confirm_recovery(&mut self, account: impl Into<String>, code: impl Into<Secret>) {
-        self.command(Command::ConfirmRecovery {
-            account: account.into(),
-            code: code.into(),
-        });
-    }
-
-    /// Change the password of the account we are logged in to, or have just recovered.
-    pub fn set_password(&mut self, password: impl Into<Secret>) {
-        self.command(Command::SetPassword {
-            password: password.into(),
-        });
-    }
-
-    /// Look at or change the account's second factors. The answers are [`Event::TwoFactor`].
-    pub fn manage_two_factor(&mut self, request: TwoFactorRequest) {
-        self.command(Command::ManageTwoFactor { request });
-    }
-
     /// True when the server takes a new account before it lets us in.
     pub(super) fn registers_before_welcome(&self) -> bool {
         self.caps
@@ -323,7 +280,7 @@ impl Client {
             self.account_update(AccountUpdate::VerificationRequired { account });
             return;
         }
-        self.register(registration);
+        self.command(Command::Register { registration });
     }
 
     pub(super) fn waits_for_code(&self) -> bool {
@@ -560,7 +517,10 @@ mod tests {
     #[test]
     fn a_new_account_holds_the_welcome_back_until_it_exists() {
         let mut client = negotiated(registering(), true, EARLY);
-        client.join("#held", None);
+        client.command(Command::Join {
+            channel: "#held".into(),
+            key: None,
+        });
         assert_eq!(
             sent(&mut client),
             "NICK me\r\nUSER me 0 * me\r\n\
@@ -611,7 +571,10 @@ mod tests {
         );
         assert!(!client.timers.is_set(&crate::timer::Deadline::Login));
 
-        client.verify("alice", "123456");
+        client.command(Command::Verify {
+            account: "alice".into(),
+            code: "123456".into(),
+        });
         assert_eq!(sent(&mut client), "VERIFY alice 123456\r\n");
         hears(&mut client, ":s VERIFY SUCCESS alice :Welcome");
         assert_eq!(sent(&mut client), "CAP END\r\n");
@@ -635,7 +598,10 @@ mod tests {
                 account: "alice".into()
             }]
         );
-        client.verify("alice", "123456");
+        client.command(Command::Verify {
+            account: "alice".into(),
+            code: "123456".into(),
+        });
         hears(&mut client, ":s VERIFY SUCCESS alice :Welcome");
         assert!(sent(&mut client).ends_with("CAP END\r\n"));
     }
@@ -653,7 +619,9 @@ mod tests {
             |event| matches!(event, Event::ServerReply { code, .. } if code == "ACCOUNT_EXISTS")
         ));
 
-        client.register(account(Some("alice2"), None));
+        client.command(Command::Register {
+            registration: account(Some("alice2"), None),
+        });
         assert_eq!(sent(&mut client), "REGISTER alice2 * hunter2hunter2\r\n");
         hears(&mut client, ":s REGISTER SUCCESS alice2 :Account created");
         assert_eq!(sent(&mut client), "CAP END\r\n");
@@ -662,13 +630,19 @@ mod tests {
     #[test]
     fn a_late_registration_goes_first_and_our_channels_wait_for_it() {
         let mut client = negotiated(registering(), true, LATE);
-        client.join("#held", None);
+        client.command(Command::Join {
+            channel: "#held".into(),
+            key: None,
+        });
         assert_eq!(
             sent(&mut client),
             "NICK me\r\nUSER me 0 * me\r\nCAP END\r\n"
         );
         hears(&mut client, ":s 001 me :Welcome");
-        client.join("#later", None);
+        client.command(Command::Join {
+            channel: "#later".into(),
+            key: None,
+        });
         assert_eq!(
             sent(&mut client),
             "REGISTER alice alice@example.org hunter2hunter2\r\n"
@@ -678,9 +652,15 @@ mod tests {
             &mut client,
             ":s REGISTER VERIFICATION_REQUIRED alice :Check your mail",
         );
-        client.verify("alice", "000000");
+        client.command(Command::Verify {
+            account: "alice".into(),
+            code: "000000".into(),
+        });
         hears(&mut client, ":s FAIL VERIFY INVALID_CODE alice :Wrong code");
-        client.verify("alice", "123456");
+        client.command(Command::Verify {
+            account: "alice".into(),
+            code: "123456".into(),
+        });
         assert_eq!(
             sent(&mut client),
             "VERIFY alice 000000\r\nVERIFY alice 123456\r\n"
@@ -692,7 +672,10 @@ mod tests {
     #[test]
     fn a_late_registration_that_fails_lets_us_into_our_channels() {
         let mut client = negotiated(registering(), true, LATE);
-        client.join("#held", None);
+        client.command(Command::Join {
+            channel: "#held".into(),
+            key: None,
+        });
         hears(&mut client, ":s 001 me :Welcome");
         sent(&mut client);
         hears(
@@ -704,7 +687,10 @@ mod tests {
         let mut config = registering();
         config.register = Some(account(Some("alice"), Some(":x")));
         let mut client = negotiated(config, true, LATE);
-        client.join("#held", None);
+        client.command(Command::Join {
+            channel: "#held".into(),
+            key: None,
+        });
         sent(&mut client);
         hears(&mut client, ":s 001 me :Welcome");
         assert_eq!(sent(&mut client), "JOIN #held\r\n");
@@ -725,7 +711,9 @@ mod tests {
     #[test]
     fn an_account_without_a_name_gets_our_nick() {
         let mut client = welcomed(Config::new("me"), LATE);
-        client.register(account(None, None));
+        client.command(Command::Register {
+            registration: account(None, None),
+        });
         assert_eq!(sent(&mut client), "REGISTER me * hunter2hunter2\r\n");
     }
 
@@ -737,7 +725,9 @@ mod tests {
             })
         };
         let mut client = welcomed(Config::new("me"), LATE);
-        client.request_recovery("alice");
+        client.command(Command::RequestRecovery {
+            account: "alice".into(),
+        });
         assert_eq!(
             refusal(&mut client),
             Some(Refusal::NotOffered {
@@ -745,13 +735,24 @@ mod tests {
             })
         );
 
-        client.verify("alice bob", "1");
+        client.command(Command::Verify {
+            account: "alice bob".into(),
+            code: "1".into(),
+        });
         assert_eq!(refusal(&mut client), invalid("account"));
-        client.verify("alice", "1\r\nQUIT");
+        client.command(Command::Verify {
+            account: "alice".into(),
+            code: "1\r\nQUIT".into(),
+        });
         assert_eq!(refusal(&mut client), invalid("code"));
-        client.register(account(None, Some(":x")));
+        client.command(Command::Register {
+            registration: account(None, Some(":x")),
+        });
         assert_eq!(refusal(&mut client), invalid("email"));
-        client.verify("alice", "1".repeat(500).as_str());
+        client.command(Command::Verify {
+            account: "alice".into(),
+            code: "1".repeat(500).as_str().into(),
+        });
         assert_eq!(refusal(&mut client), Some(Refusal::TooLong));
         assert_eq!(sent(&mut client), "");
     }
@@ -759,14 +760,21 @@ mod tests {
     #[test]
     fn a_recovered_account_gets_a_new_password() {
         let mut client = welcomed(Config::new("me"), "draft/account-recovery");
-        client.request_recovery("alice");
+        client.command(Command::RequestRecovery {
+            account: "alice".into(),
+        });
         hears(&mut client, ":s NOTE RECOVER CODE_SENT alice :Sent");
-        client.confirm_recovery("alice", "123456");
+        client.command(Command::ConfirmRecovery {
+            account: "alice".into(),
+            code: "123456".into(),
+        });
         hears(
             &mut client,
             ":s NOTE RECOVER VERIFIED alice :Set a password",
         );
-        client.set_password("new password");
+        client.command(Command::SetPassword {
+            password: "new password".into(),
+        });
         hears(&mut client, ":s NOTE SETPASS SUCCESS :Changed");
 
         assert_eq!(
@@ -790,15 +798,19 @@ mod tests {
     #[test]
     fn an_authenticator_app_is_added_with_the_code_it_shows() {
         let mut client = welcomed(Config::new("me"), TWO_FACTOR);
-        client.manage_two_factor(TwoFactorRequest::EnrolTotp);
+        client.command(Command::ManageTwoFactor {
+            request: TwoFactorRequest::EnrolTotp,
+        });
         let secret = sasl::encode(br#"{"secret":"JBSW","uri":"otpauth://totp/x"}"#);
         hears(
             &mut client,
             &alloc::format!(":s NOTE 2FA REGISTRATION_CHALLENGE totp {secret} :Scan it"),
         );
-        client.manage_two_factor(TwoFactorRequest::ConfirmTotp {
-            name: "phone".into(),
-            code: "123456".into(),
+        client.command(Command::ManageTwoFactor {
+            request: TwoFactorRequest::ConfirmTotp {
+                name: "phone".into(),
+                code: "123456".into(),
+            },
         });
         hears(&mut client, ":s 2FA ADD SUCCESS totp 7 :Added");
 
@@ -824,10 +836,12 @@ mod tests {
     #[test]
     fn a_provider_gets_its_token_in_pieces_after_the_server_is_ready() {
         let mut client = welcomed(Config::new("me"), TWO_FACTOR);
-        client.manage_two_factor(TwoFactorRequest::LinkProvider {
-            provider: "example".into(),
-            name: "work".into(),
-            token: "x".repeat(450).as_str().into(),
+        client.command(Command::ManageTwoFactor {
+            request: TwoFactorRequest::LinkProvider {
+                provider: "example".into(),
+                name: "work".into(),
+                token: "x".repeat(450).as_str().into(),
+            },
         });
         assert_eq!(sent(&mut client), "2FA CHALLENGE oauth example\r\n");
 
@@ -854,13 +868,21 @@ mod tests {
     #[test]
     fn second_factors_are_listed_and_removed() {
         let mut client = welcomed(Config::new("me"), TWO_FACTOR);
-        client.manage_two_factor(TwoFactorRequest::List);
-        client.manage_two_factor(TwoFactorRequest::Enable);
-        client.manage_two_factor(TwoFactorRequest::Disable {
-            kind: TwoFactorKind::Totp,
-            proof: "123456".into(),
+        client.command(Command::ManageTwoFactor {
+            request: TwoFactorRequest::List,
         });
-        client.manage_two_factor(TwoFactorRequest::Remove { id: "7".into() });
+        client.command(Command::ManageTwoFactor {
+            request: TwoFactorRequest::Enable,
+        });
+        client.command(Command::ManageTwoFactor {
+            request: TwoFactorRequest::Disable {
+                kind: TwoFactorKind::Totp,
+                proof: "123456".into(),
+            },
+        });
+        client.command(Command::ManageTwoFactor {
+            request: TwoFactorRequest::Remove { id: "7".into() },
+        });
         assert_eq!(
             sent(&mut client),
             "2FA LIST\r\n2FA ENABLE\r\n2FA DISABLE totp 123456\r\n2FA REMOVE 7\r\n"
@@ -908,7 +930,9 @@ mod tests {
     #[test]
     fn a_new_account_never_prints_its_secrets() {
         let mut client = negotiated(registering(), true, EARLY);
-        client.set_password("other secret");
+        client.command(Command::SetPassword {
+            password: "other secret".into(),
+        });
         let printed = alloc::format!("{client:?} {:?}", registering());
         assert!(!printed.contains("hunter2"));
         assert!(!printed.contains("other secret"));

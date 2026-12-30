@@ -6,6 +6,7 @@ use obby_proto::Message;
 
 use super::link::{AfterLoss, Transport};
 use super::{Client, Event, Phase};
+use crate::command::Command;
 use crate::sasl::SaslFailure;
 
 /// How many bytes of names one `CAP REQ` carries, which leaves the server room to repeat them.
@@ -113,7 +114,7 @@ impl Client {
     pub(super) fn enter_channels(&mut self) {
         self.resume();
         for (channel, key) in core::mem::take(&mut self.held_joins) {
-            self.join(channel, key);
+            self.command(Command::Join { channel, key });
         }
         #[cfg(feature = "e2ee")]
         self.encryption_connected();

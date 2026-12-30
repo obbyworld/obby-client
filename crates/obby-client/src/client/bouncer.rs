@@ -6,7 +6,6 @@ use obby_proto::{Message, Tag, Tags};
 
 use super::checks::{MAX_VALUE, is_name};
 use super::{Client, Event, Phase, Refusal};
-use crate::command::Command;
 use crate::secret::Secret;
 
 pub(super) const NETWORKS: &str = "soju.im/bouncer-networks";
@@ -92,14 +91,6 @@ pub(super) fn bouncer_line(request: &BouncerRequest) -> Message {
 }
 
 impl Client {
-    /// Look at or change the networks of a bouncer.
-    ///
-    /// Each one arrives as an [`Event::BouncerNetworkChanged`], after connecting too when the bouncer
-    /// tells us about changes.
-    pub fn manage_bouncer(&mut self, request: BouncerRequest) {
-        self.command(Command::ManageBouncer { request });
-    }
-
     /// True once this connection belongs to the network the settings name, or to none.
     ///
     /// The bouncer takes this after the login and before `CAP END`.
@@ -199,6 +190,7 @@ mod tests {
     use super::super::Config;
     use super::super::testing::{events, hears, negotiate, negotiated, sent, welcomed};
     use super::*;
+    use crate::Command;
 
     const BOTH: &str = "soju.im/bouncer-networks soju.im/bouncer-networks-notify";
 
@@ -243,7 +235,10 @@ mod tests {
         assert!(heard.contains(&Event::LinkDead));
 
         let mut client = negotiated(bound(), true, BOTH);
-        client.join("#held", None);
+        client.command(Command::Join {
+            channel: "#held".into(),
+            key: None,
+        });
         hears(
             &mut client,
             ":s FAIL BOUNCER INVALID_NETID BIND 42 :No such network",
@@ -294,14 +289,20 @@ mod tests {
     #[test]
     fn a_network_is_added_changed_and_removed() {
         let mut client = welcomed(Config::new("me"), BOTH);
-        client.manage_bouncer(BouncerRequest::Add {
-            attributes: attributes(&[("host", "irc.example.org"), ("name", "a; b")]),
+        client.command(Command::ManageBouncer {
+            request: BouncerRequest::Add {
+                attributes: attributes(&[("host", "irc.example.org"), ("name", "a; b")]),
+            },
         });
-        client.manage_bouncer(BouncerRequest::Change {
-            id: "42".into(),
-            attributes: attributes(&[("nickname", "")]),
+        client.command(Command::ManageBouncer {
+            request: BouncerRequest::Change {
+                id: "42".into(),
+                attributes: attributes(&[("nickname", "")]),
+            },
         });
-        client.manage_bouncer(BouncerRequest::Delete { id: "42".into() });
+        client.command(Command::ManageBouncer {
+            request: BouncerRequest::Delete { id: "42".into() },
+        });
         assert_eq!(
             sent(&mut client).lines().collect::<Vec<_>>(),
             [
@@ -310,8 +311,10 @@ mod tests {
                 "BOUNCER DELNETWORK 42"
             ]
         );
-        client.manage_bouncer(BouncerRequest::Add {
-            attributes: attributes(&[("host=x;tls", "1")]),
+        client.command(Command::ManageBouncer {
+            request: BouncerRequest::Add {
+                attributes: attributes(&[("host=x;tls", "1")]),
+            },
         });
         assert_eq!(sent(&mut client), "");
         assert_eq!(

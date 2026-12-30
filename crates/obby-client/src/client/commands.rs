@@ -18,6 +18,28 @@ impl Client {
     /// Anything the server will echo back to us is left for that echo to record, so a message never
     /// lands twice. Without `echo-message` there is no echo coming, so we record it ourselves from
     /// the same line we sent, through the same path that would have handled the echo.
+    ///
+    /// ```
+    /// # use obby_client::{Client, Command, Config, SendOptions};
+    /// let mut client = Client::new(Config::new("mynick"));
+    /// client.handle_bytes(b":irc.example.org 001 mynick :Welcome\r\n");
+    /// client.command(Command::Join {
+    ///     channel: "#obby".into(),
+    ///     key: None,
+    /// });
+    /// client.command(Command::Send {
+    ///     id: 1,
+    ///     target: "#obby".into(),
+    ///     text: "hello there".into(),
+    ///     options: SendOptions::default(),
+    /// });
+    ///
+    /// assert_eq!(client.poll_transmit(), Some(b"JOIN #obby\r\n".to_vec()));
+    /// assert_eq!(
+    ///     client.poll_transmit(),
+    ///     Some(b"PRIVMSG #obby :hello there\r\n".to_vec()),
+    /// );
+    /// ```
     pub fn command(&mut self, command: Command) {
         if matches!(command, Command::Quit { .. }) {
             #[cfg(feature = "voice")]
@@ -269,7 +291,9 @@ impl Client {
                 Some(reason) => Message::new("QUIT", [reason]),
                 None => Message::new("QUIT", [] as [String; 0]),
             },
-            Command::SendRawLine { line } => Message::parse(line.expose()).ok()?,
+            Command::SendRawLine { line } => {
+                Message::parse(line.expose()).unwrap_or_else(|_| Message::new("", [] as [&str; 0]))
+            }
             _ => return None,
         })
     }

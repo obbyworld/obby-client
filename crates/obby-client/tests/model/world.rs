@@ -3,7 +3,7 @@
 use crate::Habits;
 use crate::host::Store;
 use crate::server::{Said, Session};
-use obby_client::{Client, Config, Event, HistoryRange, Now, SendFailure, SendOptions};
+use obby_client::{Client, Command, Config, Event, HistoryRange, Now, SendFailure, SendOptions};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 const START_MS: u64 = 1_767_268_800_000;
@@ -168,7 +168,10 @@ impl World {
             world.connect(seat);
             world.flow(seat);
             for channel in &NAMES[..CHANNELS] {
-                world.seats[seat].client.join(*channel, None);
+                world.seats[seat].client.command(Command::Join {
+                    channel: (*channel).into(),
+                    key: None,
+                });
             }
         }
         world.settle();
@@ -231,13 +234,23 @@ impl World {
             Step::Ask { seat, chat, limit } => {
                 let id = self.id();
                 let client = &mut self.seats[seat].client;
-                client.history(id, NAMES[chat], HistoryRange::Latest, limit);
+                client.command(Command::History {
+                    id,
+                    target: NAMES[chat].into(),
+                    range: HistoryRange::Latest,
+                    limit,
+                });
             }
             Step::Fill { seat } => {
                 let id = self.id();
                 let Seat { client, store, .. } = &mut self.seats[seat];
                 if let Some((name, range)) = store.gap() {
-                    client.history(id, name, range, 50);
+                    client.command(Command::History {
+                        id,
+                        target: name,
+                        range,
+                        limit: 50,
+                    });
                 }
             }
             Step::Mute { channel } => {
@@ -273,7 +286,12 @@ impl World {
         let text = lines.join("\n");
         let Seat { client, sends, .. } = &mut self.seats[seat];
         sends.insert(id, Sent { lines, end: None });
-        client.send(id, NAMES[to], text, SendOptions::default());
+        client.command(Command::Send {
+            id,
+            target: NAMES[to].into(),
+            text: text.into(),
+            options: SendOptions::default(),
+        });
     }
 
     fn read(&mut self, seat: usize, chat: Chat) {
@@ -281,7 +299,10 @@ impl World {
         let held = seat.store.chats.get(NAMES[chat]);
         let times = held.map(|held| held.messages.iter().map(|message| message.key.time_ms));
         if let Some(newest_ms) = times.and_then(Iterator::max) {
-            seat.client.mark_read(NAMES[chat], newest_ms);
+            seat.client.command(Command::MarkRead {
+                target: NAMES[chat].into(),
+                at_ms: newest_ms,
+            });
             let read_ms = seat.read_ms.entry(chat).or_default();
             *read_ms = newest_ms.max(*read_ms);
         }

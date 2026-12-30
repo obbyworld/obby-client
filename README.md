@@ -127,7 +127,7 @@ then.
 use std::io::{Read, Write};
 use std::net::TcpStream;
 
-use obby_client::{Client, Config, Event, Now, SendOptions};
+use obby_client::{Client, Command, Config, Event, Now, SendOptions};
 
 // the engine never dials, so the server, the port and the transport are yours. Wrap this in TLS
 // for 6697, which is what almost every network wants
@@ -149,8 +149,13 @@ loop {
 
     while let Some(event) = client.poll_event() {
         if let Event::Registered { .. } = event {
-            client.join("#obby", None);
-            client.send(1, "#obby", "hello", SendOptions::default());
+            client.command(Command::Join { channel: "#obby".into(), key: None });
+            client.command(Command::Send {
+                id: 1,
+                target: "#obby".into(),
+                text: "hello".into(),
+                options: SendOptions::default(),
+            });
         }
     }
 }

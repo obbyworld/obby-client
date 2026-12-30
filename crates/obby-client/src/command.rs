@@ -322,7 +322,8 @@ pub enum Command {
     },
     /// Ask the server everything it will say about someone.
     ///
-    /// The reply is nine numerics; the engine collects them and reports the whole record once.
+    /// The record lands in the model under the folded nick and arrives as one
+    /// [`Change::WhoisReceived`](crate::Change::WhoisReceived) when the reply finishes.
     Whois {
         /// Who to ask about.
         nick: String,
@@ -355,13 +356,16 @@ pub enum Command {
         /// The code, which is the share id of the link that carried it.
         code: String,
     },
-    /// Mint a bearer token for one of the network's services, such as its file host.
+    /// Mint a bearer token for one of the network's services, such as its file host. The answer is an
+    /// [`Event::AuthToken`](crate::Event::AuthToken).
     #[cfg(feature = "obby")]
     GenerateToken {
         /// Which service the token is for, such as `FILEHOST`.
         service: String,
     },
-    /// Ask the server to push to this address what we miss.
+    /// Ask the server to push to this address what we miss. The answer is an
+    /// [`Event::PushRegistered`](crate::Event::PushRegistered), or an
+    /// [`Event::ServerReply`](crate::Event::ServerReply) about `WEBPUSH`.
     #[cfg(feature = "obby")]
     RegisterPush {
         /// Where to push to, as the platform gave it.
@@ -371,7 +375,8 @@ pub enum Command {
         /// The shared key of the subscription, in base64url.
         auth: Secret,
     },
-    /// Ask the server to push nothing more to this address.
+    /// Ask the server to push nothing more to this address. The answer is an
+    /// [`Event::PushUnregistered`](crate::Event::PushUnregistered).
     #[cfg(feature = "obby")]
     UnregisterPush {
         /// The address it was registered with.
@@ -389,8 +394,29 @@ pub enum Command {
     },
     /// Send a voice signalling frame. `Join` starts a call and `Leave` ends it.
     ///
-    /// The frame is the host's to build, because everything in it comes from the media stack the
-    /// core deliberately knows nothing about.
+    /// Wait for [`Change::ChannelJoined`](crate::Change::ChannelJoined) before joining the call in a
+    /// channel, after a reconnect too: the model lists the channels we had while the server still
+    /// has to let us back in.
+    ///
+    /// We drop a frame for a call we are not in, because the call may have ended before the host
+    /// heard about it.
+    ///
+    /// We keep one offer in flight at a time and settle it when both sides offer at once. The host
+    /// owns the peer connection, and has to:
+    ///
+    /// - Handle the events of a call one at a time, finishing the work of each before the next.
+    /// - Build a new peer connection on `Joined`, with the TURN servers it carries. Which of them to
+    ///   trust is the host's decision, since every relay it connects to learns the user's address:
+    ///   compare each with the domain of the IRC server, and ask the person about any other.
+    /// - On [`Event::CallOfferNeeded`](crate::Event::CallOfferNeeded) and on `Offer`, first roll back
+    ///   a local offer that has no answer. An `Error` alone says nothing about the offer, since any
+    ///   request can cause one.
+    /// - Create and send an offer when [`Event::CallOfferNeeded`](crate::Event::CallOfferNeeded)
+    ///   arrives, and at no other time. The first one arrives with the call, and
+    ///   [`Command::RequestCallOffer`] asks for another.
+    /// - On `Offer`, apply it, create an answer and send that.
+    /// - Send `Leave` when it cannot create an offer or an answer, because the call waits for one.
+    /// - Close the peer connection on [`Event::CallEnded`](crate::Event::CallEnded).
     #[cfg(feature = "voice")]
     SendVoiceSignal {
         /// The channel to signal in.
@@ -400,6 +426,7 @@ pub enum Command {
         signal: crate::voice::Signal,
     },
     /// Ask for a new offer once the call can take one, because our tracks changed.
+    /// [`Event::CallOfferNeeded`](crate::Event::CallOfferNeeded) says when to make it.
     #[cfg(feature = "voice")]
     RequestCallOffer {
         /// The channel the call is in.
@@ -411,6 +438,10 @@ pub enum Command {
         answer: crate::LoginAnswer,
     },
     /// Register an account.
+    ///
+    /// The answer is an [`Event::Account`](crate::Event::Account), or an
+    /// [`Event::ServerReply`](crate::Event::ServerReply) that says what is wrong with a value. With
+    /// [`Config::register`](crate::Config::register) the same happens before the server lets us in.
     Register {
         /// The new account.
         registration: crate::Registration,
@@ -444,17 +475,23 @@ pub enum Command {
         /// The new password.
         password: Secret,
     },
-    /// Look at or change the account's second factors.
+    /// Look at or change the account's second factors. The answers are
+    /// [`Event::TwoFactor`](crate::Event::TwoFactor).
     ManageTwoFactor {
         /// What to do.
         request: crate::TwoFactorRequest,
     },
-    /// Choose whether the server keeps us online while no client is connected.
+    /// Choose whether the server keeps us online while no client is connected. The answer is an
+    /// [`Event::PersistenceChanged`](crate::Event::PersistenceChanged), which also comes after each
+    /// login.
     SetPersistence {
         /// The choice.
         setting: crate::Persistence,
     },
     /// Look at or change the networks of a bouncer.
+    ///
+    /// Each one arrives as an [`Event::BouncerNetworkChanged`](crate::Event::BouncerNetworkChanged),
+    /// after connecting too when the bouncer tells us about changes.
     ManageBouncer {
         /// What to do.
         request: crate::BouncerRequest,
@@ -480,6 +517,10 @@ pub enum Command {
     #[cfg(feature = "e2ee")]
     ResetEncryptionIdentity,
     /// Send a line we do not model. The escape hatch, so a host is never stuck waiting for us.
+    ///
+    /// A line that holds a line break or no command is refused with
+    /// [`Event::LineRefused`](crate::Event::LineRefused). Text for somebody whose chat is encrypted
+    /// goes out encrypted, or comes back in a `MessageWithheld` event.
     SendRawLine {
         /// The line, without its terminator.
         line: Secret,

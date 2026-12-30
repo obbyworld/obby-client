@@ -6111,7 +6111,7 @@ class Services {
     'push_key': pushKey,
   };
 
-  /// Where to upload files with a token from [`Client::generate_token`].
+  /// Where to upload files with a token from [`Command::GenerateToken`].
   final String? fileHost;
 
   /// Where to upload files with no login at all.

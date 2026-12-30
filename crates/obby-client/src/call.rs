@@ -31,7 +31,7 @@
 //! "Offer again" means we ask for a fresh offer with [`Event::CallOfferNeeded`] as soon as the
 //! state is back to idle, which moves it to making. Joining asks for the first one.
 //!
-//! `Client::send_voice_signal` documents what this leaves to the host.
+//! `Command::SendVoiceSignal` documents what this leaves to the host.
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;

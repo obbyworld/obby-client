@@ -7,6 +7,8 @@ use obby_proto::Message;
 
 use super::checks::MAX_VALUE;
 use super::{Client, Event};
+#[cfg(doc)]
+use crate::Command;
 use crate::extensions::is_safe_service_url;
 
 /// How many addresses of each kind we keep.
@@ -21,7 +23,7 @@ const PUSH_KEY_LEN: usize = 87;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 pub struct Services {
-    /// Where to upload files with a token from [`Client::generate_token`].
+    /// Where to upload files with a token from [`Command::GenerateToken`].
     pub file_host: Option<String>,
     /// Where to upload files with no login at all.
     pub open_file_hosts: Vec<String>,
@@ -152,6 +154,7 @@ mod tests {
     use super::super::Config;
     use super::super::testing::{events, hears, sent, welcomed};
     use super::*;
+    use crate::Command;
 
     fn client() -> Client {
         welcomed(Config::new("me"), "draft/authtoken")
@@ -267,7 +270,9 @@ mod tests {
         hears(&mut client, reply);
         assert!(!token(&mut client));
 
-        client.generate_token("filehost");
+        client.command(Command::GenerateToken {
+            service: "filehost".into(),
+        });
         assert_eq!(sent(&mut client), "TOKEN GENERATE filehost\r\n");
         hears(
             &mut client,
@@ -287,7 +292,9 @@ mod tests {
             ("http://a.example", None),
         ] {
             let mut client = client();
-            client.generate_token("FILEHOST");
+            client.command(Command::GenerateToken {
+                service: "FILEHOST".into(),
+            });
             hears(
                 &mut client,
                 &format!(":s TOKEN GENERATE filehost {address} tok3n"),
@@ -310,7 +317,9 @@ mod tests {
             ":s FAIL TOKEN ACCOUNT_REQUIRED :Log in first",
         ] {
             let mut client = client();
-            client.generate_token("filehost");
+            client.command(Command::GenerateToken {
+                service: "filehost".into(),
+            });
             hears(&mut client, refusal);
             assert!(client.tokens_asked.is_empty(), "{refusal}");
         }
@@ -319,7 +328,9 @@ mod tests {
     #[test]
     fn a_token_never_prints_itself() {
         let mut client = client();
-        client.generate_token("filehost");
+        client.command(Command::GenerateToken {
+            service: "filehost".into(),
+        });
         hears(
             &mut client,
             ":s TOKEN GENERATE filehost https://a.example tok3n",

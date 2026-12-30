@@ -16,7 +16,7 @@ use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use obby_client::{Client, Config, Event, Now, Phase, SendOptions};
+use obby_client::{Client, Command, Config, Event, Now, Phase, SendOptions};
 
 const HOST: &str = "irc.h4ks.com";
 const PORT: u16 = 6697;
@@ -91,6 +91,12 @@ fn describe_whois(client: &Client, nick: &str) -> Option<String> {
     ))
 }
 
+fn outbound(client: &mut Client) -> Vec<u8> {
+    core::iter::from_fn(|| client.poll_transmit())
+        .flatten()
+        .collect()
+}
+
 #[test]
 #[ignore = "needs the network"]
 fn registers_joins_and_speaks_to_a_real_server() -> Result<(), Box<dyn std::error::Error>> {
@@ -110,11 +116,7 @@ fn registers_joins_and_speaks_to_a_real_server() -> Result<(), Box<dyn std::erro
     let mut caps = Vec::new();
 
     while started.elapsed() < DEADLINE {
-        let mut outbound = Vec::new();
-        while let Some(bytes) = client.poll_transmit() {
-            outbound.extend_from_slice(&bytes);
-        }
-        let inbound = transport.pump(&outbound)?;
+        let inbound = transport.pump(&outbound(&mut client))?;
         if !inbound.is_empty() {
             client.handle_bytes(&inbound);
         }
@@ -125,13 +127,21 @@ fn registers_joins_and_speaks_to_a_real_server() -> Result<(), Box<dyn std::erro
                 Event::CapabilitiesAcknowledged { names } => caps.extend(names),
                 Event::Registered { nick } => {
                     println!("registered as {nick}");
-                    client.join(CHANNEL, None);
+                    client.command(Command::Join {
+                        channel: CHANNEL.into(),
+                        key: None,
+                    });
                 }
                 Event::ModelChanged {
                     change: obby_client::Change::ChannelJoined { channel },
                 } if channel == CHANNEL => {
                     joined = true;
-                    client.send(1, CHANNEL, "obby-client smoke test", SendOptions::default());
+                    client.command(Command::Send {
+                        id: 1,
+                        target: CHANNEL.into(),
+                        text: "obby-client smoke test".into(),
+                        options: SendOptions::default(),
+                    });
                 }
                 Event::ModelChanged {
                     change: obby_client::Change::MessageAdded { target, .. },
@@ -139,8 +149,10 @@ fn registers_joins_and_speaks_to_a_real_server() -> Result<(), Box<dyn std::erro
                     said = true;
                     // the vendor WHOIS batch and the token mint only exist on a real ObbyIRCd, so
                     // this is the only place either handler meets the wire it was written against
-                    client.whois(nick.clone());
-                    client.generate_token("FILEHOST");
+                    client.command(Command::Whois { nick: nick.clone() });
+                    client.command(Command::GenerateToken {
+                        service: "FILEHOST".into(),
+                    });
                 }
                 Event::ModelChanged {
                     change: obby_client::Change::WhoisReceived { .. },
@@ -162,12 +174,7 @@ fn registers_joins_and_speaks_to_a_real_server() -> Result<(), Box<dyn std::erro
     }
 
     println!("negotiated {} capabilities: {caps:?}", caps.len());
-    let isupport = client.isupport();
-    println!(
-        "casemapping {:?}, chantypes accept ^ voice channels: {}",
-        isupport.casemapping(),
-        isupport.is_channel("^voice")
-    );
+    println!("casemapping {:?}", client.isupport().casemapping());
 
     assert_eq!(
         client.phase(),
@@ -188,7 +195,7 @@ fn registers_joins_and_speaks_to_a_real_server() -> Result<(), Box<dyn std::erro
 
     let channel = client
         .model()
-        .channel(&isupport.fold(CHANNEL))
+        .channel(&client.isupport().fold(CHANNEL))
         .expect("the channel we joined");
     println!(
         "{} has {} members and {} messages",
@@ -197,11 +204,9 @@ fn registers_joins_and_speaks_to_a_real_server() -> Result<(), Box<dyn std::erro
         channel.log.len()
     );
 
-    client.quit(Some("smoke test done".to_string()));
-    let mut goodbye = Vec::new();
-    while let Some(bytes) = client.poll_transmit() {
-        goodbye.extend_from_slice(&bytes);
-    }
-    let _ = transport.pump(&goodbye);
+    client.command(Command::Quit {
+        reason: Some("smoke test done".to_string()),
+    });
+    let _ = transport.pump(&outbound(&mut client));
     Ok(())
 }

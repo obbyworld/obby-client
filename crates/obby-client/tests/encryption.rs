@@ -153,7 +153,12 @@ impl Person {
     /// Each message gets the next id.
     fn send(&mut self, nick: &str, text: &str, options: SendOptions) {
         self.said += 1;
-        self.client.send(self.said, nick, text, options);
+        self.client.command(Command::Send {
+            id: self.said,
+            target: nick.into(),
+            text: text.into(),
+            options,
+        });
         self.collect();
     }
 
@@ -367,16 +372,12 @@ fn say_it_every_way(person: &mut Person, to: &str) {
     person.send(to, SECRET, of_kind(SendKind::Notice));
     person.act_out(to, SECRET);
     let client = &mut person.client;
-    client.send_line(&Message::new("PRIVMSG", [to, SECRET]));
-    client.send_line(&Message::new(format!("PRIVMSG {to}"), [SECRET]));
-    client.send_line(&Message::new("notice", [to, SECRET]));
-    client.send_line(&Message::new("", ["PRIVMSG", to, SECRET]));
-    client.send_line(&Message::new("", [&format!("PRIVMSG {to}"), SECRET]));
-    client.send_line(&Message::new(" ", ["PRIVMSG", to, SECRET]));
-    client.send_line(&Message::new("CPRIVMSG", [to, "#room", SECRET]));
     for line in [
         format!("PRIVMSG {to} :{SECRET}"),
         format!("privmsg #room,{to} :{SECRET}"),
+        format!("notice {to} :{SECRET}"),
+        format!("  PRIVMSG {to} :{SECRET}"),
+        format!("CPRIVMSG {to} #room :{SECRET}"),
         format!("@+draft/reply=x PRIVMSG {to} :{SECRET}"),
         format!("@batch=1 PRIVMSG {to} :{SECRET}"),
         format!("CNOTICE {to} #room :{SECRET}"),
@@ -595,10 +596,9 @@ fn a_caption_with_no_room_beside_its_file_follows_as_a_text() {
 #[test]
 fn a_reply_stays_a_reply() {
     let (mut alice, mut bob) = pair(ECHO);
-    let mut line = Message::new("PRIVMSG", ["bob", SECRET]);
-    line.tags.set(Tag::new("+draft/reply", "earlier"));
-    line.tags.set(Tag::new("+secret/tag", "do not send"));
-    alice.client.send_line(&line);
+    alice.write(format!(
+        "@+draft/reply=earlier;+secret/tag=do\\snot\\ssend PRIVMSG bob :{SECRET}"
+    ));
     relay(&mut alice, &mut bob, ECHO);
     assert_eq!(
         bob.last("alice")
@@ -682,21 +682,6 @@ fn a_server_cannot_turn_a_person_into_a_channel() {
 }
 
 #[test]
-fn a_line_the_server_might_read_in_another_way_never_leaves() {
-    let mut alice = Person::new("alice", 1, SavedKeys::default());
-    alice.connect(ECHO);
-    alice.take_lines();
-    let line = Message::new("", ["PRIVMSG", "bob", "hi"]);
-    assert!(!alice.client.send_line(&line));
-    alice.collect();
-    assert_eq!(alice.take_lines(), []);
-    let refused = Event::LineRefused {
-        command: String::new(),
-    };
-    assert!(alice.events.contains(&refused));
-}
-
-#[test]
 fn a_channel_is_nobody_to_encrypt_with() {
     let (mut alice, _) = pair(ECHO);
     let (file, _) = sealed_file(&mut alice).expect("seeded");
@@ -722,8 +707,7 @@ fn a_nick_with_a_hostmask_is_the_same_person() {
 #[test]
 fn a_refused_line_hands_back_its_text() {
     let (mut alice, _) = pair(ECHO);
-    let line = Message::new("CPRIVMSG", ["bob", "#room", SECRET]);
-    alice.client.send_line(&line);
+    alice.write(format!("CPRIVMSG bob #room :{SECRET}"));
     alice.write(format!("NOTICE bob :{SECRET}"));
     let refused = ("bob", SECRET, WithheldReason::NotEncryptable);
     assert_eq!(alice.handed_back(), [refused, refused]);
@@ -984,16 +968,30 @@ fn an_encrypted_chat_tells_the_server_neither_typing_nor_reasons() {
     let (mut alice, _) = pair(&format!("{ECHO} draft/message-redaction"));
     let earlier = alice.sent.len();
     for state in [Typing::Active, Typing::Done] {
-        alice.client.set_typing("bob", state);
-        alice.client.set_typing("#room", state);
+        alice.client.command(Command::SetTyping {
+            target: "bob".into(),
+            state,
+        });
+        alice.client.command(Command::SetTyping {
+            target: "#room".into(),
+            state,
+        });
     }
-    alice.client.add_reaction("bob", "m1", "+1");
-    alice
-        .client
-        .redact_message("bob", "m1", Some(SECRET.to_owned()));
-    alice
-        .client
-        .redact_message("#room", "m1", Some("spam".to_owned()));
+    alice.client.command(Command::AddReaction {
+        target: "bob".into(),
+        msgid: "m1".into(),
+        emoji: "+1".into(),
+    });
+    alice.client.command(Command::RedactMessage {
+        target: "bob".into(),
+        msgid: "m1".into(),
+        reason: Some(SECRET.to_owned()),
+    });
+    alice.client.command(Command::RedactMessage {
+        target: "#room".into(),
+        msgid: "m1".into(),
+        reason: Some("spam".to_owned()),
+    });
     alice.take_lines();
     let sent: Vec<&str> = alice.sent[earlier..]
         .iter()
@@ -1040,9 +1038,9 @@ fn printing_a_client_shows_no_private_text() {
     relay(&mut alice, &mut bob, ECHO);
     alice.client.handle_disconnected();
     alice.say("bob", SECRET);
-    alice
-        .client
-        .send_line(&Message::new("PRIVMSG", ["bob", SECRET]));
+    alice.client.command(Command::SendRawLine {
+        line: format!("PRIVMSG bob :{SECRET}").into(),
+    });
     let refused = format!("{:?}", alice.client);
     alice.collect();
     let printed = format!("{:?} {:?} {:?}", alice.client, bob.client, alice.events);

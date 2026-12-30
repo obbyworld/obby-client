@@ -2,40 +2,12 @@
 //!
 //! The host subscribes with the platform, using the key in [`super::Services::push_key`].
 
-use alloc::string::{String, ToString};
+use alloc::string::ToString;
 use obby_proto::Message;
 
 use super::{Client, Event};
-use crate::command::Command;
-use crate::secret::Secret;
 
 impl Client {
-    /// Ask the server to push to this address what we miss. `p256dh` and `auth` are the keys of the
-    /// subscription, in base64url.
-    ///
-    /// The answer is an [`Event::PushRegistered`], or an [`Event::ServerReply`] about `WEBPUSH`.
-    pub fn register_push(
-        &mut self,
-        endpoint: impl Into<String>,
-        p256dh: impl Into<String>,
-        auth: impl Into<Secret>,
-    ) {
-        self.command(Command::RegisterPush {
-            endpoint: endpoint.into(),
-            p256dh: p256dh.into(),
-            auth: auth.into(),
-        });
-    }
-
-    /// Ask the server to push nothing more to this address.
-    ///
-    /// The answer is an [`Event::PushUnregistered`].
-    pub fn unregister_push(&mut self, endpoint: impl Into<String>) {
-        self.command(Command::UnregisterPush {
-            endpoint: endpoint.into(),
-        });
-    }
-
     pub(super) fn handle_push(&mut self, message: &Message) -> bool {
         let (true, Some(verb), Some(endpoint)) =
             (message.is("WEBPUSH"), message.param(0), message.param(1))
@@ -58,6 +30,7 @@ mod tests {
     use super::super::testing::{events, hears, sent, welcomed};
     use super::super::{Config, Refusal, Severity};
     use super::*;
+    use crate::Command;
 
     const ENDPOINT: &str = "https://push.example/send/abc";
 
@@ -65,7 +38,11 @@ mod tests {
     fn a_push_address_is_registered_and_removed() {
         for capability in ["draft/webpush", "soju.im/webpush"] {
             let mut client = welcomed(Config::new("me"), capability);
-            client.register_push(ENDPOINT, "Bkey_-", "secret");
+            client.command(Command::RegisterPush {
+                endpoint: ENDPOINT.into(),
+                p256dh: "Bkey_-".into(),
+                auth: "secret".into(),
+            });
             assert_eq!(
                 sent(&mut client),
                 "WEBPUSH REGISTER https://push.example/send/abc p256dh=Bkey_-;auth=secret\r\n"
@@ -75,7 +52,9 @@ mod tests {
                 &alloc::format!(":s WEBPUSH REGISTER {ENDPOINT}"),
             );
 
-            client.unregister_push(ENDPOINT);
+            client.command(Command::UnregisterPush {
+                endpoint: ENDPOINT.into(),
+            });
             assert_eq!(
                 sent(&mut client),
                 "WEBPUSH UNREGISTER https://push.example/send/abc\r\n"
@@ -108,7 +87,11 @@ mod tests {
             (ENDPOINT, "", "p256dh"),
         ] {
             let mut client = welcomed(Config::new("me"), "draft/webpush");
-            client.register_push(endpoint, p256dh, "secret");
+            client.command(Command::RegisterPush {
+                endpoint: endpoint.into(),
+                p256dh: p256dh.into(),
+                auth: "secret".into(),
+            });
             assert_eq!(sent(&mut client), "", "{endpoint} {p256dh}");
             assert_eq!(
                 events(&mut client),

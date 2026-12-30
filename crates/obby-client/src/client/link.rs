@@ -58,8 +58,8 @@ impl Client {
     /// Tell the engine its transport died. The model survives, so a reconnect can resume from it.
     ///
     /// The engine decides when to try again and says so with [`Event::ReconnectAfter`]. After a
-    /// [`Client::quit`] it says nothing, because the host asked to leave. The host owns every
-    /// socket, and this is the only thing it has to report.
+    /// [`Command::Quit`](crate::Command::Quit) it says nothing, because the host asked to leave. The
+    /// host owns every socket, and this is the only thing it has to report.
     pub fn handle_disconnected(&mut self) {
         self.forget_connection();
         self.link.transport = Transport::Down;
@@ -147,7 +147,7 @@ impl Client {
     ///
     /// With no link this sends [`Event::ReconnectAfter`] with no delay, which replaces the wait the
     /// host may be in. With a link it sends [`Event::LinkDead`] first, so the host closes that one.
-    /// This also ends the pause after a [`Client::quit`] or a failed login.
+    /// This also ends the pause after a [`Command::Quit`](crate::Command::Quit) or a failed login.
     ///
     /// ```
     /// # use obby_client::{Client, Config, Event};
@@ -293,7 +293,7 @@ impl Client {
 mod tests {
     use super::super::testing::{events, sent};
     use super::*;
-    use crate::{Change, Credentials, Parted, Registration, SendOptions};
+    use crate::{Change, Command, Credentials, Parted, Registration, SendOptions};
 
     fn at(ms: u64) -> Now {
         Now {
@@ -324,11 +324,21 @@ mod tests {
     #[test]
     fn a_line_never_outlives_the_connection_it_was_written_for() {
         let mut client = registered();
-        client.send(1, "#c", "said to the old link", SendOptions::default());
+        client.command(Command::Send {
+            id: 1,
+            target: "#c".into(),
+            text: "said to the old link".into(),
+            options: SendOptions::default(),
+        });
         client.handle_disconnected();
         assert_eq!(sent(&mut client), "");
 
-        client.send(2, "#c", "said while offline", SendOptions::default());
+        client.command(Command::Send {
+            id: 2,
+            target: "#c".into(),
+            text: "said while offline".into(),
+            options: SendOptions::default(),
+        });
         client.handle_connected(true);
         assert_eq!(
             sent(&mut client),
@@ -393,7 +403,7 @@ mod tests {
     #[test]
     fn leaving_on_purpose_never_comes_back_by_itself() {
         let mut client = registered();
-        client.quit(None);
+        client.command(Command::Quit { reason: None });
         client.handle_disconnected();
         assert_eq!(events(&mut client), [] as [Event; 0]);
 
@@ -439,7 +449,10 @@ mod tests {
         let mut client = registered();
         client.update_config(config);
         client.handle_disconnected();
-        client.join("#staff", Some("opensesame".into()));
+        client.command(Command::Join {
+            channel: "#staff".into(),
+            key: Some("opensesame".into()),
+        });
         client.handle_bytes(b":me!u@h JOIN #staff\r\n:amy!u@h PRIVMSG me :just between us\r\n");
         events(&mut client);
         client
@@ -523,7 +536,12 @@ mod tests {
     fn a_checked_link_gets_its_full_wait_while_the_server_holds_back_our_messages() {
         let mut client = registered();
         client.tick(at(0));
-        client.send(1, "bob", "hi", SendOptions::default());
+        client.command(Command::Send {
+            id: 1,
+            target: "bob".into(),
+            text: "hi".into(),
+            options: SendOptions::default(),
+        });
         client.check_link(at(1_000));
         client.tick(at(DEAD_LINK_MS));
         assert!(!events(&mut client).contains(&Event::LinkDead));
@@ -570,11 +588,11 @@ mod tests {
     fn checking_does_nothing_where_no_connection_is_wanted() {
         let fresh = Client::new(Config::new("me"));
         let mut left = registered();
-        left.quit(None);
+        left.command(Command::Quit { reason: None });
         left.handle_disconnected();
         let mut gave_up = registered();
         gave_up.handle_disconnected();
-        gave_up.quit(None);
+        gave_up.command(Command::Quit { reason: None });
         for mut client in [fresh, left, gave_up] {
             events(&mut client);
             sent(&mut client);

@@ -1,7 +1,7 @@
 //! What we hold stays small, however much a server or the people on it send.
 
 use super::{hear, registered, written};
-use obby_client::{Change, Client, Event, SendOptions};
+use obby_client::{Change, Client, Command, Event, SendOptions};
 
 /// Hear these lines in one read, as a flood arrives.
 fn flood(client: &mut Client, lines: impl IntoIterator<Item = String>) {
@@ -23,7 +23,12 @@ fn in_channel(caps: &str) -> Client {
 #[test]
 fn a_host_that_falls_behind_still_hears_everything_it_has_to_act_on() {
     let mut client = in_channel("message-tags");
-    client.send(7, "#obby", "hello", SendOptions::default());
+    client.command(Command::Send {
+        id: 7,
+        target: "#obby".into(),
+        text: "hello".into(),
+        options: SendOptions::default(),
+    });
     written(&mut client);
     // one short line about somebody in many channels is one event for each of them
     let shared = (1..100).flat_map(|n| {
@@ -165,7 +170,9 @@ fn a_channel_and_we_have_a_limit_on_modes() {
 #[test]
 fn a_server_cannot_make_us_watch_someone() {
     let mut client = registered("");
-    client.watch_nicks(vec!["alice".into()]);
+    client.command(Command::WatchNicks {
+        nicks: vec!["alice".into()],
+    });
     hear(&mut client, &[":s 730 me :alice!u@h,bob!u@h"]);
     let bob = client.isupport().fold("bob");
     assert_eq!(client.watch_list().len(), 1);

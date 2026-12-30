@@ -3,7 +3,6 @@
 use obby_proto::Message;
 
 use super::{Client, Event};
-use crate::command::Command;
 
 /// What the account asks of the server for the time nobody is connected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,13 +31,6 @@ impl Persistence {
 }
 
 impl Client {
-    /// Choose whether the server keeps us online while no client is connected.
-    ///
-    /// The answer is an [`Event::PersistenceChanged`], which also comes after each login.
-    pub fn set_persistence(&mut self, setting: Persistence) {
-        self.command(Command::SetPersistence { setting });
-    }
-
     /// `PERSISTENCE STATUS <setting> <what it comes down to>`.
     pub(super) fn handle_persistence(&mut self, message: &Message) -> bool {
         let is = |index: usize, word: &str| {
@@ -66,11 +58,14 @@ mod tests {
     use super::super::Config;
     use super::super::testing::{events, hears, sent, welcomed};
     use super::*;
+    use crate::Command;
 
     #[test]
     fn the_server_says_what_a_persistence_setting_comes_down_to() {
         let mut client = welcomed(Config::new("me"), "draft/persistence");
-        client.set_persistence(Persistence::ServerDefault);
+        client.command(Command::SetPersistence {
+            setting: Persistence::ServerDefault,
+        });
         assert_eq!(sent(&mut client), "PERSISTENCE SET DEFAULT\r\n");
 
         hears(&mut client, ":s PERSISTENCE STATUS DEFAULT ON");
