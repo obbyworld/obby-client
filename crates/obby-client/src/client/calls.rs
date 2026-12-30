@@ -15,7 +15,7 @@ impl Client {
         let around = Surroundings {
             isupport: &self.isupport,
             model: &self.model,
-            now_ms: self.monotonic_ms,
+            unix_ms: self.latest_ms,
             registered: self.phase == Phase::Registered,
             has_calls: self.caps.has("obsidianirc/voice"),
             server_is_local: self
@@ -54,7 +54,8 @@ impl Client {
     }
 
     pub(super) fn tick_call(&mut self) {
-        self.with_calls(|calls, around| calls.tick(around.now_ms));
+        let now_ms = self.monotonic_ms;
+        self.with_calls(|calls, _| calls.tick(now_ms));
     }
 
     pub(super) fn welcome_calls(&mut self, message: &Message) {

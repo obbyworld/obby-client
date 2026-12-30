@@ -87,16 +87,20 @@ fn frames(client: &mut Client) -> Vec<serde_json::Value> {
 /// A registered client sitting in the voice channel, with no call yet.
 fn in_channel_with(config: Config) -> Client {
     let mut client = Client::new(config);
-    client.handle_connected();
-    feed(&mut client, ":s CAP * LS :message-tags obsidianirc/voice");
-    feed(&mut client, ":s CAP * ACK :message-tags obsidianirc/voice");
-    feed(&mut client, ":s 001 me :Welcome");
-    feed(&mut client, ":s 005 me CHANTYPES=#^$ :are supported");
-    for channel in ["^General", "^other", "$stage", "#text"] {
-        feed(&mut client, &format!(":me!u@h JOIN {channel}"));
-    }
-    let _ = (sent(&mut client), heard(&mut client));
+    connect(&mut client);
     client
+}
+
+fn connect(client: &mut Client) {
+    client.handle_connected();
+    feed(client, ":s CAP * LS :message-tags obsidianirc/voice");
+    feed(client, ":s CAP * ACK :message-tags obsidianirc/voice");
+    feed(client, ":s 001 me :Welcome");
+    feed(client, ":s 005 me CHANTYPES=#^$ :are supported");
+    for channel in ["^General", "^other", "$stage", "#text"] {
+        feed(client, &format!(":me!u@h JOIN {channel}"));
+    }
+    let _ = (sent(client), heard(client));
 }
 
 fn in_channel() -> Client {
@@ -315,14 +319,49 @@ fn joining_again_waits_until_the_media_server_has_let_go_of_us() {
 }
 
 #[test]
-fn joining_again_after_a_kick_clears_what_the_media_server_still_has_of_us() {
+fn joining_again_clears_what_the_media_server_still_has_of_us() {
+    let ways_out: [fn(&mut Client); 3] = [
+        |client| {
+            feed(client, ":op!u@h KICK ^General me :behave");
+            feed(client, ":me!u@h JOIN ^General");
+        },
+        |client| {
+            client.handle_disconnected();
+            connect(client);
+        },
+        |client| frame(client, "me", r#"{"type":"joined","channel":"^General"}"#),
+    ];
+    for (index, out) in ways_out.iter().enumerate() {
+        let mut client = in_call();
+        out(&mut client);
+        assert!(client.call().is_none(), "way out {index}");
+        assert_eq!(frames(&mut client), [""; 0], "way out {index}");
+        start(&mut client, ROOM);
+        assert_eq!(frame_types(&mut client), ["leave"], "way out {index}");
+        frame(
+            &mut client,
+            "^General",
+            r#"{"type":"presence","member":"me","state":"left"}"#,
+        );
+        assert_eq!(frame_types(&mut client), ["join"], "way out {index}");
+        assert!(client.call().is_some(), "way out {index}");
+    }
+}
+
+#[test]
+fn a_call_that_cannot_start_leaves_the_one_we_are_in_alone() {
     let mut client = in_call();
-    feed(&mut client, ":op!u@h KICK ^General me :behave");
-    feed(&mut client, ":me!u@h JOIN ^General");
+    start(&mut client, "^elsewhere");
+    assert!(matches!(
+        &heard(&mut client)[..],
+        [Event::CallEnded { channel, reason: CallEnd::NotInChannel }] if channel == "^elsewhere"
+    ));
     assert_eq!(frames(&mut client), [""; 0]);
-    restart(&mut client);
-    assert_eq!(frame_types(&mut client), ["leave", "join"]);
-    assert!(client.call().is_some());
+    assert!(room(&client).joined);
+
+    feed(&mut client, ":s CAP me DEL :obsidianirc/voice");
+    start(&mut client, ROOM);
+    assert_eq!(ended(&mut client), CallEnd::Unsupported);
 }
 
 #[test]
@@ -901,6 +940,45 @@ fn an_offer_nobody_answers_ends_the_call() {
 }
 
 #[test]
+fn an_offer_in_many_parts_has_as_long_for_each_of_them() {
+    let mut client = in_call();
+    tick(&mut client, 1_000);
+    client.send_voice_signal(ROOM, offer(&"x".repeat(20_000)));
+    assert_eq!(frames(&mut client).len(), 3);
+    tick(&mut client, 1_000);
+    tick(&mut client, 360_999);
+    assert!(client.call().is_some());
+    tick(&mut client, 361_000);
+    assert_eq!(ended(&mut client), CallEnd::Unanswered);
+}
+
+#[test]
+fn an_error_about_something_else_leaves_our_offer_waiting_for_its_answer() {
+    let mut client = in_call();
+    client.send_voice_signal(ROOM, offer("v=0"));
+    client.send_voice_signal(
+        ROOM,
+        Signal::Promote {
+            target: "alice".to_string(),
+        },
+    );
+    frame(
+        &mut client,
+        "me",
+        r#"{"type":"error","error":"not_streamer"}"#,
+    );
+    let _ = heard(&mut client);
+    frame(&mut client, "me", r#"{"type":"answer","sdp":"v=0"}"#);
+    assert!(matches!(
+        &heard(&mut client)[..],
+        [Event::Voice {
+            signal: Signal::Answer { .. },
+            ..
+        }]
+    ));
+}
+
+#[test]
 fn candidates_wait_for_the_description_they_belong_to() {
     let candidate = r#"{"type":"ice","cand":"candidate:1","mid":"0","mlineidx":0}"#;
     let ours = Signal::Ice {
@@ -973,6 +1051,20 @@ fn a_description_too_large_for_the_server_is_reported_and_never_half_sent() {
     ));
 }
 
+#[test]
+fn two_runs_never_give_their_parts_the_same_id() {
+    let ids: Vec<_> = [1_000, 2_000]
+        .into_iter()
+        .map(|started_at| {
+            let mut client = in_call();
+            tick(&mut client, started_at);
+            client.send_voice_signal(ROOM, offer(&"x".repeat(20_000)));
+            frames(&mut client)[0]["id"].clone()
+        })
+        .collect();
+    assert_ne!(ids[0], ids[1]);
+}
+
 fn part(seq: u32, total: u32, sdp: &str) -> String {
     format!(
         r#"{{"type":"offer","sdp":"{sdp}","id":"abc","seq":{seq},"total":{total},"tracks":[{{"track_id":"t{seq}","member":"alice","kind":"audio"}}]}}"#
@@ -1000,6 +1092,15 @@ fn an_offer_in_parts_reaches_the_host_whole() {
     assert_eq!(sdp, "abc");
     let tracks = tracks.as_ref().expect("the first part carries the hints");
     assert_eq!(tracks[0].track_id, "t0");
+}
+
+#[test]
+fn an_offer_in_parts_survives_the_host_sleeping_through_the_middle_of_it() {
+    let mut client = in_call();
+    frame(&mut client, "me", &part(0, 2, "a"));
+    tick(&mut client, 86_400_000);
+    frame(&mut client, "me", &part(1, 2, "b"));
+    assert_eq!(heard(&mut client).len(), 1);
 }
 
 #[test]

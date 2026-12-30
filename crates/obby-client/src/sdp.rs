@@ -19,7 +19,6 @@ const MAX_PARTS_SENT: usize = 64;
 const MAX_PARTS_RECEIVED: usize = 256;
 const MAX_SETS: usize = 4;
 const MAX_BYTES_HELD: usize = 512 * 1024;
-const IDLE_MS: u64 = 60_000;
 
 /// The JSON of every frame that carries this offer or answer, in order.
 ///
@@ -94,7 +93,6 @@ struct Partial {
     offer: bool,
     total: u32,
     parts: BTreeMap<u32, Signal>,
-    touched_ms: u64,
 }
 
 impl Partial {
@@ -113,7 +111,7 @@ impl Partial {
     }
 }
 
-/// The descriptions we hold some parts of.
+/// The descriptions we hold some parts of, oldest first.
 #[derive(Debug, Default)]
 pub(crate) struct Joiner {
     partials: Vec<Partial>,
@@ -121,54 +119,38 @@ pub(crate) struct Joiner {
 
 impl Joiner {
     /// Take one part, giving back the whole signal once every part is here.
-    pub(crate) fn push(&mut self, chunk: ChunkMeta, signal: Signal, now_ms: u64) -> Option<Signal> {
+    ///
+    /// The oldest descriptions make room when there are too many, or too much in them.
+    pub(crate) fn push(&mut self, chunk: &ChunkMeta, signal: Signal) -> Option<Signal> {
         let offer = matches!(signal, Signal::Offer { .. });
         let total = usize::try_from(chunk.total).unwrap_or(usize::MAX);
         if chunk.seq >= chunk.total || total > MAX_PARTS_RECEIVED {
             return None;
         }
-        let held: usize = self.partials.iter().map(Partial::bytes).sum();
-        let at = match self.partials.iter().position(|set| set.id == chunk.id) {
-            Some(at) => at,
-            None if self.partials.len() < MAX_SETS => {
-                self.partials.push(Partial {
-                    id: chunk.id,
-                    offer,
-                    total: chunk.total,
-                    parts: BTreeMap::new(),
-                    touched_ms: now_ms,
-                });
-                self.partials.len() - 1
+        if !self.partials.iter().any(|set| set.id == chunk.id) {
+            if self.partials.len() == MAX_SETS {
+                self.partials.remove(0);
             }
-            None => return None,
-        };
-        let set = self.partials.get_mut(at)?;
+            self.partials.push(Partial {
+                id: chunk.id.clone(),
+                offer,
+                total: chunk.total,
+                parts: BTreeMap::new(),
+            });
+        }
+        let set = self.partials.iter_mut().find(|set| set.id == chunk.id)?;
         if set.total != chunk.total || set.offer != offer {
             return None;
         }
-        if held + signal.sdp().map_or(0, str::len) > MAX_BYTES_HELD {
-            self.partials.remove(at);
-            return None;
-        }
-        set.touched_ms = now_ms;
         set.parts.entry(chunk.seq).or_insert(signal);
-        if set.parts.len() < total {
+        while self.partials.iter().map(Partial::bytes).sum::<usize>() > MAX_BYTES_HELD {
+            self.partials.remove(0);
+        }
+        let at = self.partials.iter().position(|set| set.id == chunk.id)?;
+        if self.partials.get(at)?.parts.len() < total {
             return None;
         }
         self.partials.remove(at).join()
-    }
-
-    /// When the next unfinished description has waited long enough to be given up on.
-    pub(crate) fn due(&self) -> Option<u64> {
-        self.partials
-            .iter()
-            .map(|set| set.touched_ms.saturating_add(IDLE_MS))
-            .min()
-    }
-
-    pub(crate) fn expire(&mut self, now_ms: u64) {
-        self.partials
-            .retain(|set| set.touched_ms.saturating_add(IDLE_MS) > now_ms);
     }
 }
 
@@ -217,7 +199,7 @@ mod tests {
         let mut joiner = Joiner::default();
         for (seq, total) in [(0, 0), (2, 2), (0, 257), (0, u32::MAX)] {
             assert_eq!(
-                joiner.push(chunk("a", seq, total), offer("x"), 0),
+                joiner.push(&chunk("a", seq, total), offer("x")),
                 None,
                 "{seq}/{total}"
             );
@@ -228,15 +210,15 @@ mod tests {
     #[test]
     fn a_part_that_disagrees_with_its_set_changes_nothing() {
         let mut joiner = Joiner::default();
-        joiner.push(chunk("a", 0, 2), offer("x"), 0);
-        joiner.push(chunk("a", 1, 3), offer("y"), 0);
+        joiner.push(&chunk("a", 0, 2), offer("x"));
+        joiner.push(&chunk("a", 1, 3), offer("y"));
         let answer = Signal::Answer {
             sdp: "z".to_string(),
             tracks: None,
         };
-        joiner.push(chunk("a", 1, 2), answer, 0);
+        joiner.push(&chunk("a", 1, 2), answer);
         assert_eq!(
-            joiner.push(chunk("a", 1, 2), offer("b"), 0),
+            joiner.push(&chunk("a", 1, 2), offer("b")),
             Some(offer("xb"))
         );
     }
@@ -245,28 +227,21 @@ mod tests {
     fn unfinished_sets_are_bounded_in_number_and_in_bytes() {
         let mut joiner = Joiner::default();
         for id in ["a", "b", "c", "d", "e"] {
-            joiner.push(chunk(id, 0, 2), offer("x"), 0);
+            joiner.push(&chunk(id, 0, 2), offer("x"));
         }
         assert_eq!(joiner.partials.len(), MAX_SETS);
+        assert_eq!(
+            joiner.push(&chunk("e", 1, 2), offer("y")),
+            Some(offer("xy")),
+            "the newest set takes the place of the oldest"
+        );
 
         let mut joiner = Joiner::default();
         let large = offer(&"x".repeat(8_000));
         for seq in 0..200 {
-            joiner.push(chunk("a", seq, 256), large.clone(), 0);
+            joiner.push(&chunk("a", seq, 256), large.clone());
             let held: usize = joiner.partials.iter().map(Partial::bytes).sum();
             assert!(held <= MAX_BYTES_HELD);
         }
-    }
-
-    #[test]
-    fn a_set_that_stops_growing_is_given_up_on() {
-        let mut joiner = Joiner::default();
-        joiner.push(chunk("a", 0, 3), offer("x"), 0);
-        joiner.push(chunk("a", 1, 3), offer("y"), 1_000);
-        assert_eq!(joiner.due(), Some(1_000 + IDLE_MS));
-        joiner.expire(IDLE_MS);
-        assert_eq!(joiner.partials.len(), 1);
-        joiner.expire(1_000 + IDLE_MS);
-        assert_eq!(joiner.due(), None);
     }
 }

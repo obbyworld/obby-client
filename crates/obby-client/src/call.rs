@@ -49,7 +49,7 @@ const JOIN_WAIT_MS: u64 = 30_000;
 
 const LEAVE_WAIT_MS: u64 = 2_000;
 
-/// A server that throttles us can hold each part of a large offer back for a while.
+/// For each part of an offer, because a server that throttles us can hold every one back a while.
 const ANSWER_WAIT_MS: u64 = 120_000;
 
 const MAX_CANDIDATES_HELD: usize = 64;
@@ -111,7 +111,8 @@ pub enum CallEnd {
 pub(crate) struct Surroundings<'a> {
     pub(crate) isupport: &'a Isupport,
     pub(crate) model: &'a Model,
-    pub(crate) now_ms: u64,
+    /// The wall clock.
+    pub(crate) unix_ms: u64,
     pub(crate) registered: bool,
     /// True when the server acknowledged the capability that calls need.
     pub(crate) has_calls: bool,
@@ -353,7 +354,6 @@ impl Call {
         match (&signal, self.exchange) {
             (Signal::Offer { .. }, Exchange::Idle | Exchange::Making) => {
                 self.exchange = Exchange::Offered;
-                self.wait = Some(Wait::new(ANSWER_WAIT_MS));
                 self.say_description(&signal, split_id, out);
             }
             (Signal::Offer { .. }, _) => self.offer_again = true,
@@ -398,6 +398,10 @@ impl Call {
             }
             return;
         };
+        if self.exchange == Exchange::Offered {
+            let parts = u64::try_from(frames.len()).unwrap_or(1);
+            self.wait = Some(Wait::new(ANSWER_WAIT_MS.saturating_mul(parts)));
+        }
         for json in frames {
             self.transmit(json, out);
         }
@@ -415,8 +419,8 @@ pub(crate) struct Calls {
     call: Option<Call>,
     /// The channel whose call we left and the media server has not taken us out of yet.
     leaving: Option<CaseFolded>,
-    /// The channel we were kicked from during a call, which nobody tells the media server about.
-    kicked: Option<CaseFolded>,
+    /// The channel of a call that ended while the media server may still have us in it.
+    left_behind: Option<CaseFolded>,
     /// Counts the descriptions we sent, because the parts of each need an id of their own.
     descriptions: u64,
     effects: Vec<Effect>,
@@ -435,7 +439,6 @@ impl Calls {
     pub(crate) fn welcomed(&mut self, message: &Message) {
         self.end(CallEnd::Disconnected);
         self.leaving = None;
-        self.kicked = None;
         self.server = message.source.as_ref().map(|source| source.name.clone());
     }
 
@@ -470,7 +473,7 @@ impl Calls {
             return;
         }
         let signal = match frame.chunk {
-            Some(chunk) if call.room.joined => call.parts.push(chunk, frame.signal, around.now_ms),
+            Some(chunk) if call.room.joined => call.parts.push(&chunk, frame.signal),
             Some(_) => None,
             None => Some(frame.signal),
         };
@@ -506,7 +509,7 @@ impl Calls {
             self.leave(CallEnd::Left);
         } else if call.room.joined {
             self.descriptions = self.descriptions.wrapping_add(1);
-            let split_id = alloc::format!("{:x}", self.descriptions);
+            let split_id = alloc::format!("{:x}-{:x}", around.unix_ms, self.descriptions);
             call.say(signal, &split_id, &mut self.effects);
         }
     }
@@ -528,7 +531,6 @@ impl Calls {
         {
             return;
         }
-        self.leave(CallEnd::Left);
         let held = around.model.channel(&key);
         let refusal = if !around.registered {
             Some(CallEnd::Disconnected)
@@ -540,17 +542,22 @@ impl Calls {
             None
         };
         if let Some(reason) = refusal {
+            if self.call.as_ref().is_some_and(|call| call.key == key) {
+                self.leave(reason);
+                return;
+            }
             self.effects.push(Effect::Tell(Event::CallEnded {
                 channel: channel.to_string(),
                 reason,
             }));
             return;
         }
+        self.leave(CallEnd::Left);
         // the media server files the call under the name we write in the frame, and everything after
         // that under the name the IRC server uses, so both have to be the same spelling
         let channel = held.map_or(channel, |held| held.name.as_str());
         let mut call = Call::new(key, channel);
-        if self.kicked.take_if(|kicked| *kicked == call.key).is_some() {
+        if self.left_behind.take_if(|left| *left == call.key).is_some() {
             self.say_leave(&call.key, channel);
         }
         if self.leaving.as_ref() == Some(&call.key) {
@@ -594,6 +601,12 @@ impl Calls {
     /// End the call, for when the media server knows already or can no longer be told.
     pub(crate) fn end(&mut self, reason: CallEnd) {
         if let Some(call) = self.call.take() {
+            if matches!(
+                reason,
+                CallEnd::Kicked { .. } | CallEnd::Disconnected | CallEnd::TakenOver
+            ) {
+                self.left_behind = Some(call.key);
+            }
             self.effects.push(Effect::Tell(Event::CallEnded {
                 channel: call.room.channel,
                 reason,
@@ -606,9 +619,6 @@ impl Calls {
         if let Some(call) = &self.call
             && let Some(reason) = call.ended_by(message, around)
         {
-            if matches!(reason, CallEnd::Kicked { .. }) {
-                self.kicked = Some(call.key.clone());
-            }
             self.end(reason);
         }
     }
@@ -617,7 +627,6 @@ impl Calls {
         let Some(call) = &mut self.call else {
             return;
         };
-        call.parts.expire(now_ms);
         let Some(wait) = &mut call.wait else {
             return;
         };
@@ -634,9 +643,8 @@ impl Calls {
 
     /// When the next tick has something to do for the call.
     pub(crate) fn due(&self, now_ms: u64) -> Option<u64> {
-        let call = self.call.as_ref()?;
-        let wait = call.wait.map(|wait| wait.until.unwrap_or(now_ms));
-        [wait, call.parts.due()].into_iter().flatten().min()
+        let wait = self.call.as_ref()?.wait?;
+        Some(wait.until.unwrap_or(now_ms))
     }
 }
 
