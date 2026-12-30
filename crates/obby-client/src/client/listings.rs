@@ -1,0 +1,205 @@
+//! What a server lists one line at a time, reported whole: masks, channels and invite links.
+
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use obby_proto::Message;
+
+use super::{Client, Event};
+use crate::session::time_ms;
+
+/// The most entries we keep of one list. The rest of a longer one is dropped.
+const MAX_LISTED: usize = 50_000;
+
+/// The numerics of each mask list: its mode, one entry, and the end.
+const MASK_LISTS: [(char, &str, &str); 3] = [
+    ('b', "367", "368"),
+    ('e', "348", "349"),
+    ('I', "346", "347"),
+];
+
+/// True for a mode whose masks a server lists.
+pub(super) fn is_mask_list(mode: char) -> bool {
+    MASK_LISTS.iter().any(|(listed, ..)| *listed == mode)
+}
+
+/// One entry of a ban, exception or invite list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+pub struct ListedMask {
+    /// Who it matches, such as `*!*@spam.example`.
+    pub mask: String,
+    /// Who set it, when the server says.
+    pub by: Option<String>,
+    /// When, in milliseconds since the Unix epoch.
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub set_ms: Option<u64>,
+}
+
+/// A channel in the list of the network.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+pub struct ListedChannel {
+    /// Its name.
+    pub name: String,
+    /// How many people are in it.
+    pub users: u32,
+    /// Its topic. Some servers write its modes in front.
+    pub topic: Option<String>,
+}
+
+/// An invitation link to the network or to one channel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+pub struct Invitation {
+    /// The identifier used to delete it.
+    pub share_id: String,
+    /// The channel it joins, or nothing when it invites to the network.
+    pub channel: Option<String>,
+    /// The link itself.
+    pub url: String,
+    /// When it was made, in milliseconds since the Unix epoch.
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub created_ms: Option<u64>,
+    /// How many people have used it.
+    pub redeemed: u32,
+    /// What it is for.
+    pub description: Option<String>,
+}
+
+impl Invitation {
+    /// `INVITELINK ENTRY <share-id> <channel|*> <created> <redeemed> <url> [:<description>]`.
+    fn parse_entry(line: &Message) -> Option<Self> {
+        if line.param(0)? != "ENTRY" {
+            return None;
+        }
+        Some(Self {
+            share_id: line.param(1)?.to_string(),
+            channel: line
+                .param(2)
+                .filter(|name| *name != "*")
+                .map(ToString::to_string),
+            created_ms: obby_proto::parse_server_time(line.param(3)?),
+            // a count we cannot read is not a reason to drop the whole invitation
+            redeemed: line.param(4)?.parse().unwrap_or(0),
+            url: line.param(5)?.to_string(),
+            description: line.param(6).map(ToString::to_string),
+        })
+    }
+}
+
+/// The lists that have not ended yet.
+#[derive(Debug, Default)]
+pub(super) struct Listings {
+    masks: Vec<ListedMask>,
+    channels: Vec<ListedChannel>,
+    links: Vec<Invitation>,
+}
+
+fn keep<T>(list: &mut Vec<T>, entries: impl IntoIterator<Item = T>) {
+    let room = MAX_LISTED.saturating_sub(list.len());
+    list.extend(entries.into_iter().take(room));
+}
+
+impl Client {
+    /// Take in one line of a list. False when the line is about something else.
+    pub(super) fn handle_listing(&mut self, message: &Message) -> bool {
+        match message.command.to_ascii_uppercase().as_str() {
+            "321" => self.listings.channels.clear(),
+            "322" => keep(&mut self.listings.channels, listed_channel(message)),
+            "323" => {
+                let channels = core::mem::take(&mut self.listings.channels);
+                self.events.push_back(Event::ChannelListed { channels });
+            }
+            "INVITELINK" => keep(&mut self.listings.links, Invitation::parse_entry(message)),
+            "NOTE" => return self.handle_invite_note(message),
+            command => return self.take_mask(command, message),
+        }
+        true
+    }
+
+    fn take_mask(&mut self, command: &str, message: &Message) -> bool {
+        for (mode, entry, end) in MASK_LISTS {
+            if command == entry {
+                keep(&mut self.listings.masks, listed_mask(message));
+                return true;
+            }
+            if command == end {
+                self.events.push_back(Event::MaskListed {
+                    channel: message.param(1).unwrap_or_default().to_string(),
+                    mode,
+                    masks: core::mem::take(&mut self.listings.masks),
+                });
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `NOTE INVITELINK LIST_END`, or a change after which we ask for the list again.
+    fn handle_invite_note(&mut self, message: &Message) -> bool {
+        if message.param(0) != Some("INVITELINK") {
+            return false;
+        }
+        match message.param(1) {
+            Some("LIST_END") => {
+                let links = core::mem::take(&mut self.listings.links);
+                self.events.push_back(Event::InviteLinks { links });
+            }
+            Some("CREATED" | "DELETED") => {
+                self.send_line_labeled(&Message::new("INVITELINK", ["LIST"]));
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// `INVITE <nick> <channel>` from somebody, or `341 <client> <nick> <channel>` for our own.
+    pub(super) fn handle_invite(&mut self, message: &Message) -> bool {
+        let is_ours = message.is("341");
+        if !is_ours && !message.is("INVITE") {
+            return false;
+        }
+        let first = usize::from(is_ours);
+        let by = match &message.source {
+            Some(source) if !is_ours => source.name.clone(),
+            _ => self.nick().to_string(),
+        };
+        let (Some(nick), Some(channel)) = (message.param(first), message.param(first + 1)) else {
+            return false;
+        };
+        // the server confirms our own with 341, and may repeat it to us as one of the operators
+        if is_ours || !self.isupport.casemapping().eq(&by, self.nick()) {
+            self.events.push_back(Event::Invited {
+                channel: channel.to_string(),
+                nick: nick.to_string(),
+                by,
+            });
+        }
+        true
+    }
+}
+
+/// `322 <client> <channel> <users> :<topic>`.
+fn listed_channel(line: &Message) -> Option<ListedChannel> {
+    Some(ListedChannel {
+        name: line.param(1)?.to_string(),
+        users: line.param(2)?.parse().unwrap_or(0),
+        topic: line
+            .param(3)
+            .filter(|topic| !topic.is_empty())
+            .map(ToString::to_string),
+    })
+}
+
+/// `367 <client> <channel> <mask> [<who> <when>]`.
+fn listed_mask(line: &Message) -> Option<ListedMask> {
+    let by = line.param(3).and_then(|who| who.split('!').next());
+    Some(ListedMask {
+        mask: line.param(2)?.to_string(),
+        by: by.map(ToString::to_string),
+        set_ms: time_ms(line, 4),
+    })
+}

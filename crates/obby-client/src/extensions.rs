@@ -115,69 +115,6 @@ impl Commands {
     }
 }
 
-/// An invitation link to the network or to one channel.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-pub struct Invitation {
-    /// The identifier used to delete it.
-    pub share_id: String,
-    /// The channel it joins, or nothing when it invites to the network.
-    pub channel: Option<String>,
-    /// The link itself.
-    pub url: String,
-    /// When it was made, as the server spells it.
-    pub created: Option<String>,
-    /// How many people have used it.
-    pub redeemed: u32,
-    /// What it is for.
-    pub description: Option<String>,
-}
-
-impl Invitation {
-    /// Read the `INVITELINK` reply that follows a create.
-    ///
-    /// The shape is `INVITELINK <share-id> <channel|*> :<url>`.
-    pub fn parse_created(line: &Line) -> Option<Self> {
-        let share_id = line.param(0)?;
-        if share_id.eq_ignore_ascii_case("ENTRY") {
-            return None;
-        }
-        Some(Self {
-            share_id: share_id.to_string(),
-            channel: channel_or_network(line.param(1)?),
-            url: line.param(2)?.to_string(),
-            created: None,
-            redeemed: 0,
-            description: None,
-        })
-    }
-
-    /// Read one line of an `INVITELINK LIST` reply.
-    ///
-    /// The shape is `INVITELINK ENTRY <share-id> <channel|*> <created> <redeemed> <url>
-    /// [:<description>]`.
-    pub fn parse_entry(line: &Line) -> Option<Self> {
-        if !line.param(0)?.eq_ignore_ascii_case("ENTRY") {
-            return None;
-        }
-        Some(Self {
-            share_id: line.param(1)?.to_string(),
-            channel: channel_or_network(line.param(2)?),
-            created: Some(line.param(3)?.to_string()),
-            // a count we cannot read is not a reason to drop the whole invitation
-            redeemed: line.param(4).and_then(|n| n.parse().ok()).unwrap_or(0),
-            url: line.param(5)?.to_string(),
-            description: line.param(6).map(ToString::to_string),
-        })
-    }
-}
-
-/// `*` in place of a channel means the invitation is to the network rather than to one channel.
-fn channel_or_network(value: &str) -> Option<String> {
-    (value != "*").then(|| value.to_string())
-}
-
 /// What the server knows about a bot in a channel.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -510,55 +447,6 @@ mod tests {
             3,
             "a long list arrives as several lines in one batch"
         );
-    }
-
-    #[test]
-    fn a_created_invitation_reads_back() {
-        let invitation = Invitation::parse_created(&line(
-            ":s INVITELINK abc123 #obby :https://obby.example/i/abc123",
-        ))
-        .expect("an invitation");
-        assert_eq!(invitation.share_id, "abc123");
-        assert_eq!(invitation.channel.as_deref(), Some("#obby"));
-        assert_eq!(invitation.url, "https://obby.example/i/abc123");
-    }
-
-    #[test]
-    fn a_star_means_the_invitation_is_to_the_network() {
-        let invitation =
-            Invitation::parse_created(&line(":s INVITELINK abc123 * :https://obby.example/i/abc"))
-                .expect("an invitation");
-        assert_eq!(invitation.channel, None);
-    }
-
-    #[test]
-    fn a_list_entry_carries_its_history() {
-        let invitation = Invitation::parse_entry(&line(
-            ":s INVITELINK ENTRY abc123 #obby 2026-09-06T10:00:00Z 4 https://obby.example/i/abc :for the team",
-        ))
-        .expect("an entry");
-        assert_eq!(invitation.share_id, "abc123");
-        assert_eq!(invitation.created.as_deref(), Some("2026-09-06T10:00:00Z"));
-        assert_eq!(invitation.redeemed, 4);
-        assert_eq!(invitation.description.as_deref(), Some("for the team"));
-    }
-
-    #[test]
-    fn an_unreadable_count_does_not_lose_the_invitation() {
-        let invitation = Invitation::parse_entry(&line(
-            ":s INVITELINK ENTRY abc123 * 2026-09-06T10:00:00Z lots https://obby.example/i/abc",
-        ))
-        .expect("an entry");
-        assert_eq!(invitation.redeemed, 0);
-        assert_eq!(invitation.url, "https://obby.example/i/abc");
-    }
-
-    #[test]
-    fn a_created_reply_is_not_mistaken_for_a_list_entry() {
-        assert!(
-            Invitation::parse_created(&line(":s INVITELINK ENTRY a * 2026 0 https://u")).is_none()
-        );
-        assert!(Invitation::parse_entry(&line(":s INVITELINK abc * :https://u")).is_none());
     }
 
     #[test]

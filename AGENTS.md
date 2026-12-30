@@ -26,7 +26,9 @@ crates/
     src/client/compose.rs   one text as the lines and batches a server takes
     src/client/history.rs   pages of history, for the host and for what we missed while away
     src/client/inbound.rs   where a parsed line goes: batches, the model, the host
+    src/client/listings.rs  what a server lists line by line, reported whole
     src/client/markers.rs   how far we read each chat, asked of the server or kept here
+    src/client/named_modes.rs  channel modes by name, kept by their letter when they have one
     src/client/reads.rs     the small reads a host uses in place of the whole model
     src/client/pacing.rs    bursts, held back to what a server lets through
     src/client/resume.rs    what a reconnect asks for again, and the chats a host stored

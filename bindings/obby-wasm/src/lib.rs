@@ -368,7 +368,11 @@ impl ObbyClient {
     /// Set one of our own metadata keys, or clear it by passing nothing.
     #[wasm_bindgen(js_name = setMetadata)]
     pub fn set_metadata(&mut self, key: String, value: Option<String>) {
-        self.apply(Command::SetMetadata { key, value });
+        self.apply(Command::SetMetadata {
+            target: None,
+            key,
+            value,
+        });
     }
 
     /// Subscribe to the metadata keys we want told about.

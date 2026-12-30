@@ -891,6 +891,15 @@ sealed class Command {
       'redact_message' => CommandRedactMessage.fromJson(json),
       'mark_read' => CommandMarkRead.fromJson(json),
       'history' => CommandHistory.fromJson(json),
+      'kick' => CommandKick.fromJson(json),
+      'set_mode' => CommandSetMode.fromJson(json),
+      'set_named_mode' => CommandSetNamedMode.fromJson(json),
+      'request_modes' => CommandRequestModes.fromJson(json),
+      'list_masks' => CommandListMasks.fromJson(json),
+      'list_channels' => CommandListChannels.fromJson(json),
+      'invite' => CommandInvite.fromJson(json),
+      'set_realname' => CommandSetRealname.fromJson(json),
+      'fetch_metadata' => CommandFetchMetadata.fromJson(json),
       'set_metadata' => CommandSetMetadata.fromJson(json),
       'subscribe_metadata' => CommandSubscribeMetadata.fromJson(json),
       'whois' => CommandWhois.fromJson(json),
@@ -1271,13 +1280,241 @@ class CommandHistory extends Command {
   final int limit;
 }
 
+class CommandKick extends Command {
+  const CommandKick({
+    required this.channel,
+    required this.nick,
+    this.reason,
+  });
+
+  factory CommandKick.fromJson(Map<String, dynamic> json) => CommandKick(
+    channel: json['channel'] as String,
+    nick: json['nick'] as String,
+    reason: json['reason'] == null ? null : json['reason'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'kick',
+    'channel': channel,
+    'nick': nick,
+    'reason': reason,
+  };
+
+  /// The channel.
+  final String channel;
+
+  /// Who.
+  final String nick;
+
+  /// Why, shown to everyone in it.
+  final String? reason;
+}
+
+class CommandSetMode extends Command {
+  const CommandSetMode({
+    required this.target,
+    required this.modes,
+    required this.args,
+  });
+
+  factory CommandSetMode.fromJson(Map<String, dynamic> json) => CommandSetMode(
+    target: json['target'] as String,
+    modes: json['modes'] as String,
+    args: (json['args'] as List? ?? const []).map((e) => e as String).toList(),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'set_mode',
+    'target': target,
+    'modes': modes,
+    'args': args.map((e) => e).toList(),
+  };
+
+  /// The channel, or our nick.
+  final String target;
+
+  /// The letters with their signs, such as `+o` or `+b-l`.
+  final String modes;
+
+  /// What the letters take, in the same order.
+  final List<String> args;
+}
+
+class CommandSetNamedMode extends Command {
+  const CommandSetNamedMode({
+    required this.channel,
+    required this.name,
+    required this.set,
+    this.value,
+  });
+
+  factory CommandSetNamedMode.fromJson(Map<String, dynamic> json) => CommandSetNamedMode(
+    channel: json['channel'] as String,
+    name: json['name'] as String,
+    set: json['set'] as bool? ?? false,
+    value: json['value'] == null ? null : json['value'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'set_named_mode',
+    'channel': channel,
+    'name': name,
+    'set': set,
+    'value': value,
+  };
+
+  /// The channel.
+  final String channel;
+
+  /// The name, such as `obsidianirc/nocolor`.
+  final String name;
+
+  /// True to set it, false to unset it.
+  final bool set;
+
+  /// What it takes, if anything.
+  final String? value;
+}
+
+class CommandRequestModes extends Command {
+  const CommandRequestModes({
+    required this.channel,
+  });
+
+  factory CommandRequestModes.fromJson(Map<String, dynamic> json) => CommandRequestModes(
+    channel: json['channel'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'request_modes',
+    'channel': channel,
+  };
+
+  /// The channel.
+  final String channel;
+}
+
+class CommandListMasks extends Command {
+  const CommandListMasks({
+    required this.channel,
+    required this.mode,
+  });
+
+  factory CommandListMasks.fromJson(Map<String, dynamic> json) => CommandListMasks(
+    channel: json['channel'] as String,
+    mode: json['mode'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'list_masks',
+    'channel': channel,
+    'mode': mode,
+  };
+
+  /// The channel.
+  final String channel;
+
+  /// Which list: `b` for bans, `e` for exceptions, `I` for standing invitations.
+  final String mode;
+}
+
+class CommandListChannels extends Command {
+  const CommandListChannels({
+    required this.filters,
+  });
+
+  factory CommandListChannels.fromJson(Map<String, dynamic> json) => CommandListChannels(
+    filters: (json['filters'] as List? ?? const []).map((e) => e as String).toList(),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'list_channels',
+    'filters': filters.map((e) => e).toList(),
+  };
+
+  /// Which ones, in the forms the `ELIST` token offers, such as `>10` or `*obby*`. Empty for
+  /// all of them.
+  final List<String> filters;
+}
+
+class CommandInvite extends Command {
+  const CommandInvite({
+    required this.nick,
+    required this.channel,
+  });
+
+  factory CommandInvite.fromJson(Map<String, dynamic> json) => CommandInvite(
+    nick: json['nick'] as String,
+    channel: json['channel'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'invite',
+    'nick': nick,
+    'channel': channel,
+  };
+
+  /// Who.
+  final String nick;
+
+  /// The channel.
+  final String channel;
+}
+
+class CommandSetRealname extends Command {
+  const CommandSetRealname({
+    required this.realname,
+  });
+
+  factory CommandSetRealname.fromJson(Map<String, dynamic> json) => CommandSetRealname(
+    realname: json['realname'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'set_realname',
+    'realname': realname,
+  };
+
+  /// The new one.
+  final String realname;
+}
+
+class CommandFetchMetadata extends Command {
+  const CommandFetchMetadata({
+    required this.targets,
+  });
+
+  factory CommandFetchMetadata.fromJson(Map<String, dynamic> json) => CommandFetchMetadata(
+    targets: (json['targets'] as List? ?? const []).map((e) => e as String).toList(),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'fetch_metadata',
+    'targets': targets.map((e) => e).toList(),
+  };
+
+  /// The nicks and channels.
+  final List<String> targets;
+}
+
 class CommandSetMetadata extends Command {
   const CommandSetMetadata({
+    this.target,
     required this.key,
     this.value,
   });
 
   factory CommandSetMetadata.fromJson(Map<String, dynamic> json) => CommandSetMetadata(
+    target: json['target'] == null ? null : json['target'] as String,
     key: json['key'] as String,
     value: json['value'] == null ? null : json['value'] as String,
   );
@@ -1285,9 +1522,13 @@ class CommandSetMetadata extends Command {
   @override
   Map<String, dynamic> toJson() => {
     'type': 'set_metadata',
+    'target': target,
     'key': key,
     'value': value,
   };
+
+  /// The channel, or nothing for ourselves.
+  final String? target;
 
   /// The key, such as `display-name`, `color` or `avatar`.
   final String key;
@@ -2147,7 +2388,7 @@ class Invitation {
     required this.shareId,
     this.channel,
     required this.url,
-    this.created,
+    this.createdMs,
     required this.redeemed,
     this.description,
   });
@@ -2156,7 +2397,7 @@ class Invitation {
     shareId: json['share_id'] as String,
     channel: json['channel'] == null ? null : json['channel'] as String,
     url: json['url'] as String,
-    created: json['created'] == null ? null : json['created'] as String,
+    createdMs: json['created_ms'] == null ? null : json['created_ms'] as int,
     redeemed: json['redeemed'] as int,
     description: json['description'] == null ? null : json['description'] as String,
   );
@@ -2165,7 +2406,7 @@ class Invitation {
     'share_id': shareId,
     'channel': channel,
     'url': url,
-    'created': created,
+    'created_ms': createdMs,
     'redeemed': redeemed,
     'description': description,
   };
@@ -2179,8 +2420,8 @@ class Invitation {
   /// The link itself.
   final String url;
 
-  /// When it was made, as the server spells it.
-  final String? created;
+  /// When it was made, in milliseconds since the Unix epoch.
+  final int? createdMs;
 
   /// How many people have used it.
   final int redeemed;
@@ -2219,6 +2460,66 @@ class LinkPreview {
 
   /// An image, already re-hosted by the server when it has a filehost configured.
   final String? image;
+}
+
+/// A channel in the list of the network.
+class ListedChannel {
+  const ListedChannel({
+    required this.name,
+    required this.users,
+    this.topic,
+  });
+
+  factory ListedChannel.fromJson(Map<String, dynamic> json) => ListedChannel(
+    name: json['name'] as String,
+    users: json['users'] as int,
+    topic: json['topic'] == null ? null : json['topic'] as String,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'users': users,
+    'topic': topic,
+  };
+
+  /// Its name.
+  final String name;
+
+  /// How many people are in it.
+  final int users;
+
+  /// Its topic. Some servers write its modes in front.
+  final String? topic;
+}
+
+/// One entry of a ban, exception or invite list.
+class ListedMask {
+  const ListedMask({
+    required this.mask,
+    this.by,
+    this.setMs,
+  });
+
+  factory ListedMask.fromJson(Map<String, dynamic> json) => ListedMask(
+    mask: json['mask'] as String,
+    by: json['by'] == null ? null : json['by'] as String,
+    setMs: json['set_ms'] == null ? null : json['set_ms'] as int,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'mask': mask,
+    'by': by,
+    'set_ms': setMs,
+  };
+
+  /// Who it matches, such as `*!*@spam.example`.
+  final String mask;
+
+  /// Who set it, when the server says.
+  final String? by;
+
+  /// When, in milliseconds since the Unix epoch.
+  final int? setMs;
 }
 
 /// Who we are on this connection.
@@ -3325,6 +3626,52 @@ class ModelChangeChannelRenamed extends ModelChange {
   final String to;
 }
 
+/// A channel mode this server has, by name.
+class NamedMode {
+  const NamedMode({
+    required this.name,
+    required this.kind,
+    this.letter,
+  });
+
+  factory NamedMode.fromJson(Map<String, dynamic> json) => NamedMode(
+    name: json['name'] as String,
+    kind: NamedModeKind.fromWire(json['kind'] as String),
+    letter: json['letter'] == null ? null : json['letter'] as String,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'kind': kind.wire,
+    'letter': letter,
+  };
+
+  /// Its name, such as `limit` or `obsidianirc/nocolor`.
+  final String name;
+
+  /// What it takes.
+  final NamedModeKind kind;
+
+  /// Its letter. A channel lists a mode that has one in `modes`, and any other in `named_modes`.
+  final String? letter;
+}
+
+/// What a mode takes.
+enum NamedModeKind {
+  list('list'),
+  parameter('parameter'),
+  parameterWhenSet('parameter_when_set'),
+  flag('flag'),
+  membership('membership');
+
+  const NamedModeKind(this.wire);
+
+  static NamedModeKind fromWire(String wire) =>
+      values.firstWhere((value) => value.wire == wire);
+
+  final String wire;
+}
+
 /// Something the host needs to know about.
 /// Events are drained with [`Client::poll_event`] rather than delivered through a callback, because
 /// a callback needs a different lifetime, threading and re-entrancy contract in every language this
@@ -3372,6 +3719,11 @@ sealed class ObbyEvent {
       'history_page' => ObbyEventHistoryPage.fromJson(json),
       'history_failed' => ObbyEventHistoryFailed.fromJson(json),
       'history_gap' => ObbyEventHistoryGap.fromJson(json),
+      'mask_listed' => ObbyEventMaskListed.fromJson(json),
+      'channel_listed' => ObbyEventChannelListed.fromJson(json),
+      'invite_links' => ObbyEventInviteLinks.fromJson(json),
+      'named_modes_offered' => ObbyEventNamedModesOffered.fromJson(json),
+      'invited' => ObbyEventInvited.fromJson(json),
       'command_refused' => ObbyEventCommandRefused.fromJson(json),
       'line_refused' => ObbyEventLineRefused.fromJson(json),
       'raw_line' => ObbyEventRawLine.fromJson(json),
@@ -4161,6 +4513,125 @@ class ObbyEventHistoryGap extends ObbyEvent {
 
   /// The time of the first message after it.
   final int beforeMs;
+}
+
+class ObbyEventMaskListed extends ObbyEvent {
+  const ObbyEventMaskListed({
+    required this.channel,
+    required this.mode,
+    required this.masks,
+  });
+
+  factory ObbyEventMaskListed.fromJson(Map<String, dynamic> json) => ObbyEventMaskListed(
+    channel: json['channel'] as String,
+    mode: json['mode'] as String,
+    masks: (json['masks'] as List? ?? const []).map((e) => ListedMask.fromJson(e as Map<String, dynamic>)).toList(),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'mask_listed',
+    'channel': channel,
+    'mode': mode,
+    'masks': masks.map((e) => e.toJson()).toList(),
+  };
+
+  /// The channel.
+  final String channel;
+
+  /// Which list: `b`, `e` or `I`.
+  final String mode;
+
+  /// What is on it.
+  final List<ListedMask> masks;
+}
+
+class ObbyEventChannelListed extends ObbyEvent {
+  const ObbyEventChannelListed({
+    required this.channels,
+  });
+
+  factory ObbyEventChannelListed.fromJson(Map<String, dynamic> json) => ObbyEventChannelListed(
+    channels: (json['channels'] as List? ?? const []).map((e) => ListedChannel.fromJson(e as Map<String, dynamic>)).toList(),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'channel_listed',
+    'channels': channels.map((e) => e.toJson()).toList(),
+  };
+
+  /// The channels.
+  final List<ListedChannel> channels;
+}
+
+class ObbyEventInviteLinks extends ObbyEvent {
+  const ObbyEventInviteLinks({
+    required this.links,
+  });
+
+  factory ObbyEventInviteLinks.fromJson(Map<String, dynamic> json) => ObbyEventInviteLinks(
+    links: (json['links'] as List? ?? const []).map((e) => Invitation.fromJson(e as Map<String, dynamic>)).toList(),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'invite_links',
+    'links': links.map((e) => e.toJson()).toList(),
+  };
+
+  /// The links, in the order of the server.
+  final List<Invitation> links;
+}
+
+class ObbyEventNamedModesOffered extends ObbyEvent {
+  const ObbyEventNamedModesOffered({
+    required this.modes,
+  });
+
+  factory ObbyEventNamedModesOffered.fromJson(Map<String, dynamic> json) => ObbyEventNamedModesOffered(
+    modes: (json['modes'] as List? ?? const []).map((e) => NamedMode.fromJson(e as Map<String, dynamic>)).toList(),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'named_modes_offered',
+    'modes': modes.map((e) => e.toJson()).toList(),
+  };
+
+  /// The modes.
+  final List<NamedMode> modes;
+}
+
+class ObbyEventInvited extends ObbyEvent {
+  const ObbyEventInvited({
+    required this.channel,
+    required this.nick,
+    required this.by,
+  });
+
+  factory ObbyEventInvited.fromJson(Map<String, dynamic> json) => ObbyEventInvited(
+    channel: json['channel'] as String,
+    nick: json['nick'] as String,
+    by: json['by'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'invited',
+    'channel': channel,
+    'nick': nick,
+    'by': by,
+  };
+
+  /// The channel.
+  final String channel;
+
+  /// Who is invited.
+  final String nick;
+
+  /// Who invited them.
+  final String by;
 }
 
 class ObbyEventCommandRefused extends ObbyEvent {

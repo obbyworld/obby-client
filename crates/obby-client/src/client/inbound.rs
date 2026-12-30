@@ -357,6 +357,10 @@ impl Client {
     /// Apply `305` (we are back) or `306` (we are away), as the `AWAY` everybody else gets.
     pub(super) fn handle_own_away(&mut self, message: &Message) {
         let reason = self.away.clone().filter(|_| message.is("306"));
+        // with `away-notify` some servers send us our own `AWAY` as well
+        if reason == self.model.me.away {
+            return;
+        }
         let mut line = Message::new("AWAY", reason);
         line.source = Some(obby_proto::Source::parse(self.nick()));
         self.fold(&line, None);

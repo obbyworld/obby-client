@@ -491,7 +491,84 @@ range: HistoryRange,
 /**
  * How many to ask for. A server may state a lower limit, and then we ask for that many.
  */
-limit: number, } | { "type": "set_metadata", 
+limit: number, } | { "type": "kick", 
+/**
+ * The channel.
+ */
+channel: string, 
+/**
+ * Who.
+ */
+nick: string, 
+/**
+ * Why, shown to everyone in it.
+ */
+reason: string | null, } | { "type": "set_mode", 
+/**
+ * The channel, or our nick.
+ */
+target: string, 
+/**
+ * The letters with their signs, such as `+o` or `+b-l`.
+ */
+modes: string, 
+/**
+ * What the letters take, in the same order.
+ */
+args: Array<string>, } | { "type": "set_named_mode", 
+/**
+ * The channel.
+ */
+channel: string, 
+/**
+ * The name, such as `obsidianirc/nocolor`.
+ */
+name: string, 
+/**
+ * True to set it, false to unset it.
+ */
+set: boolean, 
+/**
+ * What it takes, if anything.
+ */
+value: string | null, } | { "type": "request_modes", 
+/**
+ * The channel.
+ */
+channel: string, } | { "type": "list_masks", 
+/**
+ * The channel.
+ */
+channel: string, 
+/**
+ * Which list: `b` for bans, `e` for exceptions, `I` for standing invitations.
+ */
+mode: string, } | { "type": "list_channels", 
+/**
+ * Which ones, in the forms the `ELIST` token offers, such as `>10` or `*obby*`. Empty for
+ * all of them.
+ */
+filters: Array<string>, } | { "type": "invite", 
+/**
+ * Who.
+ */
+nick: string, 
+/**
+ * The channel.
+ */
+channel: string, } | { "type": "set_realname", 
+/**
+ * The new one.
+ */
+realname: string, } | { "type": "fetch_metadata", 
+/**
+ * The nicks and channels.
+ */
+targets: Array<string>, } | { "type": "set_metadata", 
+/**
+ * The channel, or nothing for ourselves.
+ */
+target: string | null, 
 /**
  * The key, such as `display-name`, `color` or `avatar`.
  */
@@ -788,9 +865,9 @@ channel: string | null,
  */
 url: string, 
 /**
- * When it was made, as the server spells it.
+ * When it was made, in milliseconds since the Unix epoch.
  */
-created: string | null, 
+created_ms: number | null, 
 /**
  * How many people have used it.
  */
@@ -819,6 +896,40 @@ snippet: string | null,
  * An image, already re-hosted by the server when it has a filehost configured.
  */
 image: string | null, };
+
+/**
+ * A channel in the list of the network.
+ */
+export type ListedChannel = { 
+/**
+ * Its name.
+ */
+name: string, 
+/**
+ * How many people are in it.
+ */
+users: number, 
+/**
+ * Its topic. Some servers write its modes in front.
+ */
+topic: string | null, };
+
+/**
+ * One entry of a ban, exception or invite list.
+ */
+export type ListedMask = { 
+/**
+ * Who it matches, such as `*!*@spam.example`.
+ */
+mask: string, 
+/**
+ * Who set it, when the server says.
+ */
+by: string | null, 
+/**
+ * When, in milliseconds since the Unix epoch.
+ */
+set_ms: number | null, };
 
 /**
  * Who we are on this connection.
@@ -1193,6 +1304,28 @@ from: string,
 to: string, };
 
 /**
+ * A channel mode this server has, by name.
+ */
+export type NamedMode = { 
+/**
+ * Its name, such as `limit` or `obsidianirc/nocolor`.
+ */
+name: string, 
+/**
+ * What it takes.
+ */
+kind: NamedModeKind, 
+/**
+ * Its letter. A channel lists a mode that has one in `modes`, and any other in `named_modes`.
+ */
+letter: string | null, };
+
+/**
+ * What a mode takes.
+ */
+export type NamedModeKind = "list" | "parameter" | "parameter_when_set" | "flag" | "membership";
+
+/**
  * Something the host needs to know about.
  *
  * Events are drained with [`Client::poll_event`] rather than delivered through a callback, because
@@ -1426,7 +1559,43 @@ after_ms: number,
 /**
  * The time of the first message after it.
  */
-before_ms: number, } | { "type": "command_refused", 
+before_ms: number, } | { "type": "mask_listed", 
+/**
+ * The channel.
+ */
+channel: string, 
+/**
+ * Which list: `b`, `e` or `I`.
+ */
+mode: string, 
+/**
+ * What is on it.
+ */
+masks: Array<ListedMask>, } | { "type": "channel_listed", 
+/**
+ * The channels.
+ */
+channels: Array<ListedChannel>, } | { "type": "invite_links", 
+/**
+ * The links, in the order of the server.
+ */
+links: Array<Invitation>, } | { "type": "named_modes_offered", 
+/**
+ * The modes.
+ */
+modes: Array<NamedMode>, } | { "type": "invited", 
+/**
+ * The channel.
+ */
+channel: string, 
+/**
+ * Who is invited.
+ */
+nick: string, 
+/**
+ * Who invited them.
+ */
+by: string, } | { "type": "command_refused", 
 /**
  * The `type` of the [`Command`], such as `redact_message`, or `bouncer_network` for that
  * part of the settings.

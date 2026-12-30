@@ -1,0 +1,418 @@
+//! Running a channel: who may be in it, what its modes are, and who is invited.
+
+use super::{hear, registered, written};
+use obby_client::{
+    Change, Client, Command, Event, Invitation, ListedChannel, ListedMask, NamedMode,
+    NamedModeKind, Now,
+};
+
+const EVERYTHING: &str = "message-tags batch labeled-response setname draft/named-modes \
+     draft/metadata-2 obby.world/invitation";
+
+/// What a command puts on the wire, without the labels.
+fn wire(client: &mut Client, command: Command) -> Vec<String> {
+    client.command(command);
+    let unlabelled = |line: String| match line.split_once(' ') {
+        Some((tags, rest)) if tags.starts_with('@') => rest.to_string(),
+        _ => line,
+    };
+    written(client).into_iter().map(unlabelled).collect()
+}
+
+fn set_mode(modes: &str, args: &[&str]) -> Command {
+    Command::SetMode {
+        target: "#obby".into(),
+        modes: modes.into(),
+        args: args.iter().map(ToString::to_string).collect(),
+    }
+}
+
+fn set_named_mode(name: &str, set: bool, value: Option<&str>) -> Command {
+    Command::SetNamedMode {
+        channel: "#obby".into(),
+        name: name.into(),
+        set,
+        value: value.map(Into::into),
+    }
+}
+
+#[test]
+fn each_way_to_run_a_channel_is_one_line() {
+    let channel = || "#obby".to_string();
+    let kick = |reason: Option<&str>| Command::Kick {
+        channel: channel(),
+        nick: "bob".into(),
+        reason: reason.map(Into::into),
+    };
+    let cases = [
+        (kick(None), "KICK #obby bob"),
+        (kick(Some("too loud")), "KICK #obby bob :too loud"),
+        (
+            set_mode("+bl-k", &["*!*@spam.example,x", "20", "key"]),
+            "MODE #obby +bl-k *!*@spam.example,x 20 key",
+        ),
+        (
+            set_named_mode("limit", true, Some("20")),
+            "PROP #obby +limit=20",
+        ),
+        (
+            set_named_mode("obsidianirc/nocolor", false, None),
+            "PROP #obby -obsidianirc/nocolor",
+        ),
+        (
+            Command::ListMasks {
+                channel: channel(),
+                mode: 'e',
+            },
+            "MODE #obby e",
+        ),
+        (
+            Command::Invite {
+                nick: "bob".into(),
+                channel: channel(),
+            },
+            "INVITE bob #obby",
+        ),
+        (
+            Command::SetRealname {
+                realname: "Bob Smith".into(),
+            },
+            "SETNAME :Bob Smith",
+        ),
+        (
+            Command::SetMetadata {
+                target: Some(channel()),
+                key: "avatar".into(),
+                value: None,
+            },
+            "METADATA #obby SET avatar",
+        ),
+    ];
+    let mut client = registered(EVERYTHING);
+    for (command, line) in cases {
+        assert_eq!(wire(&mut client, command), [line]);
+    }
+}
+
+#[test]
+fn an_argument_that_would_be_two_is_refused() {
+    let list_masks = |mode| Command::ListMasks {
+        channel: "#obby".into(),
+        mode,
+    };
+    let mut client = registered(EVERYTHING);
+    for command in [
+        set_mode("+b x", &[]),
+        set_mode("", &[]),
+        set_mode("+b", &["a b"]),
+        set_mode("+b", &[":a"]),
+        set_named_mode("a b", true, None),
+        set_named_mode("limit=2", true, None),
+        set_named_mode("limit", true, Some("2 +key=x")),
+        list_masks('o'),
+        Command::ListChannels {
+            filters: vec!["a b".into()],
+        },
+        Command::FetchMetadata {
+            targets: vec!["bob * SET".into()],
+        },
+        Command::Kick {
+            channel: "#obby".into(),
+            nick: "bob,amy".into(),
+            reason: None,
+        },
+    ] {
+        assert_eq!(wire(&mut client, command.clone()), [] as [&str; 0]);
+        let events = hear(&mut client, &[]);
+        assert!(
+            matches!(&events[..], [Event::CommandRefused { .. }]),
+            "{command:?} gave {events:?}"
+        );
+    }
+}
+
+#[test]
+fn a_channel_tells_its_modes_in_every_form_the_server_has() {
+    let ask = || Command::RequestModes {
+        channel: "#obby".into(),
+    };
+    let mut client = registered(EVERYTHING);
+    assert_eq!(wire(&mut client, ask()), ["PROP #obby", "MODE #obby"]);
+    assert_eq!(wire(&mut registered(""), ask()), ["MODE #obby"]);
+}
+
+#[test]
+fn a_mask_list_is_one_event_when_it_ends() {
+    let mut client = registered("");
+    let mask = |mask: &str, by: Option<&str>, set_ms| ListedMask {
+        mask: mask.into(),
+        by: by.map(Into::into),
+        set_ms,
+    };
+    for (mode, entry, end) in [('b', 367, 368), ('e', 348, 349), ('I', 346, 347)] {
+        let events = hear(
+            &mut client,
+            &[
+                &format!(":s {entry} me #obby *!*@a.example amy!u@h 1788688770"),
+                &format!(":s {entry} me #obby *!*@b.example"),
+                &format!(":s {end} me #obby :End of list"),
+                &format!(":s {end} me #obby :End of list"),
+            ],
+        );
+        let listed = |masks| Event::MaskListed {
+            channel: "#obby".into(),
+            mode,
+            masks,
+        };
+        assert_eq!(
+            events,
+            [
+                listed(vec![
+                    mask("*!*@a.example", Some("amy"), Some(1_788_688_770_000)),
+                    mask("*!*@b.example", None, None),
+                ]),
+                listed(vec![]),
+            ]
+        );
+    }
+}
+
+#[test]
+fn a_channel_list_is_one_event_when_it_ends() {
+    let mut client = registered(EVERYTHING);
+    client.command(Command::ListChannels {
+        filters: vec![">5".into(), "*obby*".into()],
+    });
+    assert_eq!(
+        written(&mut client),
+        ["LIST >5,*obby*"],
+        "a label would hold the whole list in one batch"
+    );
+    let filters = vec![];
+    assert_eq!(
+        wire(&mut client, Command::ListChannels { filters }),
+        ["LIST"]
+    );
+
+    let events = hear(
+        &mut client,
+        &[
+            ":s 322 me #stale 1 :from a list that never ended",
+            ":s 321 me Channel :Users  Name",
+            ":s 322 me #obby 12 :[+nt] all about obby",
+            ":s 322 me #obby-dev 7 :",
+            ":s 323 me :End of /LIST",
+        ],
+    );
+    let channel = |name: &str, users, topic: Option<&str>| ListedChannel {
+        name: name.into(),
+        users,
+        topic: topic.map(Into::into),
+    };
+    assert_eq!(
+        events,
+        [Event::ChannelListed {
+            channels: vec![
+                channel("#obby", 12, Some("[+nt] all about obby")),
+                channel("#obby-dev", 7, None),
+            ]
+        }]
+    );
+}
+
+#[test]
+fn a_list_cut_off_by_a_dead_link_leaves_nothing_behind() {
+    let mut client = registered("");
+    hear(&mut client, &[":s 367 me #obby *!*@a.example"]);
+    client.handle_disconnected();
+    super::register(&mut client, "");
+    let events = hear(&mut client, &[":s 368 me #obby :End of list"]);
+    assert!(matches!(&events[..], [Event::MaskListed { masks, .. }] if masks.is_empty()));
+}
+
+#[test]
+fn every_change_to_our_invite_links_brings_the_whole_list() {
+    let mut client = registered(EVERYTHING);
+    let events = hear(
+        &mut client,
+        &[
+            ":s INVITELINK abc #obby :https://obby.example/i/abc",
+            ":s NOTE INVITELINK CREATED abc #obby :Invitation link: https://obby.example/i/abc",
+        ],
+    );
+    assert_eq!(events, []);
+    assert!(written(&mut client)[0].ends_with("INVITELINK LIST"));
+
+    let events = hear(
+        &mut client,
+        &[
+            ":s INVITELINK ENTRY abc #obby 2026-09-06T10:00:00.000Z 4 https://obby.example/i/abc :team",
+            ":s INVITELINK ENTRY def * 2026-09-06T10:00:00.000Z 0 https://obby.example/i/def",
+            ":s NOTE INVITELINK LIST_END * :End of invitation list.",
+        ],
+    );
+    let link = |id: &str, channel: Option<&str>, redeemed, description: Option<&str>| Invitation {
+        share_id: id.into(),
+        channel: channel.map(Into::into),
+        url: format!("https://obby.example/i/{id}"),
+        created_ms: Some(1_788_688_800_000),
+        redeemed,
+        description: description.map(Into::into),
+    };
+    assert_eq!(
+        events,
+        [Event::InviteLinks {
+            links: vec![
+                link("abc", Some("#obby"), 4, Some("team")),
+                link("def", None, 0, None),
+            ]
+        }]
+    );
+
+    hear(&mut client, &[":s NOTE INVITELINK DELETED abc :Deleted."]);
+    assert!(written(&mut client)[0].ends_with("INVITELINK LIST"));
+}
+
+#[test]
+fn the_server_names_the_modes_a_channel_can_have() {
+    let mut client = registered(EVERYTHING);
+    let events = hear(
+        &mut client,
+        &[
+            ":s 964 me * 1:ban=b 2:key=k 3:limit=l",
+            ":s 964 me :4:obsidianirc/nocolor 5:op=o 9:later=z nonsense",
+        ],
+    );
+    let mode = |name: &str, kind, letter| NamedMode {
+        name: name.into(),
+        kind,
+        letter,
+    };
+    assert_eq!(
+        events,
+        [Event::NamedModesOffered {
+            modes: vec![
+                mode("ban", NamedModeKind::List, Some('b')),
+                mode("key", NamedModeKind::Parameter, Some('k')),
+                mode("limit", NamedModeKind::ParameterWhenSet, Some('l')),
+                mode("obsidianirc/nocolor", NamedModeKind::Flag, None),
+                mode("op", NamedModeKind::Membership, Some('o')),
+            ]
+        }]
+    );
+}
+
+#[test]
+fn a_mode_with_a_letter_is_one_mode_under_either_name() {
+    let mut client = registered(EVERYTHING);
+    let change = ":op!u@h PROP #obby +op=bob +limit=20 -topiclock +ban=*!*@a.example +vendor/quiet";
+    hear(
+        &mut client,
+        &[
+            ":s 005 me PREFIX=(ov)@+ CHANMODES=beI,k,l,imnpst :are supported",
+            ":s 964 me :1:ban=b 3:limit=l 4:topiclock=t 5:op=o 4:vendor/quiet",
+            ":me!u@h JOIN #obby",
+            ":bob!u@h JOIN #obby",
+            ":s 324 me #obby +t",
+            ":s 961 me #obby :topiclock",
+            change,
+        ],
+    );
+    let held = client.targets().remove(0);
+    assert_eq!(held.modes, [('l', Some("20".to_string()))].into());
+    assert_eq!(
+        held.named_modes,
+        [("vendor/quiet".to_string(), None)].into()
+    );
+    let bob = client.members("#obby").remove(0);
+    assert_eq!(
+        (bob.person.nick.as_str(), bob.prefixes.as_str()),
+        ("bob", "@")
+    );
+    let rows = client.messages("#obby", None, 2);
+    let texts: Vec<&str> = rows.iter().map(|row| row.text.as_str()).collect();
+    assert_eq!(texts, ["+ol-t+b bob 20 *!*@a.example", "+vendor/quiet"]);
+
+    written(&mut client);
+    let commands = [
+        (set_named_mode("limit", true, Some("5")), "MODE #obby +l 5"),
+        (
+            set_named_mode("vendor/quiet", false, None),
+            "PROP #obby -vendor/quiet",
+        ),
+    ];
+    for (command, line) in commands {
+        assert_eq!(wire(&mut client, command), [line]);
+    }
+}
+
+#[test]
+fn an_invitation_says_who_invited_whom() {
+    let mut client = registered("invite-notify");
+    let events = hear(
+        &mut client,
+        &[
+            ":amy!u@h INVITE me #obby",
+            ":amy!u@h INVITE bob #obby",
+            ":s 341 me bob #obby",
+            ":me!u@h INVITE bob #obby",
+        ],
+    );
+    let invited = |nick: &str, by: &str| Event::Invited {
+        channel: "#obby".into(),
+        nick: nick.into(),
+        by: by.into(),
+    };
+    assert_eq!(
+        events,
+        [
+            invited("me", "amy"),
+            invited("bob", "amy"),
+            invited("bob", "me")
+        ]
+    );
+}
+
+#[test]
+fn profiles_are_asked_for_once_each_and_as_fast_as_the_server_takes_them() {
+    let mut client = registered(EVERYTHING);
+    let targets: Vec<String> = (0..30).map(|n| format!("nick{n}")).collect();
+    let fetch = || Command::FetchMetadata {
+        targets: targets.clone(),
+    };
+    client.command(fetch());
+    let first = written(&mut client);
+    assert_eq!(
+        first.first().map(String::as_str),
+        Some("METADATA nick0 LIST")
+    );
+    assert!(first.len() < 15, "{} at once", first.len());
+
+    client.command(Command::FetchMetadata {
+        targets: targets.get(20..).unwrap_or_default().to_vec(),
+    });
+    let mut rest = Vec::new();
+    for second in 1..120 {
+        client.tick(Now {
+            monotonic_ms: second * 1_000,
+            unix_ms: 0,
+        });
+        rest.extend(written(&mut client));
+    }
+    rest.retain(|line| line.starts_with("METADATA"));
+    assert_eq!(first.len() + rest.len(), targets.len());
+}
+
+#[test]
+fn a_channel_has_a_profile_too() {
+    let mut client = registered(EVERYTHING);
+    hear(&mut client, &[":me!u@h JOIN #obby"]);
+    let events = hear(
+        &mut client,
+        &[":s 761 me #obby avatar * :https://obby.example/a.png"],
+    );
+    assert!(matches!(
+        &events[..],
+        [Event::ModelChanged { change: Change::MetadataChanged { target, .. } }] if target == "#obby"
+    ));
+}

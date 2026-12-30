@@ -27,8 +27,10 @@ mod compose;
 mod history;
 mod inbound;
 mod link;
+mod listings;
 mod login;
 mod markers;
+mod named_modes;
 mod nick;
 mod pacing;
 mod persistence;
@@ -50,9 +52,13 @@ pub use bouncer::{BouncerNetwork, BouncerRequest};
 use history::History;
 use inbound::PendingJoins;
 use link::Link;
+use listings::Listings;
+pub use listings::{Invitation, ListedChannel, ListedMask};
 use login::Login;
 pub use login::{LoginAnswer, LoginStep};
 use markers::Markers;
+use named_modes::NamedModes;
+pub use named_modes::{NamedMode, NamedModeKind};
 use pacing::Pacer;
 pub use persistence::Persistence;
 pub use reads::{State, TargetSummary, Watched};
@@ -450,6 +456,40 @@ pub enum Event {
         #[cfg_attr(feature = "ts", ts(type = "number"))]
         before_ms: u64,
     },
+    /// The answer to [`Command::ListMasks`], once it is complete.
+    MaskListed {
+        /// The channel.
+        channel: String,
+        /// Which list: `b`, `e` or `I`.
+        mode: char,
+        /// What is on it.
+        masks: Vec<ListedMask>,
+    },
+    /// The answer to [`Command::ListChannels`], once it is complete.
+    ChannelListed {
+        /// The channels.
+        channels: Vec<ListedChannel>,
+    },
+    /// Every invitation link we have made. It comes for [`Command::ListInviteLinks`], and again
+    /// after we make or delete one.
+    InviteLinks {
+        /// The links, in the order of the server.
+        links: Vec<Invitation>,
+    },
+    /// The channel modes this server has, by name. It comes while we connect.
+    NamedModesOffered {
+        /// The modes.
+        modes: Vec<NamedMode>,
+    },
+    /// Someone was invited to a channel: we were, or a channel we run tells us about it.
+    Invited {
+        /// The channel.
+        channel: String,
+        /// Who is invited.
+        nick: String,
+        /// Who invited them.
+        by: String,
+    },
     /// We did not send a command.
     CommandRefused {
         /// The `type` of the [`Command`], such as `redact_message`, or `bouncer_network` for that
@@ -498,6 +538,8 @@ pub struct Client {
     channel_keys: alloc::collections::BTreeMap<obby_proto::CaseFolded, Secret>,
     history: History,
     pending_joins: PendingJoins,
+    listings: Listings,
+    named_modes: NamedModes,
     /// Joins the host asked for before the server let us in.
     held_joins: Vec<(String, Option<Secret>)>,
     /// What we asked the server to say while we are away.
@@ -583,6 +625,8 @@ impl Client {
             channel_keys: alloc::collections::BTreeMap::new(),
             history: History::default(),
             pending_joins: PendingJoins::default(),
+            listings: Listings::default(),
+            named_modes: NamedModes::default(),
             metadata_subscriptions: Vec::new(),
             #[cfg(feature = "voice")]
             calls: crate::call::Calls::default(),
@@ -835,6 +879,7 @@ impl Client {
     /// Set one of our own metadata keys, or clear it with `None`.
     pub fn set_metadata(&mut self, key: impl Into<String>, value: Option<String>) {
         self.command(Command::SetMetadata {
+            target: None,
             key: key.into(),
             value,
         });
@@ -1253,7 +1298,12 @@ impl Client {
             self.handle_monitor(message);
             return;
         }
-        if self.handle_request_reply(message) {
+        if self.handle_offered_modes(message)
+            || self.handle_named_modes(message)
+            || self.handle_listing(message)
+            || self.handle_invite(message)
+            || self.handle_request_reply(message)
+        {
             return;
         }
         if let Some(severity) = severity_of(&message.command)

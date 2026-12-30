@@ -233,8 +233,84 @@ pub enum Command {
         /// How many to ask for. A server may state a lower limit, and then we ask for that many.
         limit: u16,
     },
-    /// Set one of our own metadata keys, or clear it.
+    /// Remove someone from a channel.
+    Kick {
+        /// The channel.
+        channel: String,
+        /// Who.
+        nick: String,
+        /// Why, shown to everyone in it.
+        reason: Option<String>,
+    },
+    /// Change the modes of a channel, or our own.
+    SetMode {
+        /// The channel, or our nick.
+        target: String,
+        /// The letters with their signs, such as `+o` or `+b-l`.
+        modes: String,
+        /// What the letters take, in the same order.
+        args: alloc::vec::Vec<String>,
+    },
+    /// Change one mode of a channel by its name, as an
+    /// [`Event::NamedModesOffered`](crate::Event::NamedModesOffered) spells it.
+    SetNamedMode {
+        /// The channel.
+        channel: String,
+        /// The name, such as `obsidianirc/nocolor`.
+        name: String,
+        /// True to set it, false to unset it.
+        set: bool,
+        /// What it takes, if anything.
+        value: Option<String>,
+    },
+    /// Ask which modes a channel has. The answer is a
+    /// [`Change::ChannelModesChanged`](crate::Change::ChannelModesChanged).
+    RequestModes {
+        /// The channel.
+        channel: String,
+    },
+    /// Ask who is banned from a channel, or excepted from a ban or from needing an invitation.
+    ///
+    /// The answer is one [`Event::MaskListed`](crate::Event::MaskListed).
+    ListMasks {
+        /// The channel.
+        channel: String,
+        /// Which list: `b` for bans, `e` for exceptions, `I` for standing invitations.
+        mode: char,
+    },
+    /// Ask for the channels of the network.
+    ///
+    /// The answer is one [`Event::ChannelListed`](crate::Event::ChannelListed). Wait for it before
+    /// asking again, because a second request makes some servers cut the first one short.
+    ListChannels {
+        /// Which ones, in the forms the `ELIST` token offers, such as `>10` or `*obby*`. Empty for
+        /// all of them.
+        filters: alloc::vec::Vec<String>,
+    },
+    /// Invite someone to a channel.
+    Invite {
+        /// Who.
+        nick: String,
+        /// The channel.
+        channel: String,
+    },
+    /// Change our real name.
+    SetRealname {
+        /// The new one.
+        realname: String,
+    },
+    /// Ask for everything these people and channels say about themselves.
+    ///
+    /// We ask as fast as the server lets us, so a host asks for the ones it shows. Each answer is a
+    /// [`Change::MetadataChanged`](crate::Change::MetadataChanged).
+    FetchMetadata {
+        /// The nicks and channels.
+        targets: alloc::vec::Vec<String>,
+    },
+    /// Set one metadata key of ours or of a channel, or clear it.
     SetMetadata {
+        /// The channel, or nothing for ourselves.
+        target: Option<String>,
         /// The key, such as `display-name`, `color` or `avatar`.
         key: String,
         /// The value, or nothing to clear the key.

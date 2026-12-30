@@ -340,8 +340,54 @@ class CommandHistory(TypedDict):
     range: HistoryRange
     limit: int
 
+class CommandKick(TypedDict):
+    type: Literal["kick"]
+    channel: str
+    nick: str
+    reason: str | None
+
+class CommandSetMode(TypedDict):
+    type: Literal["set_mode"]
+    target: str
+    modes: str
+    args: list[str]
+
+class CommandSetNamedMode(TypedDict):
+    type: Literal["set_named_mode"]
+    channel: str
+    name: str
+    set: bool
+    value: str | None
+
+class CommandRequestModes(TypedDict):
+    type: Literal["request_modes"]
+    channel: str
+
+class CommandListMasks(TypedDict):
+    type: Literal["list_masks"]
+    channel: str
+    mode: str
+
+class CommandListChannels(TypedDict):
+    type: Literal["list_channels"]
+    filters: list[str]
+
+class CommandInvite(TypedDict):
+    type: Literal["invite"]
+    nick: str
+    channel: str
+
+class CommandSetRealname(TypedDict):
+    type: Literal["set_realname"]
+    realname: str
+
+class CommandFetchMetadata(TypedDict):
+    type: Literal["fetch_metadata"]
+    targets: list[str]
+
 class CommandSetMetadata(TypedDict):
     type: Literal["set_metadata"]
+    target: str | None
     key: str
     value: str | None
 
@@ -452,7 +498,7 @@ class CommandSendRawLine(TypedDict):
     type: Literal["send_raw_line"]
     line: str
 
-Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandHistory, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandSendRawLine]
+Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandHistory, CommandKick, CommandSetMode, CommandSetNamedMode, CommandRequestModes, CommandListMasks, CommandListChannels, CommandInvite, CommandSetRealname, CommandFetchMetadata, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandSendRawLine]
 
 
 class _ConfigRequired(TypedDict):
@@ -522,7 +568,7 @@ class Invitation(TypedDict):
     share_id: str
     channel: str | None
     url: str
-    created: str | None
+    created_ms: int | None
     redeemed: int
     description: str | None
 
@@ -531,6 +577,18 @@ class LinkPreview(TypedDict):
     title: str
     snippet: str | None
     image: str | None
+
+
+class ListedChannel(TypedDict):
+    name: str
+    users: int
+    topic: str | None
+
+
+class ListedMask(TypedDict):
+    mask: str
+    by: str | None
+    set_ms: int | None
 
 
 class LocalUser(TypedDict):
@@ -753,6 +811,15 @@ ModelChangeChannelRenamed = TypedDict("ModelChangeChannelRenamed", {"type": Lite
 ModelChange = Union[ModelChangeMessageAdded, ModelChangeMessageEdited, ModelChangeChannelJoined, ModelChangeChannelParted, ModelChangeMemberChanged, ModelChangeMemberLeft, ModelChangeMembersReset, ModelChangePersonChanged, ModelChangeChannelTopicChanged, ModelChangeNickChanged, ModelChangeChannelModesChanged, ModelChangeReadMarkerMoved, ModelChangeMetadataChanged, ModelChangeWhoisReceived, ModelChangeChannelRenamed]
 
 
+class NamedMode(TypedDict):
+    name: str
+    kind: NamedModeKind
+    letter: str | None
+
+
+NamedModeKind = Literal["list", "parameter", "parameter_when_set", "flag", "membership"]
+
+
 class ObbyEventCapabilitiesAcknowledged(TypedDict):
     type: Literal["capabilities_acknowledged"]
     names: list[str]
@@ -914,6 +981,30 @@ class ObbyEventHistoryGap(TypedDict):
     after_ms: int
     before_ms: int
 
+class ObbyEventMaskListed(TypedDict):
+    type: Literal["mask_listed"]
+    channel: str
+    mode: str
+    masks: list[ListedMask]
+
+class ObbyEventChannelListed(TypedDict):
+    type: Literal["channel_listed"]
+    channels: list[ListedChannel]
+
+class ObbyEventInviteLinks(TypedDict):
+    type: Literal["invite_links"]
+    links: list[Invitation]
+
+class ObbyEventNamedModesOffered(TypedDict):
+    type: Literal["named_modes_offered"]
+    modes: list[NamedMode]
+
+class ObbyEventInvited(TypedDict):
+    type: Literal["invited"]
+    channel: str
+    nick: str
+    by: str
+
 class ObbyEventCommandRefused(TypedDict):
     type: Literal["command_refused"]
     command: str
@@ -934,7 +1025,7 @@ class ObbyEventTagMessage(TypedDict):
     tags: dict[str, str]
     historical: bool
 
-ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventPersistenceChanged, ObbyEventBouncerNetworkChanged, ObbyEventBouncerNetworkRemoved, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventServicesChanged, ObbyEventPushRegistered, ObbyEventPushUnregistered, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventHistoryPage, ObbyEventHistoryFailed, ObbyEventHistoryGap, ObbyEventCommandRefused, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
+ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventPersistenceChanged, ObbyEventBouncerNetworkChanged, ObbyEventBouncerNetworkRemoved, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventServicesChanged, ObbyEventPushRegistered, ObbyEventPushUnregistered, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventHistoryPage, ObbyEventHistoryFailed, ObbyEventHistoryGap, ObbyEventMaskListed, ObbyEventChannelListed, ObbyEventInviteLinks, ObbyEventNamedModesOffered, ObbyEventInvited, ObbyEventCommandRefused, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
 
 
 OnOff = Literal["on", "off"]

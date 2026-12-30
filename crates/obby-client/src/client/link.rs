@@ -5,7 +5,9 @@ use alloc::vec::Vec;
 use obby_proto::Message;
 
 use super::account::AccountRequests;
+use super::listings::Listings;
 use super::markers::Markers;
+use super::named_modes::NamedModes;
 use super::{Client, Config, Event, Phase};
 use crate::caps::Capabilities;
 use crate::label::Labels;
@@ -250,6 +252,8 @@ impl Client {
             channel.named_modes.clear();
         }
         self.pending_joins.clear();
+        self.listings = Listings::default();
+        self.named_modes = NamedModes::default();
         self.markers.reset();
         self.abandon_requests();
         self.timers.clear(&Deadline::PingKeepalive);

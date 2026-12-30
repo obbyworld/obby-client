@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use obby_proto::{CaseFolded, Message};
 
 use super::link::AfterLoss;
+use super::pacing::Lane;
 use super::{Client, Event, Phase, Refusal, SendFailure, checks};
 use crate::command::Command;
 use crate::monitor;
@@ -71,8 +72,33 @@ impl Client {
                 self.want_call_offer(&self.isupport.fold(&channel));
             }
             Command::Part { ref channel, .. } if self.leave_unjoined(channel) => {}
+            // the answer to a labelled line comes in one batch, and a batch holds fewer lines than
+            // a large network has channels
+            Command::ListChannels { filters } => {
+                let filters = (!filters.is_empty()).then(|| filters.join(","));
+                self.send_line(&Message::new("LIST", filters));
+            }
+            Command::SetNamedMode {
+                channel,
+                name,
+                set,
+                value,
+            } => {
+                let line = self.named_mode_line(channel, &name, set, value);
+                self.send_line_labeled(&line);
+            }
+            Command::FetchMetadata { targets } => {
+                for target in targets {
+                    let line = Message::new("METADATA", [target, "LIST".to_string()]);
+                    self.pacer.queue_once(Lane::Profile, line);
+                }
+                self.release_paced();
+            }
             other => {
                 match &other {
+                    Command::RequestModes { channel } if self.caps.has("draft/named-modes") => {
+                        self.send_line_labeled(&Message::new("PROP", [channel.clone()]));
+                    }
                     Command::SetNick { .. } => self.keep_this_nick(),
                     Command::SetAway { message } => self.away.clone_from(message),
                     _ => {}
@@ -213,13 +239,28 @@ impl Client {
                 Message::new("INVITELINK", ["DELETE".to_string(), share_id])
             }
             Command::RedeemInviteCode { code } => Message::new("INVITECODE", [code]),
-            Command::SetMetadata { key, value } => match value {
-                Some(value) => {
-                    Message::new("METADATA", ["*".to_string(), "SET".to_string(), key, value])
-                }
-                // a SET with no value is how the specification spells a delete
-                None => Message::new("METADATA", ["*".to_string(), "SET".to_string(), key]),
-            },
+            // a SET with no value is how the specification spells a delete
+            Command::SetMetadata { target, key, value } => {
+                let target = target.unwrap_or_else(|| "*".to_string());
+                let params = [target, "SET".to_string(), key];
+                Message::new("METADATA", params.into_iter().chain(value))
+            }
+            Command::Kick {
+                channel,
+                nick,
+                reason,
+            } => Message::new("KICK", [channel, nick].into_iter().chain(reason)),
+            Command::SetMode {
+                target,
+                modes,
+                args,
+            } => Message::new("MODE", [target, modes].into_iter().chain(args)),
+            Command::RequestModes { channel } => Message::new("MODE", [channel]),
+            Command::ListMasks { channel, mode } => {
+                Message::new("MODE", [channel, mode.to_string()])
+            }
+            Command::Invite { nick, channel } => Message::new("INVITE", [nick, channel]),
+            Command::SetRealname { realname } => Message::new("SETNAME", [realname]),
             Command::Quit { reason } => match reason {
                 Some(reason) => Message::new("QUIT", [reason]),
                 None => Message::new("QUIT", [] as [String; 0]),

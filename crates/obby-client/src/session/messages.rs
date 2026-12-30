@@ -193,7 +193,7 @@ fn row_of(line: &Line, command: &str) -> Option<(MessageKind, String)> {
         "KICK" => (MessageKind::Kick { target: param(1) }, param(2)),
         "NICK" => (MessageKind::Nick { new_nick: param(0) }, String::new()),
         "TOPIC" => (MessageKind::Topic, param(1)),
-        "MODE" => (MessageKind::Mode, line.params.get(1..)?.join(" ")),
+        "MODE" | "PROP" => (MessageKind::Mode, line.params.get(1..)?.join(" ")),
         _ => return None,
     })
 }

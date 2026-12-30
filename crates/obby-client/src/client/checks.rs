@@ -2,6 +2,7 @@
 
 use alloc::string::String;
 
+use super::listings::is_mask_list;
 use super::{BouncerRequest, TwoFactorRequest, account, bouncer};
 use crate::command::{At, Command, HistoryRange};
 #[cfg(feature = "obby")]
@@ -12,14 +13,26 @@ use crate::secret::Secret;
 /// The longest name, address or setting we keep from a server.
 pub(super) const MAX_VALUE: usize = 400;
 
-/// True for a nick, channel or message id that fits in one parameter.
+/// True for text that fits in one parameter.
 ///
-/// A space or a leading colon would move everything after it into another parameter, and a comma
-/// would make it a list, so the server would act on something the host never named.
+/// A space or a leading colon would move everything after it into another parameter, so the server
+/// would act on something the host never named.
+fn is_param(text: &str) -> bool {
+    !text.is_empty()
+        && !text.starts_with(':')
+        && !text.contains(|c: char| c == ' ' || c.is_control())
+}
+
+/// True for a nick, channel or message id. A comma would make it a list of them.
 pub(super) fn is_name(name: &str) -> bool {
-    !name.is_empty()
-        && !name.starts_with(':')
-        && !name.contains(|c: char| c == ' ' || c == ',' || c.is_control())
+    is_param(name) && !name.contains(',')
+}
+
+fn is_mode_change(modes: &str) -> bool {
+    !modes.is_empty()
+        && modes
+            .chars()
+            .all(|c| c == '+' || c == '-' || c.is_ascii_alphabetic())
 }
 
 /// True for a channel name. `JOIN 0` leaves every channel, so `0` never is one.
@@ -77,6 +90,15 @@ pub(super) fn name(command: &Command) -> &'static str {
         Command::RedactMessage { .. } => "redact_message",
         Command::MarkRead { .. } => "mark_read",
         Command::History { .. } => "history",
+        Command::Kick { .. } => "kick",
+        Command::SetMode { .. } => "set_mode",
+        Command::SetNamedMode { .. } => "set_named_mode",
+        Command::RequestModes { .. } => "request_modes",
+        Command::ListMasks { .. } => "list_masks",
+        Command::ListChannels { .. } => "list_channels",
+        Command::Invite { .. } => "invite",
+        Command::SetRealname { .. } => "set_realname",
+        Command::FetchMetadata { .. } => "fetch_metadata",
         Command::SetMetadata { .. } => "set_metadata",
         Command::SubscribeMetadata { .. } => "subscribe_metadata",
         Command::Whois { .. } => "whois",
@@ -118,7 +140,9 @@ pub(super) fn needed_capabilities(command: &Command) -> &'static [&'static str] 
         | Command::AddReaction { .. }
         | Command::RemoveReaction { .. } => &["message-tags"],
         Command::RedactMessage { .. } => &["draft/message-redaction"],
-        Command::SetMetadata { .. } => &["draft/metadata-2"],
+        Command::SetMetadata { .. } | Command::FetchMetadata { .. } => &["draft/metadata-2"],
+        Command::SetNamedMode { .. } => &["draft/named-modes"],
+        Command::SetRealname { .. } => &["setname"],
         Command::RenameChannel { .. } => &["draft/channel-rename"],
         Command::CreateInviteLink { .. }
         | Command::ListInviteLinks
@@ -172,9 +196,9 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
             ("channel", is_channel_name(channel)),
             ("key", key.as_ref().is_none_or(|key| is_name(key.expose()))),
         ],
-        Command::Part { channel, .. } | Command::SetTopic { channel, .. } => {
-            &[("channel", is_channel_name(channel))]
-        }
+        Command::Part { channel, .. }
+        | Command::SetTopic { channel, .. }
+        | Command::RequestModes { channel } => &[("channel", is_channel_name(channel))],
         #[cfg(feature = "voice")]
         Command::SendVoiceSignal { channel, .. } | Command::RequestCallOffer { channel } => {
             &[("channel", is_channel_name(channel))]
@@ -212,18 +236,24 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
         Command::History { target, range, .. } => {
             &[("target", is_name(target)), ("range", is_range(range))]
         }
-        Command::SetMetadata { key, .. } => &[("key", is_name(key))],
+        Command::SetMetadata { target, key, .. } => &[
+            ("target", target.as_deref().is_none_or(is_name)),
+            ("key", is_name(key)),
+        ],
+        Command::FetchMetadata { targets } => &[("targets", all_names(targets))],
+        Command::Kick { .. }
+        | Command::Invite { .. }
+        | Command::RenameChannel { .. }
+        | Command::SetMode { .. }
+        | Command::SetNamedMode { .. }
+        | Command::ListMasks { .. } => return bad_moderation_argument(command),
+        Command::ListChannels { filters } => &[("filters", all_names(filters))],
+        Command::SetRealname { realname } => &[("realname", is_text(realname))],
         Command::SubscribeMetadata { keys } => &[("keys", all_names(keys))],
         Command::SetNick { nick } | Command::Whois { nick } => &[("nick", is_name(nick))],
         Command::WatchNicks { nicks } | Command::UnwatchNicks { nicks } => {
             &[("nicks", all_names(nicks))]
         }
-        Command::RenameChannel {
-            channel, new_name, ..
-        } => &[
-            ("channel", is_channel_name(channel)),
-            ("new_name", is_channel_name(new_name)),
-        ],
         Command::CreateInviteLink { channel, .. } => {
             &[("channel", channel.as_deref().is_none_or(is_channel_name))]
         }
@@ -256,6 +286,46 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
         | Command::SetPersistence { .. }
         | Command::Quit { .. }
         | Command::SendRawLine { .. } => &[],
+    };
+    first_bad(checks)
+}
+
+fn bad_moderation_argument(command: &Command) -> Option<&'static str> {
+    let checks: &[(&'static str, bool)] = match command {
+        Command::Kick { channel, nick, .. } | Command::Invite { nick, channel } => &[
+            ("channel", is_channel_name(channel)),
+            ("nick", is_name(nick)),
+        ],
+        Command::RenameChannel {
+            channel, new_name, ..
+        } => &[
+            ("channel", is_channel_name(channel)),
+            ("new_name", is_channel_name(new_name)),
+        ],
+        Command::SetMode {
+            target,
+            modes,
+            args,
+        } => &[
+            ("target", is_name(target)),
+            ("modes", is_mode_change(modes)),
+            ("args", args.iter().all(|arg| is_param(arg))),
+        ],
+        Command::SetNamedMode {
+            channel,
+            name,
+            value,
+            ..
+        } => &[
+            ("channel", is_channel_name(channel)),
+            ("name", is_param(name) && !name.contains('=')),
+            ("value", value.as_deref().is_none_or(is_param)),
+        ],
+        Command::ListMasks { channel, mode } => &[
+            ("channel", is_channel_name(channel)),
+            ("mode", is_mask_list(*mode)),
+        ],
+        _ => &[],
     };
     first_bad(checks)
 }

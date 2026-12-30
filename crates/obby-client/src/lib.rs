@@ -59,9 +59,10 @@ pub use caps::{Capabilities, Capability, WANTED_CAPS};
 #[cfg(feature = "obby")]
 pub use client::Services;
 pub use client::{
-    AccountUpdate, BouncerNetwork, BouncerRequest, Client, Config, Event, LoginAnswer, LoginStep,
-    Persistence, Phase, Refusal, Registration, SavedTarget, SendFailure, Severity, State,
-    TargetSummary, TwoFactorKind, TwoFactorRequest, TwoFactorUpdate, Watched,
+    AccountUpdate, BouncerNetwork, BouncerRequest, Client, Config, Event, Invitation,
+    ListedChannel, ListedMask, LoginAnswer, LoginStep, NamedMode, NamedModeKind, Persistence,
+    Phase, Refusal, Registration, SavedTarget, SendFailure, Severity, State, TargetSummary,
+    TwoFactorKind, TwoFactorRequest, TwoFactorUpdate, Watched,
 };
 pub use command::{At, Command, HistoryRange, SendKind, SendOptions, Typing};
 #[cfg(feature = "e2ee")]
@@ -73,7 +74,7 @@ pub use e2ee::{
 };
 #[cfg(feature = "obby")]
 pub use extensions::{
-    Bot, BotCommand, Bots, Commands, Invitation, LinkPreview, PRIVILEGED_COMMANDS, is_privileged,
+    Bot, BotCommand, Bots, Commands, LinkPreview, PRIVILEGED_COMMANDS, is_privileged,
 };
 pub use model::{
     Channel, ChatMessage, Conversation, DEFAULT_RETENTION, LocalUser, Member, Membership,

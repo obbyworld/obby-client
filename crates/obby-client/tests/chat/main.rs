@@ -3,6 +3,7 @@
 mod channels;
 mod history;
 mod messages;
+mod moderation;
 mod sending;
 mod unread;
 

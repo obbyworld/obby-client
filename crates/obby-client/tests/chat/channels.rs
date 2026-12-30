@@ -232,6 +232,11 @@ fn we_are_away_once_the_server_says_so() {
         [Change::PersonChanged { person }] if person.away.as_deref() == Some("lunch")
     ));
     assert_eq!(client.state().me.away.as_deref(), Some("lunch"));
+    let again = hear(
+        &mut client,
+        &[":s 306 me :You have been marked as being away"],
+    );
+    assert_eq!(again, [], "some servers also send us our own AWAY");
 
     client.handle_disconnected();
     assert_eq!(client.state().me.away, None);

@@ -918,12 +918,12 @@ fn apply_who(ctx: &mut Context<'_>, row: WhoRow<'_>) -> Option<Vec<Change>> {
 
 /// Apply a named mode change.
 ///
-/// `PROP <target> (+name[=param] | -name)+`. The server relays every legacy `MODE` as an equivalent
-/// `PROP` to anyone holding the capability, so both arrive and both are applied. They agree, and
-/// applying the same change twice is what makes that harmless.
+/// `PROP <target> (+name[=param] | -name)+`, for the modes that have no letter.
 fn prop(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     let folded = ctx.fold(line.param(0)?);
-    apply_named(ctx, &folded, line.params.iter().skip(1).map(String::as_str))
+    let mut changes = apply_named(ctx, &folded, line.params.iter().skip(1).map(String::as_str))?;
+    changes.extend(messages::channel_row(ctx, &folded, line));
+    Some(changes)
 }
 
 /// Apply one line of a `PROP` listing, which reports state rather than a change.
@@ -1977,7 +1977,7 @@ mod tests {
         let mut h = Harness::new().joined("#obby");
         let changes = h.feed(":s PROP #obby +obsidianirc/censor +obsidianirc/history=30d");
         assert!(
-            matches!(changes.as_slice(), [Change::ChannelModesChanged { channel, named_modes, .. }]
+            matches!(changes.as_slice(), [Change::ChannelModesChanged { channel, named_modes, .. }, Change::MessageAdded { .. }]
                 if channel == "#obby" && named_modes.len() == 2)
         );
         let modes = &h.channel("#obby").named_modes;
@@ -2025,16 +2025,6 @@ mod tests {
             [] as [Change; 0]
         );
         assert_eq!(h.model.channels().count(), 0);
-    }
-
-    #[test]
-    fn the_same_change_arriving_as_mode_and_as_prop_is_harmless() {
-        let mut h = Harness::new().joined("#obby");
-        // the server relays every legacy MODE as an equivalent PROP to capability holders
-        h.feed(":op!u@h MODE #obby +t");
-        h.feed(":s PROP #obby +topiclock");
-        assert!(h.channel("#obby").modes.contains_key(&'t'));
-        assert!(h.channel("#obby").named_modes.contains_key("topiclock"));
     }
 
     #[test]

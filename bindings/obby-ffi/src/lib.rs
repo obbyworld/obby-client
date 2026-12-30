@@ -1417,6 +1417,7 @@ pub unsafe extern "C" fn obby_client_set_metadata(
     unsafe {
         submit(client, || {
             Some(Command::SetMetadata {
+                target: None,
                 key: str_from_ptr(key)?.to_owned(),
                 value: str_from_ptr(value).map(ToOwned::to_owned),
             })

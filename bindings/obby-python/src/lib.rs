@@ -327,7 +327,11 @@ impl Client {
     /// Set one of our own metadata keys, or clear it.
     #[pyo3(signature = (key, value=None))]
     fn set_metadata(&mut self, key: String, value: Option<String>) {
-        self.inner.command(Command::SetMetadata { key, value });
+        self.inner.command(Command::SetMetadata {
+            target: None,
+            key,
+            value,
+        });
     }
 
     /// Ask to be told when these metadata keys change on anyone we can see.

@@ -27,7 +27,12 @@ pub(super) enum Lane {
     Who,
     /// How far we have read a private conversation.
     Marker,
+    /// What someone says about themselves.
+    Profile,
 }
+
+/// The most lines [`Pacer::queue_once`] keeps waiting in one lane.
+const MAX_WAITING_ONCE: usize = 500;
 
 /// Who waits to hear that these lines went out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +71,21 @@ impl Pacer {
     pub(super) fn queue(&mut self, lane: Lane, paced: Paced) {
         self.waiting.insert((lane, self.next), paced);
         self.next += 1;
+    }
+
+    /// Queue a line unless the same one waits already. Over the limit the oldest gives way, since
+    /// the host asked for the newest last.
+    pub(super) fn queue_once(&mut self, lane: Lane, message: Message) {
+        let mut waiting = self.waiting.range((lane, 0)..=(lane, u64::MAX));
+        if waiting.any(|(_, paced)| paced.lines.first() == Some(&message)) {
+            return;
+        }
+        let mut waiting = self.waiting.range((lane, 0)..=(lane, u64::MAX));
+        let oldest = waiting.nth_back(MAX_WAITING_ONCE - 1).map(|(at, _)| *at);
+        if let Some(oldest) = oldest {
+            self.waiting.remove(&oldest);
+        }
+        self.queue(lane, message.into());
     }
 
     /// Count a line of this many bytes that went out. However much we send directly, it only delays
@@ -160,6 +180,17 @@ mod tests {
         pacer.queue(Lane::Who, line("WHO"));
         pacer.queue(Lane::Send, line("PRIVMSG"));
         assert_eq!(release(&mut pacer, 0), ["PRIVMSG", "WHO"]);
+    }
+
+    #[test]
+    fn a_long_line_of_profiles_drops_the_oldest() {
+        let mut pacer = Pacer::default();
+        for n in 0..=MAX_WAITING_ONCE {
+            pacer.queue_once(Lane::Profile, Message::new(alloc::format!("{n}"), ["x"]));
+            pacer.queue_once(Lane::Profile, Message::new(alloc::format!("{n}"), ["x"]));
+        }
+        assert_eq!(pacer.waiting.len(), MAX_WAITING_ONCE);
+        assert!(release(&mut pacer, 0).starts_with(&["1".into(), "2".into()]));
     }
 
     #[test]
