@@ -20,7 +20,10 @@ Change your code for these, in every language:
 - Call `seed_random` with 32 random bytes before you connect. A login with SCRAM and encrypted chats
   need them.
 - The `plain` login is now `password`, which uses SCRAM when the server offers it. `scram` lost its
-  `nonce`.
+  `nonce`. In JSON the login names its kind in `type`, where it was `mechanism`.
+- A nick the engine cannot use, and a field it does not know, are errors. The error names the field and
+  never its value.
+- A command without a connection comes back as `command_refused`.
 - After `link_dead`, close your socket and call `handle_disconnected`. A `reconnect_after` event always
   says when to try again, and `reconnect_abandoned` is gone.
 - Changes to the model carry what changed. `message_edited` is what the changes for reactions and
@@ -37,6 +40,7 @@ In TypeScript:
   connection: `attach` each new `WebSocket` to it. It also reads servers that leave out the line end,
   which most do.
 - What the package throws is an `Error`.
+- An optional field may be left out, or be `null`.
 
 In Python:
 
@@ -47,5 +51,6 @@ In C:
 
 - `obby_client_new` takes JSON, and `obby_client_poll_events_json` returns the events. The config
   struct, the event kinds and the functions that read an event are gone.
-- `obby_client_send` was `obby_client_command_from_json`.
+- `obby_client_send` was `obby_client_command_from_json`. `obby_client_last_error` says
+  what is wrong with JSON the engine could not read.
 - The header works in C++.

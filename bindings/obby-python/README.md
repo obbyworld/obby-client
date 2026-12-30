@@ -75,7 +75,8 @@ while waits:  # it stays empty when there is nothing to retry, such as after a r
 ```
 
 Every event and command is a dict. The package has a type for each one, so mypy and your editor know
-its fields.
+its fields. Import the types under `if TYPE_CHECKING:`, because they are not there when your program
+runs.
 
 Read what you want to show at any time: `state()`, `targets()`, `members(channel)`, `messages(chat)`
 and `person(nick)`.

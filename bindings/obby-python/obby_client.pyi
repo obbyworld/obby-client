@@ -1,5 +1,9 @@
 """Type stubs for the obby_client extension module."""
 
+from __future__ import annotations
+
+from typing import TypedDict
+
 __version__: str
 
 def decrypt_file(download: bytes, key: str, nonce: str) -> bytes: ...

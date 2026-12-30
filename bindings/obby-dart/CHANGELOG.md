@@ -17,18 +17,25 @@ Change your code for these:
 - `CommandHistory` is what `fetchHistory` was. The page comes as one `ObbyEventHistoryPage`.
 - `ObbyEventCommandTimedOut` is gone. A message ends with `ObbyEventSendConfirmed` or
   `ObbyEventSendFailed`, and a request for history with its page or `ObbyEventHistoryFailed`.
-- `ObbyAsyncClient` lives through reconnects: build it from a `Config` and `attach` each transport.
+- `ObbyAsyncClient` lives through reconnects: build it from a `Config` and `attach` each `Socket`.
+  It closes the socket itself, and it closes one that went silent.
   Its `events` arrive as one list for each input. Call `connectFailed` when a connection does not
   open, and `ObbyEventReconnectAfter` says when to try again.
+- `ObbyEventReconnectAbandoned` is gone. No `ObbyEventReconnectAfter` comes when there is nothing to
+  retry, such as after a refused login.
+- `pollEventsJson` is gone, and `version` is static.
 - `model` and `modelJson` are gone. Read the part you need with `state`, `targets`, `members`,
   `messages` and `person`.
 - An `ArgumentError` names the field the engine cannot read and leaves out its value. A `Config`
   needs a valid nick, and an unknown field in its JSON is an error.
-- `ObbyEventMaskListed` and `ObbyEventChannelListed` are now `ObbyEventMasksListed` and
-  `ObbyEventChannelsListed`, `WhoisSession.idleSecs` is `idleS`, and `ObbyEventPersistenceChanged`
-  has its `setting` and `active` in `status`.
-- The model has the docs of every variant and value.
-- The JSON of `SaslCredentials` names its kind in `type`, where it was `mechanism`.
+- `SaslCredentialsPassword` is what `SaslCredentialsPlain` was, and uses SCRAM when the server offers
+  it. `SaslCredentialsScram` lost its `nonce`, so call `seedRandom` before you connect. The JSON of
+  both names its kind in `type`, where it was `mechanism`.
+- `CommandSetMetadata` has a `target`, which is you when you leave it out.
+- `Whois.sessions` has one entry for each connection of the person, with the `idleS`, `signonMs`,
+  `host` and `secure` that `idle_secs`, `signon_ms`, `actual_host` and `secure` were.
+- `Invitation.createdMs` was `created`. `VoiceSignalJoin` and `VoiceSignalLeave` lost their `channel`,
+  and an offer and an answer their `chunk`.
 - The fields of every type have Dart names, such as `replyTo` for `reply_to`.
 - `ModelChangeMessageAdded` carries the message and the unread counts, and the other changes carry
   what changed. `ModelChangeMessageEdited` is what the changes for reactions and deletions were.
@@ -40,6 +47,7 @@ Change your code for these:
 
 New:
 
+- Every variant and value has its documentation.
 - `state`, `targets`, `members`, `messages` and `person` read one part of the model.
 - `TargetSummary` has the unread counts of a chat, and for a private one the `person`, whether they
   are `online`, the `encryption` and the `safetyNumber`. `channelMetadata` is what the server holds
@@ -80,19 +88,25 @@ Fixed:
 
 ## 0.4.1
 
+- Updates two libraries that had security problems, and limits how deep the JSON in a tag can nest.
+
 ## 0.4.0
 
+- A line ends at any CR or LF, and a line that holds one is never sent.
+- A reconnect asks for history one chat at a time, the open one first.
+- Any bytes from the server count as proof that the link is alive.
+
 ## 0.3.0
+
+- `ObbyAsyncClient` drives the engine and gives you its events as a stream.
+- The events and the model are typed.
+- Whois, bots, invitations, tokens and renamed channels.
 
 ## 0.2.0
 
 - A method per command: `join`, `sendMessage`, `setTyping` and the rest, with `TypingState`.
 - `connected` and `disconnected` are now `handleConnected` and `handleDisconnected`.
 - Commands carry a `type` tag, matching every other binding.
-
-## 0.1.3
-
-## 0.1.2
 
 ## 0.1.1
 

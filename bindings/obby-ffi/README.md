@@ -116,6 +116,7 @@ For TLS on port 6697, wrap the socket and pass `true` to `obby_client_handle_con
 
 [llms.txt](https://obbyworld.github.io/obby-client/llms.txt) lists the fields of every command and event.
 The header says what each function does and who frees what. Use one handle from one thread at a time.
+When the engine cannot read your JSON, `obby_client_last_error` names the field.
 
 ## Build from source
 
