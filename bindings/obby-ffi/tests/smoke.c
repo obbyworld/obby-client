@@ -112,6 +112,37 @@ int main(void) {
     assert(obby_client_answer_login(client, "{\"type\":\"code\",\"code\":\"123456\"}"));
     assert(!obby_client_answer_login(client, "123456"));
 
+    const char *offer = ":server CAP * LS :draft/account-registration draft/account-recovery "
+                        "draft/account-2fa\r\n"
+                        ":server CAP * ACK :draft/account-registration draft/account-recovery "
+                        "draft/account-2fa\r\n"
+                        ":server REGISTER VERIFICATION_REQUIRED alice :Check your mail\r\n";
+    obby_client_handle_bytes(client, (const uint8_t *)offer, strlen(offer));
+    event = obby_client_poll_event(client);
+    while (event != NULL && obby_event_get_kind(event) != OBBY_EVENT_KIND_ACCOUNT) {
+        obby_event_free(event);
+        event = obby_client_poll_event(client);
+    }
+    assert(event != NULL);
+    assert(strcmp(obby_event_text(event, OBBY_EVENT_FIELD_STEP), "verification_required") == 0);
+    assert(strcmp(obby_event_text(event, OBBY_EVENT_FIELD_ACCOUNT), "alice") == 0);
+    obby_event_free(event);
+
+    assert(obby_client_register(client, "alice", NULL, "hunter2hunter2"));
+    expect_sent(client, "REGISTER alice * hunter2hunter2");
+    assert(!obby_client_register(client, "alice", NULL, NULL));
+    assert(obby_client_verify(client, "alice", "123456"));
+    expect_sent(client, "VERIFY alice 123456");
+    assert(obby_client_request_recovery(client, "alice"));
+    expect_sent(client, "RECOVER REQUEST alice");
+    assert(obby_client_confirm_recovery(client, "alice", "123456"));
+    expect_sent(client, "RECOVER CONFIRM alice 123456");
+    assert(obby_client_set_password(client, "new password"));
+    expect_sent(client, "SETPASS :new password");
+    assert(obby_client_manage_two_factor(client, "{\"type\":\"list\"}"));
+    expect_sent(client, "2FA LIST");
+    assert(!obby_client_manage_two_factor(client, "list"));
+
     const char *nicks[] ={"alice", "bob"};
     assert(obby_client_watch_nicks(client, nicks, 2));
     expect_sent(client, "MONITOR + alice,bob");

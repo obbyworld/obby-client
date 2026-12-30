@@ -176,6 +176,7 @@ impl Client {
         self.batches.drop_all();
         self.caps = Capabilities::default();
         self.forget_login();
+        self.forget_account_requests();
         self.held_joins.clear();
         self.link.listed = false;
         self.link.introduced = false;

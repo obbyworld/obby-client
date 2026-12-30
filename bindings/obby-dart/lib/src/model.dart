@@ -3,6 +3,130 @@
 // ignore_for_file: prefer_if_null_operators, prefer_null_aware_operators
 library;
 
+/// A step the server confirmed.
+sealed class AccountUpdate {
+  const AccountUpdate();
+
+  Map<String, dynamic> toJson();
+
+  factory AccountUpdate.fromJson(Map<String, dynamic> json) {
+    final tag = json['type'] as String;
+    return switch (tag) {
+      'registered' => AccountUpdateRegistered.fromJson(json),
+      'verification_required' => AccountUpdateVerificationRequired.fromJson(json),
+      'verified' => AccountUpdateVerified.fromJson(json),
+      'recovery_code_sent' => AccountUpdateRecoveryCodeSent.fromJson(json),
+      'recovery_verified' => AccountUpdateRecoveryVerified.fromJson(json),
+      'password_changed' => AccountUpdatePasswordChanged.fromJson(json),
+      _ => throw ArgumentError.value(tag, 'type', 'unknown AccountUpdate variant'),
+    };
+  }
+}
+
+class AccountUpdateRegistered extends AccountUpdate {
+  const AccountUpdateRegistered({
+    required this.account,
+  });
+
+  factory AccountUpdateRegistered.fromJson(Map<String, dynamic> json) => AccountUpdateRegistered(
+    account: json['account'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'registered',
+    'account': account,
+  };
+
+  /// Its name.
+  final String account;
+}
+
+class AccountUpdateVerificationRequired extends AccountUpdate {
+  const AccountUpdateVerificationRequired({
+    required this.account,
+  });
+
+  factory AccountUpdateVerificationRequired.fromJson(Map<String, dynamic> json) => AccountUpdateVerificationRequired(
+    account: json['account'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'verification_required',
+    'account': account,
+  };
+
+  /// Its name.
+  final String account;
+}
+
+class AccountUpdateVerified extends AccountUpdate {
+  const AccountUpdateVerified({
+    required this.account,
+  });
+
+  factory AccountUpdateVerified.fromJson(Map<String, dynamic> json) => AccountUpdateVerified(
+    account: json['account'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'verified',
+    'account': account,
+  };
+
+  /// The account's name.
+  final String account;
+}
+
+class AccountUpdateRecoveryCodeSent extends AccountUpdate {
+  const AccountUpdateRecoveryCodeSent({
+    required this.account,
+  });
+
+  factory AccountUpdateRecoveryCodeSent.fromJson(Map<String, dynamic> json) => AccountUpdateRecoveryCodeSent(
+    account: json['account'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'recovery_code_sent',
+    'account': account,
+  };
+
+  /// The account's name.
+  final String account;
+}
+
+class AccountUpdateRecoveryVerified extends AccountUpdate {
+  const AccountUpdateRecoveryVerified({
+    required this.account,
+  });
+
+  factory AccountUpdateRecoveryVerified.fromJson(Map<String, dynamic> json) => AccountUpdateRecoveryVerified(
+    account: json['account'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'recovery_verified',
+    'account': account,
+  };
+
+  /// The account's name.
+  final String account;
+}
+
+class AccountUpdatePasswordChanged extends AccountUpdate {
+  const AccountUpdatePasswordChanged();
+
+  factory AccountUpdatePasswordChanged.fromJson(Map<String, dynamic> json) => const AccountUpdatePasswordChanged();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'password_changed'};
+}
+
 /// The set of commands the server says we may currently use.
 /// The server pushes this on connect and again whenever it changes, such as after an `OPER`. A
 /// batch carries additions and removals together, so both are applied at once.
@@ -666,6 +790,12 @@ sealed class Command {
       'send_voice_signal' => CommandSendVoiceSignal.fromJson(json),
       'request_call_offer' => CommandRequestCallOffer.fromJson(json),
       'answer_login' => CommandAnswerLogin.fromJson(json),
+      'register' => CommandRegister.fromJson(json),
+      'verify' => CommandVerify.fromJson(json),
+      'request_recovery' => CommandRequestRecovery.fromJson(json),
+      'confirm_recovery' => CommandConfirmRecovery.fromJson(json),
+      'set_password' => CommandSetPassword.fromJson(json),
+      'manage_two_factor' => CommandManageTwoFactor.fromJson(json),
       'quit' => CommandQuit.fromJson(json),
       'send_raw_line' => CommandSendRawLine.fromJson(json),
       _ => throw ArgumentError.value(tag, 'type', 'unknown Command variant'),
@@ -1378,6 +1508,144 @@ class CommandAnswerLogin extends Command {
   final LoginAnswer answer;
 }
 
+class CommandRegister extends Command {
+  const CommandRegister({
+    this.account,
+    this.email,
+    required this.password,
+  });
+
+  factory CommandRegister.fromJson(Map<String, dynamic> json) => CommandRegister(
+    account: json['account'] == null ? null : json['account'] as String,
+    email: json['email'] == null ? null : json['email'] as String,
+    password: json['password'] as Secret,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'register',
+    'account': account,
+    'email': email,
+    'password': password,
+  };
+
+  /// Its name, or nothing for our nick.
+  final String? account;
+
+  /// Where the server sends codes, which some servers ask for.
+  final String? email;
+
+  /// Its password.
+  final Secret password;
+}
+
+class CommandVerify extends Command {
+  const CommandVerify({
+    required this.account,
+    required this.code,
+  });
+
+  factory CommandVerify.fromJson(Map<String, dynamic> json) => CommandVerify(
+    account: json['account'] as String,
+    code: json['code'] as Secret,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'verify',
+    'account': account,
+    'code': code,
+  };
+
+  /// The account.
+  final String account;
+
+  /// The code.
+  final Secret code;
+}
+
+class CommandRequestRecovery extends Command {
+  const CommandRequestRecovery({
+    required this.account,
+  });
+
+  factory CommandRequestRecovery.fromJson(Map<String, dynamic> json) => CommandRequestRecovery(
+    account: json['account'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'request_recovery',
+    'account': account,
+  };
+
+  /// The account.
+  final String account;
+}
+
+class CommandConfirmRecovery extends Command {
+  const CommandConfirmRecovery({
+    required this.account,
+    required this.code,
+  });
+
+  factory CommandConfirmRecovery.fromJson(Map<String, dynamic> json) => CommandConfirmRecovery(
+    account: json['account'] as String,
+    code: json['code'] as Secret,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'confirm_recovery',
+    'account': account,
+    'code': code,
+  };
+
+  /// The account.
+  final String account;
+
+  /// The code.
+  final Secret code;
+}
+
+class CommandSetPassword extends Command {
+  const CommandSetPassword({
+    required this.password,
+  });
+
+  factory CommandSetPassword.fromJson(Map<String, dynamic> json) => CommandSetPassword(
+    password: json['password'] as Secret,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'set_password',
+    'password': password,
+  };
+
+  /// The new password.
+  final Secret password;
+}
+
+class CommandManageTwoFactor extends Command {
+  const CommandManageTwoFactor({
+    required this.request,
+  });
+
+  factory CommandManageTwoFactor.fromJson(Map<String, dynamic> json) => CommandManageTwoFactor(
+    request: TwoFactorRequest.fromJson(json['request'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'manage_two_factor',
+    'request': request.toJson(),
+  };
+
+  /// What to do.
+  final TwoFactorRequest request;
+}
+
 class CommandQuit extends Command {
   const CommandQuit({
     this.reason,
@@ -1426,6 +1694,7 @@ class Config {
     this.realname,
     this.password,
     this.sasl,
+    this.register,
     this.allowInsecureLogin,
     this.retention,
     this.altNicks,
@@ -1437,6 +1706,7 @@ class Config {
     realname: json['realname'] == null ? null : json['realname'] as String,
     password: json['password'] == null ? null : json['password'] as Secret,
     sasl: json['sasl'] == null ? null : SaslCredentials.fromJson(json['sasl'] as Map<String, dynamic>),
+    register: json['register'] == null ? null : Registration.fromJson(json['register'] as Map<String, dynamic>),
     allowInsecureLogin: json['allow_insecure_login'] == null ? null : json['allow_insecure_login'] as bool? ?? false,
     retention: json['retention'] == null ? null : json['retention'] as int,
     altNicks: json['alt_nicks'] == null ? null : (json['alt_nicks'] as List? ?? const []).map((e) => e as String).toList(),
@@ -1448,6 +1718,7 @@ class Config {
     if (realname != null) 'realname': realname,
     if (password != null) 'password': password,
     if (sasl != null) 'sasl': sasl?.toJson(),
+    if (register != null) 'register': register?.toJson(),
     if (allowInsecureLogin != null) 'allow_insecure_login': allowInsecureLogin,
     if (retention != null) 'retention': retention,
     if (altNicks != null) 'alt_nicks': altNicks?.map((e) => e).toList(),
@@ -1467,6 +1738,10 @@ class Config {
 
   /// What to log in with. With this set the connection has an account or it stops.
   final SaslCredentials? sasl;
+
+  /// An account to register on the way in. We log in with it from then on, and [`Self::sasl`]
+  /// waits until it exists.
+  final Registration? register;
 
   /// Send passwords and tokens over a link that is not encrypted, for a server the person said
   /// they trust that way.
@@ -2738,6 +3013,9 @@ sealed class ObbyEvent {
       'logged_out' => ObbyEventLoggedOut.fromJson(json),
       'login_step' => ObbyEventLoginStep.fromJson(json),
       'sasl_failed' => ObbyEventSaslFailed.fromJson(json),
+      'account' => ObbyEventAccount.fromJson(json),
+      'two_factor' => ObbyEventTwoFactor.fromJson(json),
+      'request_refused' => ObbyEventRequestRefused.fromJson(json),
       'sts_policy' => ObbyEventStsPolicy.fromJson(json),
       'nick_in_use' => ObbyEventNickInUse.fromJson(json),
       'model_changed' => ObbyEventModelChanged.fromJson(json),
@@ -2893,6 +3171,69 @@ class ObbyEventSaslFailed extends ObbyEvent {
 
   /// Why it ended.
   final SaslFailure reason;
+}
+
+class ObbyEventAccount extends ObbyEvent {
+  const ObbyEventAccount({
+    required this.update,
+  });
+
+  factory ObbyEventAccount.fromJson(Map<String, dynamic> json) => ObbyEventAccount(
+    update: AccountUpdate.fromJson(json['update'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'account',
+    'update': update.toJson(),
+  };
+
+  /// The step.
+  final AccountUpdate update;
+}
+
+class ObbyEventTwoFactor extends ObbyEvent {
+  const ObbyEventTwoFactor({
+    required this.update,
+  });
+
+  factory ObbyEventTwoFactor.fromJson(Map<String, dynamic> json) => ObbyEventTwoFactor(
+    update: TwoFactorUpdate.fromJson(json['update'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'two_factor',
+    'update': update.toJson(),
+  };
+
+  /// What it said.
+  final TwoFactorUpdate update;
+}
+
+class ObbyEventRequestRefused extends ObbyEvent {
+  const ObbyEventRequestRefused({
+    required this.command,
+    required this.reason,
+  });
+
+  factory ObbyEventRequestRefused.fromJson(Map<String, dynamic> json) => ObbyEventRequestRefused(
+    command: json['command'] as String,
+    reason: Refusal.fromWire(json['reason'] as String),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'request_refused',
+    'command': command,
+    'reason': reason.wire,
+  };
+
+  /// The protocol's word for the command, such as `REGISTER`.
+  final String command;
+
+  /// Why.
+  final Refusal reason;
 }
 
 class ObbyEventStsPolicy extends ObbyEvent {
@@ -3622,6 +3963,50 @@ class Redaction {
   final String? reason;
 }
 
+/// Why we sent no request at all.
+enum Refusal {
+  notOffered('not_offered'),
+  insecureLink('insecure_link'),
+  invalid('invalid');
+
+  const Refusal(this.wire);
+
+  static Refusal fromWire(String wire) =>
+      values.firstWhere((value) => value.wire == wire);
+
+  final String wire;
+}
+
+/// An account to register before the server lets us in.
+class Registration {
+  const Registration({
+    this.account,
+    this.email,
+    required this.password,
+  });
+
+  factory Registration.fromJson(Map<String, dynamic> json) => Registration(
+    account: json['account'] == null ? null : json['account'] as String,
+    email: json['email'] == null ? null : json['email'] as String,
+    password: json['password'] as Secret,
+  );
+
+  Map<String, dynamic> toJson() => {
+    if (account != null) 'account': account,
+    if (email != null) 'email': email,
+    'password': password,
+  };
+
+  /// The account's name, or nothing for the nick.
+  final String? account;
+
+  /// Where the server sends codes, which some servers ask for.
+  final String? email;
+
+  /// The new account's password.
+  final Secret password;
+}
+
 /// What to authenticate with.
 sealed class SaslCredentials {
   const SaslCredentials();
@@ -4123,6 +4508,416 @@ class TurnCredentials {
 
   /// The short-lived TURN password.
   final String password;
+}
+
+/// A kind of second factor.
+enum TwoFactorKind {
+  totp('totp'),
+  passkey('passkey'),
+  provider('provider'),
+  certificate('certificate');
+
+  const TwoFactorKind(this.wire);
+
+  static TwoFactorKind fromWire(String wire) =>
+      values.firstWhere((value) => value.wire == wire);
+
+  final String wire;
+}
+
+/// Something to do with the account's second factors.
+sealed class TwoFactorRequest {
+  const TwoFactorRequest();
+
+  Map<String, dynamic> toJson();
+
+  factory TwoFactorRequest.fromJson(Map<String, dynamic> json) {
+    final tag = json['type'] as String;
+    return switch (tag) {
+      'status' => TwoFactorRequestStatus.fromJson(json),
+      'list' => TwoFactorRequestList.fromJson(json),
+      'enrol_totp' => TwoFactorRequestEnrolTotp.fromJson(json),
+      'confirm_totp' => TwoFactorRequestConfirmTotp.fromJson(json),
+      'enrol_passkey' => TwoFactorRequestEnrolPasskey.fromJson(json),
+      'confirm_passkey' => TwoFactorRequestConfirmPasskey.fromJson(json),
+      'link_provider' => TwoFactorRequestLinkProvider.fromJson(json),
+      'add_certificate' => TwoFactorRequestAddCertificate.fromJson(json),
+      'remove' => TwoFactorRequestRemove.fromJson(json),
+      'enable' => TwoFactorRequestEnable.fromJson(json),
+      'disable' => TwoFactorRequestDisable.fromJson(json),
+      _ => throw ArgumentError.value(tag, 'type', 'unknown TwoFactorRequest variant'),
+    };
+  }
+}
+
+class TwoFactorRequestStatus extends TwoFactorRequest {
+  const TwoFactorRequestStatus();
+
+  factory TwoFactorRequestStatus.fromJson(Map<String, dynamic> json) => const TwoFactorRequestStatus();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'status'};
+}
+
+class TwoFactorRequestList extends TwoFactorRequest {
+  const TwoFactorRequestList();
+
+  factory TwoFactorRequestList.fromJson(Map<String, dynamic> json) => const TwoFactorRequestList();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'list'};
+}
+
+class TwoFactorRequestEnrolTotp extends TwoFactorRequest {
+  const TwoFactorRequestEnrolTotp();
+
+  factory TwoFactorRequestEnrolTotp.fromJson(Map<String, dynamic> json) => const TwoFactorRequestEnrolTotp();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'enrol_totp'};
+}
+
+class TwoFactorRequestConfirmTotp extends TwoFactorRequest {
+  const TwoFactorRequestConfirmTotp({
+    required this.name,
+    required this.code,
+  });
+
+  factory TwoFactorRequestConfirmTotp.fromJson(Map<String, dynamic> json) => TwoFactorRequestConfirmTotp(
+    name: json['name'] as String,
+    code: json['code'] as Secret,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'confirm_totp',
+    'name': name,
+    'code': code,
+  };
+
+  /// A name for it, without spaces.
+  final String name;
+
+  /// The code it shows.
+  final Secret code;
+}
+
+class TwoFactorRequestEnrolPasskey extends TwoFactorRequest {
+  const TwoFactorRequestEnrolPasskey();
+
+  factory TwoFactorRequestEnrolPasskey.fromJson(Map<String, dynamic> json) => const TwoFactorRequestEnrolPasskey();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'enrol_passkey'};
+}
+
+class TwoFactorRequestConfirmPasskey extends TwoFactorRequest {
+  const TwoFactorRequestConfirmPasskey({
+    required this.name,
+    required this.response,
+  });
+
+  factory TwoFactorRequestConfirmPasskey.fromJson(Map<String, dynamic> json) => TwoFactorRequestConfirmPasskey(
+    name: json['name'] as String,
+    response: json['response'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'confirm_passkey',
+    'name': name,
+    'response': response,
+  };
+
+  /// A name for it, without spaces.
+  final String name;
+
+  /// JSON with `clientDataJSON` and `attestationObject`.
+  final String response;
+}
+
+class TwoFactorRequestLinkProvider extends TwoFactorRequest {
+  const TwoFactorRequestLinkProvider({
+    required this.provider,
+    required this.name,
+    required this.token,
+  });
+
+  factory TwoFactorRequestLinkProvider.fromJson(Map<String, dynamic> json) => TwoFactorRequestLinkProvider(
+    provider: json['provider'] as String,
+    name: json['name'] as String,
+    token: json['token'] as Secret,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'link_provider',
+    'provider': provider,
+    'name': name,
+    'token': token,
+  };
+
+  /// The provider's name on this server.
+  final String provider;
+
+  /// A name for it, without spaces.
+  final String name;
+
+  /// A token from the provider.
+  final Secret token;
+}
+
+class TwoFactorRequestAddCertificate extends TwoFactorRequest {
+  const TwoFactorRequestAddCertificate({
+    required this.name,
+    required this.fingerprint,
+  });
+
+  factory TwoFactorRequestAddCertificate.fromJson(Map<String, dynamic> json) => TwoFactorRequestAddCertificate(
+    name: json['name'] as String,
+    fingerprint: json['fingerprint'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'add_certificate',
+    'name': name,
+    'fingerprint': fingerprint,
+  };
+
+  /// A name for it, without spaces.
+  final String name;
+
+  /// Its SHA-256 fingerprint, in hexadecimal.
+  final String fingerprint;
+}
+
+class TwoFactorRequestRemove extends TwoFactorRequest {
+  const TwoFactorRequestRemove({
+    required this.id,
+  });
+
+  factory TwoFactorRequestRemove.fromJson(Map<String, dynamic> json) => TwoFactorRequestRemove(
+    id: json['id'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'remove',
+    'id': id,
+  };
+
+  /// Which one, from [`TwoFactorUpdate::Credential`].
+  final String id;
+}
+
+class TwoFactorRequestEnable extends TwoFactorRequest {
+  const TwoFactorRequestEnable();
+
+  factory TwoFactorRequestEnable.fromJson(Map<String, dynamic> json) => const TwoFactorRequestEnable();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'enable'};
+}
+
+class TwoFactorRequestDisable extends TwoFactorRequest {
+  const TwoFactorRequestDisable({
+    required this.kind,
+    required this.proof,
+  });
+
+  factory TwoFactorRequestDisable.fromJson(Map<String, dynamic> json) => TwoFactorRequestDisable(
+    kind: TwoFactorKind.fromWire(json['kind'] as String),
+    proof: json['proof'] as Secret,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'disable',
+    'kind': kind.wire,
+    'proof': proof,
+  };
+
+  /// The kind of factor the proof is from.
+  final TwoFactorKind kind;
+
+  /// A code, or a certificate's fingerprint.
+  final Secret proof;
+}
+
+/// What the server said about the account's second factors.
+sealed class TwoFactorUpdate {
+  const TwoFactorUpdate();
+
+  Map<String, dynamic> toJson();
+
+  factory TwoFactorUpdate.fromJson(Map<String, dynamic> json) {
+    final tag = json['type'] as String;
+    return switch (tag) {
+      'status' => TwoFactorUpdateStatus.fromJson(json),
+      'credential' => TwoFactorUpdateCredential.fromJson(json),
+      'no_credentials' => TwoFactorUpdateNoCredentials.fromJson(json),
+      'challenge' => TwoFactorUpdateChallenge.fromJson(json),
+      'added' => TwoFactorUpdateAdded.fromJson(json),
+      'already_linked' => TwoFactorUpdateAlreadyLinked.fromJson(json),
+      'removed' => TwoFactorUpdateRemoved.fromJson(json),
+      _ => throw ArgumentError.value(tag, 'type', 'unknown TwoFactorUpdate variant'),
+    };
+  }
+}
+
+class TwoFactorUpdateStatus extends TwoFactorUpdate {
+  const TwoFactorUpdateStatus({
+    required this.enabled,
+  });
+
+  factory TwoFactorUpdateStatus.fromJson(Map<String, dynamic> json) => TwoFactorUpdateStatus(
+    enabled: json['enabled'] as bool? ?? false,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'status',
+    'enabled': enabled,
+  };
+
+  /// True when it does.
+  final bool enabled;
+}
+
+class TwoFactorUpdateCredential extends TwoFactorUpdate {
+  const TwoFactorUpdateCredential({
+    required this.id,
+    required this.kind,
+    required this.name,
+    required this.added,
+  });
+
+  factory TwoFactorUpdateCredential.fromJson(Map<String, dynamic> json) => TwoFactorUpdateCredential(
+    id: json['id'] as String,
+    kind: TwoFactorKind.fromWire(json['kind'] as String),
+    name: json['name'] as String,
+    added: json['added'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'credential',
+    'id': id,
+    'kind': kind.wire,
+    'name': name,
+    'added': added,
+  };
+
+  /// What to remove it by.
+  final String id;
+
+  /// What it is.
+  final TwoFactorKind kind;
+
+  /// The name the person gave it.
+  final String name;
+
+  /// When it was added, as the server wrote it.
+  final String added;
+}
+
+class TwoFactorUpdateNoCredentials extends TwoFactorUpdate {
+  const TwoFactorUpdateNoCredentials();
+
+  factory TwoFactorUpdateNoCredentials.fromJson(Map<String, dynamic> json) => const TwoFactorUpdateNoCredentials();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'no_credentials'};
+}
+
+class TwoFactorUpdateChallenge extends TwoFactorUpdate {
+  const TwoFactorUpdateChallenge({
+    required this.kind,
+    required this.data,
+  });
+
+  factory TwoFactorUpdateChallenge.fromJson(Map<String, dynamic> json) => TwoFactorUpdateChallenge(
+    kind: TwoFactorKind.fromWire(json['kind'] as String),
+    data: json['data'] as Secret,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'challenge',
+    'kind': kind.wire,
+    'data': data,
+  };
+
+  /// What is being added.
+  final TwoFactorKind kind;
+
+  /// JSON. For an authenticator app it holds the `secret` and the `uri` to show as a code to
+  /// scan, for a passkey the options its API takes.
+  final Secret data;
+}
+
+class TwoFactorUpdateAdded extends TwoFactorUpdate {
+  const TwoFactorUpdateAdded({
+    required this.id,
+    required this.kind,
+  });
+
+  factory TwoFactorUpdateAdded.fromJson(Map<String, dynamic> json) => TwoFactorUpdateAdded(
+    id: json['id'] as String,
+    kind: TwoFactorKind.fromWire(json['kind'] as String),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'added',
+    'id': id,
+    'kind': kind.wire,
+  };
+
+  /// What to remove it by.
+  final String id;
+
+  /// What it is.
+  final TwoFactorKind kind;
+}
+
+class TwoFactorUpdateAlreadyLinked extends TwoFactorUpdate {
+  const TwoFactorUpdateAlreadyLinked({
+    required this.provider,
+  });
+
+  factory TwoFactorUpdateAlreadyLinked.fromJson(Map<String, dynamic> json) => TwoFactorUpdateAlreadyLinked(
+    provider: json['provider'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'already_linked',
+    'provider': provider,
+  };
+
+  /// The provider's name.
+  final String provider;
+}
+
+class TwoFactorUpdateRemoved extends TwoFactorUpdate {
+  const TwoFactorUpdateRemoved({
+    required this.id,
+  });
+
+  factory TwoFactorUpdateRemoved.fromJson(Map<String, dynamic> json) => TwoFactorUpdateRemoved(
+    id: json['id'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'removed',
+    'id': id,
+  };
+
+  /// Which one.
+  final String id;
 }
 
 /// Whether we are still composing a message.

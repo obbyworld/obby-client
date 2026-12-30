@@ -439,6 +439,52 @@ impl Client {
         json_to_python(py, &json)
     }
 
+    /// Register an account, named after our nick when `account` is missing.
+    #[pyo3(signature = (password, account=None, email=None))]
+    fn register(&mut self, password: String, account: Option<String>, email: Option<String>) {
+        self.inner.command(Command::Register {
+            account,
+            email,
+            password: password.into(),
+        });
+    }
+
+    /// Give the server the code it sent for a new account.
+    fn verify(&mut self, account: String, code: String) {
+        self.inner.command(Command::Verify {
+            account,
+            code: code.into(),
+        });
+    }
+
+    /// Ask the server to send a recovery code to the account's address.
+    fn request_recovery(&mut self, account: String) {
+        self.inner.command(Command::RequestRecovery { account });
+    }
+
+    /// Give the server the recovery code, after which `set_password` works.
+    fn confirm_recovery(&mut self, account: String, code: String) {
+        self.inner.command(Command::ConfirmRecovery {
+            account,
+            code: code.into(),
+        });
+    }
+
+    /// Change the password of the account we are logged in to, or have just recovered.
+    fn set_password(&mut self, password: String) {
+        self.inner.command(Command::SetPassword {
+            password: password.into(),
+        });
+    }
+
+    /// Look at or change the account's second factors, with a dict or JSON text.
+    fn manage_two_factor(&mut self, request: &Bound<'_, PyAny>) -> PyResult<()> {
+        let request = convert::two_factor_request_from_json(&python_to_json(request)?)
+            .map_err(|err| PyValueError::new_err(format!("invalid two-factor request: {err}")))?;
+        self.inner.command(Command::ManageTwoFactor { request });
+        Ok(())
+    }
+
     /// Leave the network.
     #[pyo3(signature = (reason=None))]
     fn quit(&mut self, reason: Option<String>) {

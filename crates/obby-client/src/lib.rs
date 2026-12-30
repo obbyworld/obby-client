@@ -57,8 +57,9 @@ mod voice;
 pub use call::CallEnd;
 pub use caps::{Capabilities, Capability, WANTED_CAPS};
 pub use client::{
-    Client, Config, Event, LoginAnswer, LoginStep, Phase, SendFailure, Severity, State,
-    TargetSummary, Watched,
+    AccountUpdate, Client, Config, Event, LoginAnswer, LoginStep, Phase, Refusal, Registration,
+    SendFailure, Severity, State, TargetSummary, TwoFactorKind, TwoFactorRequest, TwoFactorUpdate,
+    Watched,
 };
 pub use command::{Command, SendKind, SendOptions, Typing};
 #[cfg(feature = "e2ee")]

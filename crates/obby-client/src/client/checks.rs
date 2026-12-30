@@ -58,6 +58,12 @@ pub(super) fn name(command: &Command) -> &'static str {
         #[cfg(feature = "voice")]
         Command::RequestCallOffer { .. } => "request_call_offer",
         Command::AnswerLogin { .. } => "answer_login",
+        Command::Register { .. } => "register",
+        Command::Verify { .. } => "verify",
+        Command::RequestRecovery { .. } => "request_recovery",
+        Command::ConfirmRecovery { .. } => "confirm_recovery",
+        Command::SetPassword { .. } => "set_password",
+        Command::ManageTwoFactor { .. } => "manage_two_factor",
         Command::Quit { .. } => "quit",
         Command::SendRawLine { .. } => "send_raw_line",
     }
@@ -156,6 +162,12 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
         Command::SetAway { .. }
         | Command::ListInviteLinks
         | Command::AnswerLogin { .. }
+        | Command::Register { .. }
+        | Command::Verify { .. }
+        | Command::RequestRecovery { .. }
+        | Command::ConfirmRecovery { .. }
+        | Command::SetPassword { .. }
+        | Command::ManageTwoFactor { .. }
         | Command::Quit { .. }
         | Command::SendRawLine { .. } => &[],
     };

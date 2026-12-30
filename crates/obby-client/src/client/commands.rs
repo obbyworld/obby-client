@@ -19,6 +19,8 @@ impl Client {
     /// the same line we sent, through the same path that would have handled the echo.
     pub fn command(&mut self, command: Command) {
         if matches!(command, Command::Quit { .. }) {
+            #[cfg(feature = "voice")]
+            self.end_call(crate::call::CallEnd::Quit);
             self.link.after_loss = AfterLoss::StayDown;
         }
         if let Some(why) = self.objection(&command) {
@@ -106,11 +108,7 @@ impl Client {
                 self.want_call_offer(&self.isupport.fold(&channel));
             }
             other => {
-                #[cfg(feature = "voice")]
-                if matches!(other, Command::Quit { .. }) {
-                    self.end_call(crate::call::CallEnd::Quit);
-                }
-                if let Some(line) = Self::wire(other) {
+                if let Some(line) = self.run_request(other).and_then(Self::wire) {
                     self.send_line_labeled(&line);
                 }
             }
@@ -166,22 +164,10 @@ impl Client {
 
     /// Turn a command into the line that carries it.
     ///
-    /// `None` for a raw line that will not parse, which must not reach the wire half-formed.
+    /// `None` for a raw line that will not parse, which must not reach the wire half-formed, and for
+    /// a command that is more than one line.
     fn wire(command: Command) -> Option<Message> {
         Some(match command {
-            Command::Send { .. }
-            | Command::SendMessage { .. }
-            | Command::SendNotice { .. }
-            | Command::SendAction { .. }
-            | Command::WatchNicks { .. }
-            | Command::UnwatchNicks { .. } => return None,
-            Command::Join { .. }
-            | Command::AnswerLogin { .. }
-            | Command::SubscribeMetadata { .. }
-            | Command::MarkRead { .. }
-            | Command::FetchHistory { .. } => return None,
-            #[cfg(feature = "voice")]
-            Command::SendVoiceSignal { .. } | Command::RequestCallOffer { .. } => return None,
             Command::Part { channel, reason } => match reason {
                 Some(reason) => Message::new("PART", [channel, reason]),
                 None => Message::new("PART", [channel]),
@@ -256,6 +242,7 @@ impl Client {
                 None => Message::new("QUIT", [] as [String; 0]),
             },
             Command::SendRawLine { line } => Message::parse(&line).ok()?,
+            _ => return None,
         })
     }
 

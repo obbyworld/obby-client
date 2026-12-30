@@ -86,6 +86,12 @@ class Client:
     def request_call_offer(self, channel: str) -> None: ...
     def call(self) -> VoiceRoom | None: ...
     def answer_login(self, answer: LoginAnswer | str) -> None: ...
+    def register(self, password: str, account: str | None = None, email: str | None = None) -> None: ...
+    def verify(self, account: str, code: str) -> None: ...
+    def request_recovery(self, account: str) -> None: ...
+    def confirm_recovery(self, account: str, code: str) -> None: ...
+    def set_password(self, password: str) -> None: ...
+    def manage_two_factor(self, request: TwoFactorRequest | str) -> None: ...
     def quit(self, reason: str | None = None) -> None: ...
     def send_raw_line(self, line: str) -> None: ...
 
@@ -95,6 +101,32 @@ class Client:
 # Do not edit by hand.
 
 from typing import Literal, TypedDict, Union
+
+class AccountUpdateRegistered(TypedDict):
+    type: Literal["registered"]
+    account: str
+
+class AccountUpdateVerificationRequired(TypedDict):
+    type: Literal["verification_required"]
+    account: str
+
+class AccountUpdateVerified(TypedDict):
+    type: Literal["verified"]
+    account: str
+
+class AccountUpdateRecoveryCodeSent(TypedDict):
+    type: Literal["recovery_code_sent"]
+    account: str
+
+class AccountUpdateRecoveryVerified(TypedDict):
+    type: Literal["recovery_verified"]
+    account: str
+
+class AccountUpdatePasswordChanged(TypedDict):
+    type: Literal["password_changed"]
+
+AccountUpdate = Union[AccountUpdateRegistered, AccountUpdateVerificationRequired, AccountUpdateVerified, AccountUpdateRecoveryCodeSent, AccountUpdateRecoveryVerified, AccountUpdatePasswordChanged]
+
 
 class AllowedCommands(TypedDict):
     available: list[str]
@@ -367,6 +399,34 @@ class CommandAnswerLogin(TypedDict):
     type: Literal["answer_login"]
     answer: LoginAnswer
 
+class CommandRegister(TypedDict):
+    type: Literal["register"]
+    account: str | None
+    email: str | None
+    password: Secret
+
+class CommandVerify(TypedDict):
+    type: Literal["verify"]
+    account: str
+    code: Secret
+
+class CommandRequestRecovery(TypedDict):
+    type: Literal["request_recovery"]
+    account: str
+
+class CommandConfirmRecovery(TypedDict):
+    type: Literal["confirm_recovery"]
+    account: str
+    code: Secret
+
+class CommandSetPassword(TypedDict):
+    type: Literal["set_password"]
+    password: Secret
+
+class CommandManageTwoFactor(TypedDict):
+    type: Literal["manage_two_factor"]
+    request: TwoFactorRequest
+
 class CommandQuit(TypedDict):
     type: Literal["quit"]
     reason: str | None
@@ -375,7 +435,7 @@ class CommandSendRawLine(TypedDict):
     type: Literal["send_raw_line"]
     line: str
 
-Command = Union[CommandJoin, CommandPart, CommandSendMessage, CommandSendNotice, CommandSendAction, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandFetchHistory, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandQuit, CommandSendRawLine]
+Command = Union[CommandJoin, CommandPart, CommandSendMessage, CommandSendNotice, CommandSendAction, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandFetchHistory, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandQuit, CommandSendRawLine]
 
 
 class _ConfigRequired(TypedDict):
@@ -386,6 +446,7 @@ class Config(_ConfigRequired, total=False):
     realname: str
     password: Secret
     sasl: SaslCredentials
+    register: Registration
     allow_insecure_login: bool
     retention: int
     alt_nicks: list[str]
@@ -666,6 +727,19 @@ class ObbyEventSaslFailed(TypedDict):
     type: Literal["sasl_failed"]
     reason: SaslFailure
 
+class ObbyEventAccount(TypedDict):
+    type: Literal["account"]
+    update: AccountUpdate
+
+class ObbyEventTwoFactor(TypedDict):
+    type: Literal["two_factor"]
+    update: TwoFactorUpdate
+
+class ObbyEventRequestRefused(TypedDict):
+    type: Literal["request_refused"]
+    command: str
+    reason: Refusal
+
 class ObbyEventStsPolicy(TypedDict):
     type: Literal["sts_policy"]
     port: int | None
@@ -775,7 +849,7 @@ class ObbyEventTagMessage(TypedDict):
     tags: dict[str, str]
     historical: bool
 
-ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventReconnectAbandoned, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventCommandRefused, ObbyEventCommandInvalid, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
+ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventRequestRefused, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventReconnectAbandoned, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventCommandRefused, ObbyEventCommandInvalid, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
 
 
 OnOff = Literal["on", "off"]
@@ -816,6 +890,17 @@ ReadMarker = Union[ReadMarkerNotTold, ReadMarkerNeverRead, ReadMarkerAt]
 class Redaction(TypedDict):
     by: str
     reason: str | None
+
+
+Refusal = Literal["not_offered", "insecure_link", "invalid"]
+
+
+class _RegistrationRequired(TypedDict):
+    password: Secret
+
+class Registration(_RegistrationRequired, total=False):
+    account: str
+    email: str
 
 
 class SaslCredentialsPassword(TypedDict):
@@ -920,6 +1005,92 @@ class TurnCredentials(TypedDict):
     urls: list[str]
     username: str
     password: str
+
+
+TwoFactorKind = Literal["totp", "passkey", "provider", "certificate"]
+
+
+class TwoFactorRequestStatus(TypedDict):
+    type: Literal["status"]
+
+class TwoFactorRequestList(TypedDict):
+    type: Literal["list"]
+
+class TwoFactorRequestEnrolTotp(TypedDict):
+    type: Literal["enrol_totp"]
+
+class TwoFactorRequestConfirmTotp(TypedDict):
+    type: Literal["confirm_totp"]
+    name: str
+    code: Secret
+
+class TwoFactorRequestEnrolPasskey(TypedDict):
+    type: Literal["enrol_passkey"]
+
+class TwoFactorRequestConfirmPasskey(TypedDict):
+    type: Literal["confirm_passkey"]
+    name: str
+    response: str
+
+class TwoFactorRequestLinkProvider(TypedDict):
+    type: Literal["link_provider"]
+    provider: str
+    name: str
+    token: Secret
+
+class TwoFactorRequestAddCertificate(TypedDict):
+    type: Literal["add_certificate"]
+    name: str
+    fingerprint: str
+
+class TwoFactorRequestRemove(TypedDict):
+    type: Literal["remove"]
+    id: str
+
+class TwoFactorRequestEnable(TypedDict):
+    type: Literal["enable"]
+
+class TwoFactorRequestDisable(TypedDict):
+    type: Literal["disable"]
+    kind: TwoFactorKind
+    proof: Secret
+
+TwoFactorRequest = Union[TwoFactorRequestStatus, TwoFactorRequestList, TwoFactorRequestEnrolTotp, TwoFactorRequestConfirmTotp, TwoFactorRequestEnrolPasskey, TwoFactorRequestConfirmPasskey, TwoFactorRequestLinkProvider, TwoFactorRequestAddCertificate, TwoFactorRequestRemove, TwoFactorRequestEnable, TwoFactorRequestDisable]
+
+
+class TwoFactorUpdateStatus(TypedDict):
+    type: Literal["status"]
+    enabled: bool
+
+class TwoFactorUpdateCredential(TypedDict):
+    type: Literal["credential"]
+    id: str
+    kind: TwoFactorKind
+    name: str
+    added: str
+
+class TwoFactorUpdateNoCredentials(TypedDict):
+    type: Literal["no_credentials"]
+
+class TwoFactorUpdateChallenge(TypedDict):
+    type: Literal["challenge"]
+    kind: TwoFactorKind
+    data: Secret
+
+class TwoFactorUpdateAdded(TypedDict):
+    type: Literal["added"]
+    id: str
+    kind: TwoFactorKind
+
+class TwoFactorUpdateAlreadyLinked(TypedDict):
+    type: Literal["already_linked"]
+    provider: str
+
+class TwoFactorUpdateRemoved(TypedDict):
+    type: Literal["removed"]
+    id: str
+
+TwoFactorUpdate = Union[TwoFactorUpdateStatus, TwoFactorUpdateCredential, TwoFactorUpdateNoCredentials, TwoFactorUpdateChallenge, TwoFactorUpdateAdded, TwoFactorUpdateAlreadyLinked, TwoFactorUpdateRemoved]
 
 
 TypingState = Literal["active", "paused", "done"]

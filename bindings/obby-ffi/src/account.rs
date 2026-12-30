@@ -33,7 +33,141 @@ pub(crate) fn event_out(out: &mut ObbyEvent, event: &Event) {
                 out.number(ObbyEventField::DurationS, *duration_s);
             }
         }
+        Event::Account { update } => {
+            out.kind = ObbyEventKind::Account;
+            let update = serde_json::to_value(update).unwrap_or_default();
+            out.member(ObbyEventField::Step, &update, "type");
+            out.member(ObbyEventField::Account, &update, "account");
+        }
+        Event::TwoFactor { update } => {
+            out.kind = ObbyEventKind::TwoFactor;
+            let update = serde_json::to_value(update).unwrap_or_default();
+            out.member(ObbyEventField::Step, &update, "type");
+        }
+        Event::RequestRefused { command, reason } => {
+            out.kind = ObbyEventKind::RequestRefused;
+            out.text(ObbyEventField::Command, command);
+            out.text(ObbyEventField::Reason, &format!("{reason:?}"));
+        }
         _ => {}
+    }
+}
+
+/// Register an account. `account` is null for our nick, and `email` is null for a server that asks
+/// for none.
+///
+/// # Safety
+/// As [`crate::obby_client_join`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_register(
+    client: *mut ObbyClient,
+    account: *const c_char,
+    email: *const c_char,
+    password: *const c_char,
+) -> bool {
+    unsafe {
+        submit(client, || {
+            Some(Command::Register {
+                account: str_from_ptr(account).map(ToOwned::to_owned),
+                email: str_from_ptr(email).map(ToOwned::to_owned),
+                password: str_from_ptr(password)?.into(),
+            })
+        })
+    }
+}
+
+/// Give the server the code it sent for a new account.
+///
+/// # Safety
+/// As [`crate::obby_client_join`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_verify(
+    client: *mut ObbyClient,
+    account: *const c_char,
+    code: *const c_char,
+) -> bool {
+    unsafe {
+        submit(client, || {
+            Some(Command::Verify {
+                account: str_from_ptr(account)?.to_owned(),
+                code: str_from_ptr(code)?.into(),
+            })
+        })
+    }
+}
+
+/// Ask the server to send a recovery code to the account's address.
+///
+/// # Safety
+/// As [`crate::obby_client_join`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_request_recovery(
+    client: *mut ObbyClient,
+    account: *const c_char,
+) -> bool {
+    unsafe {
+        submit(client, || {
+            Some(Command::RequestRecovery {
+                account: str_from_ptr(account)?.to_owned(),
+            })
+        })
+    }
+}
+
+/// Give the server the recovery code, after which [`obby_client_set_password`] works.
+///
+/// # Safety
+/// As [`crate::obby_client_join`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_confirm_recovery(
+    client: *mut ObbyClient,
+    account: *const c_char,
+    code: *const c_char,
+) -> bool {
+    unsafe {
+        submit(client, || {
+            Some(Command::ConfirmRecovery {
+                account: str_from_ptr(account)?.to_owned(),
+                code: str_from_ptr(code)?.into(),
+            })
+        })
+    }
+}
+
+/// Change the password of the account we are logged in to, or have just recovered.
+///
+/// # Safety
+/// As [`crate::obby_client_join`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_set_password(
+    client: *mut ObbyClient,
+    password: *const c_char,
+) -> bool {
+    unsafe {
+        submit(client, || {
+            Some(Command::SetPassword {
+                password: str_from_ptr(password)?.into(),
+            })
+        })
+    }
+}
+
+/// Look at or change the account's second factors. `request_json` is one request in the shape
+/// [`obby_client::TwoFactorRequest`] serialises to, such as `{"type":"list"}`.
+///
+/// # Safety
+/// As [`crate::obby_client_join`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_manage_two_factor(
+    client: *mut ObbyClient,
+    request_json: *const c_char,
+) -> bool {
+    unsafe {
+        submit(client, || {
+            Some(Command::ManageTwoFactor {
+                request: serde_json::from_str(str_from_ptr(request_json)?).ok()?,
+            })
+        })
     }
 }
 

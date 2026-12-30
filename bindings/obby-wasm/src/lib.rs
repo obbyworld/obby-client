@@ -46,6 +46,10 @@ unsafe extern "C" {
     #[wasm_bindgen(typescript_type = "LoginAnswer")]
     pub type LoginAnswerValue;
 
+    /// A [`obby_client::TwoFactorRequest`], as TypeScript sees it.
+    #[wasm_bindgen(typescript_type = "TwoFactorRequest")]
+    pub type TwoFactorRequestValue;
+
     /// Everything drained by [`ObbyClient::poll_events`], as TypeScript sees it.
     #[wasm_bindgen(typescript_type = "ObbyEvent[]")]
     pub type EventsValue;
@@ -481,6 +485,54 @@ impl ObbyClient {
     pub fn answer_login(&mut self, answer: LoginAnswerValue) -> Result<(), JsValue> {
         let answer: LoginAnswer = serde_wasm_bindgen::from_value(answer.into())?;
         self.apply(Command::AnswerLogin { answer });
+        Ok(())
+    }
+
+    /// Register an account, named after our nick when `account` is missing.
+    pub fn register(&mut self, account: Option<String>, email: Option<String>, password: String) {
+        self.apply(Command::Register {
+            account,
+            email,
+            password: password.into(),
+        });
+    }
+
+    /// Give the server the code it sent for a new account.
+    pub fn verify(&mut self, account: String, code: String) {
+        self.apply(Command::Verify {
+            account,
+            code: code.into(),
+        });
+    }
+
+    /// Ask the server to send a recovery code to the account's address.
+    #[wasm_bindgen(js_name = requestRecovery)]
+    pub fn request_recovery(&mut self, account: String) {
+        self.apply(Command::RequestRecovery { account });
+    }
+
+    /// Give the server the recovery code, after which `setPassword` works.
+    #[wasm_bindgen(js_name = confirmRecovery)]
+    pub fn confirm_recovery(&mut self, account: String, code: String) {
+        self.apply(Command::ConfirmRecovery {
+            account,
+            code: code.into(),
+        });
+    }
+
+    /// Change the password of the account we are logged in to, or have just recovered.
+    #[wasm_bindgen(js_name = setPassword)]
+    pub fn set_password(&mut self, password: String) {
+        self.apply(Command::SetPassword {
+            password: password.into(),
+        });
+    }
+
+    /// Look at or change the account's second factors.
+    #[wasm_bindgen(js_name = manageTwoFactor)]
+    pub fn manage_two_factor(&mut self, request: TwoFactorRequestValue) -> Result<(), JsValue> {
+        let request = serde_wasm_bindgen::from_value(request.into())?;
+        self.apply(Command::ManageTwoFactor { request });
         Ok(())
     }
 

@@ -9,9 +9,8 @@ use alloc::vec::Vec;
 ///
 /// A capability we do not name here is never requested, because requesting one we cannot handle
 /// changes what the server sends and breaks parsing. That is why `draft/whoami`,
-/// `draft/account-registration`, `draft/account-2fa`, `soju.im/bouncer-networks` with its `-notify`
-/// companion, `unrealircd.org/json-log`, `draft/bot-tools` and `draft/persistence` are absent:
-/// nothing here reads what they would make the server send.
+/// `unrealircd.org/json-log` and `draft/bot-tools` are absent: nothing here reads what they would
+/// make the server send.
 pub const WANTED_CAPS: &[&str] = &[
     // parsing changes, so these come first
     "message-tags",
@@ -48,6 +47,9 @@ pub const WANTED_CAPS: &[&str] = &[
     "draft/extended-isupport",
     "draft/extended-isupport-0.2",
     "sasl",
+    "draft/account-registration",
+    "draft/account-recovery",
+    "draft/account-2fa",
     "znc.in/playback",
     #[cfg(feature = "obby")]
     "obsidianirc/cmdslist",

@@ -9,7 +9,7 @@
 
 use ::obby_client::proto::Casemapping;
 use ::obby_client::{
-    Client, Command, Config, Credentials, Event, LoginAnswer, SendOptions, Signal,
+    Client, Command, Config, Credentials, Event, LoginAnswer, SendOptions, Signal, TwoFactorRequest,
 };
 
 /// Parse a config sent as JSON text, in the shape `Config`'s serde derive expects.
@@ -24,6 +24,14 @@ pub(crate) fn credentials_from_json(json: &str) -> Result<Credentials, serde_jso
 
 /// Parse a login answer sent as JSON text, in the shape `LoginAnswer`'s serde derive expects.
 pub(crate) fn login_answer_from_json(json: &str) -> Result<LoginAnswer, serde_json::Error> {
+    serde_json::from_str(json)
+}
+
+/// Parse a two-factor request sent as JSON text, in the shape `TwoFactorRequest`'s serde derive
+/// expects.
+pub(crate) fn two_factor_request_from_json(
+    json: &str,
+) -> Result<TwoFactorRequest, serde_json::Error> {
     serde_json::from_str(json)
 }
 

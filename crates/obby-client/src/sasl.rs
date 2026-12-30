@@ -190,12 +190,16 @@ pub(crate) fn encode_response(payload: &[u8]) -> Vec<String> {
     if payload.is_empty() {
         return alloc::vec!["+".to_string()];
     }
-    let encoded = BASE64.encode(payload);
+    let encoded = encode(payload);
     let mut lines: Vec<String> = chunks(&encoded).collect();
     if encoded.len().is_multiple_of(CHUNK) {
         lines.push("+".to_string());
     }
     lines
+}
+
+pub(crate) fn encode(payload: &[u8]) -> String {
+    BASE64.encode(payload)
 }
 
 /// Cut text that is all ASCII into pieces one line can carry.

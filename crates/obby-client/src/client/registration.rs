@@ -59,7 +59,7 @@ impl Client {
     }
 
     /// Send `NICK` and `USER`, with `PASS` in front because the server reads it when they arrive.
-    fn introduce_ourselves(&mut self) {
+    pub(super) fn introduce_ourselves(&mut self) {
         if core::mem::replace(&mut self.link.introduced, true) {
             return;
         }
@@ -95,6 +95,7 @@ impl Client {
             nick: self.nick.clone(),
         });
         self.pacer.refill();
+        self.register_from_config();
         self.resume();
         for (channel, key) in core::mem::take(&mut self.held_joins) {
             self.join(channel, key);
@@ -177,17 +178,17 @@ impl Client {
         let mut line = String::new();
         for name in wanted {
             if !line.is_empty() && line.len() + name.len() >= MAX_REQUEST {
-                self.request(core::mem::take(&mut line));
+                self.request_capabilities(core::mem::take(&mut line));
             }
             if !line.is_empty() {
                 line.push(' ');
             }
             line.push_str(&name);
         }
-        self.request(line);
+        self.request_capabilities(line);
     }
 
-    fn request(&mut self, names: String) {
+    fn request_capabilities(&mut self, names: String) {
         self.send_line(&Message::new("CAP", ["REQ".to_string(), names]));
     }
 
@@ -200,7 +201,7 @@ impl Client {
             .collect();
         if refused.len() > 1 {
             for name in refused {
-                self.request(name);
+                self.request_capabilities(name);
             }
             return;
         }

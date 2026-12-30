@@ -6,6 +6,8 @@
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 
+use crate::secret::Secret;
+
 /// Whether we are still composing a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -291,6 +293,44 @@ pub enum Command {
     AnswerLogin {
         /// The answer.
         answer: crate::LoginAnswer,
+    },
+    /// Register an account.
+    Register {
+        /// Its name, or nothing for our nick.
+        account: Option<String>,
+        /// Where the server sends codes, which some servers ask for.
+        email: Option<String>,
+        /// Its password.
+        password: Secret,
+    },
+    /// Give the server the code it sent for a new account.
+    Verify {
+        /// The account.
+        account: String,
+        /// The code.
+        code: Secret,
+    },
+    /// Ask the server to send a recovery code to the account's address.
+    RequestRecovery {
+        /// The account.
+        account: String,
+    },
+    /// Give the server the recovery code, after which [`Command::SetPassword`] works.
+    ConfirmRecovery {
+        /// The account.
+        account: String,
+        /// The code.
+        code: Secret,
+    },
+    /// Change the password of the account we are logged in to, or have just recovered.
+    SetPassword {
+        /// The new password.
+        password: Secret,
+    },
+    /// Look at or change the account's second factors.
+    ManageTwoFactor {
+        /// What to do.
+        request: crate::TwoFactorRequest,
     },
     /// Leave the network.
     Quit {

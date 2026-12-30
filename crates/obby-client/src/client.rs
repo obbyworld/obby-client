@@ -17,6 +17,7 @@ use crate::secret::Secret;
 use crate::session::Change;
 use crate::timer::{DEAD_LINK_MS, Deadline, Now, Timers};
 
+mod account;
 #[cfg(feature = "voice")]
 mod calls;
 mod checks;
@@ -29,9 +30,14 @@ mod markers;
 mod pacing;
 mod reads;
 mod registration;
+mod request;
 mod resume;
 mod sending;
+#[cfg(test)]
+mod testing;
 
+use account::AccountRequests;
+pub use account::{AccountUpdate, Registration, TwoFactorKind, TwoFactorRequest, TwoFactorUpdate};
 use inbound::{PendingJoins, refused_join};
 use link::Link;
 use login::Login;
@@ -39,6 +45,7 @@ pub use login::{LoginAnswer, LoginStep};
 use markers::Markers;
 use pacing::Pacer;
 pub use reads::{State, TargetSummary, Watched};
+pub use request::Refusal;
 pub use sending::SendFailure;
 use sending::Sending;
 
@@ -82,6 +89,10 @@ pub struct Config {
     /// What to log in with. With this set the connection has an account or it stops.
     #[cfg_attr(feature = "ts", ts(optional))]
     pub sasl: Option<Credentials>,
+    /// An account to register on the way in. We log in with it from then on, and [`Self::sasl`]
+    /// waits until it exists.
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub register: Option<Registration>,
     /// Send passwords and tokens over a link that is not encrypted, for a server the person said
     /// they trust that way.
     #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
@@ -113,6 +124,7 @@ impl Config {
             nick,
             password: None,
             sasl: None,
+            register: None,
             allow_insecure_login: false,
             retention: crate::model::DEFAULT_RETENTION,
             alt_nicks: Vec::new(),
@@ -180,6 +192,26 @@ pub enum Event {
     SaslFailed {
         /// Why it ended.
         reason: SaslFailure,
+    },
+    /// The server confirmed a step in the life of an account.
+    ///
+    /// What it refuses arrives as an [`Event::ServerReply`], and the same request with better values
+    /// may follow.
+    Account {
+        /// The step.
+        update: AccountUpdate,
+    },
+    /// The server told us about the account's second factors.
+    TwoFactor {
+        /// What it said.
+        update: TwoFactorUpdate,
+    },
+    /// We sent nothing for a command, because this server or this link has no place for it.
+    RequestRefused {
+        /// The protocol's word for the command, such as `REGISTER`.
+        command: String,
+        /// Why.
+        reason: Refusal,
     },
     /// The server says which links it accepts, through `sts`.
     ///
@@ -390,6 +422,7 @@ pub struct Client {
     discarding: bool,
     dropped_lines: u64,
     login: Login,
+    account: AccountRequests,
     random: Option<Random>,
     nick_attempt: usize,
     /// Bytes read from the transport that do not yet form a whole line.
@@ -456,6 +489,7 @@ impl Client {
             monotonic_ms: 0,
             clock_is_stale: false,
             login: Login::default(),
+            account: AccountRequests::default(),
             random: None,
             held_joins: Vec::new(),
             nick_attempt: 0,
@@ -1134,6 +1168,9 @@ impl Client {
         }
         if matches!(message.command.as_str(), "730" | "731") {
             self.handle_monitor(message);
+            return;
+        }
+        if self.handle_request_reply(message) {
             return;
         }
         if let Some(severity) = severity_of(&message.command)

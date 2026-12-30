@@ -735,6 +735,12 @@ pub enum ObbyEventKind {
     LoginStep,
     /// The server says which links it accepts, through `sts`.
     StsPolicy,
+    /// The server confirmed a step in the life of an account.
+    Account,
+    /// The server told us about the account's second factors. The rest is in [`obby_event_json`].
+    TwoFactor,
+    /// We sent nothing for a command, because this server or this link has no place for it.
+    RequestRefused,
 }
 
 /// One value on an [`ObbyEvent`].
@@ -792,7 +798,7 @@ pub enum ObbyEventField {
     Capability,
     /// The name of an argument.
     Argument,
-    /// What a login needs: `totp` or `passkey`.
+    /// What a login needs, `totp` or `passkey`, or the `type` of an update in [`obby_event_json`].
     Step,
     /// The JSON a passkey signs.
     Challenge,
@@ -817,6 +823,13 @@ impl ObbyEvent {
     fn text(&mut self, field: ObbyEventField, value: &str) {
         if let Ok(value) = CString::new(value) {
             self.text.push((field, value));
+        }
+    }
+
+    /// Copy one text member of a JSON object, when it has one of that name.
+    fn member(&mut self, field: ObbyEventField, object: &serde_json::Value, name: &str) {
+        if let Some(value) = object.get(name).and_then(serde_json::Value::as_str) {
+            self.text(field, value);
         }
     }
 

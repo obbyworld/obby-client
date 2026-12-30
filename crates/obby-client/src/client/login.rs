@@ -87,6 +87,10 @@ enum Stage {
     SecondFactorOpened,
     /// Everything is sent, and the verdict has to come back.
     Responded(Mechanism),
+    /// The account we asked for, or its code, waits for the server.
+    Registering,
+    /// The account waits for the person to send a code, or better values than the refused ones.
+    AskedRegistration,
     Settled,
 }
 
@@ -102,7 +106,11 @@ pub(super) struct Login {
 
 impl Login {
     fn in_flight(&self) -> bool {
-        !matches!(self.stage, Stage::Idle | Stage::Settled)
+        !self.registers() && !matches!(self.stage, Stage::Idle | Stage::Settled)
+    }
+
+    fn registers(&self) -> bool {
+        matches!(self.stage, Stage::Registering | Stage::AskedRegistration)
     }
 
     /// Add one line of a challenge. `Ok(None)` while more lines are due.
@@ -137,7 +145,11 @@ impl Client {
 
     /// True when the nick and the user name wait until the login is through.
     pub(super) fn holds_registration(&self) -> bool {
-        self.config.sasl.is_some() || self.would_leak_server_password()
+        self.wants_account() || self.would_leak_server_password()
+    }
+
+    fn wants_account(&self) -> bool {
+        self.config.sasl.is_some() || self.config.register.is_some()
     }
 
     pub(super) fn may_send_secrets(&self) -> bool {
@@ -157,13 +169,58 @@ impl Client {
             self.fail_login(SaslFailure::InsecureLink);
             return false;
         }
-        let Some(credentials) = self.config.sasl.clone() else {
+        let opened = if self.config.register.is_some() {
+            self.open_registration()
+        } else if let Some(credentials) = self.config.sasl.clone() {
+            self.open_login(&credentials)
+        } else {
             return true;
         };
-        if let Err(reason) = self.open_login(&credentials) {
+        if let Err(reason) = opened {
             self.fail_login(reason);
         }
-        false
+        self.login.stage == Stage::Settled
+    }
+
+    /// Register the account while the server still holds the connection back, or leave it for after
+    /// the welcome when the server only takes it then.
+    fn open_registration(&mut self) -> Result<(), SaslFailure> {
+        if !self.offers_registration() {
+            return Err(SaslFailure::NotOffered);
+        }
+        if !self.may_send_secrets() {
+            return Err(SaslFailure::InsecureLink);
+        }
+        if !self.registers_before_welcome() {
+            self.login.stage = Stage::Settled;
+            return Ok(());
+        }
+        self.introduce_ourselves();
+        self.login.stage = Stage::AskedRegistration;
+        self.timers.clear(&Deadline::Login);
+        self.register_from_config();
+        Ok(())
+    }
+
+    /// A registration that holds the connection back went out, so the server is next.
+    pub(super) fn await_registration(&mut self) {
+        if self.login.registers() {
+            self.await_server(Stage::Registering);
+        }
+    }
+
+    /// The registration needs a code or better values, which take a person as long as they take.
+    pub(super) fn await_the_person(&mut self) {
+        if self.login.registers() {
+            self.login.stage = Stage::AskedRegistration;
+            self.timers.clear(&Deadline::Login);
+        }
+    }
+
+    pub(super) fn registration_is_through(&mut self) {
+        if self.login.registers() {
+            self.settle_login();
+        }
     }
 
     fn open_login(&mut self, credentials: &Credentials) -> Result<(), SaslFailure> {
@@ -414,13 +471,15 @@ impl Client {
     /// `903`: the server is satisfied, so registration may go on.
     fn finish_login(&mut self) {
         match self.login.stage {
-            Stage::Idle | Stage::Settled => return,
+            _ if !self.login.in_flight() => {}
             Stage::Opened(Mechanism::Scram) | Stage::ScramSent | Stage::ScramProved => {
                 self.fail_login(SaslFailure::ServerNotVerified);
-                return;
             }
-            _ => {}
+            _ => self.settle_login(),
         }
+    }
+
+    fn settle_login(&mut self) {
         self.login = Login {
             stage: Stage::Settled,
             ..Login::default()
@@ -459,7 +518,7 @@ impl Client {
     }
 
     pub(super) fn login_is_missing(&self) -> bool {
-        self.config.sasl.is_some() && self.login.stage != Stage::Settled
+        self.wants_account() && self.login.stage != Stage::Settled
     }
 
     pub(super) fn forget_login(&mut self) {
@@ -476,32 +535,17 @@ mod tests {
 
     use super::*;
     use crate::client::Config;
+    use crate::client::testing::{events, hears, sent};
     use crate::scram::server;
     use crate::timer::Now;
 
     const BURST: &str = "NICK me\r\nUSER me 0 * me\r\nCAP END\r\n";
-
-    fn sent(client: &mut Client) -> String {
-        let mut out = String::new();
-        while let Some(bytes) = client.poll_transmit() {
-            out.push_str(&String::from_utf8_lossy(&bytes));
-        }
-        out
-    }
-
-    fn events(client: &mut Client) -> Vec<Event> {
-        core::iter::from_fn(|| client.poll_event()).collect()
-    }
 
     fn tick(client: &mut Client, monotonic_ms: u64) {
         client.tick(Now {
             monotonic_ms,
             unix_ms: 0,
         });
-    }
-
-    fn hears(client: &mut Client, line: &str) {
-        client.handle_bytes(alloc::format!("{line}\r\n").as_bytes());
     }
 
     fn challenge(client: &mut Client, text: &str) {

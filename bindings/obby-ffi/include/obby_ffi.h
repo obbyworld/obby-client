@@ -148,6 +148,18 @@ typedef enum obby_event_kind {
      * The server says which links it accepts, through `sts`.
      */
     OBBY_EVENT_KIND_STS_POLICY,
+    /**
+     * The server confirmed a step in the life of an account.
+     */
+    OBBY_EVENT_KIND_ACCOUNT,
+    /**
+     * The server told us about the account's second factors. The rest is in [`obby_event_json`].
+     */
+    OBBY_EVENT_KIND_TWO_FACTOR,
+    /**
+     * We sent nothing for a command, because this server or this link has no place for it.
+     */
+    OBBY_EVENT_KIND_REQUEST_REFUSED,
 } obby_event_kind;
 
 /**
@@ -254,7 +266,7 @@ typedef enum obby_event_field {
      */
     OBBY_EVENT_FIELD_ARGUMENT,
     /**
-     * What a login needs: `totp` or `passkey`.
+     * What a login needs, `totp` or `passkey`, or the `type` of an update in [`obby_event_json`].
      */
     OBBY_EVENT_FIELD_STEP,
     /**
@@ -1018,6 +1030,61 @@ const char *obby_event_json(const struct obby_event_t *event);
  * passed here. Every string read from it is invalid afterwards.
  */
 void obby_event_free(struct obby_event_t *event);
+
+/**
+ * Register an account. `account` is null for our nick, and `email` is null for a server that asks
+ * for none.
+ *
+ * # Safety
+ * As [`crate::obby_client_join`].
+ */
+bool obby_client_register(struct obby_client_t *client,
+                          const char *account,
+                          const char *email,
+                          const char *password);
+
+/**
+ * Give the server the code it sent for a new account.
+ *
+ * # Safety
+ * As [`crate::obby_client_join`].
+ */
+bool obby_client_verify(struct obby_client_t *client, const char *account, const char *code);
+
+/**
+ * Ask the server to send a recovery code to the account's address.
+ *
+ * # Safety
+ * As [`crate::obby_client_join`].
+ */
+bool obby_client_request_recovery(struct obby_client_t *client, const char *account);
+
+/**
+ * Give the server the recovery code, after which [`obby_client_set_password`] works.
+ *
+ * # Safety
+ * As [`crate::obby_client_join`].
+ */
+bool obby_client_confirm_recovery(struct obby_client_t *client,
+                                  const char *account,
+                                  const char *code);
+
+/**
+ * Change the password of the account we are logged in to, or have just recovered.
+ *
+ * # Safety
+ * As [`crate::obby_client_join`].
+ */
+bool obby_client_set_password(struct obby_client_t *client, const char *password);
+
+/**
+ * Look at or change the account's second factors. `request_json` is one request in the shape
+ * [`obby_client::TwoFactorRequest`] serialises to, such as `{"type":"list"}`.
+ *
+ * # Safety
+ * As [`crate::obby_client_join`].
+ */
+bool obby_client_manage_two_factor(struct obby_client_t *client, const char *request_json);
 
 /**
  * Answer what a login asked for. `answer_json` is one answer in the shape
