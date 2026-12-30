@@ -128,6 +128,11 @@ runs that consumer against the built module. That last step exists because `tsc`
 the generated file against itself: it cannot see that `serde_wasm_bindgen` hands JavaScript a `Map`
 where the definition says object.
 
+**The Dart package has no method per command.** `scripts/generate-model-types.py` writes every
+command, event and model type as a sealed class, and `ObbyClient.send` takes any `Command`. A host
+that lists every case in its `switch` gets a compile error for each thing a new engine adds, so keep
+the types closed: no `Unknown` variant and no hand-written copy.
+
 **Everything that crosses a binding serialises `snake_case`.** `Command`, `Event` and `Change` all
 have a `type` tag in `snake_case`, so a Python, Dart or JavaScript host reads one convention rather
 than guessing per type which side of the boundary chose the casing.

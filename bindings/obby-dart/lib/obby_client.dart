@@ -12,9 +12,9 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 
 import 'src/bindings.dart';
-import 'src/model.dart';
+import 'types.dart';
 
-export 'src/model.dart';
+export 'types.dart';
 
 /// SASL credentials for authenticating during registration, built by a host to hand to
 /// [ObbyClient.new] or [ObbyClient.fromConfig].
@@ -79,9 +79,8 @@ class SaslCredentialsInput {
 ///   client.tick(stopwatch.elapsedMilliseconds, DateTime.now().millisecondsSinceEpoch);
 ///
 ///   for (final event in client.pollEvents()) {
-///     if (event['type'] == 'registered') {
-///       client.join('#obby');
-///       client.sendMessage('#obby', 'hello');
+///     if (event is ObbyEventRegistered) {
+///       client.send(const CommandJoin(channel: '#obby'));
 ///     }
 ///   }
 ///   for (var out = client.pollTransmit(); out != null; out = client.pollTransmit()) {
@@ -273,234 +272,22 @@ class ObbyClient {
     }
   }
 
-  /// Do something on this connection, as a command map the host built itself.
-  ///
-  /// Returns false when the engine could not read the map: an unknown `type`, a missing field, or a
-  /// field of the wrong shape. Every named command below builds its own map, so only this one can
-  /// be handed something unreadable.
+  /// Do something on this connection.
   ///
   /// ```dart
-  /// if (!client.command({'type': 'join', 'channel': '#obby', 'key': null})) {
-  ///   print('the engine could not read that command');
-  /// }
+  /// client.send(const CommandJoin(channel: '#obby'));
+  /// client.send(const CommandSendMessage(target: '#obby', text: 'hello there'));
   /// ```
-  bool command(Map<String, dynamic> command) {
+  void send(Command command) {
     _alive();
-    final json = jsonEncode(command).toNativeUtf8();
+    final json = jsonEncode(command.toJson()).toNativeUtf8();
     try {
-      return _bindings.command(_handle, json);
+      if (!_bindings.command(_handle, json)) {
+        throw ArgumentError.value(command, 'command', 'the engine refused it');
+      }
     } finally {
       calloc.free(json);
     }
-  }
-
-  /// Join a channel, with its key when it has one.
-  ///
-  /// ```dart
-  /// client.join('#obby');
-  /// client.join('#staff', key: 'hunter2');
-  /// ```
-  void join(String channel, {String? key}) {
-    _alive();
-    command({'type': 'join', 'channel': channel, 'key': key});
-  }
-
-  /// Leave a channel.
-  void part(String channel, {String? reason}) {
-    _alive();
-    command({'type': 'part', 'channel': channel, 'reason': reason});
-  }
-
-  /// Say something to a channel or a person.
-  ///
-  /// ```dart
-  /// client.sendMessage('#obby', 'hello there');
-  /// client.sendMessage('alice', 'a private word');
-  /// ```
-  void sendMessage(String target, String text) {
-    _alive();
-    command({'type': 'send_message', 'target': target, 'text': text});
-  }
-
-  /// Send a notice, which by convention must never be auto-replied to.
-  void sendNotice(String target, String text) {
-    _alive();
-    command({'type': 'send_notice', 'target': target, 'text': text});
-  }
-
-  /// Send a `CTCP ACTION`, the third-person form.
-  void sendAction(String target, String text) {
-    _alive();
-    command({'type': 'send_action', 'target': target, 'text': text});
-  }
-
-  /// Change our nick.
-  void setNick(String nick) {
-    _alive();
-    command({'type': 'set_nick', 'nick': nick});
-  }
-
-  /// Set or clear a channel topic.
-  void setTopic(String channel, {String? topic}) {
-    _alive();
-    command({'type': 'set_topic', 'channel': channel, 'topic': topic});
-  }
-
-  /// Mark ourselves away, or come back.
-  void setAway({String? message}) {
-    _alive();
-    command({'type': 'set_away', 'message': message});
-  }
-
-  /// Say we are typing, so others can show it.
-  void setTyping(String target, TypingState state) {
-    _alive();
-    command({'type': 'set_typing', 'target': target, 'state': state.wire});
-  }
-
-  /// React to a message with an emoji.
-  void addReaction(String target, String msgid, String emoji) {
-    _alive();
-    command({'type': 'add_reaction', 'target': target, 'msgid': msgid, 'emoji': emoji});
-  }
-
-  /// Take a reaction back.
-  void removeReaction(String target, String msgid, String emoji) {
-    _alive();
-    command({'type': 'remove_reaction', 'target': target, 'msgid': msgid, 'emoji': emoji});
-  }
-
-  /// Ask the server to delete a message.
-  void redactMessage(String target, String msgid, {String? reason}) {
-    _alive();
-    command({
-      'type': 'redact_message',
-      'target': target,
-      'msgid': msgid,
-      'reason': reason,
-    });
-  }
-
-  /// Tell the server how far we have read, in milliseconds since the Unix epoch.
-  void markRead(String target, int atMs) {
-    _alive();
-    command({'type': 'mark_read', 'target': target, 'at_ms': atMs});
-  }
-
-  /// Ask for older messages than the ones we hold.
-  ///
-  /// With no [beforeMsgid], this asks for the most recent, which is what a fresh window wants.
-  void fetchHistory(String target, {String? beforeMsgid, int limit = 50}) {
-    _alive();
-    command({
-      'type': 'fetch_history',
-      'target': target,
-      'before_msgid': beforeMsgid,
-      'limit': limit,
-    });
-  }
-
-  /// Set one of our own metadata keys, or clear it.
-  void setMetadata(String key, {String? value}) {
-    _alive();
-    command({'type': 'set_metadata', 'key': key, 'value': value});
-  }
-
-  /// Ask to be told when these metadata keys change on anyone we can see.
-  void subscribeMetadata(List<String> keys) {
-    _alive();
-    command({'type': 'subscribe_metadata', 'keys': keys});
-  }
-
-  /// Ask the server everything it will say about someone.
-  ///
-  /// The record lands in the model under the folded nick and arrives as one `whois_received`
-  /// change when the reply finishes.
-  void whois(String nick) {
-    _alive();
-    command({'type': 'whois', 'nick': nick});
-  }
-
-  /// Rename a channel, keeping everyone in it and everything said in it.
-  void renameChannel(String channel, String newName, {String? reason}) {
-    _alive();
-    command({
-      'type': 'rename_channel',
-      'channel': channel,
-      'new_name': newName,
-      'reason': reason,
-    });
-  }
-
-  /// Make an invitation link to a channel, or to the network when no channel is named.
-  void createInviteLink({String? channel, String? description}) {
-    _alive();
-    command({
-      'type': 'create_invite_link',
-      'channel': channel,
-      'description': description,
-    });
-  }
-
-  /// Ask for the invitation links we have made.
-  void listInviteLinks() {
-    _alive();
-    command({'type': 'list_invite_links'});
-  }
-
-  /// Withdraw an invitation link.
-  void deleteInviteLink(String shareId) {
-    _alive();
-    command({'type': 'delete_invite_link', 'share_id': shareId});
-  }
-
-  /// Redeem an invitation code. Only before registering, which is the point of it.
-  void redeemInviteCode(String code) {
-    _alive();
-    command({'type': 'redeem_invite_code', 'code': code});
-  }
-
-  /// Mint a bearer token for one of the network's services, such as its file host.
-  void generateToken(String service) {
-    _alive();
-    command({'type': 'generate_token', 'service': service});
-  }
-
-  /// Watch these nicks, so the server says when they come and go.
-  void watchNicks(List<String> nicks) {
-    _alive();
-    command({'type': 'watch_nicks', 'nicks': nicks});
-  }
-
-  /// Stop watching these nicks.
-  void unwatchNicks(List<String> nicks) {
-    _alive();
-    command({'type': 'unwatch_nicks', 'nicks': nicks});
-  }
-
-  /// Send a voice signalling frame to a room.
-  ///
-  /// The frame is the caller's to build: everything in it comes from a media stack the engine
-  /// deliberately knows nothing about.
-  void sendVoiceSignal(String channel, VoiceSignal signal) {
-    _alive();
-    command({
-      'type': 'send_voice_signal',
-      'channel': channel,
-      'signal': signal.toJson(),
-    });
-  }
-
-  /// Leave the network.
-  void quit({String? reason}) {
-    _alive();
-    command({'type': 'quit', 'reason': reason});
-  }
-
-  /// Send a line the engine does not model. The escape hatch, so you are never stuck waiting on it.
-  void sendRawLine(String line) {
-    _alive();
-    command({'type': 'send_raw_line', 'line': line});
   }
 
   /// The engine's version.

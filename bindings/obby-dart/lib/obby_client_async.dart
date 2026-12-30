@@ -27,7 +27,7 @@ import 'obby_client.dart';
 /// final driver = ObbyAsyncClient(socket, socket.add, nick: 'mynick');
 ///
 /// await for (final event in driver.events) {
-///   if (event is ObbyEventRegistered) driver.client.join('#obby');
+///   if (event is ObbyEventRegistered) driver.send(const CommandJoin(channel: '#obby'));
 /// }
 /// ```
 class ObbyAsyncClient {
@@ -96,6 +96,14 @@ class ObbyAsyncClient {
 
   /// Every event the engine produces, decoded as it arrives. Ends once the transport closes.
   Stream<ObbyEvent> get events => _events.stream;
+
+  /// Do something on this connection now, without waiting for the next input.
+  void send(Command command) {
+    client.send(command);
+    _flush();
+    _drain();
+    _scheduleTick();
+  }
 
   void _tickNow() {
     client.tick(_stopwatch.elapsedMilliseconds, DateTime.now().millisecondsSinceEpoch);

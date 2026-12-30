@@ -70,17 +70,6 @@ fn snake(name: &str) -> String {
     out
 }
 
-/// `SendMessage` as `sendMessage`.
-fn camel(name: &str) -> String {
-    let mut letters = name.chars();
-    let first: String = letters
-        .by_ref()
-        .take(1)
-        .flat_map(char::to_lowercase)
-        .collect();
-    first + letters.as_str()
-}
-
 fn assert_every_command_appears(
     root: &Path,
     binding: &str,
@@ -135,8 +124,8 @@ fn every_command_has_a_method_in_every_binding() {
     assert_every_command_appears(
         &root,
         "the Dart binding",
-        "bindings/obby-dart/lib/obby_client.dart",
-        camel,
+        "bindings/obby-dart/lib/src/model.dart",
+        |command| format!("const Command{command}"),
     );
 }
 

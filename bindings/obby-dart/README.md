@@ -29,7 +29,7 @@ socket.listen((data) {
   }
 });
 
-client.join('#obby');
+client.send(const CommandJoin(channel: '#obby'));
 client.close();
 ```
 
@@ -50,7 +50,7 @@ final socket = await Socket.connect('irc.libera.chat', 6667);
 final driver = ObbyAsyncClient(socket, socket.add, nick: 'mynick');
 
 await for (final event in driver.events) {
-  if (event is ObbyEventRegistered) driver.client.join('#obby');
+  if (event is ObbyEventRegistered) driver.send(const CommandJoin(channel: '#obby'));
 }
 ```
 

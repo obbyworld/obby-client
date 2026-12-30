@@ -56,17 +56,12 @@ void main() {
     expect(model.channels, isEmpty);
   });
 
-  test('a command goes out and a malformed one is refused', () {
+  test('a closed client takes no command', () {
     final client = open();
-    addTearDown(client.close);
-    while (client.pollTransmit() != null) {}
-
-    expect(client.command({'type': 'set_nick', 'nick': 'other'}), isTrue);
-    expect(utf8.decode(client.pollTransmit()!), 'NICK other\r\n');
+    client.close();
     expect(
-      client.command({'type': 'not_a_real_command'}),
-      isFalse,
-      reason: 'an unreadable command must be reported, not silently dropped',
+      () => client.send(const CommandSetNick(nick: 'other')),
+      throwsStateError,
     );
   });
 
@@ -75,60 +70,58 @@ void main() {
     addTearDown(client.close);
     while (client.pollTransmit() != null) {}
 
-    client.join('#obby');
+    client.send(const CommandJoin(channel: '#obby'));
     expect(utf8.decode(client.pollTransmit()!), 'JOIN #obby\r\n');
   });
 
-  test('sendMessage sends a PRIVMSG', () {
+  test('a message sends a PRIVMSG', () {
     final client = open();
     addTearDown(client.close);
     while (client.pollTransmit() != null) {}
 
-    client.sendMessage('#obby', 'hello there');
+    client.send(
+      const CommandSendMessage(target: '#obby', text: 'hello there'),
+    );
     expect(utf8.decode(client.pollTransmit()!), 'PRIVMSG #obby :hello there\r\n');
   });
 
-  test('setTyping sends a typing tag', () {
+  test('typing sends a typing tag', () {
     final client = open();
     addTearDown(client.close);
     while (client.pollTransmit() != null) {}
 
-    client.setTyping('#obby', TypingState.active);
+    client.send(
+      const CommandSetTyping(target: '#obby', state: TypingState.active),
+    );
     expect(utf8.decode(client.pollTransmit()!), contains('+typing=active'));
   });
 
-  test('markRead counts in milliseconds and the engine writes the server-time', () {
+  test('a read marker counts in milliseconds and the engine writes the server-time', () {
     final client = open();
     addTearDown(client.close);
     while (client.pollTransmit() != null) {}
 
-    client.markRead('#obby', 1788688800123);
+    client.send(
+      const CommandMarkRead(target: '#obby', atMs: 1788688800123),
+    );
     expect(
       utf8.decode(client.pollTransmit()!),
       'MARKREAD #obby timestamp=2026-09-06T10:00:00.123Z\r\n',
     );
   });
 
-  test('sendVoiceSignal takes a typed frame', () {
+  test('a voice signal takes a typed frame', () {
     final client = open();
     addTearDown(client.close);
     while (client.pollTransmit() != null) {}
 
-    client.sendVoiceSignal('^general', const VoiceSignalJoin(channel: '^general'));
+    client.send(
+      const CommandSendVoiceSignal(
+        channel: '^general',
+        signal: VoiceSignalJoin(channel: '^general'),
+      ),
+    );
     expect(utf8.decode(client.pollTransmit()!), contains('TAGMSG ^general'));
-  });
-
-  test('a frame the engine cannot read reaches the wire as nothing at all', () {
-    final client = open();
-    addTearDown(client.close);
-    while (client.pollTransmit() != null) {}
-
-    client.command({
-      'type': 'send_voice_signal',
-      'channel': '^general',
-      'signal': {'type': 'not_a_real_frame'},
-    });
-    expect(client.pollTransmit(), isNull);
   });
 
   test('quit sends a QUIT', () {
@@ -136,7 +129,7 @@ void main() {
     addTearDown(client.close);
     while (client.pollTransmit() != null) {}
 
-    client.quit(reason: 'see you later');
+    client.send(const CommandQuit(reason: 'see you later'));
     expect(utf8.decode(client.pollTransmit()!), 'QUIT :see you later\r\n');
   });
 

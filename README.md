@@ -185,7 +185,7 @@ import 'package:obby_client/obby_client_async.dart';
 final socket = await Socket.connect('irc.example.org', 6667);
 final client = ObbyAsyncClient(socket, socket.add, nick: 'mynick');
 await for (final event in client.events) {
-  if (event is ObbyEventRegistered) client.client.join('#obby');
+  if (event is ObbyEventRegistered) client.send(const CommandJoin(channel: '#obby'));
 }
 ```
 

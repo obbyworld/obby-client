@@ -408,6 +408,11 @@ def pascal(snake: str) -> str:
     return "".join(part.capitalize() for part in snake.split("_"))
 
 
+def camel(snake: str) -> str:
+    head, *rest = snake.split("_")
+    return head + "".join(part.capitalize() for part in rest)
+
+
 def variant_class_name(union_name: str, tag: str) -> str:
     return f"{union_name}{pascal(tag)}"
 
@@ -635,6 +640,10 @@ def dart_encode_expr(ref, value_expr: str, nullable: bool = False) -> str:
     raise GeneratorError(f"no Dart encode expression for {ref!r}")
 
 
+def _required(field: NamedField) -> str:
+    return "" if isinstance(_effective(field), OptionalType) else "required "
+
+
 def _effective(field: NamedField):
     """A field marked optional may be absent from the JSON entirely, which reads back as Dart
     `null` from a plain map index, so its type and decode both have to be nullable regardless of
@@ -653,26 +662,25 @@ def dart_object_decl(decl: ObjectDecl) -> list[str]:
     lines.append(f"class {decl.name} {{")
     lines.append(f"  const {decl.name}({{")
     for field in decl.fields:
-        required = "" if field.optional else "required "
-        lines.append(f"    {required}this.{field.name},")
+        lines.append(f"    {_required(field)}this.{camel(field.name)},")
     lines.append("  });")
     lines.append("")
     lines.append(f"  factory {decl.name}.fromJson(Map<String, dynamic> json) => {decl.name}(")
     for field in decl.fields:
         json_expr = f"json['{field.name}']"
         decode = dart_decode_expr(_effective(field), json_expr)
-        lines.append(f"    {field.name}: {decode},")
+        lines.append(f"    {camel(field.name)}: {decode},")
     lines.append("  );")
     lines.append("")
     lines.append("  Map<String, dynamic> toJson() => {")
     for field in decl.fields:
-        encode = dart_encode_expr(_effective(field), field.name)
+        encode = dart_encode_expr(_effective(field), camel(field.name))
         lines.append(f"    '{field.name}': {encode},")
     lines.append("  };")
     lines.append("")
     for field in decl.fields:
         lines += dart_doc(field.doc, "  ")
-        lines.append(f"  final {dart_type(_effective(field))} {field.name};")
+        lines.append(f"  final {dart_type(_effective(field))} {camel(field.name)};")
         lines.append("")
     while lines[-1] == "":
         lines.pop()
@@ -687,11 +695,14 @@ def dart_string_union_decl(decl: StringUnionDecl) -> list[str]:
     # comma, so the last value's terminator differs from the rest
     for i, variant in enumerate(decl.variants):
         terminator = ";" if i == len(decl.variants) - 1 else ","
-        lines.append(f"  {variant}{terminator}")
+        lines.append(f"  {camel(variant)}('{variant}'){terminator}")
     lines.append("")
-    lines.append(f"  static {decl.name} fromWire(String wire) => {decl.name}.values.byName(wire);")
+    lines.append(f"  const {decl.name}(this.wire);")
     lines.append("")
-    lines.append("  String get wire => name;")
+    lines.append(f"  static {decl.name} fromWire(String wire) =>")
+    lines.append("      values.firstWhere((value) => value.wire == wire);")
+    lines.append("")
+    lines.append("  final String wire;")
     lines.append("}")
     return lines
 
@@ -734,28 +745,27 @@ def dart_union_decl(decl: UnionDecl) -> list[str]:
             continue
         lines.append(f"  const {cls}({{")
         for field in variant.fields:
-            required = "" if field.optional else "required "
-            lines.append(f"    {required}this.{field.name},")
+            lines.append(f"    {_required(field)}this.{camel(field.name)},")
         lines.append("  });")
         lines.append("")
         lines.append(f"  factory {cls}.fromJson(Map<String, dynamic> json) => {cls}(")
         for field in variant.fields:
             json_expr = f"json['{field.name}']"
             decode = dart_decode_expr(_effective(field), json_expr)
-            lines.append(f"    {field.name}: {decode},")
+            lines.append(f"    {camel(field.name)}: {decode},")
         lines.append("  );")
         lines.append("")
         lines.append("  @override")
         lines.append("  Map<String, dynamic> toJson() => {")
         lines.append(f"    '{decl.discriminant}': '{variant.tag}',")
         for field in variant.fields:
-            encode = dart_encode_expr(_effective(field), field.name)
+            encode = dart_encode_expr(_effective(field), camel(field.name))
             lines.append(f"    '{field.name}': {encode},")
         lines.append("  };")
         lines.append("")
         for field in variant.fields:
             lines += dart_doc(field.doc, "  ")
-            lines.append(f"  final {dart_type(_effective(field))} {field.name};")
+            lines.append(f"  final {dart_type(_effective(field))} {camel(field.name)};")
             lines.append("")
         while lines[-1] == "":
             lines.pop()
@@ -792,10 +802,6 @@ def render_dart_model(decls: list) -> str:
     lines = [
         "// Generated by scripts/generate-model-types.py from bindings/obby-wasm/src/types.d.ts.",
         "// Do not edit by hand.",
-        "//",
-        "// Field names mirror the wire's snake_case rather than being recased to lowerCamelCase, so",
-        "// this file keeps its own naming and null-check style rather than the package's.",
-        "// ignore_for_file: non_constant_identifier_names, constant_identifier_names",
         "// ignore_for_file: prefer_if_null_operators, prefer_null_aware_operators",
         "library;",
         "",
