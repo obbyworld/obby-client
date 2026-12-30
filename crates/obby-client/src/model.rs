@@ -125,10 +125,8 @@ pub struct ChatMessage {
     /// `@#channel` for the operators of a channel.
     pub recipient: Option<String>,
     /// True when it names us or replies to something we said. Never true of our own messages.
-    #[cfg_attr(feature = "serde", serde(default))]
     pub mentions_me: bool,
     /// The tags it carried that have no field of their own, bounded in number and size.
-    #[cfg_attr(feature = "serde", serde(default))]
     pub tags: BTreeMap<String, String>,
     /// True when this arrived inside a history batch rather than live.
     pub historical: bool,
@@ -144,14 +142,12 @@ pub struct ChatMessage {
     /// A preview of the first link in this message, when the server built one.
     #[cfg(feature = "obby")]
     pub link_preview: Option<crate::extensions::LinkPreview>,
-    /// True once the message was deleted. The original is kept, because throwing it away leaves no
-    /// way to show who deleted what.
-    pub redacted: bool,
-    /// Who deleted it and why, when we know.
-    pub redaction: Option<Redaction>,
+    /// Who deleted the message and why, once someone did. The original is kept, because throwing it
+    /// away leaves no way to show who deleted what.
+    pub redacted: Option<Redaction>,
 }
 
-/// A message that was deleted.
+/// How a message was deleted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
@@ -183,8 +179,7 @@ impl ChatMessage {
             reactions: BTreeMap::new(),
             #[cfg(feature = "obby")]
             link_preview: None,
-            redacted: false,
-            redaction: None,
+            redacted: None,
         }
     }
 
@@ -232,11 +227,10 @@ impl ChatMessage {
                 changed
             }
             MessageEdit::Redact { by, reason } => {
-                if self.redacted {
+                if self.redacted.is_some() {
                     return false;
                 }
-                self.redacted = true;
-                self.redaction = Some(Redaction {
+                self.redacted = Some(Redaction {
                     by: by.clone(),
                     reason: reason.clone(),
                 });

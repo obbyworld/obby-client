@@ -310,14 +310,10 @@ reactions: { [key in string]?: Array<string> },
  */
 link_preview: LinkPreview | null, 
 /**
- * True once the message was deleted. The original is kept, because throwing it away leaves no
- * way to show who deleted what.
+ * Who deleted the message and why, once someone did. The original is kept, because throwing it
+ * away leaves no way to show who deleted what.
  */
-redacted: boolean, 
-/**
- * Who deleted it and why, when we know.
- */
-redaction: Redaction | null, };
+redacted: Redaction | null, };
 
 /**
  * The connection itself, without the chats: how far it got, who we are, and what the server can do.
@@ -1741,7 +1737,7 @@ export type ReadMarker = { "type": "not_told" } | { "type": "never_read" } | { "
 time_ms: number, };
 
 /**
- * A message that was deleted.
+ * How a message was deleted.
  */
 export type Redaction = { 
 /**

@@ -257,8 +257,7 @@ class ChatMessage(TypedDict):
     reply_to: str | None
     reactions: dict[str, list[str]]
     link_preview: LinkPreview | None
-    redacted: bool
-    redaction: Redaction | None
+    redacted: Redaction | None
 
 
 class ClientState(TypedDict):

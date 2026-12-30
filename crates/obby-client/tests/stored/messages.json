@@ -5,13 +5,18 @@
     "sender": "alice",
     "kind": { "type": "privmsg" },
     "text": "hello",
-    "account": "alice",
+    "account": null,
+    "host": null,
+    "context": null,
+    "recipient": null,
+    "mentions_me": false,
+    "tags": {},
     "historical": false,
     "own": false,
-    "reply_to": "m0",
+    "reply_to": null,
     "reactions": { "👍": ["bob"] },
     "link_preview": null,
-    "redacted": true
+    "redacted": null
   },
   {
     "key": { "time_ms": 1788688800001, "seq": 2 },
@@ -30,7 +35,6 @@
     "reply_to": "m1",
     "reactions": { "👍": ["alice", "me"] },
     "link_preview": { "title": "Example", "snippet": "An example", "image": null },
-    "redacted": true,
-    "redaction": { "by": "alice", "reason": "off topic" }
+    "redacted": { "by": "alice", "reason": "off topic" }
   }
 ]

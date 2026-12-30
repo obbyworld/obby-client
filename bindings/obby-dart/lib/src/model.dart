@@ -702,8 +702,7 @@ class ChatMessage {
     this.replyTo,
     required this.reactions,
     this.linkPreview,
-    required this.redacted,
-    this.redaction,
+    this.redacted,
   });
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
@@ -723,8 +722,7 @@ class ChatMessage {
     replyTo: json['reply_to'] == null ? null : json['reply_to'] as String,
     reactions: (json['reactions'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, (v as List? ?? const []).map((e) => e as String).toList())),
     linkPreview: json['link_preview'] == null ? null : LinkPreview.fromJson(json['link_preview'] as Map<String, dynamic>),
-    redacted: json['redacted'] as bool? ?? false,
-    redaction: json['redaction'] == null ? null : Redaction.fromJson(json['redaction'] as Map<String, dynamic>),
+    redacted: json['redacted'] == null ? null : Redaction.fromJson(json['redacted'] as Map<String, dynamic>),
   );
 
   Map<String, dynamic> toJson() => {
@@ -744,8 +742,7 @@ class ChatMessage {
     'reply_to': replyTo,
     'reactions': reactions.map((k, v) => MapEntry(k, v.map((e) => e).toList())),
     'link_preview': linkPreview?.toJson(),
-    'redacted': redacted,
-    'redaction': redaction?.toJson(),
+    'redacted': redacted?.toJson(),
   };
 
   /// Where it sits in the log.
@@ -800,12 +797,9 @@ class ChatMessage {
   /// A preview of the first link in this message, when the server built one.
   final LinkPreview? linkPreview;
 
-  /// True once the message was deleted. The original is kept, because throwing it away leaves no
-  /// way to show who deleted what.
-  final bool redacted;
-
-  /// Who deleted it and why, when we know.
-  final Redaction? redaction;
+  /// Who deleted the message and why, once someone did. The original is kept, because throwing it
+  /// away leaves no way to show who deleted what.
+  final Redaction? redacted;
 }
 
 /// The connection itself, without the chats: how far it got, who we are, and what the server can do.
@@ -5000,7 +4994,7 @@ class ReadMarkerAt extends ReadMarker {
   final int timeMs;
 }
 
-/// A message that was deleted.
+/// How a message was deleted.
 class Redaction {
   const Redaction({
     required this.by,

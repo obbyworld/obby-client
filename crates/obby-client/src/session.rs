@@ -1648,7 +1648,7 @@ mod tests {
             })
         );
         let message = h.channel("#obby").log.get("m1").expect("the message stays");
-        assert!(message.redacted);
+        assert!(message.redacted.is_some());
         assert_eq!(
             message.text, "regrettable",
             "discarding the content leaves no way to show who deleted what"
