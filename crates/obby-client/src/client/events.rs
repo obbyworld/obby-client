@@ -25,6 +25,14 @@ impl Events {
         self.unread.push_back(event);
     }
 
+    /// Add an event that says everything the last unread one like it says, and take that one away.
+    pub(super) fn replace(&mut self, event: Event, is_like_it: impl Fn(&Event) -> bool) {
+        if let Some(at) = self.unread.iter().rposition(is_like_it) {
+            self.unread.remove(at);
+        }
+        self.push_back(event);
+    }
+
     pub(super) fn pop_front(&mut self) -> Option<Event> {
         self.unread.pop_front().or_else(|| {
             let count = core::mem::take(&mut self.lost);
@@ -35,10 +43,6 @@ impl Events {
     #[cfg(feature = "obby")]
     pub(super) fn back(&self) -> Option<&Event> {
         self.unread.back()
-    }
-
-    pub(super) fn retain(&mut self, keep: impl FnMut(&Event) -> bool) {
-        self.unread.retain(keep);
     }
 }
 

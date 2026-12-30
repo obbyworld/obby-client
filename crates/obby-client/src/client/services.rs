@@ -51,8 +51,9 @@ impl Client {
         update(&mut self.services);
         if self.services != before {
             // the host reads every address at once, so one event is enough
-            self.events.retain(|event| *event != Event::ServicesChanged);
-            self.events.push_back(Event::ServicesChanged);
+            self.events.replace(Event::ServicesChanged, |event| {
+                *event == Event::ServicesChanged
+            });
         }
     }
 

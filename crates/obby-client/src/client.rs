@@ -1187,10 +1187,14 @@ impl Client {
             let applied = self.isupport.apply(token);
             #[cfg(feature = "obby")]
             self.note_service_token(&applied.name, applied.value.as_deref());
-            self.events.push_back(Event::IsupportToken {
-                token: applied.name,
-                value: applied.value,
-            });
+            let name = applied.name.clone();
+            self.events.replace(
+                Event::IsupportToken {
+                    token: applied.name,
+                    value: applied.value,
+                },
+                |event| matches!(event, Event::IsupportToken { token, .. } if *token == name),
+            );
         }
         let casemapping = self.isupport.casemapping();
         if casemapping != before {

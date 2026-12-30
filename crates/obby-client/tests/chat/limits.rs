@@ -184,3 +184,20 @@ fn a_server_cannot_make_us_watch_someone() {
     assert_eq!(client.watch_list().len(), 1);
     assert!(!client.watch_list().is_online(&bob));
 }
+
+#[test]
+fn a_token_that_grows_many_times_is_one_unread_event() {
+    let mut client = registered("");
+    flood(
+        &mut client,
+        (0..200).map(|_| format!(":s 005 me {}:are supported", "A+=xy B=1 ".repeat(20))),
+    );
+    let told: Vec<(String, usize)> = events(&mut client)
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::IsupportToken { token, value } => Some((token, value?.len())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(told, [("A".into(), 8_000), ("B".into(), 1)]);
+}

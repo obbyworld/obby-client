@@ -163,15 +163,15 @@ impl Client {
             }
         }
         // each event has the whole network, so a host needs only the newest
-        self.events.retain(
-            |event| !matches!(event, Event::BouncerNetworkChanged { network } if network.id == id),
-        );
-        self.events.push_back(Event::BouncerNetworkChanged {
-            network: BouncerNetwork {
-                id: id.to_string(),
-                attributes: attributes.clone(),
+        self.events.replace(
+            Event::BouncerNetworkChanged {
+                network: BouncerNetwork {
+                    id: id.to_string(),
+                    attributes: attributes.clone(),
+                },
             },
-        });
+            |event| matches!(event, Event::BouncerNetworkChanged { network } if network.id == id),
+        );
     }
 
     fn forget_bouncer_network(&mut self, id: &str) {
