@@ -149,7 +149,7 @@ impl Client {
     /// assert!(changed.expect("the user's choice is worth keeping").peers[0].encrypted);
     /// ```
     pub fn load_keys(&mut self, saved: SavedKeys) {
-        self.chats.load(saved, self.isupport.casemapping());
+        self.chats.load(saved);
         self.flush_encryption();
     }
 

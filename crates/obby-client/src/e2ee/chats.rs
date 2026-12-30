@@ -164,7 +164,7 @@ impl Chats {
     /// nothing private is sent, because we no longer know which chats are encrypted.
     ///
     /// A chat the user already asked to encrypt stays one that the store does not mention.
-    pub(crate) fn load(&mut self, saved: SavedKeys, casemapping: Casemapping) {
+    pub(crate) fn load(&mut self, saved: SavedKeys) {
         let mut problem = None;
         self.keys = match saved.open_identity() {
             Ok(Some(identity)) => Keys::Ready(identity),
@@ -194,7 +194,8 @@ impl Chats {
             self.peers.push(peer);
         }
         for known in before {
-            let mut peer = self.take(&known.nick, casemapping);
+            // any looser mapping could take two people for one, and then we would forget the other
+            let mut peer = self.take(&known.nick, Casemapping::Ascii);
             peer.reported = known.reported;
             if peer.pin.is_none() {
                 (peer.pin, peer.verified) = (known.pin, known.verified);
@@ -291,7 +292,7 @@ impl Chats {
     fn withdraw(&mut self, forgotten: &[Peer]) {
         let shown = forgotten
             .iter()
-            .filter(|peer| peer.reported.0 != EncryptionState::None);
+            .filter(|peer| peer.reported != (EncryptionState::None, None));
         self.outputs.extend(shown.map(|peer| Output::Changed {
             nick: peer.nick.clone(),
             state: EncryptionState::None,
@@ -332,6 +333,7 @@ impl Chats {
 impl Chats {
     pub(crate) fn act(&mut self, nick: &str, action: EncryptionAction, env: &mut Env<'_>) {
         let mut peer = self.take(nick, env.casemapping);
+        let was_protected = peer.protected;
         match action {
             EncryptionAction::Start => self.start(&mut peer, env),
             EncryptionAction::Accept { safety_number } => {
@@ -352,6 +354,9 @@ impl Chats {
                     peer.verified = true;
                 }
             }
+        }
+        if peer.protected && !was_protected {
+            peer.nick = nick.to_string();
         }
         self.put(peer);
     }

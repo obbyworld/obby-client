@@ -1469,3 +1469,53 @@ fn a_rename_between_two_spellings_leaves_the_one_we_encrypt_with_encrypted() {
     say_it_every_way(&mut alice, "{bob}");
     alice.assert_never_sent(SECRET);
 }
+
+#[test]
+fn starting_encryption_protects_the_spelling_the_user_started_it_with() {
+    let mut alice = Person::new("alice", 1, SavedKeys::default());
+    alice.connect_with(ECHO, "rfc1459");
+    let mut bob = Person::new("{bob}", 2, SavedKeys::default());
+    bob.connect(ECHO);
+    bob.act("alice", EncryptionAction::Start);
+    relay(&mut alice, &mut bob, ECHO);
+    alice.accept("{bob}");
+    alice.act("{bob}", EncryptionAction::End);
+    alice.act("[bob]", EncryptionAction::Start);
+    alice.client.handle_disconnected();
+    alice.connect(ECHO);
+    say_it_every_way(&mut alice, "[bob]");
+    alice.assert_never_sent(SECRET);
+}
+
+#[test]
+fn loading_keys_again_keeps_both_people_a_server_takes_for_one() {
+    let mut alice = Person::new("alice", 1, SavedKeys::default());
+    for nick in ["[bob]", "{bob}"] {
+        alice.connect(ECHO);
+        alice.act(nick, EncryptionAction::Start);
+        alice.client.handle_disconnected();
+    }
+    alice.connect_with(ECHO, "rfc1459");
+    alice.client.load_keys(SavedKeys::default());
+    alice.client.handle_disconnected();
+    alice.connect(ECHO);
+    for nick in ["[bob]", "{bob}"] {
+        say_it_every_way(&mut alice, nick);
+    }
+    alice.assert_never_sent(SECRET);
+}
+
+#[test]
+fn a_person_the_loaded_keys_do_not_name_shows_no_number_any_more() {
+    let (mut alice, _) = pair(ECHO);
+    alice.act("bob", EncryptionAction::End);
+    alice.events.clear();
+    alice.client.load_keys(SavedKeys::default());
+    alice.collect();
+    let nothing = Event::EncryptionChanged {
+        nick: "bob".to_owned(),
+        state: EncryptionState::None,
+        safety_number: None,
+    };
+    assert!(alice.events.contains(&nothing));
+}

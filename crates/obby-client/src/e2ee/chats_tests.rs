@@ -58,7 +58,7 @@ impl Side {
 
     fn with_keys(seed: u8, saved: SavedKeys) -> Self {
         let mut side = Self::unloaded(seed);
-        side.chats.load(saved, Casemapping::Rfc1459);
+        side.chats.load(saved);
         side.settle();
         side
     }
@@ -811,7 +811,7 @@ fn a_nick_we_know_under_another_key_has_to_be_reviewed() {
     };
     other.safety_number = Some("0000 ".repeat(8));
     saved.peers.push(other);
-    alice.chats.load(saved, Casemapping::Rfc1459);
+    alice.chats.load(saved);
     alice.run(|chats, env| chats.renamed("peer", "other", env));
     let sealed = alice.run(|chats, env| chats.seal("other", Body::Text("hi"), env));
     assert_eq!(sealed, Err(WithheldReason::KeyChanged));
