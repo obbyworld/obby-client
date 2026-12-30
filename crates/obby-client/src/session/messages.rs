@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 use obby_proto::{CaseFolded, Casemapping, Message as Line};
 
 use super::{Change, Context, MessageEdit, read_marker_moved};
+use crate::batch::{NETJOIN, NETSPLIT, NETWORK_BATCH_TAG};
 #[cfg(feature = "obby")]
 use crate::extensions::{BotInvocation, INVOKED_BY_TAG};
 use crate::model::{Chat as ChatMut, ChatMessage, MAX_EMOJI_BYTES, MessageKind, is_server};
@@ -28,6 +29,7 @@ const MODELLED_TAGS: &[&str] = &[
     "+channel-context",
     "+draft/channel-context",
     "draft/multiline-concat",
+    NETWORK_BATCH_TAG,
     #[cfg(feature = "obby")]
     INVOKED_BY_TAG,
 ];
@@ -199,9 +201,15 @@ pub(super) fn message(ctx: &mut Context<'_>, line: &Line, command: &str) -> Opti
 fn row_of(line: &Line, command: &str) -> Option<(MessageKind, String)> {
     let param = |index| line.param(index).unwrap_or_default().to_string();
     Some(match command {
-        "JOIN" => (MessageKind::Join, String::new()),
+        "JOIN" => {
+            let netjoin = line.tag(NETWORK_BATCH_TAG) == Some(NETJOIN);
+            (MessageKind::Join { netjoin }, String::new())
+        }
         "PART" => (MessageKind::Part, param(1)),
-        "QUIT" => (MessageKind::Quit, param(0)),
+        "QUIT" => {
+            let netsplit = line.tag(NETWORK_BATCH_TAG) == Some(NETSPLIT);
+            (MessageKind::Quit { netsplit }, param(0))
+        }
         "KICK" => (MessageKind::Kick { target: param(1) }, param(2)),
         "NICK" => (MessageKind::Nick { new_nick: param(0) }, String::new()),
         "TOPIC" => (MessageKind::Topic, param(1)),

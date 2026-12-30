@@ -24,7 +24,7 @@ casemapping: Rfc1459
   [1788688800000] Privmsg <alice> morning
   [1788688801000] Ctcp { command: "ACTION" } <bob> waves
   [1788688801000] Nick { new_nick: "{DAVE}" } <[dave]> 
-  [1788688801000] Quit <bob> bye
+  [1788688801000] Quit { netsplit: false } <bob> bye
 
 == events ==
 Registered { nick: "me" }
@@ -42,4 +42,4 @@ ModelChanged { change: MessageAdded { target: "#obby", message: ChatMessage { ke
 ModelChanged { change: NickChanged { from: "[dave]", to: "{DAVE}" } }
 ModelChanged { change: MessageAdded { target: "#obby", message: ChatMessage { key: MessageKey { time_ms: 1788688801000, seq: 3 }, msgid: None, sender: "[dave]", kind: Nick { new_nick: "{DAVE}" }, text: "", account: None, host: Some("host"), context: None, recipient: None, mentions_me: false, tags: {}, historical: false, own: false, reply_to: None, reactions: {}, invoked_by: None, link_preview: None, encryption: None, redacted: None }, send_id: None, unread: 2, mentions: 0 } }
 ModelChanged { change: MemberLeft { channel: "#obby", nick: "bob" } }
-ModelChanged { change: MessageAdded { target: "#obby", message: ChatMessage { key: MessageKey { time_ms: 1788688801000, seq: 4 }, msgid: None, sender: "bob", kind: Quit, text: "bye", account: None, host: Some("host"), context: None, recipient: None, mentions_me: false, tags: {}, historical: false, own: false, reply_to: None, reactions: {}, invoked_by: None, link_preview: None, encryption: None, redacted: None }, send_id: None, unread: 2, mentions: 0 } }
+ModelChanged { change: MessageAdded { target: "#obby", message: ChatMessage { key: MessageKey { time_ms: 1788688801000, seq: 4 }, msgid: None, sender: "bob", kind: Quit { netsplit: false }, text: "bye", account: None, host: Some("host"), context: None, recipient: None, mentions_me: false, tags: {}, historical: false, own: false, reply_to: None, reactions: {}, invoked_by: None, link_preview: None, encryption: None, redacted: None }, send_id: None, unread: 2, mentions: 0 } }

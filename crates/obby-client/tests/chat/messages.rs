@@ -198,9 +198,82 @@ fn a_batch_nested_in_history_is_history_too() {
     assert_eq!(channel(&client).members.len(), 2);
     let rows = said(&client, "#obby");
     assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].kind, MessageKind::Quit { netsplit: true });
     assert_eq!(rows[1].text, "one\ntwo");
     assert_eq!(rows[1].msgid.as_deref(), Some("m9"));
     assert!(rows[1].historical);
+}
+
+fn kinds(client: &Client) -> Vec<MessageKind> {
+    let rows = said(client, "#obby");
+    rows.into_iter().map(|row| row.kind.clone()).collect()
+}
+
+#[test]
+fn who_leaves_and_comes_back_with_a_server_says_so() {
+    let mut client = joined();
+    hear(
+        &mut client,
+        &[
+            ":bob!u@h JOIN #obby",
+            ":s BATCH +q netsplit a.net b.net",
+            "@batch=q :alice!u@h QUIT :a.net b.net",
+            ":bob!u@h QUIT :a.net b.net",
+            ":s BATCH -q",
+            ":s BATCH +j NETJOIN a.net b.net",
+            "@batch=j :alice!u@h JOIN #obby",
+            ":s BATCH -j",
+        ],
+    );
+    assert_eq!(
+        kinds(&client),
+        [
+            MessageKind::Join { netjoin: false },
+            MessageKind::Quit { netsplit: true },
+            MessageKind::Quit { netsplit: false },
+            MessageKind::Join { netjoin: true },
+        ]
+    );
+}
+
+#[test]
+fn everybody_leaves_with_a_server_however_many_they_are() {
+    let mut client = joined();
+    let nicks: Vec<String> = (0..1_500).map(|index| format!("n{index}")).collect();
+    for nick in &nicks {
+        hear(&mut client, &[&format!(":{nick}!u@h JOIN #obby")]);
+    }
+    hear(&mut client, &[":s BATCH +q netsplit a.net b.net"]);
+    for nick in &nicks {
+        hear(
+            &mut client,
+            &[&format!("@batch=q :{nick}!u@h QUIT :a.net b.net")],
+        );
+    }
+    hear(&mut client, &[":s BATCH -q"]);
+    assert_eq!(channel(&client).members.len(), 2, "alice and me are left");
+}
+
+#[test]
+fn a_replay_of_a_netsplit_adds_no_second_row() {
+    const TIME: &str = "time=2026-01-01T12:00:00.000Z";
+    let mut client = joined();
+    hear(
+        &mut client,
+        &[
+            ":s BATCH +q netsplit a.net b.net",
+            &format!("@batch=q;{TIME} :alice!u@h QUIT :a.net b.net"),
+            ":s BATCH -q",
+        ],
+    );
+    let quit = format!("@{TIME} :alice!u@h QUIT :a.net b.net");
+    let events = replay(&mut client, "#obby", &[&quit]);
+    let [Event::HistoryPage { messages, .. }] = events.as_slice() else {
+        panic!("only the page: {events:?}");
+    };
+    let live = said(&client, "#obby")[0].clone();
+    assert_eq!(messages[0].key, live.key);
+    assert_eq!(messages[0].kind, MessageKind::Quit { netsplit: true });
 }
 
 #[test]

@@ -1227,7 +1227,16 @@ export type MessageKind = { "type": "privmsg" } | { "type": "notice" } | { "type
 /**
  * The CTCP command, uppercased, such as `ACTION`.
  */
-command: string, } | { "type": "join" } | { "type": "part" } | { "type": "quit" } | { "type": "kick", 
+command: string, } | { "type": "join", 
+/**
+ * True when they came back because two servers found each other again.
+ */
+netjoin: boolean, } | { "type": "part" } | { "type": "quit", 
+/**
+ * True when two servers lost each other, which takes everybody on the other side away at
+ * once.
+ */
+netsplit: boolean, } | { "type": "kick", 
 /**
  * Who was removed.
  */

@@ -739,12 +739,14 @@ class MessageKindCtcp(TypedDict):
 
 class MessageKindJoin(TypedDict):
     type: Literal["join"]
+    netjoin: bool
 
 class MessageKindPart(TypedDict):
     type: Literal["part"]
 
 class MessageKindQuit(TypedDict):
     type: Literal["quit"]
+    netsplit: bool
 
 class MessageKindKick(TypedDict):
     type: Literal["kick"]

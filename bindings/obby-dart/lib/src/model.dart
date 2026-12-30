@@ -3393,12 +3393,22 @@ class MessageKindCtcp extends MessageKind {
 }
 
 class MessageKindJoin extends MessageKind {
-  const MessageKindJoin();
+  const MessageKindJoin({
+    required this.netjoin,
+  });
 
-  factory MessageKindJoin.fromJson(Map<String, dynamic> json) => const MessageKindJoin();
+  factory MessageKindJoin.fromJson(Map<String, dynamic> json) => MessageKindJoin(
+    netjoin: json['netjoin'] as bool? ?? false,
+  );
 
   @override
-  Map<String, dynamic> toJson() => {'type': 'join'};
+  Map<String, dynamic> toJson() => {
+    'type': 'join',
+    'netjoin': netjoin,
+  };
+
+  /// True when they came back because two servers found each other again.
+  final bool netjoin;
 }
 
 class MessageKindPart extends MessageKind {
@@ -3411,12 +3421,23 @@ class MessageKindPart extends MessageKind {
 }
 
 class MessageKindQuit extends MessageKind {
-  const MessageKindQuit();
+  const MessageKindQuit({
+    required this.netsplit,
+  });
 
-  factory MessageKindQuit.fromJson(Map<String, dynamic> json) => const MessageKindQuit();
+  factory MessageKindQuit.fromJson(Map<String, dynamic> json) => MessageKindQuit(
+    netsplit: json['netsplit'] as bool? ?? false,
+  );
 
   @override
-  Map<String, dynamic> toJson() => {'type': 'quit'};
+  Map<String, dynamic> toJson() => {
+    'type': 'quit',
+    'netsplit': netsplit,
+  };
+
+  /// True when two servers lost each other, which takes everybody on the other side away at
+  /// once.
+  final bool netsplit;
 }
 
 class MessageKindKick extends MessageKind {

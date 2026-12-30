@@ -29,6 +29,13 @@ const MAX_BUFFERED_BYTES: usize = 1024 * 1024;
 /// The batch that wraps the reply to a command we labelled.
 const LABELED_RESPONSE: &str = "labeled-response";
 
+/// The batches that say why many people leave or come back at once.
+pub(crate) const NETSPLIT: &str = "netsplit";
+pub(crate) const NETJOIN: &str = "netjoin";
+
+/// The tag we put on a line that came in one of these, holding the type of the batch.
+pub(crate) const NETWORK_BATCH_TAG: &str = "network-batch";
+
 /// The batches that replay what happened before.
 const HISTORY_KINDS: [&str; 2] = ["chathistory", "znc.in/playback"];
 
@@ -206,13 +213,18 @@ impl Batches {
         let Some(reference) = reference else {
             return Some(message);
         };
-        // the reply to one command can be a member list of any length, and its lines mean the same
-        // inside this wrapper as outside it, so we hand them on as they arrive
-        let is_reply = self
-            .by_reference
-            .get(&reference)
-            .is_some_and(|batch| batch.kind.eq_ignore_ascii_case(LABELED_RESPONSE));
-        if is_reply && self.history_of(&reference).is_none() {
+        let is_a = |kind: &str| {
+            let batch = self.by_reference.get(&reference);
+            batch.is_some_and(|batch| batch.kind.eq_ignore_ascii_case(kind))
+        };
+        let network = [NETSPLIT, NETJOIN].into_iter().find(|kind| is_a(kind));
+        if let Some(kind) = network {
+            message.tags.set(Tag::new(NETWORK_BATCH_TAG, kind));
+        }
+        // a member list or a netsplit can have any length, and its lines mean the same inside this
+        // wrapper as outside it, so we hand them on as they arrive
+        let is_passed_on = network.is_some() || is_a(LABELED_RESPONSE);
+        if is_passed_on && self.history_of(&reference).is_none() {
             if let Some(label) = self.label_of(&reference) {
                 message.tags.set(label);
             }

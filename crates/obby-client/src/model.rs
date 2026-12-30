@@ -115,11 +115,20 @@ pub enum MessageKind {
         command: String,
     },
     /// Someone joined.
-    Join,
+    Join {
+        /// True when they came back because two servers found each other again.
+        #[cfg_attr(feature = "serde", serde(default))]
+        netjoin: bool,
+    },
     /// Someone left the channel.
     Part,
     /// Someone left the network.
-    Quit,
+    Quit {
+        /// True when two servers lost each other, which takes everybody on the other side away at
+        /// once.
+        #[cfg_attr(feature = "serde", serde(default))]
+        netsplit: bool,
+    },
     /// Someone was removed by an operator.
     Kick {
         /// Who was removed.
@@ -134,6 +143,17 @@ pub enum MessageKind {
     Topic,
     /// Modes changed.
     Mode,
+}
+
+impl MessageKind {
+    /// True when both tell of the same thing. History can leave out that a quit was part of a
+    /// netsplit.
+    fn is_same_event(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Join { .. }, Self::Join { .. }) | (Self::Quit { .. }, Self::Quit { .. }) => true,
+            _ => self == other,
+        }
+    }
 }
 
 /// What encryption has to do with a message in a private chat.
@@ -649,7 +669,7 @@ impl MessageLog {
         twins.find(|held| {
             held.sender == candidate.sender
                 && held.text == candidate.text
-                && held.kind == candidate.kind
+                && held.kind.is_same_event(&candidate.kind)
         })
     }
 
@@ -1631,6 +1651,26 @@ mod tests {
 #[cfg(all(test, feature = "serde"))]
 mod serde_tests {
     use super::*;
+
+    #[test]
+    fn a_stored_row_keeps_its_netsplit_and_an_older_one_loads_without_it() {
+        for netsplit in [true, false] {
+            let quit = MessageKind::Quit { netsplit };
+            let stored = serde_json::to_string(&quit).expect("a host stores it");
+            let loaded: MessageKind = serde_json::from_str(&stored).expect("and loads it");
+            assert_eq!(loaded, quit);
+        }
+        let older: Vec<MessageKind> =
+            serde_json::from_str(r#"[{"type":"join"},{"type":"quit"}]"#).expect("both load");
+        let (netjoin, netsplit) = (false, false);
+        assert_eq!(
+            older,
+            [
+                MessageKind::Join { netjoin },
+                MessageKind::Quit { netsplit }
+            ]
+        );
+    }
 
     #[test]
     fn a_log_survives_a_json_round_trip() {
