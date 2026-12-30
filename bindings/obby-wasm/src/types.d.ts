@@ -807,15 +807,16 @@ msgid: string,
 edit: MessageEdit, };
 
 /**
- * A place in the history of a chat.
+ * A place in the history of a chat: one message, or a moment.
  */
-export type HistoryPoint = { "type": "msgid", 
+export type HistoryPoint = { 
 /**
- * The id.
+ * The id of the message, when it has one. Many servers give none.
  */
-msgid: string, } | { "type": "time", 
+msgid: string | null, 
 /**
- * Milliseconds since the Unix epoch.
+ * The time of the message, or the moment, in milliseconds since the Unix epoch. We ask the
+ * server by this when there is no id.
  */
 time_ms: number, };
 
@@ -1531,7 +1532,16 @@ edits: Array<HistoryEdit>,
  * True when the server had nothing at all, which is the end of history on that side. A
  * page can hold no message and still not be the end.
  */
-is_empty: boolean, } | { "type": "history_failed", 
+is_empty: boolean, 
+/**
+ * The page holds everything the server has after this moment, in milliseconds since the
+ * Unix epoch, and before `before_ms`. That closes what a gap says about this stretch.
+ */
+after_ms: number, 
+/**
+ * Where that stretch ends.
+ */
+before_ms: number, } | { "type": "history_failed", 
 /**
  * The host's id for the request.
  */

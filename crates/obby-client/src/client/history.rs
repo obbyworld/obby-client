@@ -3,6 +3,10 @@
 //! Every request ends once: with its page, a refusal, a deadline or the end of the connection. A
 //! server answers a request it has nothing for with an empty batch or a bare `ACK`, and both are an
 //! empty page.
+//!
+//! Each chat remembers since when we may have missed something, until a page says what that was. The
+//! host hears of the gap right before the first message behind it, so whenever it stops, its store
+//! says what is missing.
 
 use alloc::collections::VecDeque;
 use alloc::string::{String, ToString};
@@ -12,14 +16,158 @@ use obby_proto::{Isupport, Message, Tag, parse_server_time};
 use super::pacing::{Lane, Paced, Ticket};
 use super::sending::refusal;
 use super::{Client, Event, Phase, SendFailure, checks};
+use crate::batch::ClosedBatch;
 use crate::command::{At, HistoryRange};
 use crate::session::{self, Page};
 
 /// How many messages we ask for in each chat after a reconnect.
 const CATCH_UP_LIMIT: u16 = 100;
 
+/// How many requests may wait before we stop asking who else wrote to us.
+const MAX_CATCHING_UP: usize = 1_000;
+
 /// How far ahead of ours a server's clock may run.
 const CLOCK_SKEW_MS: u64 = 24 * 60 * 60 * 1_000;
+
+/// The tag on a page of history that holds everything there was to send.
+const END_TAG: &str = "draft/chathistory-end";
+
+/// Where the server starts to fill a page, so a full one is cut off at the other end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Start {
+    Oldest,
+    Newest,
+    Middle,
+}
+
+/// What we ask for, and the stretch of time that is, without the moments at its ends.
+#[derive(Debug)]
+struct Ask {
+    selector: &'static str,
+    points: Vec<At>,
+    start: Start,
+    after_ms: u64,
+    /// `u64::MAX` for everything up to now.
+    before_ms: u64,
+}
+
+impl Ask {
+    /// The newest messages since the last one we heard, and that one again, because another one can
+    /// have the same time.
+    fn since(heard_ms: u64) -> Self {
+        let after_ms = heard_ms.saturating_sub(1);
+        Self {
+            points: alloc::vec![moment(after_ms)],
+            after_ms,
+            ..Self::from(&HistoryRange::Latest)
+        }
+    }
+
+    /// The chats with something new since we last heard anything.
+    fn targets(heard_ms: u64, now_ms: u64) -> Self {
+        let from = moment(heard_ms.saturating_sub(1));
+        let to = moment(now_ms.saturating_add(CLOCK_SKEW_MS));
+        Self {
+            selector: "TARGETS",
+            ..Self::from(&HistoryRange::Between { from, to })
+        }
+    }
+
+    fn is_latest(&self) -> bool {
+        self.selector == "LATEST"
+    }
+
+    /// The stretch a page holds everything of, when it came at `now_ms`.
+    fn covered(&self, batch: &ClosedBatch, is_full: bool, now_ms: u64) -> (u64, u64) {
+        let (after_ms, before_ms) = (self.after_ms, self.before_ms.min(now_ms.saturating_add(1)));
+        let Some((first_ms, last_ms)) = times(batch, now_ms) else {
+            return (after_ms, before_ms);
+        };
+        // what a page leaves out can have the time of the last message we heard, one after `after_ms`
+        let cut_ms = first_ms.max(after_ms.saturating_add(2));
+        // we drop the oldest lines of a page that is too long for us
+        let is_cut = batch.dropped > 0;
+        match self.start {
+            Start::Newest if is_full || is_cut => (cut_ms, before_ms),
+            Start::Newest => (after_ms, before_ms),
+            Start::Oldest => (
+                if is_cut { cut_ms } else { after_ms },
+                if is_full { last_ms } else { before_ms },
+            ),
+            Start::Middle => (first_ms.min(after_ms), last_ms.max(before_ms)),
+        }
+    }
+}
+
+impl From<&HistoryRange> for Ask {
+    fn from(range: &HistoryRange) -> Self {
+        let (selector, points, start, after_ms, before_ms) = match range {
+            HistoryRange::Latest => ("LATEST", Vec::new(), Start::Newest, 0, u64::MAX),
+            HistoryRange::Before { at } => {
+                let points = alloc::vec![at.clone()];
+                ("BEFORE", points, Start::Newest, 0, at.time_ms)
+            }
+            HistoryRange::After { at } => {
+                let points = alloc::vec![at.clone()];
+                ("AFTER", points, Start::Oldest, at.time_ms, u64::MAX)
+            }
+            HistoryRange::Around { at } => {
+                let points = alloc::vec![at.clone()];
+                ("AROUND", points, Start::Middle, at.time_ms, at.time_ms)
+            }
+            HistoryRange::Between { from, to } => {
+                let start = if from.time_ms <= to.time_ms {
+                    Start::Oldest
+                } else {
+                    Start::Newest
+                };
+                let points = alloc::vec![from.clone(), to.clone()];
+                let after_ms = from.time_ms.min(to.time_ms);
+                (
+                    "BETWEEN",
+                    points,
+                    start,
+                    after_ms,
+                    from.time_ms.max(to.time_ms),
+                )
+            }
+        };
+        Self {
+            selector,
+            points,
+            start,
+            after_ms,
+            before_ms,
+        }
+    }
+}
+
+fn moment(time_ms: u64) -> At {
+    At {
+        msgid: None,
+        time_ms,
+    }
+}
+
+/// A place in history, the way `CHATHISTORY` spells it.
+fn point(at: &At) -> String {
+    match &at.msgid {
+        Some(msgid) => alloc::format!("msgid={msgid}"),
+        None => alloc::format!("timestamp={}", obby_proto::format_server_time(at.time_ms)),
+    }
+}
+
+/// When the first and the last line of a page were said.
+fn times(batch: &ClosedBatch, now_ms: u64) -> Option<(u64, u64)> {
+    let time = |line: &Message| line.tag("time").and_then(parse_server_time);
+    let times = || {
+        batch
+            .messages
+            .iter()
+            .map(|line| time(line).unwrap_or(now_ms))
+    };
+    times().min().zip(times().max())
+}
 
 /// One request the server has not answered.
 #[derive(Debug)]
@@ -30,13 +178,13 @@ struct Request {
     /// The chat, or `None` when we ask who wrote to us.
     target: Option<String>,
     label: Option<String>,
-    is_latest: bool,
+    ask: Ask,
     limit: u16,
     /// Set once the request went out.
     deadline_ms: Option<u64>,
 }
 
-/// Every request the server has not answered, oldest first.
+/// Every request the server has not answered. The ones that went out are in that order.
 #[derive(Debug, Default)]
 pub(super) struct History {
     requests: VecDeque<Request>,
@@ -54,9 +202,10 @@ impl History {
     }
 
     pub(super) fn went_out(&mut self, serial: u64, deadline_ms: u64) {
-        let is_it = |request: &&mut Request| request.serial == serial;
-        if let Some(request) = self.requests.iter_mut().find(is_it) {
+        let at = self.requests.iter().position(|it| it.serial == serial);
+        if let Some(mut request) = at.and_then(|at| self.requests.remove(at)) {
             request.deadline_ms = Some(deadline_ms);
+            self.requests.push_back(request);
         }
     }
 
@@ -69,8 +218,18 @@ impl History {
         self.requests.remove(at)
     }
 
-    fn take_labelled(&mut self, label: Option<&str>) -> Option<Request> {
-        label.and_then(|label| self.take(|request| request.label.as_deref() == Some(label)))
+    /// True while we catch up with this chat.
+    fn is_open(&self, target: &str, isupport: &Isupport) -> bool {
+        let key = isupport.fold(target);
+        let mut ours = self.requests.iter().filter(|request| request.id.is_none());
+        ours.any(|request| {
+            let name = request.target.as_deref();
+            name.is_some_and(|name| isupport.fold(name) == key)
+        })
+    }
+
+    fn take_labelled(&mut self, label: &str) -> Option<Request> {
+        self.take(|request| request.label.as_deref() == Some(label))
     }
 
     fn take_for(&mut self, target: &str, isupport: &Isupport) -> Option<Request> {
@@ -82,32 +241,13 @@ impl History {
     }
 }
 
-/// A place in history, the way `CHATHISTORY` spells it.
-fn point(at: &At) -> String {
-    match at {
-        At::Msgid { msgid } => alloc::format!("msgid={msgid}"),
-        At::Time { time_ms } => {
-            alloc::format!("timestamp={}", obby_proto::format_server_time(*time_ms))
-        }
-    }
-}
-
 impl Client {
     /// Ask for a page the host wants.
     pub(super) fn fetch_page(&mut self, id: u64, target: String, range: &HistoryRange, limit: u16) {
         let reason = if self.phase != Phase::Registered {
             SendFailure::Disconnected
         } else if self.caps.has("draft/chathistory") {
-            let (selector, points) = match range {
-                HistoryRange::Latest => ("LATEST", alloc::vec!["*".to_string()]),
-                HistoryRange::Before { at } => ("BEFORE", alloc::vec![point(at)]),
-                HistoryRange::After { at } => ("AFTER", alloc::vec![point(at)]),
-                HistoryRange::Around { at } => ("AROUND", alloc::vec![point(at)]),
-                HistoryRange::Between { from, to } => {
-                    ("BETWEEN", alloc::vec![point(from), point(to)])
-                }
-            };
-            self.ask_history(Some(id), Some(target), selector, points, limit);
+            self.ask_history(Some(id), Some(target), range.into(), limit);
             return;
         } else {
             SendFailure::MissingCapability {
@@ -127,18 +267,14 @@ impl Client {
         }
     }
 
-    fn ask_history(
-        &mut self,
-        id: Option<u64>,
-        target: Option<String>,
-        selector: &str,
-        points: Vec<String>,
-        limit: u16,
-    ) {
+    fn ask_history(&mut self, id: Option<u64>, target: Option<String>, ask: Ask, limit: u16) {
         let limit = self.page_limit(limit).max(1);
-        let mut params = alloc::vec![selector.to_string()];
+        let mut params = alloc::vec![ask.selector.to_string()];
         params.extend(target.clone());
-        params.extend(points);
+        params.extend(ask.points.iter().map(point));
+        if ask.points.is_empty() {
+            params.push("*".to_string());
+        }
         params.push(limit.to_string());
         let mut line = Message::new("CHATHISTORY", params);
         let label = self
@@ -155,7 +291,7 @@ impl Client {
             id,
             target,
             label,
-            is_latest: selector == "LATEST",
+            ask,
             limit,
             deadline_ms: None,
         });
@@ -174,93 +310,106 @@ impl Client {
     /// A page starts at the newest message, so when we missed more than one we get the part the
     /// user sees first and know that something is missing before it.
     pub(super) fn catch_up(&mut self) {
-        if !self.caps.has("draft/chathistory") {
-            return;
-        }
         let mut channels = Vec::new();
         for (_, channel) in self.model.channels_mut() {
-            if let Some(at) = channel.log.missed_from() {
-                channels.push((channel.name.clone(), at));
-            }
+            let missed_from = channel.log.missed_from();
+            channels.extend(missed_from.map(|heard_ms| (channel.name.clone(), heard_ms)));
         }
         for (_, query) in self.model.conversations_mut() {
             query.log.missed_from();
         }
-        for (name, at) in channels {
-            self.catch_up_chat(name, &at);
+        if !self.caps.has("draft/chathistory") {
+            return;
+        }
+        for (name, heard_ms) in channels {
+            self.catch_up_chat(name, heard_ms);
         }
 
         // only the server knows who else wrote to us
-        let Some(newest_ms) = self.model.newest_ms() else {
-            return;
-        };
-        let since = At::Time {
-            time_ms: *self.history.away_since_ms.get_or_insert(newest_ms),
-        };
-        let until = At::Time {
-            time_ms: self.latest_ms.saturating_add(CLOCK_SKEW_MS),
-        };
-        let window = alloc::vec![point(&since), point(&until)];
-        self.ask_history(None, None, "TARGETS", window, CATCH_UP_LIMIT);
+        let heard_ms = self.model.heard_ms();
+        let since_ms = *self.history.away_since_ms.get_or_insert(heard_ms);
+        self.ask_people(since_ms);
     }
 
-    fn catch_up_chat(&mut self, name: String, from: &At) {
-        let from = alloc::vec![point(from)];
-        self.ask_history(None, Some(name), "LATEST", from, CATCH_UP_LIMIT);
+    fn ask_people(&mut self, since_ms: u64) {
+        let ask = Ask::targets(since_ms, self.latest_ms);
+        self.ask_history(None, None, ask, CATCH_UP_LIMIT);
+    }
+
+    fn catch_up_chat(&mut self, name: String, heard_ms: u64) {
+        self.ask_history(None, Some(name), Ask::since(heard_ms), CATCH_UP_LIMIT);
     }
 
     /// Catch up with everyone the server says wrote to us, or whom we wrote to from elsewhere.
-    pub(super) fn catch_up_people(&mut self, lines: &[Message]) {
-        let Some(request) = self.history.take(|request| request.target.is_none()) else {
+    ///
+    /// A list that is cut off says nothing about who is not in it. Then we ask about everyone we
+    /// hold as well, and for the rest of the list.
+    pub(super) fn catch_up_people(&mut self, batch: &ClosedBatch) {
+        let request = self.history.take(|request| request.target.is_none());
+        let Some(since_ms) = self.history.away_since_ms else {
             return;
         };
-        let Some(since_ms) = self.history.away_since_ms.take() else {
-            return;
+        let asked_ms = request.map_or(0, |request| request.ask.after_ms);
+        let is_first = asked_ms <= since_ms.saturating_sub(1);
+        let limit = self.page_limit(CATCH_UP_LIMIT).into();
+        let is_whole = batch.tags.contains(END_TAG) || batch.messages.len() < limit;
+        let is_listed =
+            |line: &&Message| line.is("CHATHISTORY") && line.param(0) == Some("TARGETS");
+        let listed = || {
+            let lines = batch.messages.iter().filter(is_listed);
+            lines.take(MAX_CATCHING_UP)
         };
-        let people: Vec<String> = lines
-            .iter()
-            .filter(|line| line.is("CHATHISTORY") && line.param(0) == Some("TARGETS"))
+        let mut people: Vec<String> = listed()
             .filter_map(|line| line.param(1))
             .filter(|name| checks::is_name(name) && !self.isupport.is_channel(name))
-            .take(request.limit.into())
             .map(ToString::to_string)
             .collect();
-        for (key, query) in self.model.conversations_mut() {
-            if !people.iter().any(|name| self.isupport.fold(name) == *key) {
-                query.log.missed_after = None;
+        for (key, query) in self.model.conversations_mut().filter(|_| is_first) {
+            if people.iter().any(|name| self.isupport.fold(name) == *key) {
+                continue;
+            }
+            if is_whole {
+                query.log.missed = None;
+            } else {
+                people.push(query.nick.clone());
             }
         }
         for name in people {
-            let log = self.model.log_mut(&self.isupport.fold(&name));
-            let from = log
-                .and_then(crate::model::MessageLog::missed_from)
-                .unwrap_or(At::Time { time_ms: since_ms });
-            self.catch_up_chat(name, &from);
+            if !self.history.is_open(&name, &self.isupport) {
+                let log = self.model.log(&self.isupport.fold(&name));
+                let missed = log.and_then(|log| log.missed);
+                self.catch_up_chat(name, missed.map_or(since_ms, |missed| missed.after_ms));
+            }
+        }
+        if is_whole {
+            self.history.away_since_ms = None;
+            return;
+        }
+        let times = listed().filter_map(|line| parse_server_time(line.param(2)?));
+        if let Some(newest_ms) = times.max()
+            && newest_ms > asked_ms
+            && self.history.requests.len() < MAX_CATCHING_UP
+        {
+            // a list can be full of chats of one moment, and then we have to go on behind it
+            self.ask_people(newest_ms.max(asked_ms.saturating_add(2)));
         }
     }
 
     /// Take in a page, the answer to a request or something a server replays unasked.
-    pub(super) fn finish_page(
-        &mut self,
-        target: &str,
-        label: Option<&str>,
-        is_end: bool,
-        lines: &[Message],
-    ) {
-        let request = self
-            .history
-            .take_labelled(label)
-            .or_else(|| self.history.take_for(target, &self.isupport));
-        let is_latest = request.as_ref().is_none_or(|request| request.is_latest);
-        // on a new connection we ask before the server states its limit, so we apply it here again
-        let is_full = !is_end
-            && request
-                .as_ref()
-                .is_some_and(|request| lines.len() >= self.page_limit(request.limit).into());
+    pub(super) fn finish_page(&mut self, target: &str, batch: &ClosedBatch) {
+        let label = batch.tags.get("label");
+        let request = match label {
+            Some(label) => self.history.take_labelled(label),
+            None => self.history.take_for(target, &self.isupport),
+        };
+        // a label we do not know is one we stopped waiting for
+        let is_latest = request
+            .as_ref()
+            .map_or(label.is_none(), |request| request.ask.is_latest());
 
         let key = self.isupport.fold(target);
         let mut page = Page::new(target, key.clone());
-        for line in lines {
+        for line in &batch.messages {
             let Some(changes) = session::apply(&mut self.context(Some(&mut page)), line) else {
                 self.surface_unmodelled(line, Some(&mut page));
                 continue;
@@ -274,23 +423,29 @@ impl Client {
             self.ask_marker(target);
         }
         let name = session::name_of(&self.context(None), target);
+        let (after_ms, before_ms) = match &request {
+            Some(request) => {
+                // on a new connection we ask before the server states its limit, so it counts here
+                let is_full = !batch.tags.contains(END_TAG)
+                    && batch.messages.len() >= self.page_limit(request.limit).into();
+                request.ask.covered(batch, is_full, self.latest_ms)
+            }
+            None => times(batch, self.latest_ms).unwrap_or_default(),
+        };
+        if is_latest && request.is_some() {
+            self.tell_gap(&name, after_ms, true);
+            if let Some(log) = self.model.log_mut(&key) {
+                log.missed = None;
+            }
+        }
         let mut changed = None;
-        let mut gap = None;
         if let Some(mut chat) = self.model.chat_mut(&key) {
-            if is_latest {
-                for message in &page.messages {
+            // an older page is of no use here, since we drop the oldest messages first
+            let oldest = chat.log.first().map(|held| held.key);
+            for message in &page.messages {
+                if is_latest || oldest.is_some_and(|oldest| message.key > oldest) {
                     chat.log.insert(message.clone());
                 }
-            }
-            if is_latest && request.is_some() {
-                let first_ms = lines
-                    .first()
-                    .and_then(|line| parse_server_time(line.tag("time")?));
-                gap = chat
-                    .log
-                    .missed_after
-                    .take()
-                    .zip(first_ms.filter(|_| is_full));
             }
             if chat.recount() {
                 changed = Some(session::read_marker_moved(name.clone(), &chat));
@@ -299,23 +454,25 @@ impl Client {
 
         self.events.push_back(Event::HistoryPage {
             id: request.and_then(|request| request.id),
-            target: name.clone(),
+            target: name,
             messages: page.messages,
             edits: page.edits,
-            is_empty: lines.is_empty(),
+            is_empty: batch.messages.is_empty(),
+            after_ms,
+            before_ms,
         });
         if let Some(change) = changed {
             self.events.push_back(Event::ModelChanged { change });
         }
-        if let Some((after, before_ms)) = gap {
-            self.report_gap(name, after.time_ms, before_ms);
-        }
     }
 
-    fn report_gap(&mut self, target: String, after_ms: u64, before_ms: u64) {
-        if after_ms < before_ms {
+    /// Tell the host what is missing in front of a message at this moment, unless it knows.
+    pub(super) fn tell_gap(&mut self, target: &str, before_ms: u64, is_heard: bool) {
+        let log = self.model.log_mut(&self.isupport.fold(target));
+        let gap = log.and_then(|log| log.gap_before(before_ms, is_heard));
+        if let Some((after_ms, before_ms)) = gap {
             self.events.push_back(Event::HistoryGap {
-                target,
+                target: target.to_string(),
                 after_ms,
                 before_ms,
             });
@@ -324,6 +481,8 @@ impl Client {
 
     /// The server finished answering a label and sent no page, so it had nothing.
     pub(super) fn settle_empty_history(&mut self, label: &str) {
+        let mut nothing = ClosedBatch::default();
+        nothing.tags.set(Tag::new("label", label));
         let is_it = |request: &&Request| request.label.as_deref() == Some(label);
         match self.history.requests.iter().find(is_it) {
             Some(Request {
@@ -331,9 +490,9 @@ impl Client {
                 ..
             }) => {
                 let target = target.clone();
-                self.finish_page(&target, Some(label), true, &[]);
+                self.finish_page(&target, &nothing);
             }
-            Some(_) => self.catch_up_people(&[]),
+            Some(_) => self.catch_up_people(&nothing),
             None => {}
         }
     }
@@ -344,16 +503,22 @@ impl Client {
         let Some((code, text)) = refusal(message) else {
             return false;
         };
-        let mut request = self.history.take_labelled(message.tag("label"));
-        if request.is_none() && message.is("FAIL") && message.param(0) == Some("CHATHISTORY") {
+        let request = if let Some(label) = message.tag("label") {
+            self.history.take_labelled(label)
+        } else if message.is("FAIL") && message.param(0) == Some("CHATHISTORY") {
             // a server names what it refuses, but not always and not always in the same place
-            request = message
-                .params
+            let context = message.params.get(2..).unwrap_or_default();
+            context
                 .iter()
-                .skip(2)
                 .find_map(|name| self.history.take_for(name, &self.isupport))
-                .or_else(|| self.history.take(|_| true));
-        }
+                .or_else(|| {
+                    self.history
+                        .take(|request| context.iter().any(|name| name == request.ask.selector))
+                })
+                .or_else(|| self.history.take(|_| true))
+        } else {
+            None
+        };
         let Some(request) = request else {
             return false;
         };
@@ -374,10 +539,7 @@ impl Client {
     /// End every request, because nothing will answer any of them now.
     pub(super) fn abandon_history(&mut self) {
         while let Some(request) = self.history.requests.pop_front() {
-            // the next connection asks for what we missed all over again
-            if request.id.is_some() {
-                self.fail_history(request, SendFailure::Disconnected);
-            }
+            self.fail_history(request, SendFailure::Disconnected);
         }
     }
 
@@ -388,15 +550,11 @@ impl Client {
         if let Some(id) = request.id {
             self.events
                 .push_back(Event::HistoryFailed { id, target, reason });
-            return;
-        }
-        let Some(log) = self.model.log_mut(&self.isupport.fold(&target)) else {
-            return;
-        };
-        if let Some(after) = log.missed_after.take() {
-            let next = log.iter().find(|message| message.key > after);
-            let before_ms = next.map_or(self.latest_ms, |message| message.key.time_ms);
-            self.report_gap(target, after.time_ms, before_ms);
+        } else if !self.isupport.is_channel(&target) {
+            // the next connection finds a person again only when it looks as far back as we did
+            let since_ms = request.ask.after_ms.saturating_add(1);
+            let held_ms = self.history.away_since_ms.unwrap_or(since_ms);
+            self.history.away_since_ms = Some(held_ms.min(since_ms));
         }
     }
 }

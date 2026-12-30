@@ -201,7 +201,11 @@ fn what_we_read_as_one_identity_is_never_told_for_another() {
     client.update_config(Config::new("me"));
     register(&mut client, CAPS);
     log_in(&mut client, "other");
-    assert_eq!(written(&mut client), [] as [String; 0]);
+    let lines = written(&mut client);
+    assert!(
+        !lines.iter().any(|line| line.contains("MARKREAD")),
+        "{lines:?}"
+    );
 }
 
 #[test]

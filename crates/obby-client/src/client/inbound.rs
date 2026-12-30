@@ -33,9 +33,6 @@ const MAX_JOINED_BYTES: usize = 64 * 1024;
 /// The batch type that wraps one message a server split across several lines.
 const MULTILINE_BATCH: &str = "draft/multiline";
 
-/// The tag on a page of history that holds everything there was to send.
-const END_TAG: &str = "draft/chathistory-end";
-
 /// The batch type that lists the chats with something new.
 const TARGETS_BATCH: &str = "draft/chathistory-targets";
 
@@ -60,22 +57,20 @@ impl Client {
         }
     }
 
-    fn drain_batch(&mut self, closed: ClosedBatch) {
+    fn drain_batch(&mut self, mut closed: ClosedBatch) {
         self.dropped_lines = self.dropped_lines.saturating_add(closed.dropped);
-        let messages = if closed.kind.eq_ignore_ascii_case(MULTILINE_BATCH) {
+        if closed.kind.eq_ignore_ascii_case(MULTILINE_BATCH) {
             let (joined, dropped) = join_multiline(closed.messages, &closed.tags);
             self.dropped_lines = self.dropped_lines.saturating_add(dropped);
-            joined
-        } else {
-            closed.messages
-        };
+            closed.messages = joined;
+        }
         // a batch nested in history closes while the history is still arriving, so its lines wait
         // there with the rest
         if let Some(parent) = closed
             .parent
-            .filter(|parent| self.batches.history_of(parent).is_some())
+            .take_if(|parent| self.batches.history_of(parent).is_some())
         {
-            for mut message in messages {
+            for mut message in closed.messages {
                 message
                     .tags
                     .set(obby_proto::Tag::new("batch", parent.clone()));
@@ -86,18 +81,17 @@ impl Client {
         if is_history(&closed.kind)
             && let Some(target) = closed.params.first()
         {
-            let is_end = closed.tags.contains(END_TAG);
-            self.finish_page(target, closed.tags.get("label"), is_end, &messages);
+            self.finish_page(target, &closed);
             return;
         }
         if closed.kind.eq_ignore_ascii_case(TARGETS_BATCH) {
-            self.catch_up_people(&messages);
+            self.catch_up_people(&closed);
             return;
         }
-        if session::whois::batch(&mut self.context(None), &closed.kind, &messages) {
+        if session::whois::batch(&mut self.context(None), &closed.kind, &closed.messages) {
             return;
         }
-        for message in &messages {
+        for message in &closed.messages {
             self.dispatch(message);
         }
     }
@@ -181,6 +175,12 @@ impl Client {
             }
         }
         for change in changes {
+            if let Change::MessageAdded {
+                target, message, ..
+            } = &change
+            {
+                self.tell_gap(target, message.key.time_ms, message.is_heard());
+            }
             self.events.push_back(Event::ModelChanged { change });
         }
     }

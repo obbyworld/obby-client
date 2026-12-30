@@ -532,15 +532,9 @@ class HistoryEdit(TypedDict):
     edit: MessageEdit
 
 
-class HistoryPointMsgid(TypedDict):
-    type: Literal["msgid"]
-    msgid: str
-
-class HistoryPointTime(TypedDict):
-    type: Literal["time"]
+class HistoryPoint(TypedDict):
+    msgid: str | None
     time_ms: int
-
-HistoryPoint = Union[HistoryPointMsgid, HistoryPointTime]
 
 
 class HistoryRangeLatest(TypedDict):
@@ -967,6 +961,8 @@ class ObbyEventHistoryPage(TypedDict):
     messages: list[ChatMessage]
     edits: list[HistoryEdit]
     is_empty: bool
+    after_ms: int
+    before_ms: int
 
 class ObbyEventHistoryFailed(TypedDict):
     type: Literal["history_failed"]

@@ -231,7 +231,9 @@ void main() {
       const CommandHistory(
         id: 7,
         target: '#obby',
-        range: HistoryRangeBefore(at: HistoryPointMsgid(msgid: 'm1')),
+        range: HistoryRangeBefore(
+          at: HistoryPoint(msgid: 'm1', timeMs: 1767268800000),
+        ),
         limit: 50,
       ),
     );

@@ -68,24 +68,18 @@ pub struct SendOptions {
     pub tags: BTreeMap<String, String>,
 }
 
-/// A place in the history of a chat.
+/// A place in the history of a chat: one message, or a moment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "ts", ts(rename = "HistoryPoint"))]
-#[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
-pub enum At {
-    /// The message with this id.
-    Msgid {
-        /// The id.
-        msgid: String,
-    },
-    /// A moment.
-    Time {
-        /// Milliseconds since the Unix epoch.
-        #[cfg_attr(feature = "ts", ts(type = "number"))]
-        time_ms: u64,
-    },
+pub struct At {
+    /// The id of the message, when it has one. Many servers give none.
+    pub msgid: Option<String>,
+    /// The time of the message, or the moment, in milliseconds since the Unix epoch. We ask the
+    /// server by this when there is no id.
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub time_ms: u64,
 }
 
 /// Which messages of a chat to ask for.

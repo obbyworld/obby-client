@@ -304,7 +304,10 @@ fn insert(ctx: &mut Context<'_>, chat: &Chat, message: ChatMessage) -> Option<Ve
     if let Some(page) = page_of(&mut ctx.history, chat) {
         // the host files a message by its key, so one we already hold keeps the key it has
         let held = ctx.model.log(&chat.key).and_then(|log| log.held(&message));
-        page.messages.push(held.cloned().unwrap_or(message));
+        page.messages.push(ChatMessage {
+            historical: true,
+            ..held.cloned().unwrap_or(message)
+        });
         return Some(Vec::new());
     }
     let mut held: ChatMut<'_> = if chat.is_channel {

@@ -417,8 +417,8 @@ pub enum Event {
     },
     /// A page of history arrived, all at once.
     ///
-    /// Only the newest page joins the messages the model holds. Any other is for the host's own
-    /// store.
+    /// A page newer than the oldest message we hold joins the messages of the model. Any other is
+    /// for the host's own store.
     HistoryPage {
         /// The host's id for the request, or nothing for messages we missed while we were away and
         /// for those a server sends unasked.
@@ -433,6 +433,13 @@ pub enum Event {
         /// True when the server had nothing at all, which is the end of history on that side. A
         /// page can hold no message and still not be the end.
         is_empty: bool,
+        /// The page holds everything the server has after this moment, in milliseconds since the
+        /// Unix epoch, and before `before_ms`. That closes what a gap says about this stretch.
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        after_ms: u64,
+        /// Where that stretch ends.
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        before_ms: u64,
     },
     /// A page asked for with [`Command::History`] will not come.
     HistoryFailed {
@@ -444,8 +451,11 @@ pub enum Event {
         /// Why.
         reason: SendFailure,
     },
-    /// We missed more than we could fetch, so messages are missing between these two moments. Ask
-    /// for them with [`HistoryRange::Between`].
+    /// We may have missed messages between these two moments. It comes right before the first
+    /// message behind the gap, and an [`Event::HistoryPage`] of the same stretch closes it.
+    ///
+    /// Ask for them with [`HistoryRange::Between`], and from one millisecond before to one after:
+    /// a missing message can have the same time as the one next to it.
     HistoryGap {
         /// The channel or person.
         target: String,

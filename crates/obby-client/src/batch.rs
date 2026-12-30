@@ -51,7 +51,7 @@ fn weight(message: &Message) -> usize {
 }
 
 /// One batch that finished, with everything it collected while it was open.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ClosedBatch {
     /// The batch type from its `BATCH +ref type` line, kept even when we don't recognise it.
     pub(crate) kind: String,

@@ -2212,57 +2212,28 @@ class HistoryEdit {
   final MessageEdit edit;
 }
 
-/// A place in the history of a chat.
-sealed class HistoryPoint {
-  const HistoryPoint();
-
-  Map<String, dynamic> toJson();
-
-  factory HistoryPoint.fromJson(Map<String, dynamic> json) {
-    final tag = json['type'] as String;
-    return switch (tag) {
-      'msgid' => HistoryPointMsgid.fromJson(json),
-      'time' => HistoryPointTime.fromJson(json),
-      _ => throw ArgumentError.value(tag, 'type', 'unknown HistoryPoint variant'),
-    };
-  }
-}
-
-class HistoryPointMsgid extends HistoryPoint {
-  const HistoryPointMsgid({
-    required this.msgid,
-  });
-
-  factory HistoryPointMsgid.fromJson(Map<String, dynamic> json) => HistoryPointMsgid(
-    msgid: json['msgid'] as String,
-  );
-
-  @override
-  Map<String, dynamic> toJson() => {
-    'type': 'msgid',
-    'msgid': msgid,
-  };
-
-  /// The id.
-  final String msgid;
-}
-
-class HistoryPointTime extends HistoryPoint {
-  const HistoryPointTime({
+/// A place in the history of a chat: one message, or a moment.
+class HistoryPoint {
+  const HistoryPoint({
+    this.msgid,
     required this.timeMs,
   });
 
-  factory HistoryPointTime.fromJson(Map<String, dynamic> json) => HistoryPointTime(
+  factory HistoryPoint.fromJson(Map<String, dynamic> json) => HistoryPoint(
+    msgid: json['msgid'] == null ? null : json['msgid'] as String,
     timeMs: json['time_ms'] as int,
   );
 
-  @override
   Map<String, dynamic> toJson() => {
-    'type': 'time',
+    'msgid': msgid,
     'time_ms': timeMs,
   };
 
-  /// Milliseconds since the Unix epoch.
+  /// The id of the message, when it has one. Many servers give none.
+  final String? msgid;
+
+  /// The time of the message, or the moment, in milliseconds since the Unix epoch. We ask the
+  /// server by this when there is no id.
   final int timeMs;
 }
 
@@ -4409,6 +4380,8 @@ class ObbyEventHistoryPage extends ObbyEvent {
     required this.messages,
     required this.edits,
     required this.isEmpty,
+    required this.afterMs,
+    required this.beforeMs,
   });
 
   factory ObbyEventHistoryPage.fromJson(Map<String, dynamic> json) => ObbyEventHistoryPage(
@@ -4417,6 +4390,8 @@ class ObbyEventHistoryPage extends ObbyEvent {
     messages: (json['messages'] as List? ?? const []).map((e) => ChatMessage.fromJson(e as Map<String, dynamic>)).toList(),
     edits: (json['edits'] as List? ?? const []).map((e) => HistoryEdit.fromJson(e as Map<String, dynamic>)).toList(),
     isEmpty: json['is_empty'] as bool? ?? false,
+    afterMs: json['after_ms'] as int,
+    beforeMs: json['before_ms'] as int,
   );
 
   @override
@@ -4427,6 +4402,8 @@ class ObbyEventHistoryPage extends ObbyEvent {
     'messages': messages.map((e) => e.toJson()).toList(),
     'edits': edits.map((e) => e.toJson()).toList(),
     'is_empty': isEmpty,
+    'after_ms': afterMs,
+    'before_ms': beforeMs,
   };
 
   /// The host's id for the request, or nothing for messages we missed while we were away and
@@ -4445,6 +4422,13 @@ class ObbyEventHistoryPage extends ObbyEvent {
   /// True when the server had nothing at all, which is the end of history on that side. A
   /// page can hold no message and still not be the end.
   final bool isEmpty;
+
+  /// The page holds everything the server has after this moment, in milliseconds since the
+  /// Unix epoch, and before `before_ms`. That closes what a gap says about this stretch.
+  final int afterMs;
+
+  /// Where that stretch ends.
+  final int beforeMs;
 }
 
 class ObbyEventHistoryFailed extends ObbyEvent {

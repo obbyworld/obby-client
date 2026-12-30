@@ -70,7 +70,7 @@ int main(void) {
 
     assert(obby_client_command_from_json(client,
         "{\"type\":\"history\",\"id\":9,\"target\":\"#obby\",\"limit\":50,"
-        "\"range\":{\"type\":\"before\",\"at\":{\"type\":\"msgid\",\"msgid\":\"m1\"}}}"));
+        "\"range\":{\"type\":\"before\",\"at\":{\"msgid\":\"m1\",\"time_ms\":1}}}"));
     expect_sent(client, "CHATHISTORY BEFORE #obby msgid=m1 50");
 
     const char *logged_in = ":server 900 ctest ctest!u@h ctest :Logged in\r\n";

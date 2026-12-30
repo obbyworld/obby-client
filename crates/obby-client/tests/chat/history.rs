@@ -3,7 +3,7 @@
 use super::{hear, register, registered, written};
 use obby_client::{
     At, Change, ChatMessage, Client, Config, Event, HistoryRange, MessageEdit, Now, ReadMarker,
-    SavedTarget, SendFailure,
+    SavedTarget, SendFailure, SendOptions,
 };
 
 const CAPS: &str = "server-time message-tags batch draft/chathistory";
@@ -15,6 +15,8 @@ fn connected(caps: &str) -> Client {
     hear(
         &mut client,
         &[
+            ":s BATCH +t draft/chathistory-targets",
+            ":s BATCH -t",
             "@time=2026-01-01T11:00:00.000Z :me!u@h JOIN #obby",
             "@time=2026-01-01T12:00:00.000Z;msgid=last :bob!u@h PRIVMSG #obby :before",
         ],
@@ -95,6 +97,35 @@ fn time(clock: &str) -> u64 {
     obby_proto::parse_server_time(&format!("2026-01-01T{clock}:00.000Z")).unwrap_or_default()
 }
 
+fn moment(clock: &str) -> At {
+    At {
+        msgid: None,
+        time_ms: time(clock),
+    }
+}
+
+fn said(msgid: &str, clock: &str) -> At {
+    At {
+        msgid: Some(msgid.into()),
+        ..moment(clock)
+    }
+}
+
+/// The stretch each page covers.
+fn covered(events: &[Event]) -> Vec<(u64, u64)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            Event::HistoryPage {
+                after_ms,
+                before_ms,
+                ..
+            } => Some((*after_ms, *before_ms)),
+            _ => None,
+        })
+        .collect()
+}
+
 fn reconnect(client: &mut Client, caps: &str) {
     client.handle_disconnected();
     register(client, caps);
@@ -103,10 +134,8 @@ fn reconnect(client: &mut Client, caps: &str) {
 #[test]
 fn each_range_asks_for_its_side_of_a_message_or_a_moment() {
     let mut client = connected(CAPS);
-    let m1 = || At::Msgid { msgid: "m1".into() };
-    let noon = || At::Time {
-        time_ms: time("12:00"),
-    };
+    let m1 = || said("m1", "12:30");
+    let noon = || moment("12:00");
     let ranges = [
         (HistoryRange::Latest, "LATEST #obby *"),
         (HistoryRange::Before { at: m1() }, "BEFORE #obby msgid=m1"),
@@ -152,12 +181,10 @@ fn we_ask_for_no_more_than_the_server_serves_at_once() {
 }
 
 #[test]
-fn a_page_is_one_event_and_only_the_newest_page_joins_the_tail_we_hold() {
+fn a_page_is_one_event_and_an_older_one_stays_out_of_the_tail_we_hold() {
     let mut client = connected(CAPS);
     let before = HistoryRange::Before {
-        at: At::Msgid {
-            msgid: "last".into(),
-        },
+        at: said("last", "12:00"),
     };
     client.history(7, "#obby", before, 50);
     let older = [
@@ -349,9 +376,12 @@ fn a_reconnect_asks_each_channel_what_it_missed_and_the_server_who_wrote_to_us()
     );
     reconnect(&mut client, CAPS);
     let lines = asked(&mut client);
-    assert_eq!(lines[0], "CHATHISTORY LATEST #obby msgid=last 100");
+    assert_eq!(
+        lines[0],
+        "CHATHISTORY LATEST #obby timestamp=2026-01-01T11:59:59.999Z 100"
+    );
     assert!(
-        lines[1].starts_with("CHATHISTORY TARGETS timestamp=2026-01-01T12:05:00.000Z timestamp="),
+        lines[1].starts_with("CHATHISTORY TARGETS timestamp=2026-01-01T12:04:59.999Z timestamp="),
         "{lines:?}"
     );
     assert_eq!(
@@ -373,8 +403,8 @@ fn a_reconnect_asks_each_channel_what_it_missed_and_the_server_who_wrote_to_us()
     assert_eq!(
         asked(&mut client),
         [
-            "CHATHISTORY LATEST bob msgid=dm 100",
-            "CHATHISTORY LATEST amy timestamp=2026-01-01T12:05:00.000Z 100"
+            "CHATHISTORY LATEST bob timestamp=2026-01-01T12:04:59.999Z 100",
+            "CHATHISTORY LATEST amy timestamp=2026-01-01T12:04:59.999Z 100"
         ]
     );
     let events = hear_page(&mut client, "amy", 0, 1);
@@ -383,29 +413,96 @@ fn a_reconnect_asks_each_channel_what_it_missed_and_the_server_who_wrote_to_us()
 }
 
 #[test]
-fn we_catch_up_from_the_last_thing_somebody_said() {
-    let mut client = connected(CAPS);
+fn a_new_client_asks_who_ever_wrote_to_us() {
+    let mut client = Client::new(Config::new("me"));
+    client.handle_connected(true);
     hear(
         &mut client,
         &[
-            "@time=2026-01-01T12:01:00.000Z;msgid=join :amy!u@h JOIN #obby",
-            "@time=2026-01-01T12:02:00.000Z;msgid=topic :amy!u@h TOPIC #obby :hi",
-            ":me!u@h JOIN #new",
-            "@time=2026-01-01T12:00:00.000Z;msgid=only :bob!u@h JOIN #new",
-            "@time=2026-01-01T12:03:00.000Z;msgid=quit :amy!u@h QUIT :bye",
+            &format!(":s CAP * LS :{CAPS}"),
+            &format!(":s CAP * ACK :{CAPS}"),
+            ":s 001 me :Welcome",
         ],
     );
-    reconnect(&mut client, CAPS);
     let lines = asked(&mut client);
-    assert_eq!(
-        lines[0], "CHATHISTORY LATEST #new timestamp=2026-01-01T12:00:00.000Z 100",
-        "a server may not know the id of a row that is no message"
-    );
-    assert_eq!(lines[1], "CHATHISTORY LATEST #obby msgid=last 100");
+    let since = "CHATHISTORY TARGETS timestamp=1970-01-01T00:00:00.000Z ";
+    assert!(lines[0].starts_with(since), "{lines:?}");
 }
 
 #[test]
-fn a_chat_the_host_asks_about_goes_before_the_ones_we_catch_up() {
+fn we_catch_up_by_the_clock_of_the_server() {
+    let mut client = connected(CAPS);
+    client.tick(Now {
+        monotonic_ms: 0,
+        unix_ms: time("12:30"),
+    });
+    client.send(1, "#obby", "with our own time", SendOptions::default());
+    hear(&mut client, &[":s PONG s :obby-sent-0"]);
+    assert_eq!(held(&client, "#obby"), ["before", "with our own time"]);
+    reconnect(&mut client, CAPS);
+    assert_eq!(
+        asked(&mut client)[0],
+        "CHATHISTORY LATEST #obby timestamp=2026-01-01T11:59:59.999Z 100"
+    );
+}
+
+#[test]
+fn a_list_of_chats_that_is_cut_off_says_nothing_about_the_ones_it_leaves_out() {
+    for (tag, is_cut) in [("", true), ("@draft/chathistory-end ", false)] {
+        let mut client = connected(CAPS);
+        hear(
+            &mut client,
+            &[
+                ":s 005 me CHATHISTORY=1 :are supported",
+                "@time=2026-01-01T12:05:00.000Z;msgid=dm :bob!u@h PRIVMSG me :psst",
+            ],
+        );
+        reconnect(&mut client, CAPS);
+        hear(&mut client, &[":s 005 me CHATHISTORY=1 :are supported"]);
+        written(&mut client);
+        hear(
+            &mut client,
+            &[
+                &format!("{tag}:s BATCH +t draft/chathistory-targets"),
+                "@batch=t :s CHATHISTORY TARGETS amy 2026-01-01T13:00:00.000Z",
+                ":s BATCH -t",
+            ],
+        );
+        let lines = asked(&mut client);
+        for more in [
+            "CHATHISTORY LATEST bob ",
+            "CHATHISTORY TARGETS timestamp=2026-01-01T12:59:59.999Z ",
+        ] {
+            let is_asked = lines.iter().any(|line| line.starts_with(more));
+            assert_eq!(is_asked, is_cut, "{more} in {lines:?}");
+        }
+    }
+}
+
+#[test]
+fn a_person_whose_page_never_came_is_found_again_on_the_next_connection() {
+    let mut client = connected(CAPS);
+    reconnect(&mut client, CAPS);
+    hear(
+        &mut client,
+        &[
+            ":s BATCH +t draft/chathistory-targets",
+            "@batch=t :s CHATHISTORY TARGETS amy 2026-01-01T13:00:00.000Z",
+            ":s BATCH -t",
+            "@time=2026-01-01T14:00:00.000Z :bob!u@h PRIVMSG #obby :later",
+        ],
+    );
+    written(&mut client);
+    reconnect(&mut client, CAPS);
+    let lines = asked(&mut client);
+    let since = "CHATHISTORY TARGETS timestamp=2026-01-01T11:59:59.999Z ";
+    assert!(
+        lines.iter().any(|line| line.starts_with(since)),
+        "{lines:?}"
+    );
+}
+
+fn in_many_channels() -> Client {
     let mut client = connected(CAPS);
     for n in 0..30 {
         hear(
@@ -416,6 +513,12 @@ fn a_chat_the_host_asks_about_goes_before_the_ones_we_catch_up() {
             ],
         );
     }
+    client
+}
+
+#[test]
+fn a_chat_the_host_asks_about_goes_before_the_ones_we_catch_up() {
+    let mut client = in_many_channels();
     reconnect(&mut client, CAPS);
     let at_once = asked(&mut client).len();
     assert!(at_once < 31, "a burst this long gets us disconnected");
@@ -436,16 +539,142 @@ fn more_missed_than_one_page_leaves_a_gap_the_host_can_fill() {
     let mut client = connected(CAPS);
     hear(&mut client, &[":s 005 me CHATHISTORY=3 :are supported"]);
     reconnect(&mut client, CAPS);
-    let live = "@time=2026-01-01T23:00:00.000Z;msgid=live :bob!u@h PRIVMSG #obby :live";
-    hear(&mut client, &[live]);
     let events = hear_page(&mut client, "#obby", 5, 3);
-    assert_eq!(
-        gaps(&events),
-        [("#obby", time("12:00"), time("13:05"))],
-        "what we heard while we waited does not hide it"
+    assert_eq!(gaps(&events), [("#obby", time("12:00"), time("13:05"))]);
+    assert_eq!(covered(&events)[0].0, time("13:05"));
+    let missing = HistoryRange::Between {
+        from: moment("12:00"),
+        to: moment("13:05"),
+    };
+    client.history(1, "#obby", missing, 3);
+    assert_eq!(gaps(&hear_page(&mut client, "#obby", 3, 2)), []);
+    let whole = ["before", "page 3", "page 4", "page 5", "page 6", "page 7"];
+    assert_eq!(held(&client, "#obby"), whole);
+    let unread = client.targets()[0].unread;
+    assert_eq!(unread, 6, "what we missed is news wherever it was");
+}
+
+#[test]
+fn a_gap_comes_right_before_the_first_message_behind_it_and_its_page_closes_it() {
+    let mut client = connected(CAPS);
+    reconnect(&mut client, CAPS);
+    let live = |minute: u8| {
+        format!(
+            "@time=2026-01-01T23:{minute:02}:00.000Z;msgid=l{minute} :bob!u@h PRIVMSG #obby :live"
+        )
+    };
+    let events = hear(&mut client, &[&live(0), &live(1)]);
+    assert!(
+        matches!(
+            events[..],
+            [
+                Event::HistoryGap { .. },
+                Event::ModelChanged { .. },
+                Event::ModelChanged { .. }
+            ]
+        ),
+        "{events:?}"
     );
-    client.history(1, "#obby", HistoryRange::Latest, 3);
-    assert_eq!(gaps(&hear_page(&mut client, "#obby", 60, 3)), []);
+    assert_eq!(gaps(&events), [("#obby", time("12:00"), time("23:00"))]);
+
+    let events = hear_page(&mut client, "#obby", 0, 1);
+    assert_eq!(gaps(&events), []);
+    let (after_ms, before_ms) = covered(&events)[0];
+    assert!(after_ms < time("12:00") && time("23:01") < before_ms);
+}
+
+#[test]
+fn a_server_without_history_leaves_the_gap_to_the_host() {
+    let mut client = connected("server-time");
+    reconnect(&mut client, "server-time");
+    let live = "@time=2026-01-01T23:00:00.000Z :bob!u@h PRIVMSG #obby :live";
+    let events = hear(&mut client, &[live]);
+    assert_eq!(gaps(&events), [("#obby", time("12:00"), time("23:00"))]);
+    assert_eq!(asked(&mut client), [] as [String; 0]);
+}
+
+#[test]
+fn a_page_says_which_stretch_it_holds_everything_of() {
+    let noon = || moment("12:00");
+    let night = || moment("22:00");
+    let now = time("23:00") + 1;
+    let (first, last) = (time("13:00"), time("13:01"));
+    let between = |from, to| HistoryRange::Between { from, to };
+    let cases = [
+        (HistoryRange::Latest, (0, now), (first, now)),
+        (
+            HistoryRange::Before { at: night() },
+            (0, time("22:00")),
+            (first, time("22:00")),
+        ),
+        (
+            HistoryRange::After { at: noon() },
+            (time("12:00"), now),
+            (time("12:00"), last),
+        ),
+        (
+            HistoryRange::Around { at: noon() },
+            (time("12:00"), last),
+            (time("12:00"), last),
+        ),
+        (
+            between(noon(), night()),
+            (time("12:00"), time("22:00")),
+            (time("12:00"), last),
+        ),
+        (
+            between(night(), noon()),
+            (time("12:00"), time("22:00")),
+            (first, time("22:00")),
+        ),
+    ];
+    for (range, whole, cut_off) in cases {
+        for (limit, stretch) in [(3, whole), (2, cut_off)] {
+            let mut client = connected(CAPS);
+            let live = "@time=2026-01-01T23:00:00.000Z :bob!u@h PRIVMSG #obby :live";
+            hear(&mut client, &[live]);
+            client.history(1, "#obby", range.clone(), limit);
+            let events = hear_page(&mut client, "#obby", 0, 2);
+            assert_eq!(covered(&events), [stretch], "{range:?} {limit}");
+        }
+    }
+}
+
+#[test]
+fn an_answer_goes_to_the_request_it_is_for() {
+    let mut client = connected(LABELS);
+    client.tick(at(0));
+    client.history(1, "#obby", HistoryRange::Latest, 50);
+    let label = asked(&mut client)[0]
+        .split([' ', '='])
+        .nth(1)
+        .map(ToString::to_string)
+        .unwrap_or_default();
+    client.tick(at(30_000));
+    client.history(2, "#obby", HistoryRange::Latest, 50);
+    let mut late = page("#obby", 0, 1);
+    late[0] = format!("@label={label} {}", late[0]);
+    let late: Vec<&str> = late.iter().map(String::as_str).collect();
+    assert_eq!(
+        ends(&hear(&mut client, &late)),
+        [(Some(1), Err(SendFailure::Unanswered)), (None, Ok(1))],
+        "we stopped waiting for the first one"
+    );
+
+    let mut client = in_many_channels();
+    reconnect(&mut client, CAPS);
+    client.history(1, "#c29", HistoryRange::Latest, 50);
+    let mut second = 0;
+    while !asked(&mut client)
+        .iter()
+        .any(|line| line.contains("#c29 timestamp"))
+    {
+        second += 1;
+        client.tick(at(second * 1_000));
+    }
+    let first = hear_page(&mut client, "#c29", 0, 1);
+    let ids = [first, hear_page(&mut client, "#c29", 1, 1)].map(|events| ends(&events)[0].0);
+    assert_eq!(ids, [Some(1), None], "in the order the requests went out");
 }
 
 #[test]
@@ -472,15 +701,20 @@ fn a_catch_up_that_fails_leaves_a_gap_and_one_cut_short_starts_over() {
     reconnect(&mut client, CAPS);
     assert_eq!(
         asked(&mut client)[0],
-        "CHATHISTORY LATEST #obby msgid=last 100",
+        "CHATHISTORY LATEST #obby timestamp=2026-01-01T11:59:59.999Z 100",
         "the page before never came, so we still miss what it held"
     );
     let events = hear(
         &mut client,
-        &[":s FAIL CHATHISTORY MESSAGE_ERROR LATEST #obby :History too large to deliver"],
+        &[
+            ":s FAIL CHATHISTORY MESSAGE_ERROR TARGETS :Not now",
+            ":s FAIL CHATHISTORY MESSAGE_ERROR LATEST #obby :History too large to deliver",
+        ],
     );
-    assert_eq!(gaps(&events), [("#obby", time("12:00"), time("23:00"))]);
     assert_eq!(ends(&events), [], "the host did not ask");
+    let later = "@time=2026-01-01T23:30:00.000Z;msgid=later :bob!u@h PRIVMSG #obby :later";
+    let events = hear(&mut client, &[later]);
+    assert_eq!(gaps(&events), [("#obby", time("12:00"), time("23:30"))]);
 }
 
 /// Messages as a host kept them from an earlier run, each with its text as its id.
@@ -538,7 +772,11 @@ fn a_restored_client_shows_its_chats_and_catches_up_from_them() {
         "{lines:?}"
     );
     assert!(lines.contains(&"JOIN ^room".to_string()), "{lines:?}");
-    assert!(lines.contains(&"CHATHISTORY LATEST #a[1] msgid=b 100".to_string()));
+    assert!(
+        lines.contains(
+            &"CHATHISTORY LATEST #a[1] timestamp=2026-01-01T12:00:59.999Z 100".to_string()
+        )
+    );
 
     hear(
         &mut client,

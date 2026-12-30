@@ -916,12 +916,20 @@ fn outcome_out(out: &mut ObbyEvent, event: &Event) {
             out.number(ObbyEventField::Id, *id);
             send_failure_out(out, reason);
         }
-        Event::HistoryPage { id, target, .. } => {
+        Event::HistoryPage {
+            id,
+            target,
+            after_ms,
+            before_ms,
+            ..
+        } => {
             out.kind = ObbyEventKind::HistoryPage;
             if let Some(id) = id {
                 out.number(ObbyEventField::Id, *id);
             }
             out.text(ObbyEventField::Target, target);
+            out.number(ObbyEventField::AfterMs, *after_ms);
+            out.number(ObbyEventField::BeforeMs, *before_ms);
         }
         Event::HistoryFailed { id, target, reason } => {
             out.kind = ObbyEventKind::HistoryFailed;

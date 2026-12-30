@@ -25,7 +25,7 @@ client.command({
   type: "history",
   id: 2,
   target: "#obby",
-  range: { type: "before", at: { type: "msgid", msgid: "m1" } },
+  range: { type: "before", at: { msgid: "m1", time_ms: 1767268800000 } },
   limit: 50,
 });
 client.markRead("#obby", Date.now());

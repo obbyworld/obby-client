@@ -630,10 +630,11 @@ fn a_name_that_would_become_more_than_one_parameter_is_never_sent() {
     }
     client.add_reaction("#obby", "m1 x", "👍");
     client.whois("bob,alice");
-    let msgid = "m1\u{0}".into();
-    let before = HistoryRange::Before {
-        at: At::Msgid { msgid },
+    let at = At {
+        msgid: Some("m1\u{0}".into()),
+        time_ms: 0,
     };
+    let before = HistoryRange::Before { at };
     client.history(1, "#obby", before, 10);
     client.set_nick("a b");
     assert_eq!(hear(&mut client, &[]).len(), 4);

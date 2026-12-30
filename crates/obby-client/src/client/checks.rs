@@ -62,10 +62,7 @@ fn is_push_key(key: &str) -> bool {
 }
 
 fn is_range(range: &HistoryRange) -> bool {
-    let is_place = |at: &At| match at {
-        At::Msgid { msgid } => is_name(msgid),
-        At::Time { .. } => true,
-    };
+    let is_place = |at: &At| at.msgid.as_deref().is_none_or(is_name);
     match range {
         HistoryRange::Latest => true,
         HistoryRange::Before { at } | HistoryRange::After { at } | HistoryRange::Around { at } => {

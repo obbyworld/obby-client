@@ -9,7 +9,6 @@ use alloc::vec::Vec;
 use core::ops::Bound;
 use obby_proto::{CaseFolded, Casemapping, Prefix};
 
-use crate::command::At;
 use crate::session::MessageEdit;
 
 mod unread;
@@ -195,6 +194,12 @@ impl ChatMessage {
         }
     }
 
+    /// True unless this is a message of ours that the server may not have sent back, which then has
+    /// the time of our own clock.
+    pub(crate) fn is_heard(&self) -> bool {
+        !self.own || self.msgid.is_some()
+    }
+
     /// Record something that happened to this message, returning whether it changed anything.
     ///
     /// Two spellings of one nick are one person, so a reactor is compared under the server's
@@ -260,9 +265,21 @@ pub struct MessageLog {
     messages: BTreeMap<MessageKey, ChatMessage>,
     by_msgid: BTreeMap<String, MessageKey>,
     retention: usize,
-    /// The last message before the link dropped, until we know what followed it.
+    /// When the server last told us something here, or 0. A message of ours that it did not send
+    /// back has the time of our own clock, so it does not count.
     #[cfg_attr(feature = "serde", serde(skip))]
-    pub(crate) missed_after: Option<MessageKey>,
+    heard_ms: u64,
+    /// Set while we may have missed messages here.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub(crate) missed: Option<Missed>,
+}
+
+/// What we may have missed in a chat while we were away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Missed {
+    pub(crate) after_ms: u64,
+    /// The host knows that something is missing here.
+    is_told: bool,
 }
 
 /// Carry the message log as a list rather than a map.
@@ -306,31 +323,39 @@ impl MessageLog {
             messages: BTreeMap::new(),
             by_msgid: BTreeMap::new(),
             retention: retention.max(1),
-            missed_after: None,
+            heard_ms: 0,
+            missed: None,
         }
     }
 
-    /// Where to ask from for what we missed, remembering that we miss it.
+    /// When we last heard from this chat, remembering that we may have missed what came after.
     ///
     /// When an earlier drop left something missing we still start from there, because what we heard
-    /// after it does not fill the hole. A server may not know the id of a row that is no message.
-    pub(crate) fn missed_from(&mut self) -> Option<At> {
-        let said_id = |message: &ChatMessage| message.msgid.clone().filter(|_| message.is_said());
-        let is_known = |message: &&ChatMessage| said_id(message).is_some();
-        let newest = self
-            .messages
-            .values()
-            .rev()
-            .find(is_known)
-            .or(self.last())?;
-        let newest = newest.key;
-        let after = *self.missed_after.get_or_insert(newest);
-        Some(match self.messages.get(&after).and_then(said_id) {
-            Some(msgid) => At::Msgid { msgid },
-            None => At::Time {
-                time_ms: after.time_ms,
-            },
-        })
+    /// after it does not fill the hole.
+    pub(crate) fn missed_from(&mut self) -> Option<u64> {
+        if self.is_empty() {
+            return None;
+        }
+        let after_ms = self.missed.map_or(self.heard_ms, |missed| missed.after_ms);
+        self.missed = Some(Missed {
+            after_ms,
+            is_told: false,
+        });
+        Some(after_ms)
+    }
+
+    /// What is missing in front of a message at this moment, unless the host knows. Our own clock
+    /// can be behind, so a message that `is_heard` still needs the gap named after one that is not.
+    pub(crate) fn gap_before(&mut self, before_ms: u64, is_heard: bool) -> Option<(u64, u64)> {
+        let missed = self.missed.as_mut()?;
+        if missed.is_told || before_ms < missed.after_ms {
+            return None;
+        }
+        missed.is_told = is_heard;
+        Some((
+            missed.after_ms,
+            before_ms.max(missed.after_ms.saturating_add(1)),
+        ))
     }
 
     /// Insert a message unless we already have it, returning whether it was new.
@@ -348,6 +373,9 @@ impl MessageLog {
     pub(crate) fn push(&mut self, message: ChatMessage) -> Option<Vec<ChatMessage>> {
         if (message.msgid.is_some() || message.historical) && self.held(&message).is_some() {
             return None;
+        }
+        if message.is_heard() {
+            self.heard_ms = self.heard_ms.max(message.key.time_ms);
         }
         if let Some(msgid) = &message.msgid {
             self.by_msgid.insert(msgid.clone(), message.key);
@@ -376,8 +404,7 @@ impl MessageLog {
         for message in other.messages.into_values() {
             self.push(message);
         }
-        let missed = [self.missed_after, other.missed_after];
-        self.missed_after = missed.into_iter().flatten().min();
+        self.missed = [self.missed, other.missed].into_iter().flatten().min();
     }
 
     /// Our copy of a message, found by its id, or by what it says when it has none.
@@ -428,11 +455,6 @@ impl MessageLog {
             .collect();
         page.reverse();
         page
-    }
-
-    /// Look one up by where it sits in this log.
-    pub fn get_by_key(&self, key: &MessageKey) -> Option<&ChatMessage> {
-        self.messages.get(key)
     }
 
     /// Every message, oldest first.
@@ -757,14 +779,12 @@ impl Model {
         self.next_seq = self.next_seq.max(key.seq.wrapping_add(1));
     }
 
-    /// When the newest message in any chat was sent.
-    pub(crate) fn newest_ms(&self) -> Option<u64> {
+    /// When we last heard from any chat, or 0.
+    pub(crate) fn heard_ms(&self) -> u64 {
         let channels = self.channels.values().map(|channel| &channel.log);
         let people = self.conversations.values().map(|query| &query.log);
-        channels
-            .chain(people)
-            .filter_map(|log| Some(log.last()?.key.time_ms))
-            .max()
+        let heard = channels.chain(people).map(|log| log.heard_ms);
+        heard.max().unwrap_or(0)
     }
 
     /// File every chat again under the casemapping the server just stated.
