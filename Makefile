@@ -143,6 +143,10 @@ python: ## cpython wheel, and its tests against the built one
 dart: ## dart package, which builds the C ABI through its build hook
 	cd bindings/obby-dart && dart pub get && dart analyze && dart test
 
+examples: ## run the full example of every README, after the bindings are built
+	cargo build -p obby-client -p obby-ffi
+	uv run --quiet --no-project --with websockets python scripts/check-readmes.py
+
 release-patch: ## bump the patch version, tag it, and push, which publishes everywhere
 	scripts/release.sh patch
 

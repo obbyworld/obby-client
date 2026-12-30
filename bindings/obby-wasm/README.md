@@ -2,63 +2,69 @@
 
 **Write the interface. This handles IRC.**
 
-An IRCv3 engine with the client model built in, compiled to WebAssembly. It parses the protocol,
-negotiates capabilities, authenticates, and keeps channels, members, conversations and their
-messages. It does no I/O: you feed it bytes and the time, it tells you what happened and what to
-send. One build serves both the browser and Bun, and every shape it hands you is typed.
+This is an IRCv3 engine for the browser and for Bun, compiled to WebAssembly. It speaks the protocol,
+logs in, and keeps the channels, members and messages, so you can start with the part that people see.
 
 ```sh
 npm install obby-client
 ```
 
-The type definitions ship with the package and are generated from the Rust, so a change to the
-engine reaches you as a type error.
+## A whole client
+
+This program joins a channel, prints what people say, and connects again when the connection is lost.
+Your server or its gateway has to offer IRC over a WebSocket.
 
 ```ts
-import init, { ObbyClient, type Command, type ObbyEvent } from "obby-client";
+import init from "obby-client";
+import { ObbyAsyncClient } from "obby-client/driver";
 
 await init();
-const client = new ObbyClient({ nick: "mynick" });
-client.handleConnected(true, performance.now(), Date.now());
+const irc = new ObbyAsyncClient({ nick: "mynick" });
+const connect = () => irc.attach(new WebSocket("wss://irc.example.org"));
+let retry: ReturnType<typeof setTimeout> | undefined;
+connect();
 
-socket.onmessage = (message) => {
-  client.handleBytes(new Uint8Array(message.data), performance.now(), Date.now());
-  for (const event of client.pollEvents()) render(event);
-  for (let bytes; (bytes = client.pollTransmit()); ) socket.send(bytes);
-};
-
-client.send({ type: "join", channel: "#obby", key: null }, performance.now(), Date.now());
-```
-
-`client.send()` takes every command, as an object of the type `Command`.
-
-`client.state()`, `client.targets()`, `client.members()`, `client.messages()` and `client.person()`
-read what the connection knows. `client.pollTimeout()` says when to call `client.tick(performance.now(), Date.now())`,
-so you can sleep until then.
-
-## The driver
-
-`obby-client/driver` owns the loop above, so you don't have to write it: it flushes
-`pollTransmit`, tells the engine the time, schedules the next `tick` from `pollTimeout()`, and hands
-you the events as an async iterator.
-
-```ts
-import { connect } from "obby-client/driver";
-
-const socket = new WebSocket("wss://irc.example.org/webirc");
-socket.binaryType = "arraybuffer";
-
-const { send, events } = connect(socket, { nick: "mynick" });
-for await (const event of events()) {
-  if (event.type === "registered") send({ type: "join", channel: "#obby", key: null });
+for await (const event of irc.events) {
+  switch (event.type) {
+    case "registered":
+      irc.send({ type: "join", channel: "#obby" });
+      break;
+    case "model_changed":
+      if (event.change.type === "message_added") {
+        const { target, message } = event.change;
+        console.log(`${target} <${message.sender}> ${message.text}`);
+      }
+      break;
+    case "reconnect_after":
+      clearTimeout(retry);
+      retry = setTimeout(connect, event.after_ms);
+      break;
+  }
 }
 ```
 
-The manual loop shown above still works: the driver is an optional convenience over it, not a
-replacement for it.
+`ObbyAsyncClient` owns the clock and the timers. Call `irc.checkLink()` when the page wakes up or the
+network changes, and `irc.close()` when you are done.
+
+`irc.client` is the engine itself. Read what you want to show from it at any time: `state()`,
+`targets()`, `members(channel)`, `messages(chat)` and `person(nick)`.
+
+## Without a build step
+
+```html
+<script type="module">
+  import init from "https://cdn.jsdelivr.net/npm/obby-client/obby_wasm.js";
+  import { ObbyAsyncClient } from "https://cdn.jsdelivr.net/npm/obby-client/driver.js";
+</script>
+```
+
+Write a version after the name, as in `obby-client@1.2.3`, for a page you ship.
+
+## Without the driver
+
+Use `ObbyClient` when you have another transport than a WebSocket. Its
+[reference](https://obbyworld.github.io/obby-client/typescript/) says what to call when.
 
 ## Build from source
 
-```sh
-wasm-pack build --target web
-```
+Run `make wasm` in a checkout of <https://github.com/obbyworld/obby-client>.

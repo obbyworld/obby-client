@@ -2,36 +2,85 @@
 
 **Write the interface. This handles IRC.**
 
-An IRCv3 engine with the client model built in. It parses the protocol, negotiates capabilities,
-authenticates, and keeps channels, members, conversations and their messages. It does no I/O: you
-feed it bytes and the time, it tells you what happened and what to send. The engine is Rust, so the
-protocol work does not run in Python.
+This is an IRCv3 engine for Python, written in Rust. It speaks the protocol, logs in, and keeps the
+channels, members and messages, so you can start with the part that people see.
 
 ```sh
 pip install obby-client
 ```
 
+## A whole client
+
+This program joins a channel, prints what people say, and connects again when the connection is lost.
+
 ```python
+import os
+import socket
+import ssl
+import time
+
 from obby_client import Client
 
-client = Client("mynick")
-client.handle_connected(True, monotonic_ms, unix_ms)  # sock is a TLS socket
+HOST, PORT = "irc.example.org", 6697
 
-while (out := client.poll_transmit()) is not None:
-    sock.sendall(out)
 
-client.handle_bytes(sock.recv(4096), monotonic_ms, unix_ms)
-for event in client.poll_events():
-    print(event)
+def now():
+    return time.monotonic_ns() // 1_000_000, time.time_ns() // 1_000_000
 
-client.send({"type": "join", "channel": "#obby", "key": None}, monotonic_ms, unix_ms)
+
+def talk(irc):
+    """One connection, until it ends."""
+    tls = ssl.create_default_context()
+    with tls.wrap_socket(socket.create_connection((HOST, PORT)), server_hostname=HOST) as sock:
+        irc.seed_random(os.urandom(32))
+        irc.handle_connected(True, *now())
+        while True:
+            for event in irc.poll_events():
+                if event["type"] == "registered":
+                    irc.send({"type": "join", "channel": "#obby"}, *now())
+                elif event["type"] == "model_changed":
+                    change = event["change"]
+                    if change["type"] == "message_added":
+                        message = change["message"]
+                        print(f"{change['target']} <{message['sender']}> {message['text']}")
+                elif event["type"] == "link_dead":
+                    return
+            sock.settimeout(None)
+            while (line := irc.poll_transmit()) is not None:
+                sock.sendall(line)
+
+            due = irc.poll_timeout()
+            if due is not None:
+                sock.settimeout(max(1, due - now()[0]) / 1000)
+            try:
+                data = sock.recv(8192)
+                if not data:
+                    return
+                irc.handle_bytes(data, *now())
+            except socket.timeout:
+                pass
+            irc.tick(*now())
+
+
+irc = Client({"nick": "mynick"})
+waits = [0]
+while waits:  # it stays empty when there is nothing to retry, such as after a refused login
+    time.sleep(waits[0] / 1000)
+    try:
+        talk(irc)
+    except OSError as error:
+        print(error)
+    irc.handle_disconnected()
+    waits = [event["after_ms"] for event in irc.poll_events() if event["type"] == "reconnect_after"]
 ```
 
-`send` takes every command as a dict. The package has a type for each one, so mypy and your editor
-know its fields.
+Every event and command is a dict. The package has a type for each one, so mypy and your editor know
+its fields.
+
+Read what you want to show at any time: `state()`, `targets()`, `members(channel)`, `messages(chat)`
+and `person(nick)`.
 
 ## Build from source
 
-```sh
-maturin build --release --manifest-path bindings/obby-python/Cargo.toml
-```
+Run `make python` in a checkout of <https://github.com/obbyworld/obby-client>. It writes the wheel to
+`target/python`.
