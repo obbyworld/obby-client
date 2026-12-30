@@ -9,10 +9,7 @@ out="target/site"
 rm -rf "$out"
 mkdir -p "$out"
 
-version=$(awk '
-  /^\[/ { in_pkg = ($0 == "[workspace.package]") }
-  in_pkg && /^version = "/ { gsub(/^version = "|"$/, ""); print; exit }
-' Cargo.toml)
+version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
 
 echo "building the rust reference"
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
@@ -26,20 +23,12 @@ npx --yes -p typedoc@0.28 -p typescript@5 typedoc \
   --name "obby-client for TypeScript" \
   --readme bindings/obby-wasm/README.md \
   --skipErrorChecking \
-  bindings/obby-wasm/pkg/obby_wasm.d.ts
+  bindings/obby-wasm/pkg/obby_wasm.d.ts bindings/obby-wasm/pkg/driver.d.ts
 
-if command -v maturin >/dev/null && command -v pip >/dev/null; then
-  echo "building the python reference"
-  # a fresh directory each time, so an older wheel left over from a previous build cannot be
-  # picked up alongside this one
-  rm -rf target/site-wheels
-  maturin build --release --manifest-path bindings/obby-python/Cargo.toml --out target/site-wheels >/dev/null
-  pip install --quiet --force-reinstall target/site-wheels/*.whl
-  pip install --quiet pdoc
+echo "building the python reference"
+make python >/dev/null
+uv run --quiet --no-project --isolated --with target/python/*.whl --with pdoc \
   pdoc --output-directory "$out/python" obby_client
-else
-  echo "skipping the python reference: maturin or pip is missing"
-fi
 
 echo "building the dart reference"
 (cd bindings/obby-dart && dart pub get >/dev/null && dart doc --output "$repo_root/$out/dart")
@@ -55,7 +44,7 @@ echo "writing llms.txt"
 {
   echo "# obby-client ${version}"
   echo
-  sed -n '/^A full IRCv3 client engine/,/^## Installation/p' README.md | sed '$d'
+  awk '/^## /{exit} /^\*\*/{found=1} found' README.md
   echo "## Where the reference lives"
   echo
   echo "- Rust: https://obbyworld.github.io/obby-client/rust/obby_client/"
@@ -184,8 +173,8 @@ cat >"$out/index.html" <<HTML
       <div class="card">
         <span class="name">It runs where you run</span>
         <span class="what">No sockets, no timers, no threads, no async runtime. A browser tab, a
-          terminal, a Flutter app: same engine, your transport. TypeScript and Dart also ship a
-          driver that owns the loop for you.</span>
+          terminal, a Flutter app: same engine, your transport. TypeScript and Dart also have a
+          driver that owns the loop.</span>
       </div>
       <div class="card">
         <span class="name">It speaks what the server speaks</span>
@@ -209,15 +198,15 @@ cat >"$out/index.html" <<HTML
       </a>
       <a class="card" href="python/obby_client.html">
         <span class="name">Python</span>
-        <span class="what">Wheels for every platform. <code>pip install obby-client</code></span>
+        <span class="what">Wheels for Linux, macOS and Windows. <code>pip install obby-client</code></span>
       </a>
       <a class="card" href="dart/">
         <span class="name">Dart</span>
-        <span class="what">Over the C ABI. <code>dart pub add obby_client</code></span>
+        <span class="what">For Flutter and the command line. <code>dart pub add obby_client</code></span>
       </a>
       <a class="card" href="c/obby_ffi.h">
         <span class="name">C</span>
-        <span class="what">The generated header, typed config and events</span>
+        <span class="what">The generated header, for C and C++</span>
       </a>
       <a class="card" href="rust/obby_proto/">
         <span class="name">obby-proto</span>
@@ -229,9 +218,9 @@ cat >"$out/index.html" <<HTML
   <section>
     <h2>The whole interface</h2>
     <div class="two">
-<pre><span class="c">// bytes and time go in</span>
-client.<span class="k">handleConnected</span>(<span class="k">true</span>);
-client.<span class="k">handleBytes</span>(chunk);
+<pre><span class="c">// bytes and the time go in</span>
+client.<span class="k">handleConnected</span>(secure, monotonicMs, unixMs);
+client.<span class="k">handleBytes</span>(chunk, monotonicMs, unixMs);
 client.<span class="k">tick</span>(monotonicMs, unixMs);
 
 <span class="c">// bytes, events and the next wake-up come out</span>
@@ -239,40 +228,38 @@ client.<span class="k">pollTransmit</span>();
 client.<span class="k">pollEvents</span>();
 client.<span class="k">pollTimeout</span>();</pre>
 <pre><span class="c">// one method takes every command</span>
-client.<span class="k">send</span>({ type: <span class="c">"join"</span>, channel: <span class="c">"#obby"</span>, key: <span class="k">null</span> });
-client.<span class="k">send</span>({ type: <span class="c">"send"</span>, id: 1, target: <span class="c">"#obby"</span>, text: <span class="c">"hello"</span> });
-client.<span class="k">send</span>({ type: <span class="c">"history"</span>, id: 2, target: <span class="c">"#obby"</span>, range: { type: <span class="c">"latest"</span> }, limit: 50 });
+client.<span class="k">send</span>({ type: <span class="c">"join"</span>, channel: <span class="c">"#obby"</span> }, monotonicMs, unixMs);
 
-<span class="c">// and the model is always readable</span>
-client.<span class="k">model</span>().channels;</pre>
+<span class="c">// and everything can be read at any time</span>
+client.<span class="k">state</span>();
+client.<span class="k">targets</span>();
+client.<span class="k">members</span>(<span class="c">"#obby"</span>);
+client.<span class="k">messages</span>(<span class="c">"#obby"</span>);</pre>
     </div>
   </section>
 
   <section>
-    <h2>In a page, with no build step</h2>
-<pre>&lt;script type="module"&gt;
-  <span class="k">import</span> init, { ObbyClient } <span class="k">from</span>
-    <span class="c">"https://cdn.jsdelivr.net/npm/obby-client/obby_wasm.js"</span>;
-  <span class="k">await</span> init();
-&lt;/script&gt;</pre>
-  </section>
-
-  <section>
-    <h2>Examples</h2>
+    <h2>A whole client</h2>
     <div class="grid">
-      <a class="card" href="https://github.com/obbyworld/obby-client/blob/main/crates/obby-client/examples/echo-bot.rs">
-        <span class="name">echo-bot.rs</span>
-        <span class="what">A working client in one file: connect, join, answer anyone who says
-          hello. <code>cargo run --example echo-bot</code></span>
+      <a class="card" href="https://github.com/obbyworld/obby-client#readme">
+        <span class="name">Rust</span>
+        <span class="what">Plain TCP, with the standard library alone</span>
       </a>
-      <a class="card" href="https://github.com/obbyworld/obby-client/blob/main/bindings/obby-ffi/tests/smoke.c">
-        <span class="name">smoke.c</span>
-        <span class="what">The same loop in C, compiled and run by CI on every push</span>
+      <a class="card" href="https://github.com/obbyworld/obby-client/tree/main/bindings/obby-wasm#readme">
+        <span class="name">TypeScript</span>
+        <span class="what">Over a WebSocket, with or without a build step</span>
       </a>
-      <a class="card" href="https://github.com/obbyworld/obby-client/blob/main/bindings/obby-wasm/tests/typecheck.ts">
-        <span class="name">typecheck.ts</span>
-        <span class="what">The same loop in TypeScript, type-checked and run against the built
-          module</span>
+      <a class="card" href="https://github.com/obbyworld/obby-client/tree/main/bindings/obby-python#readme">
+        <span class="name">Python</span>
+        <span class="what">Over TLS, with the standard library alone</span>
+      </a>
+      <a class="card" href="https://github.com/obbyworld/obby-client/tree/main/bindings/obby-dart#readme">
+        <span class="name">Dart</span>
+        <span class="what">Over TLS, for Flutter and the command line</span>
+      </a>
+      <a class="card" href="https://github.com/obbyworld/obby-client/tree/main/bindings/obby-ffi#readme">
+        <span class="name">C</span>
+        <span class="what">Plain sockets and nothing else</span>
       </a>
     </div>
   </section>
