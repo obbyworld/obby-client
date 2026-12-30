@@ -579,10 +579,15 @@ def dart_type(ref) -> str:
 
 
 def dart_decode_expr(ref, json_expr: str) -> str:
-    """A Dart expression that reads `ref`'s value out of a `dynamic` json_expr."""
+    """A Dart expression that reads `ref`'s value out of a `dynamic` json_expr.
+
+    A host stores messages as JSON, so a flag, a list or a map that an older version did not write
+    reads as false or empty, the same default the Rust side has for it."""
     if isinstance(ref, OptionalType):
         inner_expr = dart_decode_expr(ref.inner, json_expr)
         return f"{json_expr} == null ? null : {inner_expr}"
+    if ref == PrimitiveType("boolean"):
+        return f"{json_expr} as bool? ?? false"
     if isinstance(ref, PrimitiveType):
         return f"{json_expr} as {dart_type(ref)}"
     if isinstance(ref, ReferenceType):
@@ -598,10 +603,13 @@ def dart_decode_expr(ref, json_expr: str) -> str:
         return f"{json_expr} as {dart_type(ref)}"
     if isinstance(ref, ArrayType):
         inner_expr = dart_decode_expr(ref.inner, "e")
-        return f"({json_expr} as List).map((e) => {inner_expr}).toList()"
+        return f"({json_expr} as List? ?? const []).map((e) => {inner_expr}).toList()"
     if isinstance(ref, RecordType):
         value_expr = dart_decode_expr(ref.value, "v")
-        return f"({json_expr} as Map<String, dynamic>).map((k, v) => MapEntry(k, {value_expr}))"
+        return (
+            f"({json_expr} as Map<String, dynamic>? ?? const {{}})"
+            f".map((k, v) => MapEntry(k, {value_expr}))"
+        )
     raise GeneratorError(f"no Dart decode expression for {ref!r}")
 
 

@@ -166,7 +166,7 @@ fn render_channels(client: &Client, out: &mut String) {
                     ""
                 }
             );
-            if let Some(redaction) = &message.redacted {
+            if let Some(redaction) = &message.redaction {
                 let _ = writeln!(out, "      redacted by {}", redaction.by);
             }
             if let Some(preview) = &message.link_preview {

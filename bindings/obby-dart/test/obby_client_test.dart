@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:obby_client/obby_client.dart';
@@ -93,6 +94,19 @@ void main() {
       () => client.send(const CommandSetNick(nick: 'other')),
       throwsStateError,
     );
+  });
+
+  test('a message stored by an older version still loads', () {
+    final stored = File('../../crates/obby-client/tests/stored/messages-0.4.1.json');
+    final messages = [
+      for (final json in jsonDecode(stored.readAsStringSync()) as List)
+        ChatMessage.fromJson(json as Map<String, dynamic>),
+    ];
+    expect(messages.first.text, 'hello');
+    expect(messages.first.redacted, isTrue);
+    expect(messages.first.tags, isEmpty);
+    expect(messages.first.mentionsMe, isFalse);
+    expect(messages.last.kind, isA<MessageKindTagmsg>());
   });
 
   test('join sends a JOIN', () {

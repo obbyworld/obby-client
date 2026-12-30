@@ -167,6 +167,9 @@ named_modes: { [key in string]?: string | null }, };
 
 /**
  * One message, as the model holds it.
+ *
+ * A host may store one as JSON for years, so a field that joins this struct needs a default for
+ * the messages that were stored without it.
  */
 export type ChatMessage = { 
 /**
@@ -238,10 +241,14 @@ reactions: { [key in string]?: Array<string> },
  */
 link_preview: LinkPreview | null, 
 /**
- * Who deleted the message and why, once somebody did. The original is kept, because throwing it
- * away leaves no way to show who deleted what.
+ * True once the message was deleted. The original is kept, because throwing it away leaves no
+ * way to show who deleted what.
  */
-redacted: Redaction | null, };
+redacted: boolean, 
+/**
+ * Who deleted it and why, when we know.
+ */
+redaction: Redaction | null, };
 
 /**
  * The connection itself, without the chats: how far it got, who we are, and what the server can do.
@@ -744,7 +751,7 @@ export type MessageKind = { "type": "privmsg" } | { "type": "notice" } | { "type
 /**
  * The CTCP command, uppercased, such as `ACTION`.
  */
-command: string, } | { "type": "join" } | { "type": "part" } | { "type": "quit" } | { "type": "kick", 
+command: string, } | { "type": "tagmsg" } | { "type": "join" } | { "type": "part" } | { "type": "quit" } | { "type": "kick", 
 /**
  * Who was removed.
  */

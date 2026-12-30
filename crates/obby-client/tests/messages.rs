@@ -265,7 +265,7 @@ fn a_change_to_a_private_message_lands_in_its_conversation() {
     let rows = said(&client, "alice");
     let deleted_by: Vec<&str> = rows
         .iter()
-        .map(|row| row.redacted.as_ref().unwrap().by.as_str())
+        .map(|row| row.redaction.as_ref().unwrap().by.as_str())
         .collect();
     assert_eq!(deleted_by, ["alice", "oper"]);
     assert!(rows.iter().any(|row| row.link_preview.is_some()));

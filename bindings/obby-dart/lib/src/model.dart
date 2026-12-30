@@ -12,7 +12,7 @@ class AllowedCommands {
   });
 
   factory AllowedCommands.fromJson(Map<String, dynamic> json) => AllowedCommands(
-    available: (json['available'] as List).map((e) => e as String).toList(),
+    available: (json['available'] as List? ?? const []).map((e) => e as String).toList(),
   );
 
   Map<String, dynamic> toJson() => {
@@ -34,8 +34,8 @@ class Bot {
   factory Bot.fromJson(Map<String, dynamic> json) => Bot(
     nick: json['nick'] as String,
     id: json['id'] == null ? null : json['id'] as String,
-    fromConfig: json['from_config'] as bool,
-    commands: (json['commands'] as List).map((e) => BotCommand.fromJson(e as Map<String, dynamic>)).toList(),
+    fromConfig: json['from_config'] as bool? ?? false,
+    commands: (json['commands'] as List? ?? const []).map((e) => BotCommand.fromJson(e as Map<String, dynamic>)).toList(),
   );
 
   Map<String, dynamic> toJson() => {
@@ -91,7 +91,7 @@ class BotRegistry {
   });
 
   factory BotRegistry.fromJson(Map<String, dynamic> json) => BotRegistry(
-    known: (json['known'] as Map<String, dynamic>).map((k, v) => MapEntry(k, Bot.fromJson(v as Map<String, dynamic>))),
+    known: (json['known'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, Bot.fromJson(v as Map<String, dynamic>))),
   );
 
   Map<String, dynamic> toJson() => {
@@ -290,9 +290,9 @@ class Capabilities {
   });
 
   factory Capabilities.fromJson(Map<String, dynamic> json) => Capabilities(
-    available: (json['available'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v == null ? null : v as String)),
-    acknowledged: (json['acknowledged'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v == null ? null : v as String)),
-    pending: (json['pending'] as List).map((e) => e as String).toList(),
+    available: (json['available'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
+    acknowledged: (json['acknowledged'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
+    pending: (json['pending'] as List? ?? const []).map((e) => e as String).toList(),
   );
 
   Map<String, dynamic> toJson() => {
@@ -362,15 +362,15 @@ class Channel {
     name: json['name'] as String,
     topic: json['topic'] == null ? null : json['topic'] as String,
     topicBy: json['topic_by'] == null ? null : json['topic_by'] as String,
-    modes: (json['modes'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v == null ? null : v as String)),
-    members: (json['members'] as Map<String, dynamic>).map((k, v) => MapEntry(k, Membership.fromJson(v as Map<String, dynamic>))),
+    modes: (json['modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
+    members: (json['members'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, Membership.fromJson(v as Map<String, dynamic>))),
     log: MessageLog.fromJson(json['log'] as Map<String, dynamic>),
     unread: json['unread'] as int,
     mentions: json['mentions'] as int,
-    metadata: (json['metadata'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v as String)),
+    metadata: (json['metadata'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
     readMarker: json['read_marker'] == null ? null : json['read_marker'] as String,
-    typing: (json['typing'] as List).map((e) => e as CaseFolded).toList(),
-    namedModes: (json['named_modes'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v == null ? null : v as String)),
+    typing: (json['typing'] as List? ?? const []).map((e) => e as CaseFolded).toList(),
+    namedModes: (json['named_modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
   );
 
   Map<String, dynamic> toJson() => {
@@ -431,6 +431,8 @@ class Channel {
 }
 
 /// One message, as the model holds it.
+/// A host may store one as JSON for years, so a field that joins this struct needs a default for
+/// the messages that were stored without it.
 class ChatMessage {
   const ChatMessage({
     required this.key,
@@ -449,7 +451,8 @@ class ChatMessage {
     this.replyTo,
     required this.reactions,
     this.linkPreview,
-    this.redacted,
+    required this.redacted,
+    this.redaction,
   });
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
@@ -462,14 +465,15 @@ class ChatMessage {
     host: json['host'] == null ? null : json['host'] as String,
     context: json['context'] == null ? null : json['context'] as String,
     recipient: json['recipient'] == null ? null : json['recipient'] as String,
-    mentionsMe: json['mentions_me'] as bool,
-    tags: (json['tags'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v as String)),
-    historical: json['historical'] as bool,
-    own: json['own'] as bool,
+    mentionsMe: json['mentions_me'] as bool? ?? false,
+    tags: (json['tags'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
+    historical: json['historical'] as bool? ?? false,
+    own: json['own'] as bool? ?? false,
     replyTo: json['reply_to'] == null ? null : json['reply_to'] as String,
-    reactions: (json['reactions'] as Map<String, dynamic>).map((k, v) => MapEntry(k, (v as List).map((e) => e as String).toList())),
+    reactions: (json['reactions'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, (v as List? ?? const []).map((e) => e as String).toList())),
     linkPreview: json['link_preview'] == null ? null : LinkPreview.fromJson(json['link_preview'] as Map<String, dynamic>),
-    redacted: json['redacted'] == null ? null : Redaction.fromJson(json['redacted'] as Map<String, dynamic>),
+    redacted: json['redacted'] as bool? ?? false,
+    redaction: json['redaction'] == null ? null : Redaction.fromJson(json['redaction'] as Map<String, dynamic>),
   );
 
   Map<String, dynamic> toJson() => {
@@ -489,7 +493,8 @@ class ChatMessage {
     'reply_to': replyTo,
     'reactions': reactions.map((k, v) => MapEntry(k, v.map((e) => e).toList())),
     'link_preview': linkPreview?.toJson(),
-    'redacted': redacted?.toJson(),
+    'redacted': redacted,
+    'redaction': redaction?.toJson(),
   };
 
   /// Where it sits in the log.
@@ -543,9 +548,12 @@ class ChatMessage {
   /// A preview of the first link in this message, when the server built one.
   final LinkPreview? linkPreview;
 
-  /// Who deleted the message and why, once somebody did. The original is kept, because throwing it
-  /// away leaves no way to show who deleted what.
-  final Redaction? redacted;
+  /// True once the message was deleted. The original is kept, because throwing it away leaves no
+  /// way to show who deleted what.
+  final bool redacted;
+
+  /// Who deleted it and why, when we know.
+  final Redaction? redaction;
 }
 
 /// The connection itself, without the chats: how far it got, who we are, and what the server can do.
@@ -566,11 +574,11 @@ class ClientState {
     phase: ConnectionPhase.fromWire(json['phase'] as String),
     nick: json['nick'] as String,
     me: LocalUser.fromJson(json['me'] as Map<String, dynamic>),
-    caps: (json['caps'] as List).map((e) => Capability.fromJson(e as Map<String, dynamic>)).toList(),
-    isupport: (json['isupport'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v == null ? null : v as String)),
-    commands: (json['commands'] as List).map((e) => e as String).toList(),
-    bots: (json['bots'] as List).map((e) => Bot.fromJson(e as Map<String, dynamic>)).toList(),
-    watched: (json['watched'] as List).map((e) => Watched.fromJson(e as Map<String, dynamic>)).toList(),
+    caps: (json['caps'] as List? ?? const []).map((e) => Capability.fromJson(e as Map<String, dynamic>)).toList(),
+    isupport: (json['isupport'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
+    commands: (json['commands'] as List? ?? const []).map((e) => e as String).toList(),
+    bots: (json['bots'] as List? ?? const []).map((e) => Bot.fromJson(e as Map<String, dynamic>)).toList(),
+    watched: (json['watched'] as List? ?? const []).map((e) => Watched.fromJson(e as Map<String, dynamic>)).toList(),
     call: json['call'] == null ? null : VoiceRoom.fromJson(json['call'] as Map<String, dynamic>),
   );
 
@@ -801,7 +809,7 @@ class CommandSend extends Command {
     kind: json['kind'] == null ? null : SendKind.fromWire(json['kind'] as String),
     replyTo: json['reply_to'] == null ? null : json['reply_to'] as String,
     context: json['context'] == null ? null : json['context'] as String,
-    tags: json['tags'] == null ? null : (json['tags'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v as String)),
+    tags: json['tags'] == null ? null : (json['tags'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
   );
 
   @override
@@ -1107,7 +1115,7 @@ class CommandSubscribeMetadata extends Command {
   });
 
   factory CommandSubscribeMetadata.fromJson(Map<String, dynamic> json) => CommandSubscribeMetadata(
-    keys: (json['keys'] as List).map((e) => e as String).toList(),
+    keys: (json['keys'] as List? ?? const []).map((e) => e as String).toList(),
   );
 
   @override
@@ -1267,7 +1275,7 @@ class CommandWatchNicks extends Command {
   });
 
   factory CommandWatchNicks.fromJson(Map<String, dynamic> json) => CommandWatchNicks(
-    nicks: (json['nicks'] as List).map((e) => e as String).toList(),
+    nicks: (json['nicks'] as List? ?? const []).map((e) => e as String).toList(),
   );
 
   @override
@@ -1286,7 +1294,7 @@ class CommandUnwatchNicks extends Command {
   });
 
   factory CommandUnwatchNicks.fromJson(Map<String, dynamic> json) => CommandUnwatchNicks(
-    nicks: (json['nicks'] as List).map((e) => e as String).toList(),
+    nicks: (json['nicks'] as List? ?? const []).map((e) => e as String).toList(),
   );
 
   @override
@@ -1403,7 +1411,7 @@ class Config {
     password: json['password'] == null ? null : json['password'] as String,
     sasl: json['sasl'] == null ? null : SaslCredentials.fromJson(json['sasl'] as Map<String, dynamic>),
     retention: json['retention'] == null ? null : json['retention'] as int,
-    altNicks: json['alt_nicks'] == null ? null : (json['alt_nicks'] as List).map((e) => e as String).toList(),
+    altNicks: json['alt_nicks'] == null ? null : (json['alt_nicks'] as List? ?? const []).map((e) => e as String).toList(),
   );
 
   Map<String, dynamic> toJson() => {
@@ -1470,7 +1478,7 @@ class Conversation {
     log: MessageLog.fromJson(json['log'] as Map<String, dynamic>),
     unread: json['unread'] as int,
     readMarker: json['read_marker'] == null ? null : json['read_marker'] as String,
-    typing: (json['typing'] as List).map((e) => e as CaseFolded).toList(),
+    typing: (json['typing'] as List? ?? const []).map((e) => e as CaseFolded).toList(),
   );
 
   Map<String, dynamic> toJson() => {
@@ -1591,7 +1599,7 @@ class LocalUser {
     nick: json['nick'] as String,
     account: json['account'] == null ? null : json['account'] as String,
     modes: json['modes'] as String,
-    metadata: (json['metadata'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v as String)),
+    metadata: (json['metadata'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
     away: json['away'] == null ? null : json['away'] as String,
   );
 
@@ -1817,6 +1825,7 @@ sealed class MessageKind {
       'privmsg' => MessageKindPrivmsg.fromJson(json),
       'notice' => MessageKindNotice.fromJson(json),
       'ctcp' => MessageKindCtcp.fromJson(json),
+      'tagmsg' => MessageKindTagmsg.fromJson(json),
       'join' => MessageKindJoin.fromJson(json),
       'part' => MessageKindPart.fromJson(json),
       'quit' => MessageKindQuit.fromJson(json),
@@ -1864,6 +1873,15 @@ class MessageKindCtcp extends MessageKind {
 
   /// The CTCP command, uppercased, such as `ACTION`.
   final String command;
+}
+
+class MessageKindTagmsg extends MessageKind {
+  const MessageKindTagmsg();
+
+  factory MessageKindTagmsg.fromJson(Map<String, dynamic> json) => const MessageKindTagmsg();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'tagmsg'};
 }
 
 class MessageKindJoin extends MessageKind {
@@ -1958,8 +1976,8 @@ class MessageLog {
   });
 
   factory MessageLog.fromJson(Map<String, dynamic> json) => MessageLog(
-    messages: (json['messages'] as List).map((e) => ChatMessage.fromJson(e as Map<String, dynamic>)).toList(),
-    byMsgid: (json['by_msgid'] as Map<String, dynamic>).map((k, v) => MapEntry(k, MessageKey.fromJson(v as Map<String, dynamic>))),
+    messages: (json['messages'] as List? ?? const []).map((e) => ChatMessage.fromJson(e as Map<String, dynamic>)).toList(),
+    byMsgid: (json['by_msgid'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, MessageKey.fromJson(v as Map<String, dynamic>))),
     retention: json['retention'] as int,
   );
 
@@ -2052,10 +2070,10 @@ class Model {
 
   factory Model.fromJson(Map<String, dynamic> json) => Model(
     me: LocalUser.fromJson(json['me'] as Map<String, dynamic>),
-    channels: (json['channels'] as Map<String, dynamic>).map((k, v) => MapEntry(k, Channel.fromJson(v as Map<String, dynamic>))),
-    conversations: (json['conversations'] as Map<String, dynamic>).map((k, v) => MapEntry(k, Conversation.fromJson(v as Map<String, dynamic>))),
-    people: (json['people'] as Map<String, dynamic>).map((k, v) => MapEntry(k, Person.fromJson(v as Map<String, dynamic>))),
-    whois: (json['whois'] as Map<String, dynamic>).map((k, v) => MapEntry(k, Whois.fromJson(v as Map<String, dynamic>))),
+    channels: (json['channels'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, Channel.fromJson(v as Map<String, dynamic>))),
+    conversations: (json['conversations'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, Conversation.fromJson(v as Map<String, dynamic>))),
+    people: (json['people'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, Person.fromJson(v as Map<String, dynamic>))),
+    whois: (json['whois'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, Whois.fromJson(v as Map<String, dynamic>))),
     retention: json['retention'] as int,
     nextSeq: json['next_seq'] as int,
   );
@@ -2370,8 +2388,8 @@ class ModelChangeChannelModesChanged extends ModelChange {
 
   factory ModelChangeChannelModesChanged.fromJson(Map<String, dynamic> json) => ModelChangeChannelModesChanged(
     channel: json['channel'] as String,
-    modes: (json['modes'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v == null ? null : v as String)),
-    namedModes: (json['named_modes'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v == null ? null : v as String)),
+    modes: (json['modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
+    namedModes: (json['named_modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
   );
 
   @override
@@ -2554,7 +2572,7 @@ class ObbyEventCapabilitiesAcknowledged extends ObbyEvent {
   });
 
   factory ObbyEventCapabilitiesAcknowledged.fromJson(Map<String, dynamic> json) => ObbyEventCapabilitiesAcknowledged(
-    names: (json['names'] as List).map((e) => e as String).toList(),
+    names: (json['names'] as List? ?? const []).map((e) => e as String).toList(),
   );
 
   @override
@@ -2888,7 +2906,7 @@ class ObbyEventTypingChanged extends ObbyEvent {
   factory ObbyEventTypingChanged.fromJson(Map<String, dynamic> json) => ObbyEventTypingChanged(
     target: json['target'] as String,
     nick: json['nick'] as String,
-    active: json['active'] as bool,
+    active: json['active'] as bool? ?? false,
   );
 
   @override
@@ -2917,7 +2935,7 @@ class ObbyEventPresenceChanged extends ObbyEvent {
 
   factory ObbyEventPresenceChanged.fromJson(Map<String, dynamic> json) => ObbyEventPresenceChanged(
     nick: json['nick'] as String,
-    online: json['online'] as bool,
+    online: json['online'] as bool? ?? false,
   );
 
   @override
@@ -2947,7 +2965,7 @@ class ObbyEventServerReply extends ObbyEvent {
     severity: Severity.fromWire(json['severity'] as String),
     command: json['command'] as String,
     code: json['code'] as String,
-    context: (json['context'] as List).map((e) => e as String).toList(),
+    context: (json['context'] as List? ?? const []).map((e) => e as String).toList(),
     text: json['text'] as String,
   );
 
@@ -3126,8 +3144,8 @@ class ObbyEventTagMessage extends ObbyEvent {
   factory ObbyEventTagMessage.fromJson(Map<String, dynamic> json) => ObbyEventTagMessage(
     target: json['target'] as String,
     sender: json['sender'] as String,
-    tags: (json['tags'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v as String)),
-    historical: json['historical'] as bool,
+    tags: (json['tags'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
+    historical: json['historical'] as bool? ?? false,
   );
 
   @override
@@ -3183,12 +3201,12 @@ class Person {
     nick: json['nick'] as String,
     account: json['account'] == null ? null : json['account'] as String,
     away: json['away'] == null ? null : json['away'] as String,
-    bot: json['bot'] as bool,
+    bot: json['bot'] as bool? ?? false,
     username: json['username'] == null ? null : json['username'] as String,
     host: json['host'] == null ? null : json['host'] as String,
     realname: json['realname'] == null ? null : json['realname'] as String,
-    operator: json['operator'] as bool,
-    metadata: (json['metadata'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v as String)),
+    operator: json['operator'] as bool? ?? false,
+    metadata: (json['metadata'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
   );
 
   Map<String, dynamic> toJson() => {
@@ -3246,10 +3264,10 @@ class RawMessage {
   });
 
   factory RawMessage.fromJson(Map<String, dynamic> json) => RawMessage(
-    tags: (json['tags'] as List).map((e) => MessageTag.fromJson(e as Map<String, dynamic>)).toList(),
+    tags: (json['tags'] as List? ?? const []).map((e) => MessageTag.fromJson(e as Map<String, dynamic>)).toList(),
     source: json['source'] == null ? null : MessageSource.fromJson(json['source'] as Map<String, dynamic>),
     command: json['command'] as String,
-    params: (json['params'] as List).map((e) => e as String).toList(),
+    params: (json['params'] as List? ?? const []).map((e) => e as String).toList(),
   );
 
   Map<String, dynamic> toJson() => {
@@ -3524,7 +3542,7 @@ class SendOptions {
     kind: json['kind'] == null ? null : SendKind.fromWire(json['kind'] as String),
     replyTo: json['reply_to'] == null ? null : json['reply_to'] as String,
     context: json['context'] == null ? null : json['context'] as String,
-    tags: json['tags'] == null ? null : (json['tags'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v as String)),
+    tags: json['tags'] == null ? null : (json['tags'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
   );
 
   Map<String, dynamic> toJson() => {
@@ -3581,17 +3599,17 @@ class TargetSummary {
 
   factory TargetSummary.fromJson(Map<String, dynamic> json) => TargetSummary(
     name: json['name'] as String,
-    isChannel: json['is_channel'] as bool,
+    isChannel: json['is_channel'] as bool? ?? false,
     topic: json['topic'] == null ? null : json['topic'] as String,
     topicBy: json['topic_by'] == null ? null : json['topic_by'] as String,
-    modes: (json['modes'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v == null ? null : v as String)),
-    namedModes: (json['named_modes'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v == null ? null : v as String)),
-    metadata: (json['metadata'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v as String)),
+    modes: (json['modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
+    namedModes: (json['named_modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
+    metadata: (json['metadata'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
     memberCount: json['member_count'] as int,
     unread: json['unread'] as int,
     mentions: json['mentions'] as int,
     readMarker: json['read_marker'] == null ? null : json['read_marker'] as String,
-    typing: (json['typing'] as List).map((e) => e as String).toList(),
+    typing: (json['typing'] as List? ?? const []).map((e) => e as String).toList(),
     newest: json['newest'] == null ? null : MessageKey.fromJson(json['newest'] as Map<String, dynamic>),
   );
 
@@ -3665,7 +3683,7 @@ class TurnCredentials {
   });
 
   factory TurnCredentials.fromJson(Map<String, dynamic> json) => TurnCredentials(
-    urls: (json['urls'] as List).map((e) => e as String).toList(),
+    urls: (json['urls'] as List? ?? const []).map((e) => e as String).toList(),
     username: json['username'] as String,
     password: json['password'] as String,
   );
@@ -3813,9 +3831,9 @@ class VoiceRoom {
   factory VoiceRoom.fromJson(Map<String, dynamic> json) => VoiceRoom(
     channel: json['channel'] as String,
     kind: VoiceRoomKind.fromWire(json['kind'] as String),
-    joined: json['joined'] as bool,
-    participants: (json['participants'] as Map<String, dynamic>).map((k, v) => MapEntry(k, VoiceParticipant.fromJson(v as Map<String, dynamic>))),
-    tracks: (json['tracks'] as List).map((e) => VoiceTrackHint.fromJson(e as Map<String, dynamic>)).toList(),
+    joined: json['joined'] as bool? ?? false,
+    participants: (json['participants'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, VoiceParticipant.fromJson(v as Map<String, dynamic>))),
+    tracks: (json['tracks'] as List? ?? const []).map((e) => VoiceTrackHint.fromJson(e as Map<String, dynamic>)).toList(),
     turn: json['turn'] == null ? null : TurnCredentials.fromJson(json['turn'] as Map<String, dynamic>),
   );
 
@@ -3925,12 +3943,12 @@ class VoiceSignalJoined extends VoiceSignal {
   });
 
   factory VoiceSignalJoined.fromJson(Map<String, dynamic> json) => VoiceSignalJoined(
-    members: (json['members'] as List).map((e) => e as String).toList(),
+    members: (json['members'] as List? ?? const []).map((e) => e as String).toList(),
     mode: json['mode'] == null ? null : VoiceRoomKind.fromWire(json['mode'] as String),
     role: json['role'] == null ? null : VoiceRole.fromWire(json['role'] as String),
-    streamers: json['streamers'] == null ? null : (json['streamers'] as List).map((e) => e as String).toList(),
+    streamers: json['streamers'] == null ? null : (json['streamers'] as List? ?? const []).map((e) => e as String).toList(),
     turn: json['turn'] == null ? null : TurnCredentials.fromJson(json['turn'] as Map<String, dynamic>),
-    tracks: json['tracks'] == null ? null : (json['tracks'] as List).map((e) => VoiceTrackHint.fromJson(e as Map<String, dynamic>)).toList(),
+    tracks: json['tracks'] == null ? null : (json['tracks'] as List? ?? const []).map((e) => VoiceTrackHint.fromJson(e as Map<String, dynamic>)).toList(),
   );
 
   @override
@@ -3971,7 +3989,7 @@ class VoiceSignalOffer extends VoiceSignal {
 
   factory VoiceSignalOffer.fromJson(Map<String, dynamic> json) => VoiceSignalOffer(
     sdp: json['sdp'] as String,
-    tracks: json['tracks'] == null ? null : (json['tracks'] as List).map((e) => VoiceTrackHint.fromJson(e as Map<String, dynamic>)).toList(),
+    tracks: json['tracks'] == null ? null : (json['tracks'] as List? ?? const []).map((e) => VoiceTrackHint.fromJson(e as Map<String, dynamic>)).toList(),
   );
 
   @override
@@ -3996,7 +4014,7 @@ class VoiceSignalAnswer extends VoiceSignal {
 
   factory VoiceSignalAnswer.fromJson(Map<String, dynamic> json) => VoiceSignalAnswer(
     sdp: json['sdp'] as String,
-    tracks: json['tracks'] == null ? null : (json['tracks'] as List).map((e) => VoiceTrackHint.fromJson(e as Map<String, dynamic>)).toList(),
+    tracks: json['tracks'] == null ? null : (json['tracks'] as List? ?? const []).map((e) => VoiceTrackHint.fromJson(e as Map<String, dynamic>)).toList(),
   );
 
   @override
@@ -4363,8 +4381,8 @@ class WatchList {
   });
 
   factory WatchList.fromJson(Map<String, dynamic> json) => WatchList(
-    watching: (json['watching'] as List).map((e) => e as CaseFolded).toList(),
-    online: (json['online'] as List).map((e) => e as CaseFolded).toList(),
+    watching: (json['watching'] as List? ?? const []).map((e) => e as CaseFolded).toList(),
+    online: (json['online'] as List? ?? const []).map((e) => e as CaseFolded).toList(),
   );
 
   Map<String, dynamic> toJson() => {
@@ -4386,7 +4404,7 @@ class Watched {
 
   factory Watched.fromJson(Map<String, dynamic> json) => Watched(
     nick: json['nick'] as String,
-    online: json['online'] as bool,
+    online: json['online'] as bool? ?? false,
   );
 
   Map<String, dynamic> toJson() => {
@@ -4433,11 +4451,11 @@ class Whois {
     operator: json['operator'] == null ? null : json['operator'] as String,
     idleSecs: json['idle_secs'] == null ? null : json['idle_secs'] as int,
     signonMs: json['signon_ms'] == null ? null : json['signon_ms'] as int,
-    channels: (json['channels'] as List).map((e) => e as String).toList(),
+    channels: (json['channels'] as List? ?? const []).map((e) => e as String).toList(),
     account: json['account'] == null ? null : json['account'] as String,
     actualHost: json['actual_host'] == null ? null : json['actual_host'] as String,
-    secure: json['secure'] as bool,
-    complete: json['complete'] as bool,
+    secure: json['secure'] as bool? ?? false,
+    complete: json['complete'] as bool? ?? false,
   );
 
   Map<String, dynamic> toJson() => {

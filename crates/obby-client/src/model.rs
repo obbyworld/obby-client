@@ -65,6 +65,9 @@ pub enum MessageKind {
         /// The CTCP command, uppercased, such as `ACTION`.
         command: String,
     },
+    /// A bodiless message. We report one as an event, so only a message stored by version 0.4.1 or
+    /// older has this kind.
+    Tagmsg,
     /// Someone joined.
     Join,
     /// Someone left the channel.
@@ -88,6 +91,9 @@ pub enum MessageKind {
 }
 
 /// One message, as the model holds it.
+///
+/// A host may store one as JSON for years, so a field that joins this struct needs a default for
+/// the messages that were stored without it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
@@ -113,8 +119,10 @@ pub struct ChatMessage {
     /// Who a whisper was sent to, so a host can show both sides of it.
     pub recipient: Option<String>,
     /// True when it names us or replies to something we said. Never true of our own messages.
+    #[cfg_attr(feature = "serde", serde(default))]
     pub mentions_me: bool,
     /// The tags it carried that have no field of their own, bounded in number and size.
+    #[cfg_attr(feature = "serde", serde(default))]
     pub tags: BTreeMap<String, String>,
     /// True when this arrived inside a history batch rather than live.
     pub historical: bool,
@@ -130,9 +138,11 @@ pub struct ChatMessage {
     /// A preview of the first link in this message, when the server built one.
     #[cfg(feature = "obby")]
     pub link_preview: Option<crate::extensions::LinkPreview>,
-    /// Who deleted the message and why, once somebody did. The original is kept, because throwing it
-    /// away leaves no way to show who deleted what.
-    pub redacted: Option<Redaction>,
+    /// True once the message was deleted. The original is kept, because throwing it away leaves no
+    /// way to show who deleted what.
+    pub redacted: bool,
+    /// Who deleted it and why, when we know.
+    pub redaction: Option<Redaction>,
 }
 
 /// A message that was deleted.
@@ -167,7 +177,8 @@ impl ChatMessage {
             reactions: BTreeMap::new(),
             #[cfg(feature = "obby")]
             link_preview: None,
-            redacted: None,
+            redacted: false,
+            redaction: None,
         }
     }
 
@@ -212,12 +223,15 @@ impl ChatMessage {
                 changed
             }
             MessageEdit::Redact { by, reason } => {
-                let is_new = self.redacted.is_none();
-                self.redacted.get_or_insert_with(|| Redaction {
+                if self.redacted {
+                    return false;
+                }
+                self.redacted = true;
+                self.redaction = Some(Redaction {
                     by: by.clone(),
                     reason: reason.clone(),
                 });
-                is_new
+                true
             }
             #[cfg(feature = "obby")]
             MessageEdit::Preview { preview } => {

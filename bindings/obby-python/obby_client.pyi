@@ -197,7 +197,8 @@ class ChatMessage(TypedDict):
     reply_to: str | None
     reactions: dict[str, list[str]]
     link_preview: LinkPreview | None
-    redacted: Redaction | None
+    redacted: bool
+    redaction: Redaction | None
 
 
 class ClientState(TypedDict):
@@ -453,6 +454,9 @@ class MessageKindCtcp(TypedDict):
     type: Literal["ctcp"]
     command: str
 
+class MessageKindTagmsg(TypedDict):
+    type: Literal["tagmsg"]
+
 class MessageKindJoin(TypedDict):
     type: Literal["join"]
 
@@ -476,7 +480,7 @@ class MessageKindTopic(TypedDict):
 class MessageKindMode(TypedDict):
     type: Literal["mode"]
 
-MessageKind = Union[MessageKindPrivmsg, MessageKindNotice, MessageKindCtcp, MessageKindJoin, MessageKindPart, MessageKindQuit, MessageKindKick, MessageKindNick, MessageKindTopic, MessageKindMode]
+MessageKind = Union[MessageKindPrivmsg, MessageKindNotice, MessageKindCtcp, MessageKindTagmsg, MessageKindJoin, MessageKindPart, MessageKindQuit, MessageKindKick, MessageKindNick, MessageKindTopic, MessageKindMode]
 
 
 class MessageLog(TypedDict):

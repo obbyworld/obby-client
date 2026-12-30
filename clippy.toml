@@ -1,3 +1,5 @@
+# `ChatMessage` has four, and its stored JSON fixes their shape
+max-struct-bools = 4
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
