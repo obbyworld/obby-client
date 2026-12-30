@@ -153,13 +153,14 @@ def main() -> None:
             return str(file)
 
         built = ROOT / "target/debug"
-        source = write(work / "client.rs", "README.md", "rust", start_tcp_server(None))
-        subprocess.run(
-            ["rustc", "--edition", "2024", source, "-o", work / "rust"]
-            + ["--extern", f"obby_client={built}/libobby_client.rlib", "-L", f"dependency={built}/deps"],
-            check=True,
+        (work / "src").mkdir()
+        write(work / "src/main.rs", "README.md", "rust", start_tcp_server(None))
+        (work / "Cargo.toml").write_text(
+            '[package]\nname = "readme"\nedition = "2024"\n[dependencies]\n'
+            f"obby-client.path = '{ROOT}/crates/obby-client'\n"
         )
-        check("Rust", [str(work / "rust")], work, {})
+        subprocess.run(["cargo", "build", "--quiet", "--target-dir", work / "target"], cwd=work, check=True)
+        check("Rust", [str(work / "target/debug/readme")], work, {})
 
         source = write(work / "client.c", "bindings/obby-ffi/README.md", "c", start_tcp_server(None))
         subprocess.run(

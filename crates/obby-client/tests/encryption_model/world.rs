@@ -713,9 +713,9 @@ impl World {
         let is_seen = self.below(3) != 0;
         let from = std::mem::replace(&mut self.people[me].nick, into.to_owned());
         let line = format!(":{from}!u@h NICK {into}");
-        for other in 0..PEOPLE {
-            if self.people[other].is_online && (is_seen || other == me) {
-                self.people[other].down.push((line.clone(), None));
+        for (other, person) in self.people.iter_mut().enumerate() {
+            if person.is_online && (is_seen || other == me) {
+                person.down.push((line.clone(), None));
             }
         }
     }
