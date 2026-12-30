@@ -30,9 +30,8 @@ for target in "$@"; do
   rm -rf "${libraries:?}/$name"
   mkdir -p "$libraries/$name/include" "$libraries/$name/lib"
   cp include/obby_ffi.h "$libraries/$name/include/"
-  cp ../../LICENSE ../../README.md "$libraries/$name/"
-  find "$built" -maxdepth 1 \
-    \( -name 'libobby_ffi.*' -o -name 'obby_ffi.dll' -o -name 'obby_ffi.lib' \) \
+  cp ../../LICENSE README.md "$libraries/$name/"
+  find "$built" -maxdepth 1 -name '*obby_ffi.*' ! -name '*.d' ! -name '*.rlib' ! -name '*.pdb' \
     -exec cp {} "$libraries/$name/lib/" \;
   tar czf "$libraries/$name.tar.gz" -C "$libraries" "$name"
   rm -r "${libraries:?}/$name"
