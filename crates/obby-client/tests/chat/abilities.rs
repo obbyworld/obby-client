@@ -159,6 +159,22 @@ fn a_refusal_names_the_tag_the_server_drops() {
 }
 
 #[test]
+fn what_we_may_do_on_one_connection_says_nothing_about_the_next() {
+    let mut client = registered(CAPS);
+    hear(
+        &mut client,
+        &[":me!u@h MODE me :+oi", ":s CMDSLIST +KILL +OPER"],
+    );
+    assert_eq!(client.state().me.modes, "oi");
+    #[cfg(feature = "obby")]
+    assert_eq!(client.state().commands, ["KILL", "OPER"]);
+    client.handle_disconnected();
+    assert_eq!(client.state().me.modes, "");
+    #[cfg(feature = "obby")]
+    assert_eq!(client.state().commands, [] as [&str; 0]);
+}
+
+#[test]
 fn a_typing_notice_the_server_would_drop_is_worth_no_error() {
     for (denied, lines) in [("*", 0), ("*,-typing", 1)] {
         let mut client = on_server_denying(denied);

@@ -253,6 +253,11 @@ impl Client {
         self.adopt_next_config();
         self.model.me.account = None;
         self.model.me.away = None;
+        self.model.me.modes.clear();
+        #[cfg(feature = "obby")]
+        {
+            self.commands = crate::extensions::Commands::new();
+        }
         self.nick_refusals = 0;
         self.keep_this_nick();
         self.monitor.forget_presence();
