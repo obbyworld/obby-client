@@ -54,10 +54,10 @@ void main() {
     final driver = ObbyAsyncClient(incoming.stream, (_) {}, nick: 'me');
     addTearDown(driver.close);
 
-    final done = driver.events.isEmpty;
+    final last = driver.events.toList();
     await incoming.close();
 
-    expect(await done, isTrue);
+    expect(await last, [isA<ObbyEventReconnectAfter>()]);
     expect(driver.client.version, isNotEmpty, reason: 'the engine survives a dead transport');
   });
 }

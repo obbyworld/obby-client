@@ -53,6 +53,16 @@ assert.ok(
 );
 started.close();
 
+// what the disconnect itself says still reaches a host that is listening
+const dropped = new FakeSocket();
+const dropping = connect(dropped, { nick: "dropped" });
+dropped.onopen();
+const last = dropping.events();
+dropped.onclose();
+assert.equal((await last.next()).value.type, "reconnect_after");
+assert.equal((await last.next()).done, true, "the stream ends once it is drained");
+dropping.close();
+
 // closing detaches the handlers, so a late message cannot reach a freed client
 const late = new FakeSocket();
 const ending = connect(late, { nick: "late" });

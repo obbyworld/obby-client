@@ -110,6 +110,7 @@ export function connect(socket: SocketLike, config: Config): DriverHandle {
   socket.onclose = () => {
     if (closed) return;
     client.handleDisconnected();
+    drain();
     closed = true;
     if (timer !== null) clearTimeout(timer);
     if (wake) {

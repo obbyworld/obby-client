@@ -140,6 +140,7 @@ class ObbyAsyncClient {
     if (_closed) return;
     _closed = true;
     client.handleDisconnected();
+    _drain();
     _timer?.cancel();
     unawaited(_events.close());
   }
