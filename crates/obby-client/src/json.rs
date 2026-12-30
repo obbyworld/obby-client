@@ -63,6 +63,67 @@ impl Json {
     }
 }
 
+#[cfg(feature = "voice")]
+mod write {
+    use alloc::string::{String, ToString};
+    use core::fmt::Write as _;
+
+    /// One JSON object being written, a field at a time.
+    pub(crate) struct Object(String);
+
+    impl Object {
+        pub(crate) fn new() -> Self {
+            Self("{".into())
+        }
+
+        fn key(&mut self, key: &str) {
+            if self.0.len() > 1 {
+                self.0.push(',');
+            }
+            write_json_string(key, &mut self.0);
+            self.0.push(':');
+        }
+
+        pub(crate) fn text(mut self, key: &str, value: &str) -> Self {
+            self.key(key);
+            write_json_string(value, &mut self.0);
+            self
+        }
+
+        pub(crate) fn number(mut self, key: &str, value: u32) -> Self {
+            self.key(key);
+            self.0.push_str(&value.to_string());
+            self
+        }
+
+        pub(crate) fn close(mut self) -> String {
+            self.0.push('}');
+            self.0
+        }
+    }
+
+    pub(crate) fn write_json_string(s: &str, out: &mut String) {
+        out.push('"');
+        for c in s.chars() {
+            match c {
+                '"' => out.push_str("\\\""),
+                '\\' => out.push_str("\\\\"),
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                c if (u32::from(c)) < 0x20 => {
+                    let _ = write!(out, "\\u{:04x}", u32::from(c));
+                }
+                c => out.push(c),
+            }
+        }
+        out.push('"');
+    }
+}
+
+#[cfg(feature = "voice")]
+pub(crate) use write::{Object, write_json_string};
+
 pub(crate) fn field_string(value: &Json, key: &str) -> Option<String> {
     value.field(key)?.as_str().map(str::to_string)
 }

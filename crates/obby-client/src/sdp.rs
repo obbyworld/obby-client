@@ -4,7 +4,8 @@ use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use crate::voice::{ChunkMeta, RTC_TAG, Signal, write_json_string};
+use crate::json::write_json_string;
+use crate::voice::{ChunkMeta, RTC_TAG, Signal};
 
 /// How many bytes of tags one line may carry, from the `@` to the space after them.
 ///

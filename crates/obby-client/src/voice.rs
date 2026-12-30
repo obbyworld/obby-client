@@ -11,64 +11,15 @@
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use core::fmt::Write as _;
 
-use crate::json::{Json, field_string};
+use crate::json::{Json, Object, field_string};
 
 /// The tag a frame rides on. It is a server tag, so only the server can attach one: we send ours on
 /// a TAGMSG to the room, and every frame we read was vetted by the server.
 pub(crate) const RTC_TAG: &str = "obsidianirc/rtc";
 
-/// One JSON object being written, a field at a time.
-struct Object(String);
-
-impl Object {
-    fn new(kind: &str) -> Self {
-        Self("{".to_string()).text("type", kind)
-    }
-
-    fn key(&mut self, key: &str) {
-        if self.0.len() > 1 {
-            self.0.push(',');
-        }
-        write_json_string(key, &mut self.0);
-        self.0.push(':');
-    }
-
-    fn text(mut self, key: &str, value: &str) -> Self {
-        self.key(key);
-        write_json_string(value, &mut self.0);
-        self
-    }
-
-    fn number(mut self, key: &str, value: u32) -> Self {
-        self.key(key);
-        self.0.push_str(&value.to_string());
-        self
-    }
-
-    fn close(mut self) -> String {
-        self.0.push('}');
-        self.0
-    }
-}
-
-pub(crate) fn write_json_string(s: &str, out: &mut String) {
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (u32::from(c)) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", u32::from(c));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
+fn object(kind: &str) -> Object {
+    Object::new().text("type", kind)
 }
 
 /// Every string in an array, skipping anything else in it.
@@ -510,16 +461,16 @@ impl Signal {
     /// `None` for one that is the server's to send, and for an offer or an answer, which
     /// [`Self::description_json`] writes.
     pub(crate) fn to_json(&self, channel: &str) -> Option<String> {
-        let toggle = |kind, state: &OnOff| Object::new(kind).text("state", state.wire());
+        let toggle = |kind, state: &OnOff| object(kind).text("state", state.wire());
         let object = match self {
-            Signal::Join => Object::new("join").text("channel", channel),
-            Signal::Leave => Object::new("leave").text("channel", channel),
+            Signal::Join => object("join").text("channel", channel),
+            Signal::Leave => object("leave").text("channel", channel),
             Signal::Ice {
                 cand,
                 mid,
                 mlineidx,
             } => {
-                let mut ice = Object::new("ice").text("cand", cand);
+                let mut ice = object("ice").text("cand", cand);
                 if let Some(mid) = mid {
                     ice = ice.text("mid", mid);
                 }
@@ -533,11 +484,11 @@ impl Signal {
             Signal::Screen { state } => toggle("screen", state),
             Signal::Hand { state } => toggle("hand", state),
             Signal::Deaf { state } => toggle("deaf", state),
-            Signal::Speaking => Object::new("speaking").text("state", "speaking"),
-            Signal::Silent => Object::new("silent").text("state", "silent"),
-            Signal::React { emoji, .. } => Object::new("react").text("emoji", emoji),
-            Signal::Promote { target } => Object::new("promote").text("target", target),
-            Signal::Demote { target } => Object::new("demote").text("target", target),
+            Signal::Speaking => object("speaking").text("state", "speaking"),
+            Signal::Silent => object("silent").text("state", "silent"),
+            Signal::React { emoji, .. } => object("react").text("emoji", emoji),
+            Signal::Promote { target } => object("promote").text("target", target),
+            Signal::Demote { target } => object("demote").text("target", target),
             Signal::Offer { .. }
             | Signal::Answer { .. }
             | Signal::Joined { .. }
@@ -554,7 +505,7 @@ impl Signal {
             Signal::Offer { .. } => "offer",
             _ => "answer",
         };
-        let mut object = Object::new(kind).text("sdp", sdp);
+        let mut object = object(kind).text("sdp", sdp);
         if let Some(chunk) = chunk {
             object = object
                 .text("id", &chunk.id)
