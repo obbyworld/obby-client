@@ -1,23 +1,44 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:obby_client/obby_client.dart';
 import 'package:obby_client/obby_client_async.dart';
 import 'package:test/test.dart';
 
 /// One connection to a server that says what the test tells it to.
-class FakeLink {
-  final _incoming = StreamController<List<int>>();
+class FakeLink extends Stream<Uint8List> implements Socket {
+  final _incoming = StreamController<Uint8List>();
+  final _done = Completer<void>();
   final sent = StringBuffer();
   bool isClosed = false;
 
-  void attachTo(ObbyAsyncClient driver) => driver.attach(
-    _incoming.stream,
-    (data) => sent.write(utf8.decode(data)),
-    () => isClosed = true,
-    secure: true,
-  );
+  void attachTo(ObbyAsyncClient driver) => driver.attach(this, secure: true);
+
+  @override
+  StreamSubscription<Uint8List> listen(
+    void Function(Uint8List)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => _incoming.stream.listen(onData, onError: onError, onDone: onDone);
+
+  @override
+  void add(List<int> data) => sent.write(utf8.decode(data));
+
+  @override
+  Future<void> get done => _done.future;
+
+  @override
+  void destroy() => isClosed = true;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
+  Future<void> refusesWrites() async {
+    _done.completeError(const SocketException('broken pipe'));
+    await pumpEventQueue();
+  }
 
   Future<void> says(String line) async {
     _incoming.add(utf8.encode('$line\r\n'));
@@ -82,6 +103,12 @@ void main() {
     expect('${next.sent}', contains('JOIN #obby'));
   });
 
+  test('a write that fails ends the link', () async {
+    await link.says(':server 001 me :Welcome');
+    await link.refusesWrites();
+    expect(events.last, isA<ObbyEventReconnectAfter>());
+  });
+
   test('every connection that cannot be opened asks for another one', () async {
     await link.dies();
     driver
@@ -142,7 +169,7 @@ void main() {
   });
 
   test('closing twice, or while bytes are waiting, is safe', () async {
-    link._incoming.add(utf8.encode(':server 001 me :Welcome\r\n'));
+    unawaited(link.says(':server 001 me :Welcome'));
     driver
       ..close()
       ..close();

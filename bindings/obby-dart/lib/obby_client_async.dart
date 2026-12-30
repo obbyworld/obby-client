@@ -2,15 +2,18 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'obby_client.dart';
 
-/// Drives one [ObbyClient] over one transport after another, so its chats and settings outlive a
+export 'obby_client.dart';
+
+/// Drives one [ObbyClient] over one socket after another, so its chats and settings outlive a
 /// lost connection.
 ///
-/// Call [attach] with every `Socket` or `SecureSocket` you open. When one closes, and when you report
+/// Call [attach] with every [Socket] or [SecureSocket] you open. When one closes, and when you report
 /// with [connectFailed] that one did not open, [ObbyEventReconnectAfter] says when to open the next.
 /// A later one replaces the wait before it.
 ///
@@ -20,7 +23,7 @@ import 'obby_client.dart';
 /// Future<void> connect() async {
 ///   try {
 ///     final socket = await SecureSocket.connect('irc.example.org', 6697);
-///     irc.attach(socket, socket.add, socket.destroy, secure: true);
+///     irc.attach(socket, secure: true);
 ///   } on IOException {
 ///     irc.connectFailed();
 ///   }
@@ -48,59 +51,51 @@ class ObbyAsyncClient {
   final _random = Random.secure();
   final _events = StreamController<List<ObbyEvent>>();
   StreamSubscription<List<int>>? _incoming;
-  void Function(List<int> data)? _write;
-  void Function()? _close;
+  Socket? _socket;
   Timer? _timer;
   bool _isClosed = false;
 
   /// What happened, together for each input. Never an empty list.
   Stream<List<ObbyEvent>> get events => _events.stream;
 
-  /// Starts a new connection over a transport that is open, in place of the one before it: bytes in
-  /// through [incoming], bytes out through [write]. The driver calls [close] once, when it is done
-  /// with the transport. [secure] says that it is encrypted to a server whose certificate was checked.
-  void attach(
-    Stream<List<int>> incoming,
-    void Function(List<int> data) write,
-    void Function() close, {
-    required bool secure,
-  }) {
-    _dropTransport();
-    if (_isClosed) return close();
-    _write = write;
-    _close = close;
+  /// Starts a new connection over a socket that is open, in place of the one before it. The driver
+  /// closes the socket when it is done with it. [secure] says that it is encrypted to a server whose
+  /// certificate was checked.
+  void attach(Socket socket, {required bool secure}) {
+    _dropSocket();
+    // a write that fails says so here alone, and ends the program when nobody listens
+    socket.done.then((_) {}, onError: (Object _) => _ended(socket));
+    if (_isClosed) return socket.destroy();
+    _socket = socket;
     client.seedRandom(Uint8List.fromList(List.generate(32, (_) => _random.nextInt(256))));
     client.handleConnected(secure: secure, _monotonicMs, _unixMs);
     pump();
-    late final StreamSubscription<List<int>> subscription;
-    // An event can end this link while more of its bytes wait in the stream.
-    void ifCurrent(void Function() action) {
-      if (identical(subscription, _incoming)) action();
-    }
-
-    _incoming = subscription = incoming.listen(
-      (chunk) => ifCurrent(() {
-        client.handleBytes(Uint8List.fromList(chunk), _monotonicMs, _unixMs);
+    _incoming = socket.listen(
+      (chunk) {
+        client.handleBytes(chunk, _monotonicMs, _unixMs);
         pump();
-      }),
-      onDone: () => ifCurrent(detach),
-      onError: (Object _) => ifCurrent(detach),
-      cancelOnError: true,
+      },
+      onDone: () => _ended(socket),
+      onError: (Object _) => _ended(socket),
     );
+  }
+
+  void _ended(Socket socket) {
+    if (identical(socket, _socket)) detach();
   }
 
   /// Closes the connection, for one that died without saying so. Does nothing without one.
   void detach() {
-    if (_write == null) return;
-    _dropTransport();
+    if (_socket == null) return;
+    _dropSocket();
     client.handleDisconnected();
     pump();
   }
 
-  /// Reports that the transport you tried to open never opened, so the engine says when to try
+  /// Reports that the socket you tried to open never opened, so the engine says when to try
   /// again. Does nothing while another one is attached.
   void connectFailed() {
-    if (_write != null || _isClosed) return;
+    if (_socket != null || _isClosed) return;
     client.handleDisconnected();
     pump();
   }
@@ -121,10 +116,10 @@ class ObbyAsyncClient {
   /// Writes what the engine wants to send, hands out its events, and sets the next timer.
   void pump() {
     if (_isClosed) return;
-    // Without a transport the lines stay in the engine, which reports what it could not send.
-    if (_write case final write?) {
+    // Without a socket the lines stay in the engine, which reports what it could not send.
+    if (_socket case final socket?) {
       for (var bytes = client.pollTransmit(); bytes != null; bytes = client.pollTransmit()) {
-        write(bytes);
+        socket.add(bytes);
       }
     }
     final events = client.pollEvents();
@@ -136,11 +131,10 @@ class ObbyAsyncClient {
     if (events.any((event) => event is ObbyEventLinkDead)) detach();
   }
 
-  void _dropTransport() {
+  void _dropSocket() {
     unawaited(_incoming?.cancel());
-    final close = _close;
-    _incoming = _write = _close = null;
-    close?.call();
+    _socket?.destroy();
+    _incoming = _socket = null;
   }
 
   void _tick() {
@@ -157,7 +151,7 @@ class ObbyAsyncClient {
     if (_isClosed) return;
     _isClosed = true;
     _timer?.cancel();
-    _dropTransport();
+    _dropSocket();
     unawaited(_events.close());
     client.close();
   }
