@@ -38,7 +38,7 @@ Change your code for these, in every language:
 In Rust:
 
 - `Client::command` is now `Client::send`. `ModelChange::WhoisReceived` carries what `whois` returned,
-  and `state().call` is what `voice_room` was.
+  and `state()` holds what `voice_room`, `bots`, `allowed_commands` and `watch_list` gave.
 - `Scram`, the SDP chunks and the parts of the encryption are private: the engine does that work.
 - A type has the same name in every language, except `Event`, which is `ObbyEvent` elsewhere:
 

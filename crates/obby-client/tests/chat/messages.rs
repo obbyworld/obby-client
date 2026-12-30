@@ -585,7 +585,7 @@ mod bots {
         let offer =
             |from: &str, to: &str| format!("@+draft/bot-cmds={COMMANDS} :{from}!u@h TAGMSG {to}");
         hear(&mut client, &[&offer("alice", "#obby")]);
-        assert!(client.bots().is_empty(), "alice is a person");
+        assert!(client.state().bots.is_empty(), "alice is a person");
 
         hear(&mut client, &[":s 352 me #obby u h s alice HB :0 Alice"]);
         hear(
@@ -596,10 +596,10 @@ mod bots {
             ],
         );
         hear(&mut client, &[&offer("alice", "#elsewhere")]);
-        assert!(client.bots().is_empty(), "we are not in that channel");
+        assert!(client.state().bots.is_empty(), "we are not in that channel");
 
         hear(&mut client, &[&offer("alice", "#obby")]);
-        assert_eq!(client.bots().get("alice").unwrap().commands.len(), 1);
+        assert_eq!(client.state().bots[0].commands.len(), 1);
     }
 
     // {"nick":"alice","name":"weather","options":
@@ -678,6 +678,6 @@ mod bots {
         let mut client = joined();
         let line = format!("@obby.world/bot-info={INFO} :alice!u@h TAGMSG me");
         hear(&mut client, &[&line]);
-        assert!(client.bots().is_empty());
+        assert_eq!(client.state().bots, []);
     }
 }

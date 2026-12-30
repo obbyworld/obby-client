@@ -2366,11 +2366,11 @@ change: ModelChange, } |
  */
 after_ms: number, } | 
 /**
- * The set of commands the server allows us changed.
+ * The commands the server allows us changed. Read them from `ClientState.commands`.
  */
 { "type": "allowed_commands_changed" } | 
 /**
- * What we know about a bot changed. Read it back from `bots`.
+ * What we know about a bot changed. Read it back from `ClientState.bots`.
  */
 { "type": "bots_changed", 
 /**

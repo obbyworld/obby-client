@@ -117,7 +117,7 @@ impl Client {
         self.account = AccountRequests::default();
         self.channel_keys.clear();
         self.away = None;
-        self.monitor = WatchList::new();
+        self.monitor = WatchList::default();
         self.markers = Markers::default();
         self.model.forget_conversations();
         let channels: Vec<_> = self.model.channels().map(|(key, _)| key.clone()).collect();
@@ -258,7 +258,7 @@ impl Client {
         self.model.me.modes.clear();
         #[cfg(feature = "obby")]
         {
-            self.commands = crate::extensions::Commands::new();
+            self.commands = crate::extensions::Commands::default();
         }
         self.nick_refusals = 0;
         self.keep_this_nick();
@@ -583,7 +583,7 @@ mod tests {
             assert_eq!(client.targets(), []);
             assert!(client.person("amy").is_none());
             assert!(client.channel_keys.is_empty());
-            assert!(client.watch_list().is_empty());
+            assert_eq!(client.state().watched, []);
         }
     }
 
@@ -610,7 +610,7 @@ mod tests {
             assert_eq!(events(&mut client), [] as [Event; 0]);
             assert_eq!(client.channel_keys.len(), 1);
             assert_eq!(client.targets().len(), 2);
-            assert_eq!(client.watch_list().len(), 1);
+            assert_eq!(client.state().watched.len(), 1);
         }
     }
 

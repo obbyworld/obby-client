@@ -57,15 +57,6 @@ impl MessageSource {
             }
         }
     }
-
-    /// True when the source names a server rather than a user, which we infer from the absence of a
-    /// user part and the presence of a dot.
-    ///
-    /// There is no reliable signal on the wire, so a nick containing a dot is indistinguishable from
-    /// a server name. Prefer comparing against the server name from `001` when you have it.
-    pub fn looks_like_server(&self) -> bool {
-        self.user.is_none() && self.name.contains('.')
-    }
 }
 
 impl fmt::Display for MessageSource {

@@ -62,16 +62,11 @@ impl LinkPreview {
 /// The server pushes this on connect and again whenever it changes, such as after an `OPER`. A
 /// batch carries additions and removals together, so both are applied at once.
 #[derive(Debug, Clone, Default)]
-pub struct Commands {
+pub(crate) struct Commands {
     available: alloc::collections::BTreeSet<String>,
 }
 
 impl Commands {
-    /// Know about no commands yet.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// Apply one `CMDSLIST` line's worth of `+name` and `-name` tokens.
     ///
     /// A long list is split across several lines inside one batch, so this is called per line and
@@ -93,23 +88,13 @@ impl Commands {
     }
 
     /// True when the server says we may use this command.
-    pub fn contains(&self, name: &str) -> bool {
+    pub(crate) fn contains(&self, name: &str) -> bool {
         self.available.contains(&name.to_ascii_uppercase())
     }
 
     /// Every command we may use, in name order.
-    pub fn iter(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &str> {
         self.available.iter().map(String::as_str)
-    }
-
-    /// How many commands we may use.
-    pub fn len(&self) -> usize {
-        self.available.len()
-    }
-
-    /// True when the server has told us nothing yet.
-    pub fn is_empty(&self) -> bool {
-        self.available.is_empty()
     }
 }
 
@@ -586,16 +571,11 @@ fn bot_commands(value: &Json) -> Vec<BotCommand> {
 
 /// The bots we know about, keyed by their folded nick.
 #[derive(Debug, Clone, Default)]
-pub struct Bots {
+pub(crate) struct Bots {
     known: BTreeMap<String, Bot>,
 }
 
 impl Bots {
-    /// Know about no bots.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// Record a bot, returning whether there was room for it.
     pub(crate) fn insert(&mut self, key: String, bot: Bot) -> bool {
         if self.known.len() >= MAX_BOTS && !self.known.contains_key(&key) {
@@ -619,13 +599,8 @@ impl Bots {
     }
 
     /// A bot we know about.
-    pub fn get(&self, key: &str) -> Option<&Bot> {
+    pub(crate) fn get(&self, key: &str) -> Option<&Bot> {
         self.known.get(key)
-    }
-
-    /// Every bot, in folded nick order.
-    pub fn iter(&self) -> impl Iterator<Item = (&String, &Bot)> {
-        self.known.iter()
     }
 
     /// Every bot, in the order in which they get a command that several of them offer.
@@ -655,16 +630,6 @@ impl Bots {
             let options = &mut invoked.options;
             options.retain(|name, _| !command.takes_password(name));
         }
-    }
-
-    /// How many bots we know about.
-    pub fn len(&self) -> usize {
-        self.known.len()
-    }
-
-    /// True when we know of none.
-    pub fn is_empty(&self) -> bool {
-        self.known.is_empty()
     }
 
     /// Record the commands a bot offers, without the names that never go to a bot.
@@ -763,27 +728,25 @@ mod tests {
 
     #[test]
     fn the_command_list_adds_and_removes_in_one_pass() {
-        let mut commands = Commands::new();
+        let mut commands = Commands::default();
         commands.apply(&line(":s CMDSLIST +JOIN +PART +OPER"));
-        assert_eq!(commands.len(), 3);
         assert!(
             commands.contains("join"),
             "command names are case-insensitive"
         );
 
         commands.apply(&line(":s CMDSLIST -OPER +TOPIC"));
-        assert!(!commands.contains("OPER"));
-        assert!(commands.contains("TOPIC"));
-        assert_eq!(commands.len(), 3);
+        let left: Vec<&str> = commands.iter().collect();
+        assert_eq!(left, ["JOIN", "PART", "TOPIC"]);
     }
 
     #[test]
     fn a_command_list_split_across_lines_accumulates() {
-        let mut commands = Commands::new();
+        let mut commands = Commands::default();
         commands.apply(&line(":s CMDSLIST +JOIN +PART"));
         commands.apply(&line(":s CMDSLIST +TOPIC"));
         assert_eq!(
-            commands.len(),
+            commands.iter().count(),
             3,
             "a long list arrives as several lines in one batch"
         );
@@ -791,7 +754,7 @@ mod tests {
 
     #[test]
     fn a_bot_cannot_claim_a_privileged_name() {
-        let mut bots = Bots::new();
+        let mut bots = Bots::default();
         bots.insert(
             "helper".to_string(),
             Bot {
@@ -820,12 +783,12 @@ mod tests {
 
     #[test]
     fn commands_from_a_nick_we_never_heard_of_are_refused() {
-        let mut bots = Bots::new();
+        let mut bots = Bots::default();
         assert!(
             !bots.set_commands("stranger", alloc::vec![]),
             "anyone could otherwise put entries in the command menu"
         );
-        assert!(bots.is_empty());
+        assert_eq!(bots.by_rank(), [] as [&Bot; 0]);
     }
 
     fn base64(text: &str) -> String {

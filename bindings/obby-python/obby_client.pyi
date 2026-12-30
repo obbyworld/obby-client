@@ -1716,11 +1716,11 @@ class ObbyEventReconnectAfter(TypedDict):
     """How long the host should wait first."""
 
 class ObbyEventAllowedCommandsChanged(TypedDict):
-    """The set of commands the server allows us changed."""
+    """The commands the server allows us changed. Read them from `ClientState.commands`."""
     type: Literal["allowed_commands_changed"]
 
 class ObbyEventBotsChanged(TypedDict):
-    """What we know about a bot changed. Read it back from `bots`."""
+    """What we know about a bot changed. Read it back from `ClientState.bots`."""
     type: Literal["bots_changed"]
     nick: str
     """The bot."""

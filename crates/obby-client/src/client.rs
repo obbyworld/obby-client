@@ -345,10 +345,10 @@ pub enum Event {
         #[cfg_attr(feature = "ts", ts(type = "number"))]
         after_ms: u64,
     },
-    /// The set of commands the server allows us changed.
+    /// The commands the server allows us changed. Read them from [`ClientState::commands`].
     #[cfg(feature = "obby")]
     AllowedCommandsChanged,
-    /// What we know about a bot changed. Read it back from [`Client::bots`].
+    /// What we know about a bot changed. Read it back from [`ClientState::bots`].
     #[cfg(feature = "obby")]
     BotsChanged {
         /// The bot.
@@ -726,7 +726,7 @@ impl Client {
             caps: Capabilities::default(),
             isupport: Isupport::default(),
             batches: Batches::default(),
-            monitor: WatchList::new(),
+            monitor: WatchList::default(),
             channel_keys: alloc::collections::BTreeMap::new(),
             history: History::default(),
             pending_joins: PendingJoins::default(),
@@ -736,9 +736,9 @@ impl Client {
             #[cfg(feature = "voice")]
             calls: crate::call::Calls::default(),
             #[cfg(feature = "obby")]
-            commands: crate::extensions::Commands::new(),
+            commands: crate::extensions::Commands::default(),
             #[cfg(feature = "obby")]
-            bots: crate::extensions::Bots::new(),
+            bots: crate::extensions::Bots::default(),
             timers: Timers::new(),
             labels: 0,
             sending: Sending::default(),
@@ -1028,26 +1028,6 @@ impl Client {
     /// Everything the server advertised about itself: casemapping, prefixes, mode classes, limits.
     pub fn isupport(&self) -> &Isupport {
         &self.isupport
-    }
-
-    /// The commands the server says we may currently use.
-    ///
-    /// Empty until the server sends its list, which it does on connect and again whenever what we
-    /// may do changes, such as after an `OPER`.
-    #[cfg(feature = "obby")]
-    pub fn allowed_commands(&self) -> &crate::extensions::Commands {
-        &self.commands
-    }
-
-    /// The bots we know, keyed by their folded nick.
-    #[cfg(feature = "obby")]
-    pub fn bots(&self) -> &crate::extensions::Bots {
-        &self.bots
-    }
-
-    /// Who we are watching for coming online, and who is here.
-    pub fn watch_list(&self) -> &WatchList {
-        &self.monitor
     }
 
     /// Everything the connection knows: channels, members, conversations, messages.
@@ -2757,7 +2737,7 @@ mod bot_tests {
         ), client.clock());
         client.handle_bytes(b":s BATCH -b\r\n", client.clock());
 
-        let bot = client.bots().get("weatherbot").expect("the bot");
+        let bot = client.bots.get("weatherbot").expect("the bot");
         assert_eq!(bot.nick, "WeatherBot");
         assert_eq!(bot.id.as_deref(), Some("b1"));
         assert_eq!(
@@ -2796,7 +2776,7 @@ mod bot_tests {
             ),
             client.clock(),
         );
-        assert!(client.bots().is_empty());
+        assert_eq!(client.state().bots, []);
     }
 
     #[test]
@@ -2812,7 +2792,7 @@ mod bot_tests {
             client.clock(),
         );
         assert!(
-            client.bots().is_empty(),
+            client.state().bots.is_empty(),
             "anyone could otherwise put entries in the command menu"
         );
     }
@@ -2838,7 +2818,7 @@ mod bot_tests {
             ),
             client.clock(),
         );
-        let bot = client.bots().get("weatherbot").expect("the bot");
+        let bot = client.bots.get("weatherbot").expect("the bot");
         let names: Vec<&str> = bot.commands.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["forecast"], "a privileged name never goes to a bot");
     }
@@ -2850,7 +2830,7 @@ mod bot_tests {
             b"@obby.world/bot-info=not-base64-$$$ :s TAGMSG me\r\n",
             client.clock(),
         );
-        assert!(client.bots().is_empty());
+        assert_eq!(client.state().bots, []);
         assert!(client.dropped_lines() > 0);
     }
 }

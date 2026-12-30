@@ -114,9 +114,9 @@ out, with no runtime and no mocks.
 queues. It never calls back into the engine mid-update, so firing an event can never corrupt the
 update that produced it.
 
-**Owned types, not borrowed.** `Message` owns its strings. A borrowed `Message<'a>` parses faster,
-but every consumer reaches it across a boundary where a Rust lifetime cannot follow, so the copy has
-to happen somewhere. Here it happens once.
+**Owned types, not borrowed.** `RawMessage` owns its strings. A borrowed `RawMessage<'a>` parses
+faster, but every consumer reaches it across a boundary where a Rust lifetime cannot follow, so the
+copy has to happen somewhere. Here it happens once.
 
 **Time is a `u64` of host-supplied milliseconds**, not `Instant`. `Instant` is not `no_std`, does not
 exist in wasm, and cannot cross an FFI boundary. The host already has a clock.
@@ -177,9 +177,9 @@ server that hangs up twice, so an example has to drain, wait and connect again.
 model type as a sealed class. A host that lists every case in its `switch` gets a compile error for
 each thing a new engine adds, so there is no `Unknown` variant and no hand-written copy.
 
-**Everything that crosses a binding serialises `snake_case`.** `Command`, `Event` and `Change` all
-have a `type` tag in `snake_case`, so a Python, Dart or JavaScript host reads one convention rather
-than guessing per type which side of the boundary chose the casing.
+**Everything that crosses a binding serialises `snake_case`.** `Command`, `Event` and `ModelChange`
+all have a `type` tag in `snake_case`, so a Python, Dart or JavaScript host reads one convention
+rather than guessing per type which side of the boundary chose the casing.
 
 **Every line reaches the host.** Anything the engine does not model yet is emitted as `Event::Raw`,
 so a host is never blind to traffic and can implement ahead of the core.

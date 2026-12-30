@@ -745,11 +745,6 @@ pub struct Membership {
 }
 
 impl Membership {
-    /// The highest prefix they hold, which is what a compact member list shows.
-    pub fn top_prefix(&self) -> Option<char> {
-        self.prefixes.chars().next()
-    }
-
     /// Add a prefix, keeping the list in the server's rank order.
     pub(crate) fn grant(&mut self, prefix: char, order: &Prefix) {
         if self.prefixes.contains(prefix) {
@@ -1544,9 +1539,8 @@ mod tests {
         member.grant('~', &order);
         member.grant('@', &order);
         assert_eq!(member.prefixes, "~@+");
-        assert_eq!(member.top_prefix(), Some('~'));
         member.revoke('~');
-        assert_eq!(member.top_prefix(), Some('@'));
+        assert_eq!(member.prefixes, "@+");
     }
 
     #[test]

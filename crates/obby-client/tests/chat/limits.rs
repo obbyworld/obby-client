@@ -180,9 +180,9 @@ fn a_server_cannot_make_us_watch_someone() {
         NOW,
     );
     hear(&mut client, &[":s 730 me :alice!u@h,bob!u@h"]);
-    let bob = client.isupport().fold("bob");
-    assert_eq!(client.watch_list().len(), 1);
-    assert!(!client.watch_list().is_online(&bob));
+    let watched = client.state().watched;
+    let nicks: Vec<_> = watched.iter().map(|watched| &watched.nick).collect();
+    assert_eq!(nicks, ["alice"]);
 }
 
 #[test]

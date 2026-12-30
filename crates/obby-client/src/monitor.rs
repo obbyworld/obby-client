@@ -11,7 +11,7 @@ use obby_proto::{CaseFolded, Casemapping};
 
 /// Who we are watching, and whether each is online.
 #[derive(Debug, Clone, Default)]
-pub struct WatchList {
+pub(crate) struct WatchList {
     /// Each person with the spellings of their nick that another server could tell apart.
     watching: BTreeMap<CaseFolded, BTreeMap<CaseFolded, String>>,
     /// Who is here, with their nick as the server spells it.
@@ -19,11 +19,6 @@ pub struct WatchList {
 }
 
 impl WatchList {
-    /// Watch nobody.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// Note that we asked to watch these.
     pub(crate) fn watch(&mut self, casemapping: Casemapping, nicks: &[String]) {
         for nick in nicks {
@@ -66,17 +61,17 @@ impl WatchList {
     }
 
     /// True when we are watching this nick.
-    pub fn is_watching(&self, folded: &CaseFolded) -> bool {
+    pub(crate) fn is_watching(&self, folded: &CaseFolded) -> bool {
         self.watching.contains_key(folded)
     }
 
     /// True when this nick is online, as far as the server has told us.
-    pub fn is_online(&self, folded: &CaseFolded) -> bool {
+    pub(crate) fn is_online(&self, folded: &CaseFolded) -> bool {
         self.online.contains_key(folded)
     }
 
     /// Everyone we are watching, as the host spelled them, and whether they are online.
-    pub fn watched(&self) -> impl Iterator<Item = (&str, bool)> {
+    pub(crate) fn watched(&self) -> impl Iterator<Item = (&str, bool)> {
         self.watching.iter().filter_map(|(folded, spellings)| {
             let (_, nick) = spellings.first_key_value()?;
             Some((nick.as_str(), self.is_online(folded)))
@@ -87,16 +82,6 @@ impl WatchList {
     pub(crate) fn nicks(&self) -> Vec<String> {
         let spellings = self.watching.values().flat_map(BTreeMap::values);
         spellings.cloned().collect()
-    }
-
-    /// How many we are watching.
-    pub fn len(&self) -> usize {
-        self.watching.len()
-    }
-
-    /// True when we are watching nobody.
-    pub fn is_empty(&self) -> bool {
-        self.watching.is_empty()
     }
 
     /// Nobody is online until the server says so, which is what a dropped link resets us to.
@@ -134,7 +119,7 @@ mod tests {
     }
 
     fn watching(nick: &str) -> WatchList {
-        let mut monitor = WatchList::new();
+        let mut monitor = WatchList::default();
         monitor.watch(Casemapping::Rfc1459, &[nick.to_string()]);
         monitor
     }
@@ -185,7 +170,7 @@ mod tests {
             monitor.is_online(&fold("{ALICE}")),
             "rfc1459 folds braces onto brackets, so this is the same person"
         );
-        assert_eq!(monitor.len(), 1);
+        assert_eq!(monitor.watched().count(), 1);
     }
 
     #[test]

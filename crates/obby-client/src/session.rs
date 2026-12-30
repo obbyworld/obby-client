@@ -1045,7 +1045,7 @@ mod tests {
         pub(super) fn feed(&mut self, raw: &str) -> Vec<ModelChange> {
             let line = Line::parse(raw).expect("the test line should parse");
             #[cfg(feature = "obby")]
-            let bots = crate::extensions::Bots::new();
+            let bots = crate::extensions::Bots::default();
             let mut ctx = Context {
                 #[cfg(feature = "obby")]
                 bots: &bots,

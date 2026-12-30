@@ -72,11 +72,12 @@ fn render(client: &Client, sent: &[String], events: &[Event]) -> String {
         let _ = writeln!(out, "\n== whois {key} ==\n{whois:?}");
     }
 
-    for (key, bot) in client.bots().iter() {
+    let state = client.state();
+    for bot in &state.bots {
         let commands: Vec<&str> = bot.commands.iter().map(|c| c.name.as_str()).collect();
         let _ = writeln!(
             out,
-            "\n== bot {key} ==\n{} (id {:?}, from config {})  commands: {}",
+            "\n== bot {0} ==\n{0} (id {1:?}, from config {2})  commands: {3}",
             bot.nick,
             bot.id,
             bot.from_config,
@@ -84,12 +85,11 @@ fn render(client: &Client, sent: &[String], events: &[Event]) -> String {
         );
     }
 
-    let allowed: Vec<&str> = client.allowed_commands().iter().collect();
-    if !allowed.is_empty() {
+    if !state.commands.is_empty() {
         let _ = writeln!(
             out,
             "\n== commands the server allows ==\n{}",
-            allowed.join(" ")
+            state.commands.join(" ")
         );
     }
 

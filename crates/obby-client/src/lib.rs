@@ -79,8 +79,8 @@ pub use e2ee::{
 };
 #[cfg(feature = "obby")]
 pub use extensions::{
-    Bot, BotCommand, BotInvocation, BotOption, BotOptionKind, BotOptionProblem, Bots, Commands,
-    LinkPreview, PRIVILEGED_COMMANDS, is_privileged,
+    Bot, BotCommand, BotInvocation, BotOption, BotOptionKind, BotOptionProblem, LinkPreview,
+    PRIVILEGED_COMMANDS, is_privileged,
 };
 #[cfg(feature = "serde")]
 pub use input::{InputError, from_json};
@@ -90,7 +90,6 @@ pub use model::{
     Channel, ChatMessage, Conversation, DEFAULT_RETENTION, LocalUser, Member, Membership,
     MessageKey, MessageKind, MessageLog, Model, Person, ReadMarker, Redaction, Whois, WhoisSession,
 };
-pub use monitor::WatchList;
 #[cfg(feature = "voice")]
 pub use room::{VoiceParticipant, VoiceRoom};
 pub use sasl::{SaslCredentials, SaslFailure, TokenKind};

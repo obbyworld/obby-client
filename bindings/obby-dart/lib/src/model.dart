@@ -4739,7 +4739,7 @@ class ObbyEventReconnectAfter extends ObbyEvent {
   final int afterMs;
 }
 
-/// The set of commands the server allows us changed.
+/// The commands the server allows us changed. Read them from `ClientState.commands`.
 class ObbyEventAllowedCommandsChanged extends ObbyEvent {
   const ObbyEventAllowedCommandsChanged();
 
@@ -4749,7 +4749,7 @@ class ObbyEventAllowedCommandsChanged extends ObbyEvent {
   Map<String, dynamic> toJson() => {'type': 'allowed_commands_changed'};
 }
 
-/// What we know about a bot changed. Read it back from `bots`.
+/// What we know about a bot changed. Read it back from `ClientState.bots`.
 class ObbyEventBotsChanged extends ObbyEvent {
   const ObbyEventBotsChanged({
     required this.nick,
