@@ -1,68 +1,61 @@
-//! A working client in one file: connect, join a channel, answer anyone who says hello.
+//! A bot that answers everybody who says hello, and connects again when the connection is lost.
 //!
 //! ```sh
-//! cargo run --example echo-bot -- irc.libera.chat:6667 '#obby' mynick
+//! cargo run --example echo-bot -- irc.example.org:6667 '#obby' mynick
 //! ```
 //!
-//! Plain TCP, so it needs no TLS crate to read. For 6697 wrap the socket in whatever TLS stack you
-//! already use; the engine never touches the socket either way.
+//! It uses plain TCP, which needs no TLS crate. For port 6697 wrap the socket in the TLS library you
+//! like: the engine never touches the socket.
 
 use std::env;
-use std::io::{Read, Write};
+use std::error::Error;
+use std::io::{ErrorKind, Read, Write, stdout};
 use std::net::TcpStream;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::thread::sleep;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use obby_client::{Client, Command, Config, Event, ModelChange, Now, SendOptions};
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut args = env::args().skip(1);
-    let address = args.next().unwrap_or_else(|| "irc.libera.chat:6667".into());
-    let channel = args.next().unwrap_or_else(|| "#obby".into());
-    let nick = args.next().unwrap_or_else(|| "obbybot".into());
-
-    let mut socket = TcpStream::connect(&address)?;
-    // the engine says when it next wants time, so a short read timeout is all the loop needs
-    socket.set_read_timeout(Some(Duration::from_millis(200)))?;
-
-    let mut client = Client::new(Config::new(nick));
-    let started = SystemTime::now();
-    client.handle_connected(false, now(started));
-
-    let mut buffer = [0u8; 8192];
-    let mut out = std::io::stdout().lock();
-
+fn main() -> Result<(), Box<dyn Error>> {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let [address, channel, nick] = args.as_slice() else {
+        return Err("usage: echo-bot <server:port> <channel> <nick>".into());
+    };
+    let started = Instant::now();
+    let mut client = Client::new(Config::new(nick.as_str()));
     loop {
-        while let Some(bytes) = client.poll_transmit() {
-            socket.write_all(&bytes)?;
+        if let Err(error) = talk(&mut client, address, channel, started) {
+            writeln!(stdout(), "{error}")?;
         }
+        client.handle_disconnected();
+        let mut events = std::iter::from_fn(|| client.poll_event());
+        let wait = events.find_map(|event| match event {
+            Event::ReconnectAfter { after_ms } => Some(Duration::from_millis(after_ms)),
+            _ => None,
+        });
+        // without a wait there is nothing to retry, such as after a refused login
+        let Some(wait) = wait else { return Ok(()) };
+        sleep(wait);
+    }
+}
 
-        match socket.read(&mut buffer) {
-            Ok(0) => {
-                client.handle_disconnected();
-                return Ok(());
-            }
-            Ok(read) => match buffer.get(..read) {
-                Some(chunk) => client.handle_bytes(chunk, now(started)),
-                None => return Err("the socket read more than it was given".into()),
-            },
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
-            Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {}
-            Err(error) => return Err(error.into()),
-        }
-
-        client.tick(now(started));
-
+/// One connection, until it ends.
+fn talk(
+    client: &mut Client,
+    address: &str,
+    channel: &str,
+    started: Instant,
+) -> Result<(), Box<dyn Error>> {
+    let mut socket = TcpStream::connect(address)?;
+    client.handle_connected(false, now(started)?);
+    let mut buffer = [0; 8192];
+    loop {
         while let Some(event) = client.poll_event() {
             match event {
                 Event::Registered { nick } => {
-                    writeln!(out, "registered as {nick}")?;
-                    client.send(
-                        Command::Join {
-                            channel: (&channel).into(),
-                            key: None,
-                        },
-                        now(started),
-                    );
+                    writeln!(stdout(), "registered as {nick}")?;
+                    let channel = channel.into();
+                    client.send(Command::Join { channel, key: None }, now(started)?);
                 }
                 Event::ModelChanged {
                     change:
@@ -70,43 +63,49 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             target, message, ..
                         },
                 } => {
-                    writeln!(out, "<{}> {}", message.sender, message.text)?;
-                    if message.text.contains("hello") && message.sender != client.nick() {
-                        let text = format!("hello {}", message.sender);
-                        client.send(
-                            Command::Send {
-                                id: 1,
-                                target: (&target).into(),
-                                text: text.into(),
-                                options: SendOptions::default(),
-                            },
-                            now(started),
-                        );
+                    writeln!(stdout(), "{target} <{}> {}", message.sender, message.text)?;
+                    if message.text.contains("hello") && !message.own && !message.historical {
+                        let hello = Command::Send {
+                            id: 1,
+                            target,
+                            text: format!("hello {}", message.sender).into(),
+                            options: SendOptions::default(),
+                        };
+                        client.send(hello, now(started)?);
                     }
                 }
-                Event::LinkDead => {
-                    writeln!(out, "the link died")?;
-                    return Ok(());
-                }
+                Event::LinkDead => return Ok(()),
                 _ => {}
             }
         }
+        while let Some(line) = client.poll_transmit() {
+            socket.write_all(&line)?;
+        }
+
+        let now_ms = now(started)?.monotonic_ms;
+        let wait = client
+            .poll_timeout()
+            .map(|due| due.saturating_sub(now_ms).max(1));
+        socket.set_read_timeout(wait.map(Duration::from_millis))?;
+        match socket.read(&mut buffer) {
+            Ok(0) => return Ok(()),
+            Ok(length) => {
+                client.handle_bytes(buffer.get(..length).unwrap_or_default(), now(started)?);
+            }
+            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+            Err(error) => Err(error)?,
+        }
+        client.tick(now(started)?);
     }
 }
 
 /// The two clocks the engine wants: one that never goes backward, and the wall clock.
-fn now(started: SystemTime) -> Now {
-    Now {
-        monotonic_ms: millis_since(started),
-        unix_ms: millis_since(UNIX_EPOCH),
-    }
-}
-
-/// Milliseconds from `point` until now, or 0 if the clock has gone backward since.
-fn millis_since(point: SystemTime) -> u64 {
-    SystemTime::now()
-        .duration_since(point)
-        .ok()
-        .and_then(|elapsed| u64::try_from(elapsed.as_millis()).ok())
-        .unwrap_or_default()
+fn now(started: Instant) -> Result<Now, Box<dyn Error>> {
+    Ok(Now {
+        monotonic_ms: started.elapsed().as_millis().try_into()?,
+        unix_ms: SystemTime::now()
+            .duration_since(UNIX_EPOCH)?
+            .as_millis()
+            .try_into()?,
+    })
 }
