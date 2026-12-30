@@ -136,6 +136,18 @@ typedef enum obby_event_kind {
      * An argument of a command holds something no server takes, so we did not send it.
      */
     OBBY_EVENT_KIND_COMMAND_INVALID,
+    /**
+     * The server logged us out of the account.
+     */
+    OBBY_EVENT_KIND_LOGGED_OUT,
+    /**
+     * The login needs something. Answer with [`obby_client_answer_login`].
+     */
+    OBBY_EVENT_KIND_LOGIN_STEP,
+    /**
+     * The server says which links it accepts, through `sts`.
+     */
+    OBBY_EVENT_KIND_STS_POLICY,
 } obby_event_kind;
 
 /**
@@ -241,6 +253,22 @@ typedef enum obby_event_field {
      * The name of an argument.
      */
     OBBY_EVENT_FIELD_ARGUMENT,
+    /**
+     * What a login needs: `totp` or `passkey`.
+     */
+    OBBY_EVENT_FIELD_STEP,
+    /**
+     * The JSON a passkey signs.
+     */
+    OBBY_EVENT_FIELD_CHALLENGE,
+    /**
+     * The port to connect to over TLS. Read with [`obby_event_number`].
+     */
+    OBBY_EVENT_FIELD_PORT,
+    /**
+     * For how many seconds a policy holds. Read with [`obby_event_number`].
+     */
+    OBBY_EVENT_FIELD_DURATION_S,
 } obby_event_field;
 
 /**
@@ -347,14 +375,28 @@ struct obby_client_t *obby_client_new_from_json(const char *config_json);
 void obby_client_free(struct obby_client_t *client);
 
 /**
- * Tell the engine the transport is up. See [`obby_client::Client::handle_connected`].
+ * Tell the engine the transport is up. `secure` is true when it is encrypted to a server whose
+ * certificate was checked. See [`obby_client::Client::handle_connected`].
  *
  * # Safety
  * `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
  *
  * The handle must not be in use on another thread while this call runs.
  */
-void obby_client_handle_connected(struct obby_client_t *client);
+void obby_client_handle_connected(struct obby_client_t *client, bool secure);
+
+/**
+ * Give the engine 32 bytes from the platform's secure generator, before every connection. A login
+ * with SCRAM needs them.
+ *
+ * Returns false when `client` or `seed` is null, or when `len` is not 32.
+ *
+ * # Safety
+ * `client` must be null or valid. `seed` must be null or point to `len` readable bytes.
+ *
+ * The handle must not be in use on another thread while this call runs.
+ */
+bool obby_client_seed_random(struct obby_client_t *client, const uint8_t *seed, size_t len);
 
 /**
  * Tell the engine its transport died. See [`obby_client::Client::handle_disconnected`].
@@ -976,5 +1018,14 @@ const char *obby_event_json(const struct obby_event_t *event);
  * passed here. Every string read from it is invalid afterwards.
  */
 void obby_event_free(struct obby_event_t *event);
+
+/**
+ * Answer what a login asked for. `answer_json` is one answer in the shape
+ * [`obby_client::LoginAnswer`] serialises to, such as `{"type":"code","code":"123456"}`.
+ *
+ * # Safety
+ * As [`crate::obby_client_join`].
+ */
+bool obby_client_answer_login(struct obby_client_t *client, const char *answer_json);
 
 #endif  /* OBBY_FFI_H */

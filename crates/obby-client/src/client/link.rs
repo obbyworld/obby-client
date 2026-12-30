@@ -7,19 +7,41 @@ use super::markers::Markers;
 use super::{Client, Config, Event, Phase};
 use crate::caps::Capabilities;
 use crate::label::Labels;
-use crate::sasl::SaslState;
 use crate::timer::{CHECK_LINK_MS, Deadline, Now, PING_KEEPALIVE_MS, ReconnectBackoff};
 
-/// What we know about the transport the host opened for us.
+/// The transport, as the host described it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum Transport {
+    #[default]
+    Down,
+    InTheClear,
+    Encrypted,
+}
+
+/// What losing the link leads to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum AfterLoss {
+    #[default]
+    Wait,
+    ReconnectAtOnce,
+    /// The host asked to leave, or the login failed.
+    StayDown,
+}
+
+/// What we know about the link the host opened for us.
 #[derive(Debug, Default)]
 pub(super) struct Link {
-    /// True from [`Client::handle_connected`] to [`Client::handle_disconnected`].
-    pub(super) up: bool,
-    /// True once the host asked to leave, so losing the link is the end of it.
-    pub(super) ended: bool,
-    /// True when the next connection should not wait for the backoff.
-    at_once: bool,
+    pub(super) transport: Transport,
+    pub(super) after_loss: AfterLoss,
+    /// True once the server listed all its capabilities.
+    pub(super) listed: bool,
+    /// True once `NICK` and `USER` went out.
+    pub(super) introduced: bool,
+    /// True once we gave up on this connection, after which nothing is sent or read on it.
+    pub(super) halted: bool,
     pub(super) backoff: ReconnectBackoff,
+    /// Settings that arrived while a connection was running on the old ones.
+    next_config: Option<Config>,
 }
 
 impl Client {
@@ -30,22 +52,17 @@ impl Client {
     /// socket, and this is the only thing it has to report.
     pub fn handle_disconnected(&mut self) {
         self.forget_connection();
-        self.link.up = false;
-        if self.link.ended {
-            return;
-        }
-        if core::mem::take(&mut self.link.at_once) {
-            self.events.push_back(Event::ReconnectAfter { after_ms: 0 });
-            return;
-        }
-        self.events.push_back(
-            self.link
-                .backoff
-                .next_delay_ms()
-                .map_or(Event::ReconnectAbandoned, |after_ms| {
-                    Event::ReconnectAfter { after_ms }
-                }),
-        );
+        self.link.transport = Transport::Down;
+        let delay = match self.link.after_loss {
+            AfterLoss::StayDown => return,
+            AfterLoss::ReconnectAtOnce => Some(0),
+            AfterLoss::Wait => self.link.backoff.next_delay_ms(),
+        };
+        self.link.after_loss = AfterLoss::Wait;
+        self.events
+            .push_back(delay.map_or(Event::ReconnectAbandoned, |after_ms| {
+                Event::ReconnectAfter { after_ms }
+            }));
     }
 
     /// Replace the settings this client was built with.
@@ -59,11 +76,30 @@ impl Client {
     /// assert_eq!(client.nick(), "othernick");
     /// ```
     pub fn update_config(&mut self, config: Config) {
-        self.config = config.with_defaults();
-        self.model.set_retention(self.config.retention);
-        if !self.link.up {
+        self.link.next_config = Some(config);
+        if self.link.transport == Transport::Down {
+            self.adopt_next_config();
+        }
+    }
+
+    fn adopt_next_config(&mut self) {
+        if let Some(config) = self.link.next_config.take() {
+            self.config = config.with_defaults();
+            self.model.set_retention(self.config.retention);
             self.set_own_nick(self.config.nick.clone());
         }
+    }
+
+    /// Give up on this connection: the host closes it, and nothing starts another one until the host
+    /// changes something and calls [`Client::reconnect_now`].
+    pub(super) fn stop(&mut self) {
+        self.link.after_loss = AfterLoss::StayDown;
+        self.link.halted = true;
+        self.forget_login();
+        self.held_joins.clear();
+        self.timers.clear(&Deadline::PingKeepalive);
+        self.timers.clear(&Deadline::DeadLink);
+        self.events.push_back(Event::LinkDead);
     }
 
     /// Connect again without waiting.
@@ -79,13 +115,13 @@ impl Client {
     /// assert_eq!(client.poll_event(), Some(Event::ReconnectAfter { after_ms: 0 }));
     /// ```
     pub fn reconnect_now(&mut self) {
-        self.link.ended = false;
         self.link.backoff.reset();
-        if self.link.up {
-            self.link.at_once = true;
-            self.events.push_back(Event::LinkDead);
-        } else {
+        if self.link.transport == Transport::Down {
+            self.link.after_loss = AfterLoss::Wait;
             self.events.push_back(Event::ReconnectAfter { after_ms: 0 });
+        } else {
+            self.link.after_loss = AfterLoss::ReconnectAtOnce;
+            self.events.push_back(Event::LinkDead);
         }
     }
 
@@ -95,7 +131,7 @@ impl Client {
     /// the meantime still looks open. It ends in [`Event::LinkDead`] or in nothing at all.
     pub fn check_link(&mut self, now: Now) {
         self.set_clocks(now);
-        if !self.link.up {
+        if self.link.transport == Transport::Down || self.link.halted {
             return;
         }
         self.send_line(&Message::new("PING", [self.nick.clone()]));
@@ -132,8 +168,13 @@ impl Client {
         self.labels = Labels::new();
         self.batches.drop_all();
         self.caps = Capabilities::default();
-        self.sasl = SaslState::default();
-        self.scram = None;
+        self.forget_login();
+        self.held_joins.clear();
+        self.link.listed = false;
+        self.link.introduced = false;
+        self.link.halted = false;
+        self.adopt_next_config();
+        self.model.me.account = None;
         self.nick_attempt = 0;
         self.monitor.forget_presence();
         self.model.forget_whois();
@@ -197,7 +238,7 @@ mod tests {
 
     fn registered() -> Client {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected();
+        client.handle_connected(true);
         client.handle_bytes(b":s 001 me :Welcome\r\n");
         sent(&mut client);
         events(&mut client);
@@ -212,7 +253,7 @@ mod tests {
         assert_eq!(sent(&mut client), "");
 
         client.send_message("#c", "said while offline");
-        client.handle_connected();
+        client.handle_connected(true);
         assert_eq!(
             sent(&mut client),
             "CAP LS 302\r\nNICK me\r\nUSER me 0 * me\r\n"
@@ -224,7 +265,7 @@ mod tests {
         let mut client = registered();
         client.handle_bytes(b"PING :old");
         client.handle_disconnected();
-        client.handle_connected();
+        client.handle_connected(true);
         sent(&mut client);
         client.handle_bytes(b"PING :new\r\n");
         assert_eq!(sent(&mut client), "PONG new\r\n");
@@ -235,13 +276,13 @@ mod tests {
         let mut client = Client::new(Config::new("me"));
         let mut waits = Vec::new();
         for _ in 0..3 {
-            client.handle_connected();
+            client.handle_connected(true);
             client.handle_disconnected();
             waits.extend(delays(&mut client));
         }
         assert_eq!(waits, [2_000, 4_000, 8_000]);
 
-        client.handle_connected();
+        client.handle_connected(true);
         client.handle_bytes(b":s 001 me :Welcome\r\n");
         client.handle_disconnected();
         assert_eq!(delays(&mut client), [2_000]);
@@ -276,7 +317,7 @@ mod tests {
         client.handle_disconnected();
         assert_eq!(delays(&mut client), [0]);
 
-        client.handle_connected();
+        client.handle_connected(true);
         client.handle_disconnected();
         assert_eq!(
             delays(&mut client),
@@ -291,7 +332,7 @@ mod tests {
         client.update_config(Config::new("other"));
         assert_eq!(client.nick(), "me", "the server still knows us as this");
         client.handle_disconnected();
-        client.handle_connected();
+        client.handle_connected(true);
         assert_eq!(
             sent(&mut client),
             "CAP LS 302\r\nNICK other\r\nUSER other 0 * other\r\n"

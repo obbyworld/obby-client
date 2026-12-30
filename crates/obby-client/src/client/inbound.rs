@@ -10,6 +10,7 @@ use crate::batch::{ClosedBatch, is_history};
 use crate::label::DEFAULT_TIMEOUT_MS;
 use crate::model::MessageKey;
 use crate::monitor;
+use crate::sasl::SaslFailure;
 use crate::session::{self, Change};
 use crate::timer::{Deadline, TYPING_EXPIRY_MS};
 
@@ -394,6 +395,8 @@ impl Client {
             .take(message.params.len().saturating_sub(3))
             .cloned()
             .collect();
+        let account_required =
+            code == "ACCOUNT_REQUIRED_TO_CONNECT" && self.phase != Phase::Registered;
         self.events.push_back(Event::ServerReply {
             severity,
             command,
@@ -401,6 +404,9 @@ impl Client {
             context,
             text,
         });
+        if account_required {
+            self.fail_login(SaslFailure::AccountRequired);
+        }
         true
     }
 }

@@ -6,7 +6,9 @@
 //! separately from events, matching `poll_transmit` versus `poll_event` in the wrapped API.
 
 use obby_client::proto::Casemapping;
-use obby_client::{Client, Command, Config, Event, MessageKey, Now, SendOptions, Signal, Typing};
+use obby_client::{
+    Client, Command, Config, Event, LoginAnswer, MessageKey, Now, SendOptions, Signal, Typing,
+};
 use wasm_bindgen::JsCast as _;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -39,6 +41,10 @@ unsafe extern "C" {
     /// A [`Signal`], as TypeScript sees it.
     #[wasm_bindgen(typescript_type = "VoiceSignal")]
     pub type VoiceSignalValue;
+
+    /// A [`LoginAnswer`], as TypeScript sees it.
+    #[wasm_bindgen(typescript_type = "LoginAnswer")]
+    pub type LoginAnswerValue;
 
     /// Everything drained by [`ObbyClient::poll_events`], as TypeScript sees it.
     #[wasm_bindgen(typescript_type = "ObbyEvent[]")]
@@ -135,7 +141,7 @@ fn as_js_number(value: u64) -> f64 {
 /// };
 ///
 /// socket.onopen = () => {
-///   client.handleConnected();
+///   client.handleConnected(true);
 ///   flush();
 /// };
 ///
@@ -171,10 +177,21 @@ impl ObbyClient {
         })
     }
 
-    /// Tell the engine the transport is up. Queues the registration burst.
+    /// Give the engine 32 bytes from `crypto.getRandomValues`, before every connection. A login
+    /// with SCRAM needs them.
+    #[wasm_bindgen(js_name = seedRandom)]
+    pub fn seed_random(&mut self, seed: &[u8]) -> Result<(), JsValue> {
+        let seed = seed
+            .try_into()
+            .map_err(|_| JsValue::from_str("the seed is 32 bytes long"))?;
+        self.inner.seed_random(seed);
+        Ok(())
+    }
+
+    /// Tell the engine the transport is up. `secure` is true for a `wss:` or a TLS connection.
     #[wasm_bindgen(js_name = handleConnected)]
-    pub fn handle_connected(&mut self) {
-        self.inner.handle_connected();
+    pub fn handle_connected(&mut self, secure: bool) {
+        self.inner.handle_connected(secure);
     }
 
     /// Tell the engine its transport died. The model survives, so a reconnect can resume from it.
@@ -459,6 +476,14 @@ impl ObbyClient {
         Ok(to_js(&self.inner.call())?.unchecked_into())
     }
 
+    /// Answer what a login asked for, such as a one-time code.
+    #[wasm_bindgen(js_name = answerLogin)]
+    pub fn answer_login(&mut self, answer: LoginAnswerValue) -> Result<(), JsValue> {
+        let answer: LoginAnswer = serde_wasm_bindgen::from_value(answer.into())?;
+        self.apply(Command::AnswerLogin { answer });
+        Ok(())
+    }
+
     /// Leave the server, with a reason the others see.
     pub fn quit(&mut self, reason: Option<String>) {
         self.apply(Command::Quit { reason });
@@ -641,7 +666,7 @@ mod tests {
     #[test]
     fn connected_queues_the_registration_burst() {
         let mut client = new_client();
-        client.handle_connected();
+        client.handle_connected(true);
         let first = client
             .poll_transmit()
             .expect("registration starts on connect");
@@ -651,7 +676,7 @@ mod tests {
     #[test]
     fn poll_transmit_drains_one_chunk_at_a_time() {
         let mut client = new_client();
-        client.handle_connected();
+        client.handle_connected(true);
         assert!(client.poll_transmit().is_some(), "CAP LS");
         assert!(client.poll_transmit().is_some(), "NICK");
         assert!(client.poll_transmit().is_some(), "USER");
@@ -669,7 +694,7 @@ mod tests {
     #[test]
     fn tick_advances_the_clock_and_reports_the_next_deadline() {
         let mut client = new_client();
-        client.handle_connected();
+        client.handle_connected(true);
         while client.poll_transmit().is_some() {}
         let first_deadline = client
             .poll_timeout()

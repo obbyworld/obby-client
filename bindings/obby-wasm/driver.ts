@@ -13,6 +13,8 @@ export interface SocketLike {
   close(): void;
   /** `WebSocket.OPEN` is 1 everywhere; a transport that does not report one is treated as opening. */
   readonly readyState?: number;
+  /** A `wss:` address tells the engine that passwords may go over this socket. */
+  readonly url?: string;
   onmessage: ((event: { data: unknown }) => void) | null;
   onclose: (() => void) | null;
   onopen: (() => void) | null;
@@ -91,7 +93,8 @@ export function connect(socket: SocketLike, config: Config): DriverHandle {
   };
 
   const start = () => {
-    client.handleConnected();
+    client.seedRandom(crypto.getRandomValues(new Uint8Array(32)));
+    client.handleConnected(socket.url?.startsWith("wss:") ?? false);
     flush();
     scheduleTick();
   };

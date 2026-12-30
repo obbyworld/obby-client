@@ -19,7 +19,7 @@ and points the client at it. Every release includes a build for Linux, macOS and
 import 'package:obby_client/obby_client.dart';
 
 final client = ObbyClient(nick: 'mynick', libraryPath: 'libobby_ffi.so');
-client.handleConnected();
+client.handleConnected(secure: true);
 
 socket.listen((data) {
   client.handleBytes(data);
@@ -47,7 +47,7 @@ don't have to write it: it flushes `pollTransmit`, ticks the clock, schedules th
 import 'package:obby_client/obby_client_async.dart';
 
 final socket = await Socket.connect('irc.libera.chat', 6667);
-final driver = ObbyAsyncClient(socket, socket.add, nick: 'mynick');
+final driver = ObbyAsyncClient(socket, socket.add, nick: 'mynick', secure: false);
 
 await for (final event in driver.events) {
   if (event is ObbyEventRegistered) driver.send(const CommandJoin(channel: '#obby'));

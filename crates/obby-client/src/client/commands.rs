@@ -4,8 +4,9 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use obby_proto::Message;
 
+use super::link::AfterLoss;
 use super::pacing::{Lane, Paced};
-use super::{Client, Event, SendFailure, checks};
+use super::{Client, Event, Phase, SendFailure, checks};
 use crate::command::{Command, SendOptions};
 use crate::label::DEFAULT_TIMEOUT_MS;
 use crate::monitor;
@@ -17,7 +18,9 @@ impl Client {
     /// lands twice. Without `echo-message` there is no echo coming, so we record it ourselves from
     /// the same line we sent, through the same path that would have handled the echo.
     pub fn command(&mut self, command: Command) {
-        self.link.ended |= matches!(command, Command::Quit { .. });
+        if matches!(command, Command::Quit { .. }) {
+            self.link.after_loss = AfterLoss::StayDown;
+        }
         if let Some(why) = self.objection(&command) {
             self.events.push_back(why);
             return;
@@ -59,7 +62,13 @@ impl Client {
             }
             // both are remembered, because a reconnect has to reproduce them and the server will
             // not tell us what we asked for last time
+            Command::Join { channel, key }
+                if matches!(self.phase, Phase::Negotiating | Phase::Registering) =>
+            {
+                self.held_joins.push((channel, key));
+            }
             Command::Join { channel, key } => self.send_join(channel, key),
+            Command::AnswerLogin { answer } => self.take_login_answer(answer),
             Command::SubscribeMetadata { keys } => {
                 for key in &keys {
                     if !self.metadata_subscriptions.contains(key) {
@@ -167,6 +176,7 @@ impl Client {
             | Command::WatchNicks { .. }
             | Command::UnwatchNicks { .. } => return None,
             Command::Join { .. }
+            | Command::AnswerLogin { .. }
             | Command::SubscribeMetadata { .. }
             | Command::MarkRead { .. }
             | Command::FetchHistory { .. } => return None,
@@ -289,6 +299,9 @@ impl Client {
 
     /// Send something that lands in a conversation, recording it ourselves if no echo is coming.
     fn say(&mut self, line: &Message) {
+        if self.link.halted {
+            return;
+        }
         let mut line = line.clone();
         if alloc::format!("{line}").contains('\0') {
             self.write_line(&line);

@@ -230,7 +230,7 @@ mod tests {
 
     fn connected() -> Client {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected();
+        client.handle_connected(true);
         client.handle_bytes(
             b":s 001 me :Welcome\r\n:s 005 me NETWORK=Test CASEMAPPING=ascii :are supported\r\n",
         );

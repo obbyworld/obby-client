@@ -12,7 +12,7 @@ fn connected(caps: &str, account: Option<&str>) -> Client {
 }
 
 fn connect(client: &mut Client, caps: &str, account: Option<&str>) {
-    client.handle_connected();
+    client.handle_connected(true);
     hear(
         client,
         &[

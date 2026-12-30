@@ -10,7 +10,7 @@ await init();
 // only the nick is required, and every other field has a default
 const client = new ObbyClient({ nick: "typed", retention: 200 });
 
-client.handleConnected();
+client.handleConnected(true);
 
 // every command is a method, with the arguments it actually takes
 client.join("#obby");

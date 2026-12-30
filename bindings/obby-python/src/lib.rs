@@ -40,7 +40,7 @@ mod convert;
 /// sock = socket.create_connection(("irc.example.org", 6667))
 /// started = time.monotonic()
 /// client = Client("mynick")
-/// client.handle_connected()
+/// client.handle_connected(secure=True)
 ///
 /// while True:
 ///     while (out := client.poll_transmit()) is not None:
@@ -90,7 +90,7 @@ impl Client {
         if let Some(realname) = realname {
             config.realname = realname;
         }
-        config.password = password;
+        config.password = password.map(Into::into);
         if let Some(sasl) = sasl {
             let sasl = convert::credentials_from_json(&python_to_json(sasl)?)
                 .map_err(|err| PyValueError::new_err(format!("invalid sasl: {err}")))?;
@@ -122,10 +122,17 @@ impl Client {
         })
     }
 
-    /// Tell the engine the transport is up. Queues the registration burst.
-    fn handle_connected(&mut self, py: Python<'_>) {
+    /// Give the engine 32 bytes from `os.urandom`, before every connection. A login with SCRAM
+    /// needs them.
+    fn seed_random(&mut self, seed: [u8; 32]) {
+        self.inner.seed_random(seed);
+    }
+
+    /// Tell the engine the transport is up. `secure` is true when it is encrypted to a server whose
+    /// certificate was checked.
+    fn handle_connected(&mut self, py: Python<'_>, secure: bool) {
         let inner = &mut self.inner;
-        py.detach(move || inner.handle_connected());
+        py.detach(move || inner.handle_connected(secure));
     }
 
     /// Tell the engine its transport died. The model survives, so a reconnect can resume from it.
@@ -409,6 +416,14 @@ impl Client {
             .map_err(|err| PyValueError::new_err(format!("invalid voice signal: {err}")))?;
         self.inner
             .command(Command::SendVoiceSignal { channel, signal });
+        Ok(())
+    }
+
+    /// Answer what a login asked for, such as a one-time code.
+    fn answer_login(&mut self, answer: &Bound<'_, PyAny>) -> PyResult<()> {
+        let answer = convert::login_answer_from_json(&python_to_json(answer)?)
+            .map_err(|err| PyValueError::new_err(format!("invalid login answer: {err}")))?;
+        self.inner.command(Command::AnswerLogin { answer });
         Ok(())
     }
 

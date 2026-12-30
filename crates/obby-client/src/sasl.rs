@@ -1,102 +1,184 @@
-//! SASL authentication.
-//!
-//! The exchange runs inside capability negotiation: `CAP END` must not be sent while it is in
-//! flight, because a server that sees it aborts with 906 and registers the connection
-//! unauthenticated.
+//! What SASL puts on the wire: mechanisms, payloads and how they are cut into lines.
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use core::fmt::Write as _;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 
+use crate::secret::Secret;
+
 /// The most base64 one `AUTHENTICATE` line may carry.
-const CHUNK: usize = 400;
+pub(crate) const CHUNK: usize = 400;
 
 /// What to authenticate with.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "ts", ts(rename = "SaslCredentials"))]
 #[cfg_attr(feature = "serde", serde(tag = "mechanism", rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Credentials {
+    /// A username and password, by the safest mechanism the server offers: SCRAM, then PLAIN.
+    Password {
+        /// The account to log in as.
+        username: String,
+        /// Its password.
+        password: Secret,
+    },
     /// A username and password in the clear, so only over TLS.
     Plain {
         /// The account to log in as.
         username: String,
         /// Its password.
-        password: String,
+        password: Secret,
     },
     /// Authenticate with the TLS client certificate the host already presented.
     External,
     /// Prove we know the password without sending it, per RFC 7677.
     ///
-    /// Preferred over [`Credentials::Plain`] wherever the server offers it: the password never
-    /// crosses the wire, a recording of the exchange cannot be replayed, and the server has to
-    /// prove it knows the password too.
+    /// The password never crosses the wire, a recording of the exchange cannot be replayed, and the
+    /// server has to prove it knows the password too. The nonce comes from
+    /// [`crate::Client::seed_random`].
     Scram {
         /// The account to log in as.
         username: String,
         /// Its password.
-        password: String,
-        /// Unpredictable bytes, never reused. The core has no entropy source, so the host supplies
-        /// this, and reusing one destroys the replay protection the mechanism exists for.
-        nonce: String,
+        password: Secret,
     },
+    /// A token from an identity provider, by `IRCV3BEARER` or `OAUTHBEARER`.
+    Bearer {
+        /// The token.
+        token: Secret,
+        /// What the token is.
+        kind: TokenKind,
+        /// The provider's name on this server, which an opaque token needs.
+        #[cfg_attr(feature = "ts", ts(optional))]
+        provider: Option<String>,
+    },
+    /// A passkey. The server's challenge reaches the host as [`crate::LoginStep::Passkey`].
+    Passkey {
+        /// The account to log in as.
+        username: String,
+    },
+    /// Log in as nobody in particular, on a server that has guests.
+    Anonymous,
 }
 
-impl core::fmt::Debug for Credentials {
-    /// Deliberately hand-written: a derived one would print the password, and this type is reachable
-    /// from `Config`, which a host is likely to log while working out why a connection failed.
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+/// What a bearer token is, in the words `IRCV3BEARER` uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum TokenKind {
+    /// A signed token the server checks on its own.
+    Jwt,
+    /// An OAuth 2.0 access token.
+    Oauth2,
+    /// A token only its provider can read, so the server asks the provider about it.
+    Opaque,
+}
+
+impl TokenKind {
+    fn as_str(self) -> &'static str {
         match self {
-            Self::Plain { username, .. } => f
-                .debug_struct("Plain")
-                .field("username", username)
-                .field("password", &"<redacted>")
-                .finish(),
-            Self::External => f.write_str("External"),
-            Self::Scram { username, .. } => f
-                .debug_struct("Scram")
-                .field("username", username)
-                .field("password", &"<redacted>")
-                .finish_non_exhaustive(),
+            Self::Jwt => "jwt",
+            Self::Oauth2 => "oauth2",
+            Self::Opaque => "opaque",
         }
+    }
+}
+
+/// A SASL mechanism we speak.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mechanism {
+    Plain,
+    Scram,
+    External,
+    Ircv3Bearer,
+    OauthBearer,
+    Passkey,
+    Anonymous,
+}
+
+impl Mechanism {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Plain => "PLAIN",
+            Self::Scram => "SCRAM-SHA-256",
+            Self::External => "EXTERNAL",
+            Self::Ircv3Bearer => "IRCV3BEARER",
+            Self::OauthBearer => "OAUTHBEARER",
+            Self::Passkey => "DRAFT-WEBAUTHN-BIO",
+            Self::Anonymous => "ANONYMOUS",
+        }
+    }
+
+    /// True when whoever reads the line can log in as us afterwards.
+    pub(crate) fn sends_secret(self) -> bool {
+        matches!(self, Self::Plain | Self::Ircv3Bearer | Self::OauthBearer)
     }
 }
 
 impl Credentials {
-    /// The mechanism name to send in the opening `AUTHENTICATE`.
-    pub fn mechanism(&self) -> &'static str {
-        match self {
-            Self::Plain { .. } => "PLAIN",
-            Self::External => "EXTERNAL",
-            Self::Scram { .. } => "SCRAM-SHA-256",
-        }
-    }
-
-    /// The response payload, before base64 and chunking.
+    /// The mechanism to log in with, or `None` when the server offers none of ours.
     ///
-    /// Both mechanisms leave the authorisation identity empty, which asks the server to authorise as
-    /// whoever we authenticated as.
-    pub fn response(&self) -> Vec<u8> {
-        match self {
-            Self::Plain { username, password } => {
-                let mut out = Vec::new();
-                out.push(0);
-                out.extend_from_slice(username.as_bytes());
-                out.push(0);
-                out.extend_from_slice(password.as_bytes());
-                out
-            }
-            Self::External | Self::Scram { .. } => Vec::new(),
+    /// A server that names no mechanisms gets asked for the most common one and answers for itself.
+    pub(crate) fn mechanism(&self, offered: Option<&str>) -> Option<Mechanism> {
+        let ours: &[Mechanism] = match self {
+            Self::Password { .. } => &[Mechanism::Scram, Mechanism::Plain],
+            Self::Plain { .. } => &[Mechanism::Plain],
+            Self::Scram { .. } => &[Mechanism::Scram],
+            Self::External => &[Mechanism::External],
+            Self::Bearer { .. } => &[Mechanism::Ircv3Bearer, Mechanism::OauthBearer],
+            Self::Passkey { .. } => &[Mechanism::Passkey],
+            Self::Anonymous => &[Mechanism::Anonymous],
+        };
+        match offered {
+            None | Some("") => ours.last().copied(),
+            Some(list) => ours.iter().copied().find(|mechanism| {
+                list.split(',')
+                    .any(|offer| offer.eq_ignore_ascii_case(mechanism.name()))
+            }),
         }
     }
+}
 
-    /// True when this mechanism needs more than one round trip.
-    pub fn is_challenge_response(&self) -> bool {
-        matches!(self, Self::Scram { .. })
+/// `PLAIN`, with no authorisation identity, which asks to be whoever we authenticate as.
+pub(crate) fn plain(username: &str, password: &Secret) -> Vec<u8> {
+    alloc::format!("\0{username}\0{}", password.expose()).into_bytes()
+}
+
+/// `IRCV3BEARER`, where the authorisation identity names the provider.
+pub(crate) fn ircv3_bearer(token: &Secret, kind: TokenKind, provider: Option<&str>) -> Vec<u8> {
+    let provider = provider.unwrap_or_default();
+    alloc::format!("{provider}\0{}\0{}", kind.as_str(), token.expose()).into_bytes()
+}
+
+/// `OAUTHBEARER`, from RFC 7628.
+pub(crate) fn oauth_bearer(token: &Secret, provider: Option<&str>) -> Vec<u8> {
+    let identity = provider.map_or_else(String::new, |name| {
+        alloc::format!("a={}", crate::scram::escape_name(name))
+    });
+    alloc::format!("n,{identity},\u{1}auth=Bearer {}\u{1}\u{1}", token.expose()).into_bytes()
+}
+
+/// The first message of the passkey exchange, which names the account.
+pub(crate) fn passkey_opening(username: &str) -> Vec<u8> {
+    let mut name = String::new();
+    for letter in username.chars() {
+        match letter {
+            '"' | '\\' => name.extend(['\\', letter]),
+            letter if letter < ' ' => {
+                // writing to a string always succeeds
+                let _ = write!(name, "\\u{:04x}", u32::from(letter));
+            }
+            letter => name.push(letter),
+        }
     }
+    alloc::format!("{{\"username\":\"{name}\"}}").into_bytes()
 }
 
 /// Split a response into the payloads of consecutive `AUTHENTICATE` lines.
@@ -109,82 +191,58 @@ pub(crate) fn encode_response(payload: &[u8]) -> Vec<String> {
         return alloc::vec!["+".to_string()];
     }
     let encoded = BASE64.encode(payload);
-    let mut lines: Vec<String> = encoded
-        .as_bytes()
-        .chunks(CHUNK)
-        .map(|chunk| String::from_utf8_lossy(chunk).into_owned())
-        .collect();
+    let mut lines: Vec<String> = chunks(&encoded).collect();
     if encoded.len().is_multiple_of(CHUNK) {
         lines.push("+".to_string());
     }
     lines
 }
 
-/// Decode a server challenge. `+` means an empty challenge.
-pub(crate) fn decode_challenge(payload: &str) -> Option<Vec<u8>> {
-    if payload == "+" {
-        return Some(Vec::new());
-    }
-    BASE64.decode(payload).ok()
+/// Cut text that is all ASCII into pieces one line can carry.
+pub(crate) fn chunks(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.as_bytes()
+        .chunks(CHUNK)
+        .map(|chunk| String::from_utf8_lossy(chunk).into_owned())
 }
 
-/// True when the server's advertised mechanism list contains this one.
-///
-/// An absent or empty list means the server did not say, in which case we try and let it answer.
-pub(crate) fn offers(advertised: Option<&str>, mechanism: &str) -> bool {
-    match advertised {
-        None | Some("") => true,
-        Some(list) => list.split(',').any(|m| m.eq_ignore_ascii_case(mechanism)),
-    }
+/// Decode a whole server challenge.
+pub(crate) fn decode_challenge(encoded: &str) -> Option<Vec<u8>> {
+    BASE64.decode(encoded).ok()
 }
 
-/// Why authentication ended without succeeding.
+/// Why a login ended without succeeding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum SaslFailure {
-    /// 904: the credentials were rejected.
+    /// The server refused the account or its password, token or certificate.
     Rejected,
+    /// The server refused the second factor.
+    CodeRejected,
     /// 905: the response was longer than the server accepts.
     TooLong,
-    /// 906: the exchange was aborted before it finished.
+    /// The exchange was aborted before it finished, by the server or by the host.
     Aborted,
     /// 907: this connection already authenticated.
     AlreadyAuthenticated,
+    /// The server has no login at all, or it has none before connecting.
+    NotOffered,
     /// The server offers no mechanism we can speak.
     NoSharedMechanism,
     /// The server could not prove it knows the password, so it is not the server it claims.
     ServerNotVerified,
-}
-
-/// How far authentication has got.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum SaslState {
-    /// Not started, either because there are no credentials or the server offers no `sasl`.
-    #[default]
-    Idle,
-    /// `AUTHENTICATE <mech>` is sent, waiting for the server to invite the response.
-    Offered,
-    /// The response is sent, waiting for a verdict.
-    Responded,
-    /// SCRAM: our first message is sent, waiting for the salt and the server's nonce.
-    ScramChallenged,
-    /// SCRAM: our proof is sent, waiting for the server to prove itself in return.
-    ScramProved,
-    /// Finished, one way or the other. Negotiation may now end.
-    Settled,
-}
-
-impl SaslState {
-    /// True while `CAP END` must be held back.
-    pub(crate) fn in_flight(self) -> bool {
-        matches!(
-            self,
-            Self::Offered | Self::Responded | Self::ScramChallenged | Self::ScramProved
-        )
-    }
+    /// The link is not encrypted, so whoever is on the way could read the password.
+    InsecureLink,
+    /// The server lets nobody in without an account, and we have no login.
+    AccountRequired,
+    /// The server wants another server password.
+    ServerPasswordRejected,
+    /// The server let us in before the login finished.
+    Unfinished,
+    /// The host never called [`crate::Client::seed_random`], which this mechanism needs.
+    NoRandomness,
 }
 
 #[cfg(test)]
@@ -193,18 +251,36 @@ mod tests {
 
     #[test]
     fn plain_frames_the_response_with_null_separators() {
-        let creds = Credentials::Plain {
-            username: "alice".to_string(),
-            password: "hunter2".to_string(),
-        };
-        assert_eq!(creds.mechanism(), "PLAIN");
-        assert_eq!(creds.response(), b"\0alice\0hunter2");
+        assert_eq!(plain("alice", &"hunter2".into()), b"\0alice\0hunter2");
     }
 
     #[test]
-    fn external_sends_an_empty_response() {
-        assert_eq!(Credentials::External.mechanism(), "EXTERNAL");
-        assert_eq!(encode_response(&Credentials::External.response()), ["+"]);
+    fn a_bearer_token_names_its_provider_and_kind() {
+        assert_eq!(
+            ircv3_bearer(&"tok".into(), TokenKind::Opaque, Some("github")),
+            b"github\0opaque\0tok"
+        );
+        assert_eq!(
+            ircv3_bearer(&"tok".into(), TokenKind::Jwt, None),
+            b"\0jwt\0tok"
+        );
+        assert_eq!(
+            oauth_bearer(&"tok".into(), None),
+            b"n,,\x01auth=Bearer tok\x01\x01"
+        );
+        assert_eq!(
+            oauth_bearer(&"tok".into(), Some("a,b")),
+            b"n,a=a=2Cb,\x01auth=Bearer tok\x01\x01"
+        );
+    }
+
+    #[test]
+    fn a_username_cannot_break_out_of_the_passkey_message() {
+        assert_eq!(passkey_opening("alice"), b"{\"username\":\"alice\"}");
+        assert_eq!(
+            passkey_opening("a\"b\\\u{1}"),
+            b"{\"username\":\"a\\\"b\\\\\\u0001\"}"
+        );
     }
 
     #[test]
@@ -246,65 +322,42 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_challenge_is_a_plus() {
-        assert_eq!(decode_challenge("+"), Some(Vec::new()));
-        assert_eq!(decode_challenge("not base64!"), None);
-    }
-
-    #[test]
-    fn an_unadvertised_mechanism_list_is_not_a_refusal() {
-        assert!(
-            offers(None, "PLAIN"),
+    fn a_password_takes_the_safest_mechanism_on_offer() {
+        let password = Credentials::Password {
+            username: "alice".into(),
+            password: "hunter2".into(),
+        };
+        let chosen = |offered| password.mechanism(offered);
+        assert_eq!(chosen(Some("PLAIN,SCRAM-SHA-256")), Some(Mechanism::Scram));
+        assert_eq!(chosen(Some("plain,EXTERNAL")), Some(Mechanism::Plain));
+        assert_eq!(chosen(Some("EXTERNAL")), None);
+        assert_eq!(
+            chosen(None),
+            Some(Mechanism::Plain),
             "no list means the server did not say"
         );
-        assert!(offers(Some(""), "PLAIN"));
-        assert!(offers(Some("PLAIN,EXTERNAL"), "EXTERNAL"));
-        assert!(
-            offers(Some("plain"), "PLAIN"),
-            "mechanism names are case-insensitive"
-        );
-        assert!(!offers(Some("SCRAM-SHA-256"), "PLAIN"));
+        assert_eq!(chosen(Some("")), Some(Mechanism::Plain));
     }
 
     #[test]
-    fn cap_end_waits_only_while_the_exchange_runs() {
-        assert!(!SaslState::Idle.in_flight());
-        assert!(SaslState::Offered.in_flight());
-        assert!(SaslState::Responded.in_flight());
-        assert!(
-            SaslState::ScramChallenged.in_flight() && SaslState::ScramProved.in_flight(),
-            "a challenge-response mechanism takes several rounds, and CAP END must wait for all of them"
-        );
-        assert!(!SaslState::Settled.in_flight());
+    fn scram_never_falls_back_to_sending_the_password() {
+        let scram = Credentials::Scram {
+            username: "alice".into(),
+            password: "hunter2".into(),
+        };
+        assert_eq!(scram.mechanism(Some("PLAIN,EXTERNAL")), None);
     }
 
     #[test]
     fn a_password_never_appears_in_a_debug_rendering() {
-        let plain = Credentials::Plain {
-            username: "alice".to_string(),
-            password: "hunter2".to_string(),
-        };
-        let rendered = alloc::format!("{plain:?}");
+        let rendered = alloc::format!(
+            "{:?}",
+            Credentials::Plain {
+                username: "alice".into(),
+                password: "hunter2".into(),
+            }
+        );
         assert!(!rendered.contains("hunter2"), "got: {rendered}");
         assert!(rendered.contains("alice"), "the username is not the secret");
-
-        let scram = Credentials::Scram {
-            username: "alice".to_string(),
-            password: "hunter2".to_string(),
-            nonce: "abc".to_string(),
-        };
-        assert!(!alloc::format!("{scram:?}").contains("hunter2"));
-    }
-
-    #[test]
-    fn scram_is_a_challenge_response_mechanism_and_the_others_are_not() {
-        let scram = Credentials::Scram {
-            username: "alice".to_string(),
-            password: "hunter2".to_string(),
-            nonce: "abc".to_string(),
-        };
-        assert_eq!(scram.mechanism(), "SCRAM-SHA-256");
-        assert!(scram.is_challenge_response());
-        assert!(!Credentials::External.is_challenge_response());
     }
 }

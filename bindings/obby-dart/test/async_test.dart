@@ -10,7 +10,7 @@ void main() {
   test('connecting queues the registration burst onto the fake socket', () {
     final incoming = StreamController<List<int>>();
     final sent = <String>[];
-    final driver = ObbyAsyncClient(incoming.stream, (data) => sent.add(utf8.decode(data)), nick: 'me');
+    final driver = ObbyAsyncClient(incoming.stream, (data) => sent.add(utf8.decode(data)), nick: 'me', secure: true);
     addTearDown(() async {
       await driver.close();
       await incoming.close();
@@ -22,7 +22,7 @@ void main() {
 
   test('a 001 fed into the incoming stream produces a registered event', () async {
     final incoming = StreamController<List<int>>();
-    final driver = ObbyAsyncClient(incoming.stream, (_) {}, nick: 'me');
+    final driver = ObbyAsyncClient(incoming.stream, (_) {}, nick: 'me', secure: true);
     addTearDown(() async {
       await driver.close();
       await incoming.close();
@@ -38,7 +38,7 @@ void main() {
 
   test('a chunk arriving after the transport errored is dropped', () async {
     final incoming = StreamController<List<int>>();
-    final driver = ObbyAsyncClient(incoming.stream, (_) {}, nick: 'me');
+    final driver = ObbyAsyncClient(incoming.stream, (_) {}, nick: 'me', secure: true);
     addTearDown(driver.close);
 
     incoming.addError(const SocketException('the link died'));
@@ -51,7 +51,7 @@ void main() {
 
   test('the transport closing ends the event stream without closing the client', () async {
     final incoming = StreamController<List<int>>();
-    final driver = ObbyAsyncClient(incoming.stream, (_) {}, nick: 'me');
+    final driver = ObbyAsyncClient(incoming.stream, (_) {}, nick: 'me', secure: true);
     addTearDown(driver.close);
 
     final last = driver.events.toList();

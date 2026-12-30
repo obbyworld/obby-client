@@ -287,6 +287,11 @@ pub enum Command {
         /// The channel the call is in.
         channel: String,
     },
+    /// Answer what a login asked for, such as a one-time code.
+    AnswerLogin {
+        /// The answer.
+        answer: crate::LoginAnswer,
+    },
     /// Leave the network.
     Quit {
         /// Why.

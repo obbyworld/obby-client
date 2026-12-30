@@ -28,7 +28,10 @@ int main(void) {
     obby_client_t *client = obby_client_new(&config);
     assert(client != NULL);
 
-    obby_client_handle_connected(client);
+    const uint8_t seed[32] = {7};
+    assert(obby_client_seed_random(client, seed, sizeof seed));
+    assert(!obby_client_seed_random(client, seed, 31));
+    obby_client_handle_connected(client, true);
     expect_sent(client, "CAP LS 302");
 
     const char *welcome = ":server CAP * LS :message-tags draft/chathistory draft/read-marker\r\n"
@@ -106,7 +109,10 @@ int main(void) {
     }
     assert(offer_needed && ended);
 
-    const char *nicks[] = {"alice", "bob"};
+    assert(obby_client_answer_login(client, "{\"type\":\"code\",\"code\":\"123456\"}"));
+    assert(!obby_client_answer_login(client, "123456"));
+
+    const char *nicks[] ={"alice", "bob"};
     assert(obby_client_watch_nicks(client, nicks, 2));
     expect_sent(client, "MONITOR + alice,bob");
 

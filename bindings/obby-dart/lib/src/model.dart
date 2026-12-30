@@ -665,6 +665,7 @@ sealed class Command {
       'unwatch_nicks' => CommandUnwatchNicks.fromJson(json),
       'send_voice_signal' => CommandSendVoiceSignal.fromJson(json),
       'request_call_offer' => CommandRequestCallOffer.fromJson(json),
+      'answer_login' => CommandAnswerLogin.fromJson(json),
       'quit' => CommandQuit.fromJson(json),
       'send_raw_line' => CommandSendRawLine.fromJson(json),
       _ => throw ArgumentError.value(tag, 'type', 'unknown Command variant'),
@@ -1358,6 +1359,25 @@ class CommandRequestCallOffer extends Command {
   final String channel;
 }
 
+class CommandAnswerLogin extends Command {
+  const CommandAnswerLogin({
+    required this.answer,
+  });
+
+  factory CommandAnswerLogin.fromJson(Map<String, dynamic> json) => CommandAnswerLogin(
+    answer: LoginAnswer.fromJson(json['answer'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'answer_login',
+    'answer': answer.toJson(),
+  };
+
+  /// The answer.
+  final LoginAnswer answer;
+}
+
 class CommandQuit extends Command {
   const CommandQuit({
     this.reason,
@@ -1406,6 +1426,7 @@ class Config {
     this.realname,
     this.password,
     this.sasl,
+    this.allowInsecureLogin,
     this.retention,
     this.altNicks,
   });
@@ -1414,8 +1435,9 @@ class Config {
     nick: json['nick'] as String,
     username: json['username'] == null ? null : json['username'] as String,
     realname: json['realname'] == null ? null : json['realname'] as String,
-    password: json['password'] == null ? null : json['password'] as String,
+    password: json['password'] == null ? null : json['password'] as Secret,
     sasl: json['sasl'] == null ? null : SaslCredentials.fromJson(json['sasl'] as Map<String, dynamic>),
+    allowInsecureLogin: json['allow_insecure_login'] == null ? null : json['allow_insecure_login'] as bool? ?? false,
     retention: json['retention'] == null ? null : json['retention'] as int,
     altNicks: json['alt_nicks'] == null ? null : (json['alt_nicks'] as List? ?? const []).map((e) => e as String).toList(),
   );
@@ -1426,6 +1448,7 @@ class Config {
     if (realname != null) 'realname': realname,
     if (password != null) 'password': password,
     if (sasl != null) 'sasl': sasl?.toJson(),
+    if (allowInsecureLogin != null) 'allow_insecure_login': allowInsecureLogin,
     if (retention != null) 'retention': retention,
     if (altNicks != null) 'alt_nicks': altNicks?.map((e) => e).toList(),
   };
@@ -1440,10 +1463,14 @@ class Config {
   final String? realname;
 
   /// The server password, sent as `PASS` before anything else.
-  final String? password;
+  final Secret? password;
 
-  /// What to authenticate with, when the server offers `sasl`.
+  /// What to log in with. With this set the connection has an account or it stops.
   final SaslCredentials? sasl;
+
+  /// Send passwords and tokens over a link that is not encrypted, for a server the person said
+  /// they trust that way.
+  final bool? allowInsecureLogin;
 
   /// How many messages each channel and conversation keeps.
   final int? retention;
@@ -1639,6 +1666,146 @@ class LocalUser {
 
   /// Our away message, when we are away.
   final String? away;
+}
+
+/// What a host answers a [`LoginStep`] with.
+sealed class LoginAnswer {
+  const LoginAnswer();
+
+  Map<String, dynamic> toJson();
+
+  factory LoginAnswer.fromJson(Map<String, dynamic> json) {
+    final tag = json['type'] as String;
+    return switch (tag) {
+      'code' => LoginAnswerCode.fromJson(json),
+      'passkey' => LoginAnswerPasskey.fromJson(json),
+      'bearer' => LoginAnswerBearer.fromJson(json),
+      'cancel' => LoginAnswerCancel.fromJson(json),
+      _ => throw ArgumentError.value(tag, 'type', 'unknown LoginAnswer variant'),
+    };
+  }
+}
+
+class LoginAnswerCode extends LoginAnswer {
+  const LoginAnswerCode({
+    required this.code,
+  });
+
+  factory LoginAnswerCode.fromJson(Map<String, dynamic> json) => LoginAnswerCode(
+    code: json['code'] as Secret,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'code',
+    'code': code,
+  };
+
+  /// The code.
+  final Secret code;
+}
+
+class LoginAnswerPasskey extends LoginAnswer {
+  const LoginAnswerPasskey({
+    required this.response,
+  });
+
+  factory LoginAnswerPasskey.fromJson(Map<String, dynamic> json) => LoginAnswerPasskey(
+    response: json['response'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'passkey',
+    'response': response,
+  };
+
+  /// JSON with `credentialId`, `authenticatorData`, `clientDataJSON` and `signature`.
+  final String response;
+}
+
+class LoginAnswerBearer extends LoginAnswer {
+  const LoginAnswerBearer({
+    required this.token,
+    required this.kind,
+    this.provider,
+  });
+
+  factory LoginAnswerBearer.fromJson(Map<String, dynamic> json) => LoginAnswerBearer(
+    token: json['token'] as Secret,
+    kind: TokenKind.fromWire(json['kind'] as String),
+    provider: json['provider'] == null ? null : json['provider'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'bearer',
+    'token': token,
+    'kind': kind.wire,
+    if (provider != null) 'provider': provider,
+  };
+
+  /// The token.
+  final Secret token;
+
+  /// What the token is.
+  final TokenKind kind;
+
+  /// The provider's name on this server.
+  final String? provider;
+}
+
+class LoginAnswerCancel extends LoginAnswer {
+  const LoginAnswerCancel();
+
+  factory LoginAnswerCancel.fromJson(Map<String, dynamic> json) => const LoginAnswerCancel();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'cancel'};
+}
+
+/// Something only the person or their device can give, which the login waits for.
+sealed class LoginStep {
+  const LoginStep();
+
+  Map<String, dynamic> toJson();
+
+  factory LoginStep.fromJson(Map<String, dynamic> json) {
+    final tag = json['type'] as String;
+    return switch (tag) {
+      'totp' => LoginStepTotp.fromJson(json),
+      'passkey' => LoginStepPasskey.fromJson(json),
+      _ => throw ArgumentError.value(tag, 'type', 'unknown LoginStep variant'),
+    };
+  }
+}
+
+class LoginStepTotp extends LoginStep {
+  const LoginStepTotp();
+
+  factory LoginStepTotp.fromJson(Map<String, dynamic> json) => const LoginStepTotp();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'totp'};
+}
+
+class LoginStepPasskey extends LoginStep {
+  const LoginStepPasskey({
+    required this.challenge,
+  });
+
+  factory LoginStepPasskey.fromJson(Map<String, dynamic> json) => LoginStepPasskey(
+    challenge: json['challenge'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'passkey',
+    'challenge': challenge,
+  };
+
+  /// The server's challenge, as the JSON a `WebAuthn` API takes.
+  final String challenge;
 }
 
 /// One person in one channel: who they are, and what they hold there.
@@ -2568,7 +2735,10 @@ sealed class ObbyEvent {
       'registered' => ObbyEventRegistered.fromJson(json),
       'isupport_token' => ObbyEventIsupportToken.fromJson(json),
       'logged_in' => ObbyEventLoggedIn.fromJson(json),
+      'logged_out' => ObbyEventLoggedOut.fromJson(json),
+      'login_step' => ObbyEventLoginStep.fromJson(json),
       'sasl_failed' => ObbyEventSaslFailed.fromJson(json),
+      'sts_policy' => ObbyEventStsPolicy.fromJson(json),
       'nick_in_use' => ObbyEventNickInUse.fromJson(json),
       'model_changed' => ObbyEventModelChanged.fromJson(json),
       'link_dead' => ObbyEventLinkDead.fromJson(json),
@@ -2678,6 +2848,34 @@ class ObbyEventLoggedIn extends ObbyEvent {
   final String account;
 }
 
+class ObbyEventLoggedOut extends ObbyEvent {
+  const ObbyEventLoggedOut();
+
+  factory ObbyEventLoggedOut.fromJson(Map<String, dynamic> json) => const ObbyEventLoggedOut();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'logged_out'};
+}
+
+class ObbyEventLoginStep extends ObbyEvent {
+  const ObbyEventLoginStep({
+    required this.step,
+  });
+
+  factory ObbyEventLoginStep.fromJson(Map<String, dynamic> json) => ObbyEventLoginStep(
+    step: LoginStep.fromJson(json['step'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'login_step',
+    'step': step.toJson(),
+  };
+
+  /// What it needs.
+  final LoginStep step;
+}
+
 class ObbyEventSaslFailed extends ObbyEvent {
   const ObbyEventSaslFailed({
     required this.reason,
@@ -2695,6 +2893,31 @@ class ObbyEventSaslFailed extends ObbyEvent {
 
   /// Why it ended.
   final SaslFailure reason;
+}
+
+class ObbyEventStsPolicy extends ObbyEvent {
+  const ObbyEventStsPolicy({
+    this.port,
+    this.durationS,
+  });
+
+  factory ObbyEventStsPolicy.fromJson(Map<String, dynamic> json) => ObbyEventStsPolicy(
+    port: json['port'] == null ? null : json['port'] as int,
+    durationS: json['duration_s'] == null ? null : json['duration_s'] as int,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'sts_policy',
+    'port': port,
+    'duration_s': durationS,
+  };
+
+  /// The port to connect to over TLS.
+  final int? port;
+
+  /// For how many seconds this holds.
+  final int? durationS;
 }
 
 class ObbyEventNickInUse extends ObbyEvent {
@@ -3408,12 +3631,41 @@ sealed class SaslCredentials {
   factory SaslCredentials.fromJson(Map<String, dynamic> json) {
     final tag = json['mechanism'] as String;
     return switch (tag) {
+      'password' => SaslCredentialsPassword.fromJson(json),
       'plain' => SaslCredentialsPlain.fromJson(json),
       'external' => SaslCredentialsExternal.fromJson(json),
       'scram' => SaslCredentialsScram.fromJson(json),
+      'bearer' => SaslCredentialsBearer.fromJson(json),
+      'passkey' => SaslCredentialsPasskey.fromJson(json),
+      'anonymous' => SaslCredentialsAnonymous.fromJson(json),
       _ => throw ArgumentError.value(tag, 'mechanism', 'unknown SaslCredentials variant'),
     };
   }
+}
+
+class SaslCredentialsPassword extends SaslCredentials {
+  const SaslCredentialsPassword({
+    required this.username,
+    required this.password,
+  });
+
+  factory SaslCredentialsPassword.fromJson(Map<String, dynamic> json) => SaslCredentialsPassword(
+    username: json['username'] as String,
+    password: json['password'] as Secret,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'mechanism': 'password',
+    'username': username,
+    'password': password,
+  };
+
+  /// The account to log in as.
+  final String username;
+
+  /// Its password.
+  final Secret password;
 }
 
 class SaslCredentialsPlain extends SaslCredentials {
@@ -3424,7 +3676,7 @@ class SaslCredentialsPlain extends SaslCredentials {
 
   factory SaslCredentialsPlain.fromJson(Map<String, dynamic> json) => SaslCredentialsPlain(
     username: json['username'] as String,
-    password: json['password'] as String,
+    password: json['password'] as Secret,
   );
 
   @override
@@ -3438,7 +3690,7 @@ class SaslCredentialsPlain extends SaslCredentials {
   final String username;
 
   /// Its password.
-  final String password;
+  final Secret password;
 }
 
 class SaslCredentialsExternal extends SaslCredentials {
@@ -3454,13 +3706,11 @@ class SaslCredentialsScram extends SaslCredentials {
   const SaslCredentialsScram({
     required this.username,
     required this.password,
-    required this.nonce,
   });
 
   factory SaslCredentialsScram.fromJson(Map<String, dynamic> json) => SaslCredentialsScram(
     username: json['username'] as String,
-    password: json['password'] as String,
-    nonce: json['nonce'] as String,
+    password: json['password'] as Secret,
   );
 
   @override
@@ -3468,28 +3718,89 @@ class SaslCredentialsScram extends SaslCredentials {
     'mechanism': 'scram',
     'username': username,
     'password': password,
-    'nonce': nonce,
   };
 
   /// The account to log in as.
   final String username;
 
   /// Its password.
-  final String password;
-
-  /// Unpredictable bytes, never reused. The core has no entropy source, so the host supplies
-  /// this, and reusing one destroys the replay protection the mechanism exists for.
-  final String nonce;
+  final Secret password;
 }
 
-/// Why authentication ended without succeeding.
+class SaslCredentialsBearer extends SaslCredentials {
+  const SaslCredentialsBearer({
+    required this.token,
+    required this.kind,
+    this.provider,
+  });
+
+  factory SaslCredentialsBearer.fromJson(Map<String, dynamic> json) => SaslCredentialsBearer(
+    token: json['token'] as Secret,
+    kind: TokenKind.fromWire(json['kind'] as String),
+    provider: json['provider'] == null ? null : json['provider'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'mechanism': 'bearer',
+    'token': token,
+    'kind': kind.wire,
+    if (provider != null) 'provider': provider,
+  };
+
+  /// The token.
+  final Secret token;
+
+  /// What the token is.
+  final TokenKind kind;
+
+  /// The provider's name on this server, which an opaque token needs.
+  final String? provider;
+}
+
+class SaslCredentialsPasskey extends SaslCredentials {
+  const SaslCredentialsPasskey({
+    required this.username,
+  });
+
+  factory SaslCredentialsPasskey.fromJson(Map<String, dynamic> json) => SaslCredentialsPasskey(
+    username: json['username'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'mechanism': 'passkey',
+    'username': username,
+  };
+
+  /// The account to log in as.
+  final String username;
+}
+
+class SaslCredentialsAnonymous extends SaslCredentials {
+  const SaslCredentialsAnonymous();
+
+  factory SaslCredentialsAnonymous.fromJson(Map<String, dynamic> json) => const SaslCredentialsAnonymous();
+
+  @override
+  Map<String, dynamic> toJson() => {'mechanism': 'anonymous'};
+}
+
+/// Why a login ended without succeeding.
 enum SaslFailure {
   rejected('rejected'),
+  codeRejected('code_rejected'),
   tooLong('too_long'),
   aborted('aborted'),
   alreadyAuthenticated('already_authenticated'),
+  notOffered('not_offered'),
   noSharedMechanism('no_shared_mechanism'),
-  serverNotVerified('server_not_verified');
+  serverNotVerified('server_not_verified'),
+  insecureLink('insecure_link'),
+  accountRequired('account_required'),
+  serverPasswordRejected('server_password_rejected'),
+  unfinished('unfinished'),
+  noRandomness('no_randomness');
 
   const SaslFailure(this.wire);
 
@@ -3498,6 +3809,10 @@ enum SaslFailure {
 
   final String wire;
 }
+
+/// A password, a token or a one-time code.
+/// It travels as plain text in JSON, and prints as `<redacted>`.
+typedef Secret = String;
 
 /// Why a message did not arrive.
 sealed class SendFailure {
@@ -3757,6 +4072,20 @@ class TargetSummary {
 
   /// Where the newest message we hold sits.
   final MessageKey? newest;
+}
+
+/// What a bearer token is, in the words `IRCV3BEARER` uses.
+enum TokenKind {
+  jwt('jwt'),
+  oauth2('oauth2'),
+  opaque('opaque');
+
+  const TokenKind(this.wire);
+
+  static TokenKind fromWire(String wire) =>
+      values.firstWhere((value) => value.wire == wire);
+
+  final String wire;
 }
 
 /// TURN/STUN credentials the SFU hands us on `joined`.

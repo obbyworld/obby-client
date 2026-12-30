@@ -516,7 +516,11 @@ signal: VoiceSignal, } | { "type": "request_call_offer",
 /**
  * The channel the call is in.
  */
-channel: string, } | { "type": "quit", 
+channel: string, } | { "type": "answer_login", 
+/**
+ * The answer.
+ */
+answer: LoginAnswer, } | { "type": "quit", 
 /**
  * Why.
  */
@@ -548,11 +552,16 @@ realname?: string,
 /**
  * The server password, sent as `PASS` before anything else.
  */
-password?: string, 
+password?: Secret, 
 /**
- * What to authenticate with, when the server offers `sasl`.
+ * What to log in with. With this set the connection has an account or it stops.
  */
 sasl?: SaslCredentials, 
+/**
+ * Send passwords and tokens over a link that is not encrypted, for a server the person said
+ * they trust that way.
+ */
+allow_insecure_login?: boolean, 
 /**
  * How many messages each channel and conversation keeps.
  */
@@ -675,6 +684,40 @@ metadata: { [key in string]?: string },
  * Our away message, when we are away.
  */
 away: string | null, };
+
+/**
+ * What a host answers a [`LoginStep`] with.
+ */
+export type LoginAnswer = { "type": "code", 
+/**
+ * The code.
+ */
+code: Secret, } | { "type": "passkey", 
+/**
+ * JSON with `credentialId`, `authenticatorData`, `clientDataJSON` and `signature`.
+ */
+response: string, } | { "type": "bearer", 
+/**
+ * The token.
+ */
+token: Secret, 
+/**
+ * What the token is.
+ */
+kind: TokenKind, 
+/**
+ * The provider's name on this server.
+ */
+provider?: string, } | { "type": "cancel" };
+
+/**
+ * Something only the person or their device can give, which the login waits for.
+ */
+export type LoginStep = { "type": "totp" } | { "type": "passkey", 
+/**
+ * The server's challenge, as the JSON a `WebAuthn` API takes.
+ */
+challenge: string, };
 
 /**
  * One person in one channel: who they are, and what they hold there.
@@ -1000,11 +1043,23 @@ value: string | null, } | { "type": "logged_in",
 /**
  * The account the server logged us in as.
  */
-account: string, } | { "type": "sasl_failed", 
+account: string, } | { "type": "logged_out" } | { "type": "login_step", 
+/**
+ * What it needs.
+ */
+step: LoginStep, } | { "type": "sasl_failed", 
 /**
  * Why it ended.
  */
-reason: SaslFailure, } | { "type": "nick_in_use", 
+reason: SaslFailure, } | { "type": "sts_policy", 
+/**
+ * The port to connect to over TLS.
+ */
+port: number | null, 
+/**
+ * For how many seconds this holds.
+ */
+duration_s: number | null, } | { "type": "nick_in_use", 
 /**
  * The nick that was refused.
  */
@@ -1259,7 +1314,7 @@ reason: string | null, };
 /**
  * What to authenticate with.
  */
-export type SaslCredentials = { "mechanism": "plain", 
+export type SaslCredentials = { "mechanism": "password", 
 /**
  * The account to log in as.
  */
@@ -1267,7 +1322,7 @@ username: string,
 /**
  * Its password.
  */
-password: string, } | { "mechanism": "external" } | { "mechanism": "scram", 
+password: Secret, } | { "mechanism": "plain", 
 /**
  * The account to log in as.
  */
@@ -1275,17 +1330,43 @@ username: string,
 /**
  * Its password.
  */
-password: string, 
+password: Secret, } | { "mechanism": "external" } | { "mechanism": "scram", 
 /**
- * Unpredictable bytes, never reused. The core has no entropy source, so the host supplies
- * this, and reusing one destroys the replay protection the mechanism exists for.
+ * The account to log in as.
  */
-nonce: string, };
+username: string, 
+/**
+ * Its password.
+ */
+password: Secret, } | { "mechanism": "bearer", 
+/**
+ * The token.
+ */
+token: Secret, 
+/**
+ * What the token is.
+ */
+kind: TokenKind, 
+/**
+ * The provider's name on this server, which an opaque token needs.
+ */
+provider?: string, } | { "mechanism": "passkey", 
+/**
+ * The account to log in as.
+ */
+username: string, } | { "mechanism": "anonymous" };
 
 /**
- * Why authentication ended without succeeding.
+ * Why a login ended without succeeding.
  */
-export type SaslFailure = "rejected" | "too_long" | "aborted" | "already_authenticated" | "no_shared_mechanism" | "server_not_verified";
+export type SaslFailure = "rejected" | "code_rejected" | "too_long" | "aborted" | "already_authenticated" | "not_offered" | "no_shared_mechanism" | "server_not_verified" | "insecure_link" | "account_required" | "server_password_rejected" | "unfinished" | "no_randomness";
+
+/**
+ * A password, a token or a one-time code.
+ *
+ * It travels as plain text in JSON, and prints as `<redacted>`.
+ */
+export type Secret = string;
 
 /**
  * Why a message did not arrive.
@@ -1399,6 +1480,11 @@ typing: Array<string>,
  * Where the newest message we hold sits.
  */
 newest: MessageKey | null, };
+
+/**
+ * What a bearer token is, in the words `IRCV3BEARER` uses.
+ */
+export type TokenKind = "jwt" | "oauth2" | "opaque";
 
 /**
  * TURN/STUN credentials the SFU hands us on `joined`.

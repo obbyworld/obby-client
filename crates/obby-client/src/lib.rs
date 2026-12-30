@@ -8,7 +8,7 @@
 //! use obby_client::{Client, Config, Event};
 //!
 //! let mut client = Client::new(Config::new("mynick"));
-//! client.handle_connected();
+//! client.handle_connected(true);
 //!
 //! // whatever the host wrote is now waiting to go on the wire
 //! let first = client.poll_transmit().expect("registration starts on connect");
@@ -38,13 +38,14 @@ mod json;
 mod label;
 mod model;
 mod monitor;
+mod random;
 #[cfg(feature = "voice")]
 mod room;
-mod random;
 mod sasl;
 mod scram;
 #[cfg(feature = "voice")]
 mod sdp;
+mod secret;
 mod session;
 mod timer;
 #[cfg(feature = "voice")]
@@ -56,7 +57,8 @@ mod voice;
 pub use call::CallEnd;
 pub use caps::{Capabilities, Capability, WANTED_CAPS};
 pub use client::{
-    Client, Config, Event, Phase, SendFailure, Severity, State, TargetSummary, Watched,
+    Client, Config, Event, LoginAnswer, LoginStep, Phase, SendFailure, Severity, State,
+    TargetSummary, Watched,
 };
 pub use command::{Command, SendKind, SendOptions, Typing};
 #[cfg(feature = "e2ee")]
@@ -75,11 +77,12 @@ pub use model::{
     MessageKey, MessageKind, MessageLog, Model, Person, ReadMarker, Redaction, Whois,
 };
 pub use monitor::WatchList;
+pub use random::Random;
 #[cfg(feature = "voice")]
 pub use room::{Participant, Room};
-pub use random::Random;
-pub use sasl::{Credentials, SaslFailure};
+pub use sasl::{Credentials, SaslFailure, TokenKind};
 pub use scram::{Scram, ScramError};
+pub use secret::Secret;
 pub use session::{Change, MessageEdit};
 pub use timer::Now;
 #[cfg(feature = "voice")]

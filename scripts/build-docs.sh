@@ -231,7 +231,7 @@ cat >"$out/index.html" <<HTML
     <h2>The whole interface</h2>
     <div class="two">
 <pre><span class="c">// bytes and time go in</span>
-client.<span class="k">handleConnected</span>();
+client.<span class="k">handleConnected</span>(<span class="k">true</span>);
 client.<span class="k">handleBytes</span>(chunk);
 client.<span class="k">tick</span>(monotonicMs, unixMs);
 

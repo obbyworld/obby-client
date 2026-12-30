@@ -30,7 +30,15 @@ fn block<'a>(source: &'a str, marker: &str) -> &'a str {
 ///
 /// A Windows checkout carries CRLF, and every scan below matches on line shape, so a stray `\r`
 /// would silently change where a block ends and what this test believes it read.
+///
+/// A directory reads as all the files in it, for a type whose methods are split over several.
 fn source(path: &Path) -> String {
+    if let Ok(entries) = fs::read_dir(path) {
+        return entries
+            .flatten()
+            .map(|entry| source(&entry.path()))
+            .collect();
+    }
     fs::read_to_string(path)
         .unwrap_or_default()
         .replace("\r\n", "\n")
@@ -73,11 +81,14 @@ fn snake(name: &str) -> String {
 fn assert_every_command_appears(
     root: &Path,
     binding: &str,
-    file: &str,
+    files: &[&str],
     spelling: fn(&str) -> String,
 ) {
-    let source = source(&root.join(file));
-    assert!(!source.is_empty(), "{binding} has a source file at {file}");
+    let source: String = files.iter().map(|file| source(&root.join(file))).collect();
+    assert!(
+        !source.is_empty(),
+        "{binding} has source files at {files:?}"
+    );
     let missing: Vec<String> = commands(root)
         .into_iter()
         .map(|command| spelling(&command))
@@ -100,31 +111,31 @@ fn every_command_has_a_method_in_every_binding() {
     assert_every_command_appears(
         &root,
         "the Rust client",
-        "crates/obby-client/src/client.rs",
+        &[
+            "crates/obby-client/src/client.rs",
+            "crates/obby-client/src/client",
+        ],
         |command| format!("pub fn {}", snake(command)),
     );
-    assert_every_command_appears(
-        &root,
-        "the C ABI",
-        "bindings/obby-ffi/src/lib.rs",
-        |command| format!("obby_client_{}", snake(command)),
-    );
+    assert_every_command_appears(&root, "the C ABI", &["bindings/obby-ffi/src"], |command| {
+        format!("obby_client_{}", snake(command))
+    });
     assert_every_command_appears(
         &root,
         "the WebAssembly binding",
-        "bindings/obby-wasm/src/lib.rs",
+        &["bindings/obby-wasm/src"],
         |command| format!("pub fn {}", snake(command)),
     );
     assert_every_command_appears(
         &root,
         "the Python binding",
-        "bindings/obby-python/src/lib.rs",
+        &["bindings/obby-python/src"],
         |command| format!("fn {}", snake(command)),
     );
     assert_every_command_appears(
         &root,
         "the Dart binding",
-        "bindings/obby-dart/lib/src/model.dart",
+        &["bindings/obby-dart/lib/src/model.dart"],
         |command| format!("const Command{command}"),
     );
 }

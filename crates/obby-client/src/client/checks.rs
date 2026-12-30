@@ -57,6 +57,7 @@ pub(super) fn name(command: &Command) -> &'static str {
         Command::SendVoiceSignal { .. } => "send_voice_signal",
         #[cfg(feature = "voice")]
         Command::RequestCallOffer { .. } => "request_call_offer",
+        Command::AnswerLogin { .. } => "answer_login",
         Command::Quit { .. } => "quit",
         Command::SendRawLine { .. } => "send_raw_line",
     }
@@ -154,6 +155,7 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
         Command::GenerateToken { service } => &[("service", is_name(service))],
         Command::SetAway { .. }
         | Command::ListInviteLinks
+        | Command::AnswerLogin { .. }
         | Command::Quit { .. }
         | Command::SendRawLine { .. } => &[],
     };

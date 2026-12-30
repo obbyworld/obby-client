@@ -92,7 +92,7 @@ fn in_channel() -> Client {
 }
 
 fn connect(client: &mut Client) {
-    client.handle_connected();
+    client.handle_connected(true);
     feed(client, ":s CAP * LS :message-tags obsidianirc/voice");
     feed(client, ":s CAP * ACK :message-tags obsidianirc/voice");
     feed(client, ":s 001 me :Welcome");
@@ -718,7 +718,7 @@ fn a_dropped_connection_ends_the_call_and_nothing_rejoins_it() {
     client.handle_disconnected();
     assert_eq!(ended(&mut client), CallEnd::Disconnected);
 
-    client.handle_connected();
+    client.handle_connected(true);
     feed(&mut client, ":s CAP * LS :obsidianirc/voice");
     feed(&mut client, ":s CAP * ACK :obsidianirc/voice");
     feed(&mut client, ":s 001 me :Welcome");

@@ -10,7 +10,7 @@ const EVERYTHING: &str = "message-tags batch labeled-response echo-message \
 /// A client in `#obby` that holds these capabilities, with nothing left to read or write.
 fn connected(caps: &str) -> Client {
     let mut client = Client::new(Config::new("me"));
-    client.handle_connected();
+    client.handle_connected(true);
     hear(
         &mut client,
         &[

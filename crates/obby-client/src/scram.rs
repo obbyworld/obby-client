@@ -15,13 +15,18 @@ use sha2::{Digest, Sha256};
 type HmacSha256 = Hmac<Sha256>;
 
 /// How long the nonce we contribute is, in characters.
-const NONCE_LEN: usize = 24;
+const NONCE_LEN: usize = 48;
 
 /// The most iterations we will run.
 ///
 /// The count comes from the server, so a hostile one could otherwise ask for billions and hang the
 /// client in a loop it cannot interrupt.
 const MAX_ITERATIONS: u32 = 1_000_000;
+
+/// The fewest iterations we accept, which is the least RFC 7677 allows.
+///
+/// A hostile server that asks for one gets a proof it can guess passwords against cheaply.
+const MIN_ITERATIONS: u32 = 4096;
 
 /// Why an exchange could not continue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +39,8 @@ pub enum ScramError {
     NonceMismatch,
     /// The server asked for more iterations than we will run.
     TooManyIterations,
+    /// The server asked for so few iterations that our proof would give the password away.
+    TooFewIterations,
     /// The salt was not valid base64.
     BadSalt,
     /// The server could not prove it knows the password, so it is not the server it claims.
@@ -72,7 +79,7 @@ impl Scram {
     /// replayed. The core has no entropy source, so the host supplies it.
     pub fn new(username: &str, password: &str, nonce: &str) -> Self {
         let client_nonce = sanitise_nonce(nonce);
-        let client_first_bare = alloc::format!("n={},r={client_nonce}", saslprep(username));
+        let client_first_bare = alloc::format!("n={},r={client_nonce}", escape_name(username));
         Self {
             client_first_bare,
             client_nonce,
@@ -102,7 +109,10 @@ impl Scram {
         if !nonce.starts_with(&self.client_nonce) || nonce == self.client_nonce {
             return Err(ScramError::NonceMismatch);
         }
-        if iterations == 0 || iterations > MAX_ITERATIONS {
+        if iterations < MIN_ITERATIONS {
+            return Err(ScramError::TooFewIterations);
+        }
+        if iterations > MAX_ITERATIONS {
             return Err(ScramError::TooManyIterations);
         }
         let salt = base64_decode(salt).ok_or(ScramError::BadSalt)?;
@@ -203,7 +213,7 @@ fn sanitise_nonce(nonce: &str) -> String {
 ///
 /// A `,` or `=` would otherwise end the field or start a new one, letting a username rewrite the
 /// message around it.
-fn saslprep(username: &str) -> String {
+pub(crate) fn escape_name(username: &str) -> String {
     username.replace('=', "=3D").replace(',', "=2C")
 }
 
@@ -226,6 +236,31 @@ fn base64_encode(data: &[u8]) -> String {
 fn base64_decode(text: &str) -> Option<Vec<u8>> {
     use base64::Engine as _;
     base64::engine::general_purpose::STANDARD.decode(text).ok()
+}
+
+/// The server's half, for tests of an exchange whose nonce we made up.
+#[cfg(test)]
+pub(crate) mod server {
+    use super::*;
+
+    const SALT: &str = "W22ZaJ0SNY7soEsUEjb6gQ==";
+
+    pub(crate) fn first(client_first: &str) -> String {
+        let nonce = field(client_first, 'r').expect("the client sent a nonce");
+        alloc::format!("r={nonce}server,s={SALT},i={MIN_ITERATIONS}")
+    }
+
+    pub(crate) fn last(password: &str, client_first: &str, client_final: &str) -> String {
+        let first_bare = client_first.trim_start_matches("n,,");
+        let (final_bare, _) = client_final.rsplit_once(",p=").expect("a proof");
+        let exchange = alloc::format!("{first_bare},{},{final_bare}", first(client_first));
+        let salt = base64_decode(SALT).expect("a salt");
+        let signature = hi(password.as_bytes(), &salt, MIN_ITERATIONS)
+            .and_then(|salted| hmac(&salted, b"Server Key"))
+            .and_then(|key| hmac(&key, exchange.as_bytes()))
+            .expect("a signature");
+        alloc::format!("v={}", base64_encode(&signature))
+    }
 }
 
 #[cfg(test)]
@@ -314,12 +349,20 @@ mod tests {
             Err(ScramError::TooManyIterations),
             "the count comes from the server, so it must be bounded on our side"
         );
-        assert_eq!(
-            scram.client_final(
-                alloc::format!("r={CLIENT_NONCE}x,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=0").as_bytes()
-            ),
-            Err(ScramError::TooManyIterations)
-        );
+    }
+
+    #[test]
+    fn a_count_that_gives_the_password_away_is_refused() {
+        let mut scram = Scram::new(USER, PASSWORD, CLIENT_NONCE);
+        for iterations in [0, 1, 4095] {
+            assert_eq!(
+                scram.client_final(
+                    alloc::format!("r={CLIENT_NONCE}x,s=W22ZaJ0SNY7soEsUEjb6gQ==,i={iterations}")
+                        .as_bytes()
+                ),
+                Err(ScramError::TooFewIterations)
+            );
+        }
     }
 
     #[test]

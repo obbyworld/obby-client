@@ -11,7 +11,9 @@ use crate::command::{Command, SendOptions};
 use crate::label::{DEFAULT_TIMEOUT_MS, Labels};
 use crate::model::{MessageKey, Model};
 use crate::monitor::WatchList;
-use crate::sasl::{Credentials, SaslFailure, SaslState};
+use crate::random::Random;
+use crate::sasl::{Credentials, SaslFailure};
+use crate::secret::Secret;
 use crate::session::Change;
 use crate::timer::{DEAD_LINK_MS, Deadline, Now, Timers};
 
@@ -32,7 +34,8 @@ mod sending;
 
 use inbound::{PendingJoins, refused_join};
 use link::Link;
-use login::sasl_failure;
+use login::Login;
+pub use login::{LoginAnswer, LoginStep};
 use markers::Markers;
 use pacing::Pacer;
 pub use reads::{State, TargetSummary, Watched};
@@ -75,10 +78,14 @@ pub struct Config {
     pub realname: String,
     /// The server password, sent as `PASS` before anything else.
     #[cfg_attr(feature = "ts", ts(optional))]
-    pub password: Option<String>,
-    /// What to authenticate with, when the server offers `sasl`.
+    pub password: Option<Secret>,
+    /// What to log in with. With this set the connection has an account or it stops.
     #[cfg_attr(feature = "ts", ts(optional))]
     pub sasl: Option<Credentials>,
+    /// Send passwords and tokens over a link that is not encrypted, for a server the person said
+    /// they trust that way.
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+    pub allow_insecure_login: bool,
     /// How many messages each channel and conversation keeps.
     #[cfg_attr(feature = "ts", ts(as = "Option<usize>", optional))]
     pub retention: usize,
@@ -106,6 +113,7 @@ impl Config {
             nick,
             password: None,
             sasl: None,
+            allow_insecure_login: false,
             retention: crate::model::DEFAULT_RETENTION,
             alt_nicks: Vec::new(),
         }
@@ -157,10 +165,33 @@ pub enum Event {
         /// The account the server logged us in as.
         account: String,
     },
-    /// Authentication did not succeed. Registration continues unauthenticated.
+    /// The server logged us out of the account.
+    LoggedOut,
+    /// The login needs something from the person or their device. Answer with
+    /// [`Client::answer_login`].
+    LoginStep {
+        /// What it needs.
+        step: LoginStep,
+    },
+    /// We could not log in, so we joined nothing and stopped using this connection.
+    ///
+    /// [`Event::LinkDead`] follows, and no reconnect does. The host fixes the cause, with
+    /// [`Client::update_config`] when it is in the settings, and calls [`Client::reconnect_now`].
     SaslFailed {
         /// Why it ended.
         reason: SaslFailure,
+    },
+    /// The server says which links it accepts, through `sts`.
+    ///
+    /// With a `port`, the host connects there over TLS. [`Event::LinkDead`] follows, and no
+    /// reconnect does. With a `duration_s`, the host connects to this server over TLS only, for that
+    /// long from now on, and forgets an earlier policy when it is 0.
+    StsPolicy {
+        /// The port to connect to over TLS.
+        port: Option<u16>,
+        /// For how many seconds this holds.
+        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        duration_s: Option<u64>,
     },
     /// The server refused a nick and the engine is trying another.
     NickInUse {
@@ -174,8 +205,8 @@ pub enum Event {
         /// What changed.
         change: Change,
     },
-    /// The link went quiet for too long and should be treated as dead. The host closes its socket
-    /// and waits for [`Event::ReconnectAfter`].
+    /// This link is of no more use, most often because it went quiet for too long. The host closes
+    /// its socket, calls [`Client::handle_disconnected`] and waits for [`Event::ReconnectAfter`].
     LinkDead,
     /// Time to open a new connection. The host dials and calls [`Client::handle_connected`].
     ReconnectAfter {
@@ -320,7 +351,6 @@ pub enum Event {
 }
 
 /// One connection.
-#[derive(Debug)]
 pub struct Client {
     config: Config,
     phase: Phase,
@@ -335,6 +365,8 @@ pub struct Client {
     /// Channels a reconnect still has to ask for missed history, with the newest message we hold.
     catch_up: VecDeque<(String, String)>,
     pending_joins: PendingJoins,
+    /// Joins the host asked for before the server let us in.
+    held_joins: Vec<(String, Option<String>)>,
     /// Metadata keys we subscribed to, so a reconnect can ask again.
     metadata_subscriptions: Vec<String>,
     #[cfg(feature = "voice")]
@@ -355,13 +387,25 @@ pub struct Client {
     /// True while we are skipping the remainder of a line that grew past what we will hold.
     discarding: bool,
     dropped_lines: u64,
-    sasl: SaslState,
-    scram: Option<crate::scram::Scram>,
+    login: Login,
+    random: Option<Random>,
     nick_attempt: usize,
     /// Bytes read from the transport that do not yet form a whole line.
     partial: Vec<u8>,
     outbox: VecDeque<Vec<u8>>,
     events: VecDeque<Event>,
+}
+
+impl core::fmt::Debug for Client {
+    /// The queues hold passwords, tokens and channel keys, so we print only what names no secret.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Client")
+            .field("config", &self.config)
+            .field("phase", &self.phase)
+            .field("nick", &self.nick)
+            .field("caps", &self.caps)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Client {
@@ -408,8 +452,9 @@ impl Client {
             markers: Markers::default(),
             link: Link::default(),
             monotonic_ms: 0,
-            sasl: SaslState::default(),
-            scram: None,
+            login: Login::default(),
+            random: None,
+            held_joins: Vec::new(),
             nick_attempt: 0,
             partial: Vec::new(),
             outbox: VecDeque::new(),
@@ -425,7 +470,7 @@ impl Client {
     /// ```
     /// # use obby_client::{Client, Config, Now};
     /// let mut client = Client::new(Config::new("mynick"));
-    /// client.handle_connected();
+    /// client.handle_connected(true);
     /// while client.poll_transmit().is_some() {}
     ///
     /// // sleeping until exactly the next deadline is all a host's loop has to do
@@ -449,6 +494,7 @@ impl Client {
                     );
                 }
                 Deadline::DeadLink => self.events.push_back(Event::LinkDead),
+                Deadline::Login => self.login_timed_out(),
                 Deadline::CatchUp => self.send_catch_up(1),
                 Deadline::Typing(target, who) => self.expire_typing(&target, &who),
                 #[cfg(feature = "voice")]
@@ -837,6 +883,9 @@ impl Client {
     /// assert_eq!(client.poll_transmit(), Some(b"PONG abc\r\n".to_vec()));
     /// ```
     pub fn handle_bytes(&mut self, data: &[u8]) {
+        if self.link.halted {
+            return;
+        }
         // a server that paces our commands answers a PING late, so we take any bytes it sends, even
         // a line we go on to drop, as proof the link is alive
         if !data.is_empty() {
@@ -885,7 +934,7 @@ impl Client {
     /// ```
     /// # use obby_client::{Client, Config};
     /// let mut client = Client::new(Config::new("mynick"));
-    /// client.handle_connected();
+    /// client.handle_connected(true);
     ///
     /// let mut socket = Vec::new();
     /// while let Some(bytes) = client.poll_transmit() {
@@ -926,6 +975,9 @@ impl Client {
     }
 
     fn write_line(&mut self, message: &Message) -> bool {
+        if self.link.halted {
+            return false;
+        }
         let line = alloc::format!("{message}");
         if line.contains(['\r', '\n', '\0']) {
             self.events.push_back(Event::LineRefused { line });
@@ -997,6 +1049,9 @@ impl Client {
     }
 
     fn handle_message(&mut self, message: Message) {
+        if self.link.halted {
+            return;
+        }
         self.labels.resolve(&message);
         if message.is("BATCH") {
             self.handle_batch(&message);
@@ -1075,26 +1130,11 @@ impl Client {
         {
             return;
         }
-        if message.is("AUTHENTICATE") {
-            self.handle_authenticate(message);
-            return;
-        }
         if message.is("433") || message.is("432") {
             self.handle_nick_refused(message);
             return;
         }
-        if let Some(reason) = sasl_failure(&message.command) {
-            self.finish_sasl(Some(reason));
-            return;
-        }
-        // 900 carries the account name; 903 only confirms. A server sends both, so the account is
-        // remembered from 900 and reported when 903 settles the exchange.
-        if message.is("900") {
-            self.handle_logged_in(message);
-            return;
-        }
-        if message.is("903") {
-            self.finish_sasl(None);
+        if self.handle_login_reply(message) {
             return;
         }
         let key = self.fold(message, None);
@@ -1173,7 +1213,7 @@ mod tests {
     #[test]
     fn registration_starts_with_cap_ls_then_nick_and_user() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected();
+        client.handle_connected(true);
         assert_eq!(
             drain(&mut client),
             "CAP LS 302\r\nNICK me\r\nUSER me 0 * me\r\n"
@@ -1183,9 +1223,9 @@ mod tests {
     #[test]
     fn a_password_precedes_nick() {
         let mut config = Config::new("me");
-        config.password = Some("hunter2".to_string());
+        config.password = Some("hunter2".into());
         let mut client = Client::new(config);
-        client.handle_connected();
+        client.handle_connected(true);
         let sent = drain(&mut client);
         let pass = sent.find("PASS").expect("pass is sent");
         let nick = sent.find("NICK").expect("nick is sent");
@@ -1283,7 +1323,7 @@ mod tests {
     #[test]
     fn does_not_end_negotiation_until_every_request_is_answered() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected();
+        client.handle_connected(true);
         drain(&mut client);
 
         client.handle_bytes(b":s CAP * LS :multi-prefix away-notify\r\n");
@@ -1303,7 +1343,7 @@ mod tests {
     #[test]
     fn waits_for_the_last_line_of_a_multiline_cap_ls() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected();
+        client.handle_connected(true);
         drain(&mut client);
 
         client.handle_bytes(b":s CAP * LS * :multi-prefix\r\n");
@@ -1322,7 +1362,7 @@ mod tests {
     #[test]
     fn ends_negotiation_when_the_server_offers_nothing_we_want() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected();
+        client.handle_connected(true);
         drain(&mut client);
         client.handle_bytes(b":s CAP * LS :some-cap-we-do-not-know\r\n");
         assert_eq!(drain(&mut client), "CAP END\r\n");
@@ -1331,7 +1371,7 @@ mod tests {
     #[test]
     fn cap_new_requests_a_late_capability() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected();
+        client.handle_connected(true);
         drain(&mut client);
         client.handle_bytes(b":s CAP * LS :\r\n");
         drain(&mut client);
@@ -1391,115 +1431,12 @@ mod tests {
         assert_eq!(client.casemapping(), Casemapping::Rfc1459);
     }
 
-    fn with_sasl() -> Config {
-        let mut config = Config::new("me");
-        config.sasl = Some(Credentials::Plain {
-            username: "alice".to_string(),
-            password: "hunter2".to_string(),
-        });
-        config
-    }
-
-    /// Negotiate up to the point where only SASL is left outstanding.
-    fn negotiated(config: Config) -> Client {
-        let mut client = Client::new(config);
-        client.handle_connected();
-        drain(&mut client);
-        client.handle_bytes(b":s CAP * LS :sasl=PLAIN,EXTERNAL\r\n");
-        client.handle_bytes(b":s CAP * ACK :sasl\r\n");
-        client
-    }
-
-    #[test]
-    fn authenticates_before_ending_negotiation() {
-        let mut client = negotiated(with_sasl());
-        let sent = drain(&mut client);
-        assert!(sent.contains("AUTHENTICATE PLAIN"));
-        assert!(
-            !sent.contains("CAP END"),
-            "CAP END during SASL makes the server abort with 906 and register us unauthenticated"
-        );
-        assert_eq!(client.phase(), Phase::Negotiating);
-
-        client.handle_bytes(b":s AUTHENTICATE +\r\n");
-        assert_eq!(
-            drain(&mut client),
-            "AUTHENTICATE AGFsaWNlAGh1bnRlcjI=\r\n",
-            "the PLAIN response is authzid, authcid and password, null separated"
-        );
-        assert_eq!(
-            client.phase(),
-            Phase::Negotiating,
-            "still waiting on a verdict"
-        );
-
-        client.handle_bytes(b":s 900 me me!u@h alice :You are now logged in\r\n");
-        client.handle_bytes(b":s 903 me :SASL authentication successful\r\n");
-        assert_eq!(drain(&mut client), "CAP END\r\n");
-        assert_eq!(client.phase(), Phase::Registering);
-    }
-
-    #[test]
-    fn reports_the_account_it_logged_in_as() {
-        let mut client = negotiated(with_sasl());
-        client.handle_bytes(b":s AUTHENTICATE +\r\n");
-        client.handle_bytes(b":s 900 me me!u@h alice :You are now logged in\r\n");
-        client.handle_bytes(b":s 903 me :ok\r\n");
-        assert_eq!(
-            events(&mut client),
-            [
-                Event::CapabilitiesAcknowledged {
-                    names: alloc::vec!["sasl".to_string()]
-                },
-                Event::LoggedIn {
-                    account: "alice".to_string()
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn a_rejected_login_still_releases_registration() {
-        let mut client = negotiated(with_sasl());
-        client.handle_bytes(b":s AUTHENTICATE +\r\n");
-        drain(&mut client);
-        client.handle_bytes(b":s 904 me :SASL authentication failed\r\n");
-        assert_eq!(drain(&mut client), "CAP END\r\n");
-        assert_eq!(client.phase(), Phase::Registering);
-        assert!(events(&mut client).contains(&Event::SaslFailed {
-            reason: SaslFailure::Rejected
-        }));
-    }
-
-    #[test]
-    fn skips_authentication_when_no_mechanism_is_shared() {
-        let mut client = Client::new(with_sasl());
-        client.handle_connected();
-        drain(&mut client);
-        client.handle_bytes(b":s CAP * LS :sasl=SCRAM-SHA-256\r\n");
-        client.handle_bytes(b":s CAP * ACK :sasl\r\n");
-        let sent = drain(&mut client);
-        assert!(!sent.contains("AUTHENTICATE"));
-        assert!(sent.contains("CAP END"));
-        assert!(events(&mut client).contains(&Event::SaslFailed {
-            reason: SaslFailure::NoSharedMechanism
-        }));
-    }
-
-    #[test]
-    fn does_not_authenticate_without_credentials() {
-        let mut client = negotiated(Config::new("me"));
-        let sent = drain(&mut client);
-        assert!(!sent.contains("AUTHENTICATE"));
-        assert!(sent.ends_with("CAP END\r\n"));
-    }
-
     #[test]
     fn walks_the_fallback_nicks_then_appends_underscores() {
         let mut config = Config::new("me");
         config.alt_nicks = alloc::vec!["me2".to_string(), "me3".to_string()];
         let mut client = Client::new(config);
-        client.handle_connected();
+        client.handle_connected(true);
         drain(&mut client);
 
         client.handle_bytes(b":s 433 * me :Nickname is already in use\r\n");
@@ -1736,7 +1673,7 @@ mod time_tests {
     #[test]
     fn a_quiet_link_gets_a_keepalive_ping() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected();
+        client.handle_connected(true);
         sent(&mut client);
 
         client.tick(at(PING_KEEPALIVE_MS - 1));
@@ -1749,7 +1686,7 @@ mod time_tests {
     #[test]
     fn a_ping_with_no_answer_declares_the_link_dead() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected();
+        client.handle_connected(true);
         client.tick(at(PING_KEEPALIVE_MS));
         events(&mut client);
 
@@ -1763,7 +1700,7 @@ mod time_tests {
     #[test]
     fn any_traffic_at_all_proves_the_link_is_alive() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected();
+        client.handle_connected(true);
         client.tick(at(PING_KEEPALIVE_MS));
         sent(&mut client);
 
@@ -1778,7 +1715,7 @@ mod time_tests {
     #[test]
     fn a_line_we_drop_still_proves_the_link_is_alive() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected();
+        client.handle_connected(true);
         client.tick(at(PING_KEEPALIVE_MS));
         sent(&mut client);
 
@@ -1796,7 +1733,7 @@ mod time_tests {
             None,
             "nothing is pending before connecting"
         );
-        client.handle_connected();
+        client.handle_connected(true);
         assert_eq!(client.poll_timeout(), Some(PING_KEEPALIVE_MS));
     }
 
@@ -1848,7 +1785,7 @@ mod time_tests {
         );
         assert_eq!(sent(&mut client), "WHO #obby\r\n");
 
-        client.handle_connected();
+        client.handle_connected(true);
         sent(&mut client);
         client.handle_bytes(b":s CAP * LS :labeled-response\r\n");
         client.handle_bytes(b":s CAP * ACK :labeled-response\r\n");
@@ -1866,7 +1803,7 @@ mod time_tests {
     #[test]
     fn a_labelled_command_that_is_never_answered_times_out() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected();
+        client.handle_connected(true);
         client.handle_bytes(b":s CAP * LS :labeled-response\r\n");
         client.handle_bytes(b":s CAP * ACK :labeled-response\r\n");
         client.send_line_labeled(&Message::new("WHO", ["#obby"]));
@@ -1884,7 +1821,7 @@ mod time_tests {
     #[test]
     fn an_answered_command_does_not_time_out() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected();
+        client.handle_connected(true);
         client.handle_bytes(b":s CAP * LS :labeled-response\r\n");
         client.handle_bytes(b":s CAP * ACK :labeled-response\r\n");
         let label = client
@@ -1992,7 +1929,7 @@ mod command_tests {
 
     fn ready(caps: &[u8]) -> Client {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected();
+        client.handle_connected(true);
         client.handle_bytes(b":s CAP * LS :echo-message labeled-response\r\n");
         client.handle_bytes(caps);
         client.handle_bytes(b":s CAP * ACK :message-tags draft/message-redaction draft/metadata-2 draft/channel-rename obby.world/invitation draft/authtoken draft/chathistory draft/read-marker\r\n");
@@ -2293,7 +2230,7 @@ mod resume_tests {
     /// A client that has been around: registered, in two channels, with history.
     fn established() -> Client {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected();
+        client.handle_connected(true);
         client.handle_bytes(b":s CAP * LS :draft/chathistory\r\n");
         client.handle_bytes(b":s CAP * ACK :draft/chathistory\r\n");
         client.handle_bytes(b":s 001 me :Welcome\r\n");
@@ -2311,7 +2248,7 @@ mod resume_tests {
     fn a_reconnect_rejoins_every_channel_and_asks_only_for_what_it_missed() {
         let mut client = established();
         client.handle_disconnected();
-        client.handle_connected();
+        client.handle_connected(true);
         sent(&mut client);
 
         client.handle_bytes(b":s CAP * LS :draft/chathistory\r\n");
@@ -2341,7 +2278,7 @@ mod resume_tests {
             );
         }
         client.handle_disconnected();
-        client.handle_connected();
+        client.handle_connected(true);
         client.handle_bytes(b":s CAP * LS :draft/chathistory\r\n");
         client.handle_bytes(b":s CAP * ACK :draft/chathistory\r\n");
         client.handle_bytes(b":s 001 me :Welcome back\r\n");
@@ -2366,7 +2303,7 @@ mod resume_tests {
     fn a_reconnect_joins_each_channel_once() {
         let mut client = established();
         client.handle_disconnected();
-        client.handle_connected();
+        client.handle_connected(true);
         client.handle_bytes(b":s CAP * LS :\r\n:s 001 me :Welcome back\r\n");
         sent(&mut client);
 
@@ -2448,7 +2385,7 @@ mod resume_tests {
     #[test]
     fn a_first_connection_replays_nothing() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_connected();
+        client.handle_connected(true);
         sent(&mut client);
         client.handle_bytes(b":s 001 me :Welcome\r\n");
         assert_eq!(sent(&mut client), "", "there is nothing to resume into");
@@ -2737,132 +2674,6 @@ mod bot_tests {
     }
 }
 
-#[cfg(test)]
-mod scram_tests {
-    use super::*;
-    use base64::Engine as _;
-
-    /// The published RFC 7677 exchange, so the engine is checked against the specification's own
-    /// bytes rather than against our implementation agreeing with itself.
-    const SERVER_FIRST: &str =
-        "r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096";
-    const SERVER_FINAL: &str = "v=6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=";
-
-    fn b64(text: &str) -> String {
-        base64::engine::general_purpose::STANDARD.encode(text)
-    }
-
-    fn negotiated() -> Client {
-        let mut config = Config::new("me");
-        config.sasl = Some(Credentials::Scram {
-            username: "user".to_string(),
-            password: "pencil".to_string(),
-            nonce: "rOprNGfwEbeRWgbNEkqO".to_string(),
-        });
-        let mut client = Client::new(config);
-        client.handle_connected();
-        client.handle_bytes(b":s CAP * LS :sasl=SCRAM-SHA-256,PLAIN\r\n");
-        client.handle_bytes(b":s CAP * ACK :sasl\r\n");
-        client
-    }
-
-    fn sent(client: &mut Client) -> String {
-        let mut out = String::new();
-        while let Some(bytes) = client.poll_transmit() {
-            out.push_str(&String::from_utf8_lossy(&bytes));
-        }
-        out
-    }
-
-    #[test]
-    fn the_whole_exchange_runs_and_only_then_ends_negotiation() {
-        let mut client = negotiated();
-        assert!(sent(&mut client).contains("AUTHENTICATE SCRAM-SHA-256"));
-
-        client.handle_bytes(b":s AUTHENTICATE +\r\n");
-        assert_eq!(
-            sent(&mut client),
-            alloc::format!(
-                "AUTHENTICATE {}\r\n",
-                b64("n,,n=user,r=rOprNGfwEbeRWgbNEkqO")
-            ),
-        );
-        assert_eq!(client.phase(), Phase::Negotiating);
-
-        client.handle_bytes(alloc::format!(":s AUTHENTICATE {}\r\n", b64(SERVER_FIRST)).as_bytes());
-        let proof = sent(&mut client);
-        assert!(proof.contains(&b64(
-            "c=biws,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,p=dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ="
-        )));
-        assert_eq!(
-            client.phase(),
-            Phase::Negotiating,
-            "CAP END before the server has proven itself abandons the check entirely"
-        );
-
-        client.handle_bytes(alloc::format!(":s AUTHENTICATE {}\r\n", b64(SERVER_FINAL)).as_bytes());
-        assert_eq!(sent(&mut client), "AUTHENTICATE +\r\n");
-
-        client.handle_bytes(b":s 903 me :SASL authentication successful\r\n");
-        assert_eq!(sent(&mut client), "CAP END\r\n");
-        assert_eq!(client.phase(), Phase::Registering);
-    }
-
-    #[test]
-    fn a_server_that_cannot_prove_it_knows_the_password_is_refused() {
-        let mut client = negotiated();
-        client.handle_bytes(b":s AUTHENTICATE +\r\n");
-        client.handle_bytes(alloc::format!(":s AUTHENTICATE {}\r\n", b64(SERVER_FIRST)).as_bytes());
-        sent(&mut client);
-        while client.poll_event().is_some() {}
-
-        let forged = b64("v=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
-        client.handle_bytes(alloc::format!(":s AUTHENTICATE {forged}\r\n").as_bytes());
-
-        let mut events = Vec::new();
-        while let Some(event) = client.poll_event() {
-            events.push(event);
-        }
-        assert!(
-            events.contains(&Event::SaslFailed {
-                reason: SaslFailure::ServerNotVerified
-            }),
-            "a server that never knew the password must not be able to convince us it did"
-        );
-        assert_eq!(
-            client.phase(),
-            Phase::Registering,
-            "registration still continues, unauthenticated"
-        );
-    }
-
-    #[test]
-    fn a_malformed_challenge_ends_the_exchange_rather_than_hanging_it() {
-        let mut client = negotiated();
-        client.handle_bytes(b":s AUTHENTICATE +\r\n");
-        sent(&mut client);
-        client.handle_bytes(alloc::format!(":s AUTHENTICATE {}\r\n", b64("nonsense")).as_bytes());
-        assert_eq!(sent(&mut client), "CAP END\r\n");
-        assert_eq!(client.phase(), Phase::Registering);
-    }
-
-    #[test]
-    fn plain_is_skipped_when_the_server_will_not_take_it() {
-        let mut config = Config::new("me");
-        config.sasl = Some(Credentials::Plain {
-            username: "user".to_string(),
-            password: "pencil".to_string(),
-        });
-        let mut client = Client::new(config);
-        client.handle_connected();
-        client.handle_bytes(b":s CAP * LS :sasl=SCRAM-SHA-256\r\n");
-        client.handle_bytes(b":s CAP * ACK :sasl\r\n");
-        let sent = sent(&mut client);
-        assert!(!sent.contains("AUTHENTICATE"));
-        assert!(sent.contains("CAP END"));
-    }
-}
-
 #[cfg(all(test, feature = "serde"))]
 mod config_tests {
     use super::*;
@@ -2881,7 +2692,7 @@ mod config_tests {
     fn a_blank_username_is_filled_in_from_the_nick() {
         let config: Config = serde_json::from_str(r#"{"nick":"me"}"#).expect("deserialise");
         let mut client = Client::new(config);
-        client.handle_connected();
+        client.handle_connected(true);
         let mut sent = String::new();
         while let Some(bytes) = client.poll_transmit() {
             sent.push_str(&String::from_utf8_lossy(&bytes));
@@ -2907,7 +2718,7 @@ mod live_view_tests {
 
         client.handle_bytes(b":s RENAME #obby #obby-world :spring clean\r\n");
         client.handle_disconnected();
-        client.handle_connected();
+        client.handle_connected(true);
         // the rejoin rides on registration finishing, not on the socket coming up
         client.handle_bytes(b":s 001 me :Welcome\r\n");
 

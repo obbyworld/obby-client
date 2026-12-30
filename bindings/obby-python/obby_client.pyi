@@ -10,13 +10,14 @@ class Client:
         username: str | None = None,
         realname: str | None = None,
         password: str | None = None,
-        sasl: dict[str, Any] | str | None = None,
+        sasl: SaslCredentials | str | None = None,
         retention: int | None = None,
         alt_nicks: list[str] | None = None,
     ) -> None: ...
     @classmethod
     def from_config(cls, config: dict[str, Any] | str) -> Client: ...
-    def handle_connected(self) -> None: ...
+    def seed_random(self, seed: bytes) -> None: ...
+    def handle_connected(self, secure: bool) -> None: ...
     def handle_disconnected(self) -> None: ...
     def update_config(self, config: dict[str, Any] | str) -> None: ...
     def reconnect_now(self) -> None: ...
@@ -84,6 +85,7 @@ class Client:
     def send_voice_signal(self, channel: str, signal: VoiceSignal | str) -> None: ...
     def request_call_offer(self, channel: str) -> None: ...
     def call(self) -> VoiceRoom | None: ...
+    def answer_login(self, answer: LoginAnswer | str) -> None: ...
     def quit(self, reason: str | None = None) -> None: ...
     def send_raw_line(self, line: str) -> None: ...
 
@@ -361,6 +363,10 @@ class CommandRequestCallOffer(TypedDict):
     type: Literal["request_call_offer"]
     channel: str
 
+class CommandAnswerLogin(TypedDict):
+    type: Literal["answer_login"]
+    answer: LoginAnswer
+
 class CommandQuit(TypedDict):
     type: Literal["quit"]
     reason: str | None
@@ -369,7 +375,7 @@ class CommandSendRawLine(TypedDict):
     type: Literal["send_raw_line"]
     line: str
 
-Command = Union[CommandJoin, CommandPart, CommandSendMessage, CommandSendNotice, CommandSendAction, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandFetchHistory, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandQuit, CommandSendRawLine]
+Command = Union[CommandJoin, CommandPart, CommandSendMessage, CommandSendNotice, CommandSendAction, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandFetchHistory, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandQuit, CommandSendRawLine]
 
 
 class _ConfigRequired(TypedDict):
@@ -378,8 +384,9 @@ class _ConfigRequired(TypedDict):
 class Config(_ConfigRequired, total=False):
     username: str
     realname: str
-    password: str
+    password: Secret
     sasl: SaslCredentials
+    allow_insecure_login: bool
     retention: int
     alt_nicks: list[str]
 
@@ -417,6 +424,36 @@ class LocalUser(TypedDict):
     modes: str
     metadata: dict[str, str]
     away: str | None
+
+
+class LoginAnswerCode(TypedDict):
+    type: Literal["code"]
+    code: Secret
+
+class LoginAnswerPasskey(TypedDict):
+    type: Literal["passkey"]
+    response: str
+
+class LoginAnswerBearer(TypedDict):
+    type: Literal["bearer"]
+    token: Secret
+    kind: TokenKind
+    provider: str
+
+class LoginAnswerCancel(TypedDict):
+    type: Literal["cancel"]
+
+LoginAnswer = Union[LoginAnswerCode, LoginAnswerPasskey, LoginAnswerBearer, LoginAnswerCancel]
+
+
+class LoginStepTotp(TypedDict):
+    type: Literal["totp"]
+
+class LoginStepPasskey(TypedDict):
+    type: Literal["passkey"]
+    challenge: str
+
+LoginStep = Union[LoginStepTotp, LoginStepPasskey]
 
 
 class Member(TypedDict):
@@ -618,9 +655,21 @@ class ObbyEventLoggedIn(TypedDict):
     type: Literal["logged_in"]
     account: str
 
+class ObbyEventLoggedOut(TypedDict):
+    type: Literal["logged_out"]
+
+class ObbyEventLoginStep(TypedDict):
+    type: Literal["login_step"]
+    step: LoginStep
+
 class ObbyEventSaslFailed(TypedDict):
     type: Literal["sasl_failed"]
     reason: SaslFailure
+
+class ObbyEventStsPolicy(TypedDict):
+    type: Literal["sts_policy"]
+    port: int | None
+    duration_s: int | None
 
 class ObbyEventNickInUse(TypedDict):
     type: Literal["nick_in_use"]
@@ -726,7 +775,7 @@ class ObbyEventTagMessage(TypedDict):
     tags: dict[str, str]
     historical: bool
 
-ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventSaslFailed, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventReconnectAbandoned, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventCommandRefused, ObbyEventCommandInvalid, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
+ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventReconnectAbandoned, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventCommandRefused, ObbyEventCommandInvalid, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
 
 
 OnOff = Literal["on", "off"]
@@ -769,10 +818,15 @@ class Redaction(TypedDict):
     reason: str | None
 
 
+class SaslCredentialsPassword(TypedDict):
+    mechanism: Literal["password"]
+    username: str
+    password: Secret
+
 class SaslCredentialsPlain(TypedDict):
     mechanism: Literal["plain"]
     username: str
-    password: str
+    password: Secret
 
 class SaslCredentialsExternal(TypedDict):
     mechanism: Literal["external"]
@@ -780,13 +834,28 @@ class SaslCredentialsExternal(TypedDict):
 class SaslCredentialsScram(TypedDict):
     mechanism: Literal["scram"]
     username: str
-    password: str
-    nonce: str
+    password: Secret
 
-SaslCredentials = Union[SaslCredentialsPlain, SaslCredentialsExternal, SaslCredentialsScram]
+class SaslCredentialsBearer(TypedDict):
+    mechanism: Literal["bearer"]
+    token: Secret
+    kind: TokenKind
+    provider: str
+
+class SaslCredentialsPasskey(TypedDict):
+    mechanism: Literal["passkey"]
+    username: str
+
+class SaslCredentialsAnonymous(TypedDict):
+    mechanism: Literal["anonymous"]
+
+SaslCredentials = Union[SaslCredentialsPassword, SaslCredentialsPlain, SaslCredentialsExternal, SaslCredentialsScram, SaslCredentialsBearer, SaslCredentialsPasskey, SaslCredentialsAnonymous]
 
 
-SaslFailure = Literal["rejected", "too_long", "aborted", "already_authenticated", "no_shared_mechanism", "server_not_verified"]
+SaslFailure = Literal["rejected", "code_rejected", "too_long", "aborted", "already_authenticated", "not_offered", "no_shared_mechanism", "server_not_verified", "insecure_link", "account_required", "server_password_rejected", "unfinished", "no_randomness"]
+
+
+Secret = str
 
 
 class SendFailureRefused(TypedDict):
@@ -842,6 +911,9 @@ class TargetSummary(TypedDict):
     read_marker: ReadMarker
     typing: list[str]
     newest: MessageKey | None
+
+
+TokenKind = Literal["jwt", "oauth2", "opaque"]
 
 
 class TurnCredentials(TypedDict):

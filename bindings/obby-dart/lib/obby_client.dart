@@ -16,50 +16,6 @@ import 'types.dart';
 
 export 'types.dart';
 
-/// SASL credentials for authenticating during registration, built by a host to hand to
-/// [ObbyClient.new] or [ObbyClient.fromConfig].
-///
-/// Distinct from the generated [SaslCredentials], which decodes the same wire shape coming back
-/// out of a [Config] a host reads, rather than building one to send.
-class SaslCredentialsInput {
-  SaslCredentialsInput._(this._json);
-
-  final Map<String, dynamic> _json;
-
-  /// `PLAIN`: a username and password sent in the clear. Only safe once the connection is over
-  /// TLS, since nothing else protects them.
-  factory SaslCredentialsInput.plain({required String username, required String password}) {
-    return SaslCredentialsInput._({
-      'mechanism': 'plain',
-      'username': username,
-      'password': password,
-    });
-  }
-
-  /// `EXTERNAL`: authenticates with the TLS client certificate already on the connection, so no
-  /// password is needed at all.
-  factory SaslCredentialsInput.external() =>
-      SaslCredentialsInput._({'mechanism': 'external'});
-
-  /// `SCRAM-SHA-256`: proves the password without ever putting it on the wire. Preferred over
-  /// [SaslCredentialsInput.plain] wherever the server offers it.
-  factory SaslCredentialsInput.scram({
-    required String username,
-    required String password,
-    required String nonce,
-  }) {
-    return SaslCredentialsInput._({
-      'mechanism': 'scram',
-      'username': username,
-      'password': password,
-      'nonce': nonce,
-    });
-  }
-
-  /// The wire shape the engine's `Credentials` type expects.
-  Map<String, dynamic> toJson() => _json;
-}
-
 /// One connection.
 ///
 /// Call [close] when finished. The engine holds native memory that Dart's collector knows nothing
@@ -71,8 +27,8 @@ class SaslCredentialsInput {
 ///
 /// ```dart
 /// final client = ObbyClient(nick: 'me');
-/// final socket = await Socket.connect('irc.libera.chat', 6667);
-/// client.handleConnected();
+/// final socket = await SecureSocket.connect('irc.libera.chat', 6697);
+/// client.handleConnected(secure: true);
 ///
 /// socket.listen((chunk) {
 ///   client.handleBytes(chunk);
@@ -102,7 +58,7 @@ class ObbyClient {
     String? username,
     String? realname,
     String? password,
-    SaslCredentialsInput? sasl,
+    SaslCredentials? sasl,
     int? retention,
     List<String>? altNicks,
     String? libraryPath,
@@ -112,7 +68,7 @@ class ObbyClient {
       if (username != null) 'username': username,
       if (realname != null) 'realname': realname,
       if (password != null) 'password': password,
-      if (sasl != null) 'sasl': sasl,
+      if (sasl != null) 'sasl': sasl.toJson(),
       if (retention != null) 'retention': retention,
       if (altNicks != null) 'alt_nicks': altNicks,
     }, libraryPath: libraryPath);
@@ -164,10 +120,26 @@ class ObbyClient {
     }
   }
 
-  /// Tell the engine the transport is up. Queues the registration burst.
-  void handleConnected() {
+  /// Give the engine 32 bytes from [Random.secure], before every connection. A login with SCRAM
+  /// needs them.
+  void seedRandom(Uint8List seed) {
     _alive();
-    _bindings.handleConnected(_handle);
+    final buffer = calloc<Uint8>(seed.length);
+    try {
+      buffer.asTypedList(seed.length).setAll(0, seed);
+      if (!_bindings.seedRandom(_handle, buffer, seed.length)) {
+        throw ArgumentError.value(seed.length, 'seed', 'the seed is 32 bytes long');
+      }
+    } finally {
+      calloc.free(buffer);
+    }
+  }
+
+  /// Tell the engine the transport is up. [secure] says that it is encrypted to a server whose
+  /// certificate was checked.
+  void handleConnected({required bool secure}) {
+    _alive();
+    _bindings.handleConnected(_handle, secure);
   }
 
   /// Tell the engine its transport died. The model survives, so a reconnect resumes from it.

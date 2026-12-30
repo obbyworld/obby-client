@@ -100,7 +100,7 @@ fn registers_joins_and_speaks_to_a_real_server() -> Result<(), Box<dyn std::erro
 
     let mut client = Client::new(config);
     let mut transport = Transport::open()?;
-    client.handle_connected();
+    client.handle_connected(true);
 
     let started = Instant::now();
     let mut joined = false;

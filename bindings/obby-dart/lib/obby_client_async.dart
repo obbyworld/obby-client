@@ -6,6 +6,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'obby_client.dart';
@@ -23,24 +24,25 @@ import 'obby_client.dart';
 /// listening, closes [events], and frees the engine.
 ///
 /// ```dart
-/// final socket = await Socket.connect('irc.libera.chat', 6667);
-/// final driver = ObbyAsyncClient(socket, socket.add, nick: 'mynick');
+/// final socket = await SecureSocket.connect('irc.libera.chat', 6697);
+/// final driver = ObbyAsyncClient(socket, socket.add, nick: 'mynick', secure: true);
 ///
 /// await for (final event in driver.events) {
 ///   if (event is ObbyEventRegistered) driver.send(const CommandJoin(channel: '#obby'));
 /// }
 /// ```
 class ObbyAsyncClient {
-  /// Build the engine and start driving it over [incoming]/[send]. Only [nick] is required; every
-  /// other field has the same default [ObbyClient.new] does.
+  /// Build the engine and start driving it over [incoming]/[send]. [secure] says that
+  /// the transport is encrypted. Every optional field has the same default [ObbyClient.new] does.
   ObbyAsyncClient(
     Stream<List<int>> incoming,
     void Function(List<int> data) send, {
     required String nick,
+    required bool secure,
     String? username,
     String? realname,
     String? password,
-    SaslCredentialsInput? sasl,
+    SaslCredentials? sasl,
     int? retention,
     List<String>? altNicks,
     String? libraryPath,
@@ -57,12 +59,20 @@ class ObbyAsyncClient {
          ),
          incoming,
          send,
+         secure: secure,
        );
 
   /// Drive an [ObbyClient] a host already built, over an already-open transport.
-  ObbyAsyncClient.withClient(this.client, Stream<List<int>> incoming, this._send) {
+  ObbyAsyncClient.withClient(
+    this.client,
+    Stream<List<int>> incoming,
+    this._send, {
+    required bool secure,
+  }) {
     _stopwatch.start();
-    client.handleConnected();
+    final random = Random.secure();
+    client.seedRandom(Uint8List.fromList(List.generate(32, (_) => random.nextInt(256))));
+    client.handleConnected(secure: secure);
     _flush();
     _scheduleTick();
     _sub = incoming.listen(

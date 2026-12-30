@@ -40,6 +40,10 @@ use std::sync::OnceLock;
 use obby_client::proto::Casemapping;
 use obby_client::{Client, Command, Config, Event, MessageKey, Now, SendFailure, SendOptions};
 
+mod account;
+
+pub use account::*;
+
 /// One connection's engine state.
 ///
 /// Created by [`obby_client_new`] and destroyed by [`obby_client_free`]. The caller only ever holds
@@ -154,17 +158,43 @@ pub unsafe extern "C" fn obby_client_free(client: *mut ObbyClient) {
     drop(unsafe { Box::from_raw(client) });
 }
 
-/// Tell the engine the transport is up. See [`obby_client::Client::handle_connected`].
+/// Tell the engine the transport is up. `secure` is true when it is encrypted to a server whose
+/// certificate was checked. See [`obby_client::Client::handle_connected`].
 ///
 /// # Safety
 /// `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
 ///
 /// The handle must not be in use on another thread while this call runs.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_handle_connected(client: *mut ObbyClient) {
+pub unsafe extern "C" fn obby_client_handle_connected(client: *mut ObbyClient, secure: bool) {
     if let Some(client) = unsafe { as_client(client) } {
-        client.handle_connected();
+        client.handle_connected(secure);
     }
+}
+
+/// Give the engine 32 bytes from the platform's secure generator, before every connection. A login
+/// with SCRAM needs them.
+///
+/// Returns false when `client` or `seed` is null, or when `len` is not 32.
+///
+/// # Safety
+/// `client` must be null or valid. `seed` must be null or point to `len` readable bytes.
+///
+/// The handle must not be in use on another thread while this call runs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_seed_random(
+    client: *mut ObbyClient,
+    seed: *const u8,
+    len: usize,
+) -> bool {
+    let Some(client) = (unsafe { as_client(client) }) else {
+        return false;
+    };
+    if seed.is_null() || len != 32 {
+        return false;
+    }
+    client.seed_random(unsafe { *seed.cast::<[u8; 32]>() });
+    true
 }
 
 /// Tell the engine its transport died. See [`obby_client::Client::handle_disconnected`].
@@ -699,6 +729,12 @@ pub enum ObbyEventKind {
     CommandRefused,
     /// An argument of a command holds something no server takes, so we did not send it.
     CommandInvalid,
+    /// The server logged us out of the account.
+    LoggedOut,
+    /// The login needs something. Answer with [`obby_client_answer_login`].
+    LoginStep,
+    /// The server says which links it accepts, through `sts`.
+    StsPolicy,
 }
 
 /// One value on an [`ObbyEvent`].
@@ -756,6 +792,14 @@ pub enum ObbyEventField {
     Capability,
     /// The name of an argument.
     Argument,
+    /// What a login needs: `totp` or `passkey`.
+    Step,
+    /// The JSON a passkey signs.
+    Challenge,
+    /// The port to connect to over TLS. Read with [`obby_event_number`].
+    Port,
+    /// For how many seconds a policy holds. Read with [`obby_event_number`].
+    DurationS,
 }
 
 /// One event, owned by the caller until [`obby_event_free`].
@@ -975,7 +1019,10 @@ fn event_out(event: &Event) -> ObbyEvent {
             out.text(ObbyEventField::Target, target);
             out.text(ObbyEventField::Nick, sender);
         }
-        other => outcome_out(&mut out, other),
+        other => {
+            outcome_out(&mut out, other);
+            account::event_out(&mut out, other);
+        }
     }
     out
 }
@@ -1003,7 +1050,7 @@ pub unsafe extern "C" fn obby_client_new(config: *const ObbyConfig) -> *mut Obby
     if let Some(realname) = unsafe { str_from_ptr(config.realname) } {
         realname.clone_into(&mut settings.realname);
     }
-    settings.password = unsafe { str_from_ptr(config.password) }.map(ToOwned::to_owned);
+    settings.password = unsafe { str_from_ptr(config.password) }.map(Into::into);
     if config.retention > 0 {
         settings.retention = config.retention;
     }
@@ -1788,7 +1835,7 @@ mod tests {
         let client = unsafe { obby_client_new_from_json(config.as_ptr()) };
         assert!(!client.is_null());
 
-        unsafe { obby_client_handle_connected(client) };
+        unsafe { obby_client_handle_connected(client, true) };
         let sent = drain(client);
         assert!(sent.contains("CAP LS 302"));
         assert!(sent.contains("NICK tester"));
@@ -1851,7 +1898,7 @@ mod tests {
     fn every_function_survives_a_null_client() {
         unsafe {
             obby_client_free(ptr::null_mut());
-            obby_client_handle_connected(ptr::null_mut());
+            obby_client_handle_connected(ptr::null_mut(), true);
             obby_client_handle_disconnected(ptr::null_mut());
             obby_client_handle_bytes(ptr::null_mut(), ptr::null(), 0);
             obby_client_handle_bytes(ptr::null_mut(), b"x".as_ptr(), 1);
@@ -2003,7 +2050,7 @@ mod tests {
         let client = unsafe { obby_client_new(&raw const settings) };
         assert!(!client.is_null());
 
-        unsafe { obby_client_handle_connected(client) };
+        unsafe { obby_client_handle_connected(client, true) };
         assert!(drain(client).contains("NICK typed"));
 
         let welcome = c":s 001 typed :Welcome\r\n";

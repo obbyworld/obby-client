@@ -135,7 +135,7 @@ use obby_client::{Client, Config, Event, Now};
 let mut socket = TcpStream::connect(("irc.libera.chat", 6667))?;
 
 let mut client = Client::new(Config::new("mynick"));
-client.handle_connected();
+client.handle_connected(false);
 
 let mut buf = [0u8; 8192];
 loop {
@@ -184,7 +184,7 @@ for await (const event of events()) {
 import 'package:obby_client/obby_client_async.dart';
 
 final socket = await Socket.connect('irc.example.org', 6667);
-final client = ObbyAsyncClient(socket, socket.add, nick: 'mynick');
+final client = ObbyAsyncClient(socket, socket.add, nick: 'mynick', secure: false);
 await for (final event in client.events) {
   if (event is ObbyEventRegistered) client.send(const CommandJoin(channel: '#obby'));
 }
@@ -205,7 +205,7 @@ const socket = new WebSocket("wss://irc.example.org/webirc");
 socket.binaryType = "arraybuffer";
 
 const client = new ObbyClient({ nick: "mynick" });
-socket.onopen = () => client.handleConnected();
+socket.onopen = () => client.handleConnected(true);
 
 socket.onmessage = (message) => {
   client.handleBytes(new Uint8Array(message.data));
@@ -249,7 +249,7 @@ from obby_client import Client
 sock = socketlib.create_connection(("irc.example.org", 6667))
 
 client = Client("mynick")
-client.handle_connected()
+client.handle_connected(secure=False)
 
 while (out := client.poll_transmit()) is not None:
     sock.sendall(out)
@@ -273,7 +273,7 @@ import 'package:obby_client/obby_client.dart';
 final socket = await Socket.connect('irc.example.org', 6667);
 
 final client = ObbyClient(nick: 'mynick');
-client.handleConnected();
+client.handleConnected(secure: false);
 
 socket.listen((data) {
   client.handleBytes(data);
@@ -302,7 +302,7 @@ int fd = connect_to("irc.example.org", 6667);
 
 obby_config_t config = {.nick = "mynick"};
 obby_client_t *client = obby_client_new(&config);
-obby_client_handle_connected(client);
+obby_client_handle_connected(client, false);
 
 obby_bytes_t out = obby_client_poll_transmit(client);
 write(fd, out.ptr, out.len);

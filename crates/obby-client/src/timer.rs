@@ -27,6 +27,9 @@ pub(crate) const PING_KEEPALIVE_MS: u64 = 30_000;
 /// The reference client's `PONG` timeout: no reply this long after a `PING` means the link is dead.
 pub(crate) const DEAD_LINK_MS: u64 = 10_000;
 
+/// How long the server gets for one step of a login.
+pub(crate) const LOGIN_STEP_MS: u64 = 30_000;
+
 /// How long a link the host doubts gets to answer before we call it dead.
 pub(crate) const CHECK_LINK_MS: u64 = 4_000;
 
@@ -51,6 +54,8 @@ pub(crate) enum Deadline {
     PingKeepalive,
     /// No `PONG` answered in time: the link is dead and should be torn down.
     DeadLink,
+    /// Give up on a login the server stopped answering.
+    Login,
     /// Time to ask for the next channel's missed history.
     CatchUp,
     /// A target's typing indicator expires, keyed by whatever the host uses to identify it (for

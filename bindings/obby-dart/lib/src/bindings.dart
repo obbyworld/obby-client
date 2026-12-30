@@ -29,6 +29,12 @@ typedef _FreeNative = Void Function(Pointer<ObbyClientHandle>);
 typedef _Free = void Function(Pointer<ObbyClientHandle>);
 typedef _VoidOnClientNative = Void Function(Pointer<ObbyClientHandle>);
 typedef _VoidOnClient = void Function(Pointer<ObbyClientHandle>);
+typedef _HandleConnectedNative = Void Function(Pointer<ObbyClientHandle>, Bool);
+typedef _HandleConnected = void Function(Pointer<ObbyClientHandle>, bool);
+typedef _SeedRandomNative =
+    Bool Function(Pointer<ObbyClientHandle>, Pointer<Uint8>, Size);
+typedef _SeedRandom =
+    bool Function(Pointer<ObbyClientHandle>, Pointer<Uint8>, int);
 typedef _HandleBytesNative =
     Void Function(Pointer<ObbyClientHandle>, Pointer<Uint8>, Size);
 typedef _HandleBytes =
@@ -81,7 +87,10 @@ class Bindings {
       freeClient = library.lookupFunction<_FreeNative, _Free>(
         'obby_client_free',
       ),
-      handleConnected = library.lookupFunction<_VoidOnClientNative, _VoidOnClient>(
+      seedRandom = library.lookupFunction<_SeedRandomNative, _SeedRandom>(
+        'obby_client_seed_random',
+      ),
+      handleConnected = library.lookupFunction<_HandleConnectedNative, _HandleConnected>(
         'obby_client_handle_connected',
       ),
       handleDisconnected = library.lookupFunction<_VoidOnClientNative, _VoidOnClient>(
@@ -159,7 +168,8 @@ class Bindings {
 
   final Pointer<ObbyClientHandle> Function(Pointer<Utf8>) newClient;
   final void Function(Pointer<ObbyClientHandle>) freeClient;
-  final void Function(Pointer<ObbyClientHandle>) handleConnected;
+  final bool Function(Pointer<ObbyClientHandle>, Pointer<Uint8>, int) seedRandom;
+  final void Function(Pointer<ObbyClientHandle>, bool) handleConnected;
   final void Function(Pointer<ObbyClientHandle>) handleDisconnected;
   final bool Function(Pointer<ObbyClientHandle>, Pointer<Utf8>) updateConfig;
   final void Function(Pointer<ObbyClientHandle>) reconnectNow;

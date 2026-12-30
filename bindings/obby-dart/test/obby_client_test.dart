@@ -25,7 +25,7 @@ void main() {
   test('connecting queues the registration burst', () {
     final client = open();
     addTearDown(client.close);
-    client.handleConnected();
+    client.handleConnected(secure: true);
 
     final sent = <String>[];
     for (var chunk = client.pollTransmit(); chunk != null; chunk = client.pollTransmit()) {
@@ -211,14 +211,14 @@ void main() {
     final client = open();
     addTearDown(client.close);
     expect(client.pollTimeout(), isNull);
-    client.handleConnected();
+    client.handleConnected(secure: true);
     expect(client.pollTimeout(), isNotNull);
   });
 
   test('a checked link that stays silent is reported dead', () {
     final client = open();
     addTearDown(client.close);
-    client.handleConnected();
+    client.handleConnected(secure: true);
     client.checkLink(1000, 1788688800123);
     client.tick(60000, 1788688860123);
     expect(client.pollEvents(), contains(isA<ObbyEventLinkDead>()));
@@ -230,15 +230,44 @@ void main() {
     client.updateConfig(const Config(nick: 'other'));
     client.reconnectNow();
     expect(client.pollEvents().single, isA<ObbyEventReconnectAfter>());
-    client.handleConnected();
+    client.handleConnected(secure: true);
     client.pollTransmit();
     expect(utf8.decode(client.pollTransmit()!), 'NICK other\r\n');
+  });
+
+  test('a login asks for a code and takes the answer', () {
+    final client = ObbyClient(
+      nick: 'me',
+      sasl: const SaslCredentialsPassword(username: 'alice', password: 'hunter2'),
+    );
+    addTearDown(client.close);
+    client.seedRandom(Uint8List(32));
+    client.handleConnected(secure: true);
+    for (final line in [
+      ':s CAP * LS :sasl=PLAIN',
+      ':s CAP * ACK :sasl',
+      ':s AUTHENTICATE +',
+      ':s AUTHENTICATE 2FA-REQUIRED',
+    ]) {
+      client.handleBytes(utf8.encode('$line\r\n'));
+    }
+    while (client.pollTransmit() != null) {}
+
+    expect((client.pollEvents().last as ObbyEventLoginStep).step, isA<LoginStepTotp>());
+    client.send(const CommandAnswerLogin(answer: LoginAnswerCode(code: '123456')));
+    expect(utf8.decode(client.pollTransmit()!), 'AUTHENTICATE TOTP\r\n');
+  });
+
+  test('a seed of the wrong length is refused', () {
+    final client = open();
+    addTearDown(client.close);
+    expect(() => client.seedRandom(Uint8List(31)), throwsArgumentError);
   });
 
   test('using a closed client is an error rather than a crash', () {
     final client = open();
     client.close();
     client.close();
-    expect(client.handleConnected, throwsStateError);
+    expect(() => client.handleConnected(secure: true), throwsStateError);
   });
 }
