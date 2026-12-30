@@ -359,6 +359,7 @@ impl Client {
                 return (is_typing && self.names_encrypted(line.param(0)?))
                     .then_some(Gate::Changed(false));
             }
+            "MEMO" | "MEMOSERV" | "MS" => return self.seal_memo(line),
             "REDACT" if line.params.len() > 2 && self.names_encrypted(line.param(0)?) => {
                 let mut without_reason = line.clone();
                 without_reason.params.truncate(2);
@@ -377,6 +378,16 @@ impl Client {
             Body::Other
         };
         Some(self.seal(&nick, body, text, line, MessageEncryption::Encrypted))
+    }
+
+    /// A memo names its reader inside the text, where the services read it.
+    fn seal_memo(&mut self, line: &Message) -> Option<Gate> {
+        let words = line.params.join(" ");
+        let (verb, rest) = words.trim_start().split_once(' ')?;
+        let (nick, text) = rest.trim_start().split_once(' ')?;
+        let is_sent = verb.to_ascii_uppercase().ends_with("SEND");
+        (is_sent && self.is_withheld(nick))
+            .then(|| self.seal(nick, Body::Other, text, line, MessageEncryption::Encrypted))
     }
 
     fn seal_file(&mut self, line: &Message, file: &EncryptedFile) -> Gate {

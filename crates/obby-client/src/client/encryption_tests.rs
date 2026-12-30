@@ -108,6 +108,7 @@ fn everything_said_to(nick: &str) -> Vec<Command> {
         raw(alloc::format!("PRIVMSG {nick} :{SECRET}")),
         raw(alloc::format!("NOTICE {nick} :{SECRET}")),
         raw(alloc::format!("CPRIVMSG {nick} #room :{SECRET}")),
+        raw(alloc::format!("MEMO SEND {nick} :{SECRET}")),
         raw(alloc::format!("REDACT {nick} m1 :{SECRET}")),
         raw(alloc::format!("@+typing=active TAGMSG {nick}")),
     ]

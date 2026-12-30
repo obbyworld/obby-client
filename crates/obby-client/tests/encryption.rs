@@ -380,6 +380,7 @@ fn say_it_every_way(person: &mut Person, to: &str) {
         format!("@+draft/reply=x PRIVMSG {to} :{SECRET}"),
         format!("@batch=1 PRIVMSG {to} :{SECRET}"),
         format!("CNOTICE {to} #room :{SECRET}"),
+        format!("MEMO SEND {to} :{SECRET}"),
         format!(":alice PRIVMSG {to} :{SECRET}"),
     ] {
         client.command(Command::SendRawLine { line });
@@ -1244,4 +1245,29 @@ fn the_same_word_twice_is_two_messages_on_a_server_without_ids_and_times() {
     let texts: Vec<_> = page.iter().map(|message| message.text.as_str()).collect();
     assert_eq!(texts, ["yes", "yes"]);
     assert_eq!(alice.messages("bob").len(), 4);
+}
+
+#[test]
+fn a_memo_is_a_text_to_a_person() {
+    let (mut alice, _) = pair(ECHO);
+    let memos = [
+        format!("MEMO SEND bob :{SECRET}"),
+        format!("memoserv rsend Bob :{SECRET}"),
+        format!("MS :SEND bob {SECRET}"),
+    ];
+    for memo in &memos {
+        alice.write(memo.clone());
+    }
+    alice.take_lines();
+    alice.assert_never_sent(SECRET);
+    let handed_back = alice.handed_back();
+    assert_eq!(handed_back.len(), memos.len());
+    let refused = |nick| (nick, SECRET, WithheldReason::NotEncryptable);
+    assert_eq!(
+        handed_back,
+        [refused("bob"), refused("Bob"), refused("bob")]
+    );
+    alice.write(format!("MEMO SEND carol :{SECRET}"));
+    alice.write("MEMO LIST");
+    assert_eq!(alice.take_lines().len(), 2);
 }
