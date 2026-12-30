@@ -125,6 +125,16 @@ fn in_call() -> Client {
     client
 }
 
+/// Leave the call and join it again, up to the point where the server has let go of us.
+fn restart(client: &mut Client) {
+    start(client, ROOM);
+    frame(
+        client,
+        "^General",
+        r#"{"type":"presence","member":"me","state":"left","channel":"^General"}"#,
+    );
+}
+
 fn offer(sdp: &str) -> Signal {
     Signal::Offer {
         sdp: sdp.to_string(),
@@ -262,7 +272,7 @@ fn a_join_nobody_answers_ends_after_half_a_minute_from_the_next_tick() {
 }
 
 #[test]
-fn a_second_call_ends_the_first() {
+fn a_call_in_another_channel_ends_the_first() {
     let mut client = in_call();
     start(&mut client, "^other");
     let types: Vec<_> = frames(&mut client)
@@ -281,6 +291,60 @@ fn a_second_call_ends_the_first() {
         [Event::CallEnded { channel, reason: CallEnd::Left }] if channel == "^General"
     ));
     assert_eq!(room(&client).channel, "^other");
+}
+
+fn frame_types(client: &mut Client) -> Vec<String> {
+    frames(client)
+        .iter()
+        .filter_map(|frame| frame["type"].as_str().map(str::to_string))
+        .collect()
+}
+
+#[test]
+fn joining_again_waits_until_the_media_server_has_let_go_of_us() {
+    let mut client = in_call();
+    start(&mut client, ROOM);
+    assert_eq!(frame_types(&mut client), ["leave"]);
+    frame(
+        &mut client,
+        "^General",
+        r#"{"type":"presence","member":"me","state":"left"}"#,
+    );
+    assert_eq!(frame_types(&mut client), ["join"]);
+    assert!(client.call().is_some(), "that was the first call leaving");
+}
+
+#[test]
+fn joining_again_after_a_kick_clears_what_the_media_server_still_has_of_us() {
+    let mut client = in_call();
+    feed(&mut client, ":op!u@h KICK ^General me :behave");
+    feed(&mut client, ":me!u@h JOIN ^General");
+    assert_eq!(frames(&mut client), [""; 0]);
+    restart(&mut client);
+    assert_eq!(frame_types(&mut client), ["leave", "join"]);
+    assert!(client.call().is_some());
+}
+
+#[test]
+fn a_leave_the_media_server_never_confirms_holds_the_next_join_for_a_moment_only() {
+    let mut client = in_call();
+    client.send_voice_signal(
+        ROOM,
+        Signal::Leave {
+            channel: ROOM.to_string(),
+        },
+    );
+    start(&mut client, ROOM);
+    assert_eq!(frame_types(&mut client), ["leave"]);
+    tick(&mut client, 1_000);
+    tick(&mut client, 2_999);
+    assert_eq!(frames(&mut client), [""; 0]);
+    tick(&mut client, 3_000);
+    assert_eq!(frame_types(&mut client), ["join"]);
+    let _ = heard(&mut client);
+    tick(&mut client, 3_000);
+    tick(&mut client, 33_000);
+    assert_eq!(ended(&mut client), CallEnd::Unanswered);
 }
 
 // ------------------------------------------------------------------------- who may signal
@@ -449,7 +513,7 @@ fn a_state_we_do_not_know_keeps_the_person_visible() {
 #[test]
 fn joined_replaces_the_roster() {
     let mut client = in_call();
-    start(&mut client, ROOM);
+    restart(&mut client);
     frame(
         &mut client,
         "me",
@@ -942,7 +1006,7 @@ fn an_offer_in_parts_reaches_the_host_whole() {
 fn parts_die_with_the_call_they_came_in() {
     let mut client = in_call();
     frame(&mut client, "me", &part(0, 2, "a"));
-    start(&mut client, ROOM);
+    restart(&mut client);
     frame(&mut client, "me", r#"{"type":"joined"}"#);
     let _ = heard(&mut client);
     frame(&mut client, "me", &part(1, 2, "b"));

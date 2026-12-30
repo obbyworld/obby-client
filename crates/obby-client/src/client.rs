@@ -721,6 +721,18 @@ impl Client {
     ///
     /// We drop a frame for a call we are not in, because the call may have ended before the host
     /// heard about it.
+    ///
+    /// We keep one offer in flight at a time and settle it when both sides offer at once. The host
+    /// owns the peer connection, and has to:
+    ///
+    /// - Handle the events of a call one at a time, finishing the work of each before the next.
+    /// - Build a new peer connection on `Joined`, with the TURN servers it carries.
+    /// - Create and send an offer when [`Event::CallOfferNeeded`] arrives, and at no other time. The
+    ///   first one arrives with the call, and [`Client::request_call_offer`] asks for another.
+    /// - On `Offer`, roll back a local offer that has no answer yet, then apply the offer, answer it
+    ///   and send the answer.
+    /// - On `Error`, roll back a local offer that has no answer yet.
+    /// - Close the peer connection on [`Event::CallEnded`].
     #[cfg(feature = "voice")]
     pub fn send_voice_signal(&mut self, channel: impl Into<String>, signal: crate::voice::Signal) {
         self.command(Command::SendVoiceSignal {

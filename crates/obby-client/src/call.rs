@@ -11,6 +11,8 @@
 //!
 //! A host starts a call by sending `Join` and gets either `Voice(Joined)` or `CallEnded`. Every
 //! call that ends says so once, and nothing here ever joins one by itself.
+//! A `Join` right after a `Leave` in the same channel waits until the media server has taken us out
+//! of the first call.
 //!
 //! # Offers and answers
 //!
@@ -29,16 +31,7 @@
 //! "Offer again" means we ask for a fresh offer with [`Event::CallOfferNeeded`] as soon as the
 //! state is back to idle, which moves it to making. Joining asks for the first one.
 //!
-//! What this leaves to the host, which owns the peer connection:
-//!
-//! - Handle the events of a call one at a time, finishing the work of each before the next.
-//! - Build a new peer connection on `Joined`, with the TURN servers it carries.
-//! - Create and send an offer when `CallOfferNeeded` arrives, and at no other time. Call
-//!   `request_call_offer` when the tracks change.
-//! - On `Offer`, roll back a local offer that has no answer yet, then apply the offer, answer it and
-//!   send the answer.
-//! - On `Error`, roll back a local offer that has no answer yet.
-//! - Close the peer connection on `CallEnded`.
+//! `Client::send_voice_signal` documents what this leaves to the host.
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -53,6 +46,8 @@ use crate::turn::usable_urls;
 use crate::voice::{Frame, PresenceState, Signal, TurnCredentials};
 
 const JOIN_WAIT_MS: u64 = 30_000;
+
+const LEAVE_WAIT_MS: u64 = 2_000;
 
 /// A server that throttles us can hold each part of a large offer back for a while.
 const ANSWER_WAIT_MS: u64 = 120_000;
@@ -169,6 +164,11 @@ impl Wait {
 struct Call {
     key: CaseFolded,
     room: Room,
+    /// True while we wait for the media server to finish our last call in this channel.
+    ///
+    /// It closes the old connection a moment after a `leave`, and that removes whoever has our nick
+    /// in the call by then.
+    join_held: bool,
     exchange: Exchange,
     /// True when the host has more to offer once this exchange is over.
     offer_again: bool,
@@ -186,10 +186,11 @@ impl Call {
         Self {
             key,
             room: Room::new(channel),
+            join_held: false,
             exchange: Exchange::Idle,
             offer_again: false,
             superseded: false,
-            wait: Some(Wait::new(JOIN_WAIT_MS)),
+            wait: None,
             parts: Joiner::default(),
             held_in: Some(Vec::new()),
             held_out: Some(Vec::new()),
@@ -208,6 +209,15 @@ impl Call {
             channel: self.room.channel.clone(),
             json,
         });
+    }
+
+    fn ask_to_join(&mut self, out: &mut Vec<Effect>) {
+        self.join_held = false;
+        self.wait = Some(Wait::new(JOIN_WAIT_MS));
+        let join = Signal::Join {
+            channel: self.room.channel.clone(),
+        };
+        self.transmit(join.to_json(), out);
     }
 
     /// Finish an exchange, and start the next one when it is already wanted.
@@ -403,6 +413,10 @@ pub(crate) struct Calls {
     /// The name our own server signs with, learnt from its welcome.
     server: Option<String>,
     call: Option<Call>,
+    /// The channel whose call we left and the media server has not taken us out of yet.
+    leaving: Option<CaseFolded>,
+    /// The channel we were kicked from during a call, which nobody tells the media server about.
+    kicked: Option<CaseFolded>,
     /// Counts the descriptions we sent, because the parts of each need an id of their own.
     descriptions: u64,
     effects: Vec<Effect>,
@@ -420,6 +434,8 @@ impl Calls {
     /// A new session began, which no call survives.
     pub(crate) fn welcomed(&mut self, message: &Message) {
         self.end(CallEnd::Disconnected);
+        self.leaving = None;
+        self.kicked = None;
         self.server = message.source.as_ref().map(|source| source.name.clone());
     }
 
@@ -429,10 +445,18 @@ impl Calls {
         if !self.is_from_our_server(message) {
             return;
         }
-        let Some(call) = &mut self.call else {
+        let target = message.param(0).unwrap_or_default();
+        if self.leaving.is_some()
+            && self.leaving == Some(around.isupport.fold(target))
+            && matches!(&frame.signal, Signal::Presence { member, state: PresenceState::Left, .. }
+                if around.is_me(member))
+        {
+            self.let_go();
+            return;
+        }
+        let Some(call) = self.call.as_mut().filter(|call| !call.join_held) else {
             return;
         };
-        let target = message.param(0).unwrap_or_default();
         let to_us = around.is_me(target);
         let is_ours = |channel: &str| around.isupport.fold(channel) == call.key;
         let is_broadcast = matches!(
@@ -525,23 +549,46 @@ impl Calls {
         // the media server files the call under the name we write in the frame, and everything after
         // that under the name the IRC server uses, so both have to be the same spelling
         let channel = held.map_or(channel, |held| held.name.as_str());
-        let call = Call::new(key, channel);
-        let join = Signal::Join {
-            channel: channel.to_string(),
-        };
-        call.transmit(join.to_json(), &mut self.effects);
+        let mut call = Call::new(key, channel);
+        if self.kicked.take_if(|kicked| *kicked == call.key).is_some() {
+            self.say_leave(&call.key, channel);
+        }
+        if self.leaving.as_ref() == Some(&call.key) {
+            call.join_held = true;
+            call.wait = Some(Wait::new(LEAVE_WAIT_MS));
+        } else {
+            call.ask_to_join(&mut self.effects);
+        }
         self.call = Some(call);
+    }
+
+    /// The media server took us out of the call we left, so a new one there can start.
+    fn let_go(&mut self) {
+        self.leaving = None;
+        if let Some(call) = self.call.as_mut().filter(|call| call.join_held) {
+            call.ask_to_join(&mut self.effects);
+        }
     }
 
     /// End the call and tell the media server.
     fn leave(&mut self, reason: CallEnd) {
-        if let Some(call) = &self.call {
-            let leave = Signal::Leave {
-                channel: call.room.channel.clone(),
-            };
-            call.transmit(leave.to_json(), &mut self.effects);
+        if let Some(call) = self.call.as_ref().filter(|call| !call.join_held) {
+            let (key, channel) = (call.key.clone(), call.room.channel.clone());
+            self.say_leave(&key, &channel);
         }
         self.end(reason);
+    }
+
+    fn say_leave(&mut self, key: &CaseFolded, channel: &str) {
+        self.leaving = Some(key.clone());
+        let channel = channel.to_string();
+        let leave = Signal::Leave {
+            channel: channel.clone(),
+        };
+        self.effects.push(Effect::Send {
+            channel,
+            json: leave.to_json(),
+        });
     }
 
     /// End the call, for when the media server knows already or can no longer be told.
@@ -559,6 +606,9 @@ impl Calls {
         if let Some(call) = &self.call
             && let Some(reason) = call.ended_by(message, around)
         {
+            if matches!(reason, CallEnd::Kicked { .. }) {
+                self.kicked = Some(call.key.clone());
+            }
             self.end(reason);
         }
     }
@@ -572,7 +622,12 @@ impl Calls {
             return;
         };
         let until = *wait.until.get_or_insert(now_ms.saturating_add(wait.for_ms));
-        if now_ms >= until {
+        if now_ms < until {
+            return;
+        }
+        if call.join_held {
+            self.let_go();
+        } else {
             self.leave(CallEnd::Unanswered);
         }
     }
