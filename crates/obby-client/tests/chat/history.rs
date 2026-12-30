@@ -835,6 +835,75 @@ fn a_gap_comes_right_before_the_first_message_behind_it_and_its_page_closes_it()
 }
 
 #[test]
+fn a_whole_list_without_a_chat_closes_the_gap_we_told_of() {
+    let live = "@time=2026-01-01T23:00:00.000Z;msgid=l :bob!u@h PRIVMSG me :live";
+    for (is_told, listed) in [(true, "amy"), (true, "bob"), (false, "amy")] {
+        let mut client = connected(CAPS);
+        let before = "@time=2026-01-01T12:05:00.000Z;msgid=dm :bob!u@h PRIVMSG me :psst";
+        hear(&mut client, &[before]);
+        reconnect(&mut client, CAPS);
+        let events = hear(&mut client, &[live][..usize::from(is_told)]);
+        assert_eq!(!gaps(&events).is_empty(), is_told);
+
+        let events = hear(
+            &mut client,
+            &[
+                ":s BATCH +t draft/chathistory-targets",
+                &format!("@batch=t :s CHATHISTORY TARGETS {listed} 2026-01-01T13:00:00.000Z"),
+                ":s BATCH -t",
+            ],
+        );
+        let is_closed = is_told && listed != "bob";
+        assert_eq!(covered(&events).len(), usize::from(is_closed), "{events:?}");
+        if let [
+            Event::HistoryPage {
+                id,
+                target,
+                messages,
+                is_empty,
+                after_ms,
+                before_ms,
+                ..
+            },
+        ] = events.as_slice()
+        {
+            assert_eq!((id, target.as_str()), (&None, "bob"));
+            assert!(messages.is_empty() && !is_empty);
+            assert!(*after_ms < time("12:05") && time("23:00") < *before_ms);
+        }
+        let unlisted = "@time=2026-01-01T23:30:00.000Z :bob!u@h PRIVMSG me :more";
+        let is_open = listed == "bob" && !is_told;
+        assert_eq!(!gaps(&hear(&mut client, &[unlisted])).is_empty(), is_open);
+    }
+}
+
+#[test]
+fn a_gap_in_front_of_our_own_message_is_closed_too() {
+    let mut client = connected("server-time batch draft/chathistory");
+    let before = "@time=2026-01-01T12:05:00.000Z :bob!u@h PRIVMSG me :psst";
+    hear(&mut client, &[before]);
+    reconnect(&mut client, "server-time batch draft/chathistory");
+    let now = Now {
+        monotonic_ms: 0,
+        unix_ms: time("23:00"),
+    };
+    client.command(
+        Command::Send {
+            id: 1,
+            target: "bob".into(),
+            text: "hi".into(),
+            options: SendOptions::default(),
+        },
+        now,
+    );
+    let sent = ":s PONG s :obby-sent-0";
+    let gap = ("bob", time("12:05"), time("23:00"));
+    assert_eq!(gaps(&hear_at(&mut client, now, &[sent])), [gap]);
+    let list = [":s BATCH +t draft/chathistory-targets", ":s BATCH -t"];
+    assert_eq!(covered(&hear(&mut client, &list)).len(), 1);
+}
+
+#[test]
 fn a_server_without_history_leaves_the_gap_to_the_host() {
     let mut client = connected("server-time");
     reconnect(&mut client, "server-time");

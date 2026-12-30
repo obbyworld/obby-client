@@ -354,8 +354,9 @@ impl Client {
 
     /// Catch up with everyone the server says wrote to us, or whom we wrote to from elsewhere.
     ///
-    /// A list that is cut off says nothing about who is not in it. Then we ask about everyone we
-    /// hold as well, and for the rest of the list.
+    /// Nothing is missing from anyone who is not in the list, so a page without messages closes the
+    /// gap the host knows of. A list that is cut off says nothing about who is not in it. Then we
+    /// ask about everyone we hold as well, and for the rest of the list.
     pub(super) fn catch_up_people(&mut self, batch: &ClosedBatch) {
         let Some(request) = self.history.take(|request| request.target.is_none()) else {
             return;
@@ -379,14 +380,26 @@ impl Client {
             .collect();
         let named: BTreeSet<CaseFolded> =
             people.iter().map(|name| self.isupport.fold(name)).collect();
+        let before_ms = self.wall_clock.latest_ms().saturating_add(1);
         for (key, query) in self.model.conversations_mut().filter(|_| is_first) {
             if named.contains(key) {
                 continue;
             }
-            if is_whole {
-                query.log.missed = None;
-            } else {
+            if !is_whole {
                 people.push(query.nick.clone());
+                continue;
+            }
+            let missed = query.log.missed.take();
+            if let Some(missed) = missed.filter(|missed| missed.is_open) {
+                self.events.push_back(Event::HistoryPage {
+                    id: None,
+                    target: query.nick.clone(),
+                    messages: Vec::new(),
+                    edits: Vec::new(),
+                    is_empty: false,
+                    after_ms: missed.after_ms.saturating_sub(1),
+                    before_ms,
+                });
             }
         }
         let mut open = self.history.open(&self.isupport);

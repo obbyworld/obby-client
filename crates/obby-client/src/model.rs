@@ -453,6 +453,9 @@ pub(crate) struct Missed {
     pub(crate) after_ms: u64,
     /// The host knows that something is missing here.
     is_told: bool,
+    /// The host heard of a gap here, on this connection or an earlier one, and none of its pages
+    /// closed it.
+    pub(crate) is_open: bool,
 }
 
 impl Default for MessageLog {
@@ -507,6 +510,7 @@ impl MessageLog {
         self.missed = Some(Missed {
             after_ms,
             is_told: false,
+            is_open: self.missed.is_some_and(|missed| missed.is_open),
         });
         self.starts(came_at(self.iter()));
         Some(after_ms)
@@ -520,6 +524,7 @@ impl MessageLog {
             return None;
         }
         missed.is_told = is_heard;
+        missed.is_open = true;
         Some((
             missed.after_ms,
             before_ms.max(missed.after_ms.saturating_add(1)),
@@ -592,7 +597,10 @@ impl MessageLog {
         }
         self.heard_ms = heard_ms;
         self.starts(other.start_ms);
-        self.missed = [self.missed, other.missed].into_iter().flatten().min();
+        let is_open = |missed: Option<Missed>| missed.is_some_and(|missed| missed.is_open);
+        let is_open = is_open(self.missed) || is_open(other.missed);
+        let missed = [self.missed, other.missed].into_iter().flatten().min();
+        self.missed = missed.map(|missed| Missed { is_open, ..missed });
     }
 
     /// Our copy of a message from history, giving it the id it has on the server.
