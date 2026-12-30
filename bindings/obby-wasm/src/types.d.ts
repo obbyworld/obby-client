@@ -2115,32 +2115,6 @@ reason: WithheldReason, };
 export type SendKind = "message" | "notice" | "action";
 
 /**
- * Everything about a message besides where it goes and what it says.
- */
-export type SendOptions = { 
-/**
- * How it reads.
- */
-kind?: SendKind, 
-/**
- * The id of the message it answers.
- */
-reply_to?: string, 
-/**
- * The channel a private message belongs to, which makes it a whisper there.
- */
-context?: string, 
-/**
- * Client tags to send with it. Every name starts with `+`.
- */
-tags?: { [key in string]?: string }, 
-/**
- * A file to somebody we encrypt with, after the host uploaded it. The text is its caption, and
- * may be empty.
- */
-file?: EncryptedFile, };
-
-/**
  * Where the services of this server are.
  *
  * Every address is https with no user name in it, or http on this machine. We leave out any other.

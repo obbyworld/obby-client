@@ -117,11 +117,11 @@ typedef enum obby_event_kind {
      */
     OBBY_EVENT_KIND_TAG_MESSAGE,
     /**
-     * A message sent with [`obby_client_send`] arrived.
+     * The message of a `send` command arrived.
      */
     OBBY_EVENT_KIND_SEND_CONFIRMED,
     /**
-     * A message sent with [`obby_client_send`] did not arrive.
+     * The message of a `send` command did not arrive.
      */
     OBBY_EVENT_KIND_SEND_FAILED,
     /**
@@ -590,10 +590,10 @@ void obby_client_tick(struct obby_client_t *client, uint64_t monotonic_ms, uint6
 bool obby_client_poll_timeout(struct obby_client_t *client, uint64_t *out_ms);
 
 /**
- * Submit any command, as JSON.
+ * Submit any command, as JSON such as `{"type":"join","channel":"#obby"}`.
  *
- * Every command has this form; the ones a client sends constantly also have a function of their
- * own, such as [`obby_client_join`].
+ * Build it with a JSON writer when it holds text from a person, which can have a quote or a
+ * backslash in it.
  *
  * Returns `true` when it parsed and was submitted, `false` when `client` or `command_json` is
  * null, `command_json` is not valid UTF-8, or it does not parse as a `Command`.
@@ -660,7 +660,7 @@ char *obby_client_targets_json(struct obby_client_t *client);
  * [`obby_client_free_string`].
  *
  * # Safety
- * As [`obby_client_join`].
+ * As [`obby_client_command_from_json`].
  */
 char *obby_client_members_json(struct obby_client_t *client, const char *channel);
 
@@ -672,7 +672,7 @@ char *obby_client_members_json(struct obby_client_t *client, const char *channel
  * [`obby_client_free_string`].
  *
  * # Safety
- * As [`obby_client_join`]. `before` must be null or point to a readable [`ObbyMessageKey`].
+ * As [`obby_client_command_from_json`]. `before` must be null or point to a readable [`ObbyMessageKey`].
  */
 char *obby_client_messages_json(struct obby_client_t *client,
                                 const char *target,
@@ -686,7 +686,7 @@ char *obby_client_messages_json(struct obby_client_t *client,
  * UTF-8. Freed with [`obby_client_free_string`].
  *
  * # Safety
- * As [`obby_client_join`].
+ * As [`obby_client_command_from_json`].
  */
 char *obby_client_person_json(struct obby_client_t *client, const char *nick);
 
@@ -736,252 +736,6 @@ const char *obby_client_version(void);
  * a NUL-terminated, valid UTF-8 C string, all valid for reads for the duration of this call.
  */
 struct obby_client_t *obby_client_new(const struct obby_config_t *config);
-
-/**
- * Join a channel, with `key` for a channel that needs one, or null.
- *
- * # Safety
- * `client` must be null or valid. Each string must be null or a NUL-terminated, valid UTF-8 C
- * string, valid for reads for the duration of this call.
- *
- * The handle must not be in use on another thread while this call runs.
- */
-bool obby_client_join(struct obby_client_t *client, const char *channel, const char *key);
-
-/**
- * Leave a channel, with `reason` shown to the others in it, or null.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_part(struct obby_client_t *client, const char *channel, const char *reason);
-
-/**
- * Say something to a channel or a person, under an id of the caller's own.
- *
- * It ends in exactly one [`ObbyEventKind::SendConfirmed`] or [`ObbyEventKind::SendFailed`] event
- * with that id. `options_json` is null, or an object with any of `kind` (`"message"`, `"notice"`
- * or `"action"`), `reply_to`, `context` and `tags`. Returns false when it is not one.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_send(struct obby_client_t *client,
-                      uint64_t id,
-                      const char *target,
-                      const char *text,
-                      const char *options_json);
-
-/**
- * Change our nick.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_set_nick(struct obby_client_t *client, const char *nick);
-
-/**
- * Set or clear a channel's topic. A null `topic` asks for the current one.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_set_topic(struct obby_client_t *client, const char *channel, const char *topic);
-
-/**
- * Go away with a message, or come back by passing null.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_set_away(struct obby_client_t *client, const char *message);
-
-/**
- * Quit, with a reason or null.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_quit(struct obby_client_t *client, const char *reason);
-
-/**
- * Say we are typing, so others can show it. `state` must be `"active"`, `"paused"` or `"done"`.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_set_typing(struct obby_client_t *client, const char *target, const char *state);
-
-/**
- * React to a message with an emoji.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_add_reaction(struct obby_client_t *client,
-                              const char *target,
-                              const char *msgid,
-                              const char *emoji);
-
-/**
- * Take a reaction back.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_remove_reaction(struct obby_client_t *client,
-                                 const char *target,
-                                 const char *msgid,
-                                 const char *emoji);
-
-/**
- * Ask the server to delete a message, with `reason` when it wants one, or null.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_redact_message(struct obby_client_t *client,
-                                const char *target,
-                                const char *msgid,
-                                const char *reason);
-
-/**
- * Tell the server how far we have read, as milliseconds since the Unix epoch.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_mark_read(struct obby_client_t *client, const char *target, uint64_t at_ms);
-
-/**
- * Set one of our own metadata keys, or clear it with a null `value`.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_set_metadata(struct obby_client_t *client, const char *key, const char *value);
-
-/**
- * Ask to be told when these metadata keys change on anyone we can see.
- *
- * # Safety
- * As [`obby_client_join`]. `keys` must be null or point to `count` valid, NUL-terminated C
- * strings, valid for reads for the duration of this call; an element that is null or not valid
- * UTF-8 is skipped rather than failing the whole call.
- */
-bool obby_client_subscribe_metadata(struct obby_client_t *client,
-                                    const char *const *keys,
-                                    size_t count);
-
-/**
- * Ask the server everything it will say about someone.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_whois(struct obby_client_t *client, const char *nick);
-
-/**
- * Rename a channel, keeping everyone in it and everything said in it. `reason` may be null.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_rename_channel(struct obby_client_t *client,
-                                const char *channel,
-                                const char *new_name,
-                                const char *reason);
-
-/**
- * Make an invitation link. A null `channel` invites to the network; `description` may be null too.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_create_invite_link(struct obby_client_t *client,
-                                    const char *channel,
-                                    const char *description);
-
-/**
- * Ask for the invitation links we have made.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_list_invite_links(struct obby_client_t *client);
-
-/**
- * Withdraw an invitation link.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_delete_invite_link(struct obby_client_t *client, const char *share_id);
-
-/**
- * Redeem an invitation code. Only before registering, which is the point of it.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_redeem_invite_code(struct obby_client_t *client, const char *code);
-
-/**
- * Mint a bearer token for one of the network's services, such as its file host.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_generate_token(struct obby_client_t *client, const char *service);
-
-/**
- * Watch these nicks, so the server says when they come and go.
- *
- * # Safety
- * As [`obby_client_subscribe_metadata`], with `nicks` in place of `keys`.
- */
-bool obby_client_watch_nicks(struct obby_client_t *client, const char *const *nicks, size_t count);
-
-/**
- * Stop watching these nicks.
- *
- * # Safety
- * As [`obby_client_subscribe_metadata`], with `nicks` in place of `keys`.
- */
-bool obby_client_unwatch_nicks(struct obby_client_t *client,
-                               const char *const *nicks,
-                               size_t count);
-
-/**
- * Send a voice signalling frame. A `join` starts a call and a `leave` ends it. `signal_json` is
- * one frame in the shape [`obby_client::Signal`] serialises to, and a frame this ABI cannot read
- * is refused.
- *
- * Every other binding takes the frame as a typed value; C has no type to take, so it takes the
- * JSON.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_send_voice_signal(struct obby_client_t *client,
-                                   const char *channel,
-                                   const char *signal_json);
-
-/**
- * Ask for a new offer once the call can take one, because our tracks changed.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_request_call_offer(struct obby_client_t *client, const char *channel);
-
-/**
- * Send one raw protocol line, without the trailing CRLF, for anything this ABI does not name.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_send_raw_line(struct obby_client_t *client, const char *line);
 
 /**
  * Take the next event, or null when there are none.

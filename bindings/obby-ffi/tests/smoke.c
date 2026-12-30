@@ -1,7 +1,7 @@
-/* A C program that drives the whole typed surface.
+/* A C program that drives the whole surface.
  *
  * Rust tests exercise these functions as Rust. This one proves the generated header compiles as C
- * and that a C caller reaches every part of the engine without touching JSON. */
+ * and that a C caller reaches every part of the engine. */
 
 #include <assert.h>
 #include <stdio.h>
@@ -52,20 +52,26 @@ int main(void) {
     assert(obby_event_json(event) != NULL);
     obby_event_free(event);
 
-    assert(obby_client_join(client, "#obby", NULL));
+    assert(obby_client_command_from_json(client, "{\"type\":\"join\",\"channel\":\"#obby\"}"));
     expect_sent(client, "JOIN #obby");
 
-    assert(obby_client_send(client, 6, "#obby", "hello from C", NULL));
+    assert(obby_client_command_from_json(client,
+        "{\"type\":\"send\",\"id\":6,\"target\":\"#obby\",\"text\":\"hello from C\"}"));
     expect_sent(client, "PRIVMSG #obby :hello from C");
 
-    assert(obby_client_send(client, 7, "#obby", "agreed", "{\"reply_to\":\"msg123\"}"));
+    assert(obby_client_command_from_json(client,
+        "{\"type\":\"send\",\"id\":7,\"target\":\"#obby\",\"text\":\"agreed\","
+        "\"reply_to\":\"msg123\"}"));
     expect_sent(client, "@+draft/reply=msg123 PRIVMSG #obby agreed");
-    assert(!obby_client_send(client, 8, "#obby", "agreed", "not options"));
+    assert(!obby_client_command_from_json(client, "not a command"));
 
-    assert(obby_client_set_typing(client, "#obby", "active"));
+    assert(obby_client_command_from_json(client,
+        "{\"type\":\"set_typing\",\"target\":\"#obby\",\"state\":\"active\"}"));
     expect_sent(client, "+typing=active");
 
-    assert(obby_client_add_reaction(client, "#obby", "msg123", "\xf0\x9f\x91\x8d"));
+    assert(obby_client_command_from_json(client,
+        "{\"type\":\"add_reaction\",\"target\":\"#obby\",\"msgid\":\"msg123\","
+        "\"emoji\":\"\xf0\x9f\x91\x8d\"}"));
     expect_sent(client, "TAGMSG #obby");
 
     assert(obby_client_command_from_json(client,
@@ -75,15 +81,17 @@ int main(void) {
 
     const char *logged_in = ":server 900 ctest ctest!u@h ctest :Logged in\r\n";
     obby_client_handle_bytes(client, (const uint8_t *)logged_in, strlen(logged_in));
-    assert(obby_client_mark_read(client, "#obby", 1788688800123));
+    assert(obby_client_command_from_json(client,
+        "{\"type\":\"mark_read\",\"target\":\"#obby\",\"at_ms\":1788688800123}"));
     expect_sent(client, "MARKREAD #obby timestamp=2026-09-06T10:00:00.123Z");
 
     const char *in_channel = ":server CAP ctest ACK :obsidianirc/voice\r\n"
                              ":ctest!u@h JOIN ^general\r\n";
     obby_client_handle_bytes(client, (const uint8_t *)in_channel, strlen(in_channel));
-    assert(obby_client_send_voice_signal(client, "^general", "{\"type\":\"join\"}"));
+    assert(obby_client_command_from_json(client,
+        "{\"type\":\"send_voice_signal\",\"channel\":\"^general\","
+        "\"signal\":{\"type\":\"join\"}}"));
     expect_sent(client, "TAGMSG ^general");
-    assert(!obby_client_send_voice_signal(client, "^general", "not a frame"));
 
     const char *in_call =
         "@obsidianirc/rtc={\"type\":\"joined\"} :server TAGMSG ctest\r\n";
@@ -91,7 +99,8 @@ int main(void) {
     char *state = obby_client_state_json(client);
     assert(state != NULL && strstr(state, "\"channel\":\"^general\"") != NULL);
     obby_client_free_string(state);
-    assert(obby_client_request_call_offer(client, "^general"));
+    assert(obby_client_command_from_json(client,
+        "{\"type\":\"request_call_offer\",\"channel\":\"^general\"}"));
 
     bool offer_needed = false;
     const char *kicked = ":op!u@h KICK ^general ctest :bye\r\n";
@@ -137,15 +146,15 @@ int main(void) {
     assert(strcmp(obby_event_text(event, OBBY_EVENT_FIELD_CAPABILITY), "draft/account-2fa") == 0);
     obby_event_free(event);
 
-    const char *nicks[] ={"alice", "bob"};
-    assert(obby_client_watch_nicks(client, nicks, 2));
+    assert(obby_client_command_from_json(client,
+        "{\"type\":\"watch_nicks\",\"nicks\":[\"alice\",\"bob\"]}"));
     expect_sent(client, "MONITOR + alice,bob");
 
     obby_client_check_link(client, 1000, 1788688800123);
     expect_sent(client, "PING ctest");
     assert(obby_client_update_config(client, "{\"nick\":\"other\"}"));
     assert(!obby_client_update_config(client, "not a config"));
-    assert(obby_client_quit(client, "bye"));
+    assert(obby_client_command_from_json(client, "{\"type\":\"quit\",\"reason\":\"bye\"}"));
     expect_sent(client, "QUIT bye");
     obby_client_reconnect_now(client);
 

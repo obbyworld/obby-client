@@ -8,9 +8,7 @@
 //! develop` plus a Python smoke test.
 
 use ::obby_client::proto::Casemapping;
-use ::obby_client::{
-    Client, Command, Config, Credentials, Event, SavedKeys, SavedTarget, SendOptions, Signal,
-};
+use ::obby_client::{Client, Command, Config, Credentials, Event, SavedKeys, SavedTarget};
 
 /// Parse a config sent as JSON text, in the shape `Config`'s serde derive expects.
 pub(crate) fn config_from_json(json: &str) -> Result<Config, serde_json::Error> {
@@ -24,12 +22,6 @@ pub(crate) fn credentials_from_json(json: &str) -> Result<Credentials, serde_jso
 
 /// Parse a command sent as JSON text, in the shape `Command`'s serde derive expects.
 pub(crate) fn command_from_json(json: &str) -> Result<Command, serde_json::Error> {
-    serde_json::from_str(json)
-}
-
-/// Parse the options of a message sent as JSON text, in the shape `SendOptions`'s serde derive
-/// expects.
-pub(crate) fn send_options_from_json(json: &str) -> Result<SendOptions, serde_json::Error> {
     serde_json::from_str(json)
 }
 
@@ -56,11 +48,6 @@ pub(crate) fn edited_json(
         &edit,
         Casemapping::parse(casemapping),
     ))
-}
-
-/// Parse a voice signalling frame sent as JSON text, in the shape `Signal`'s serde derive expects.
-pub(crate) fn signal_from_json(json: &str) -> Result<Signal, serde_json::Error> {
-    serde_json::from_str(json)
 }
 
 /// Every event queued since the last drain, oldest first.
@@ -155,17 +142,6 @@ mod tests {
         for damaged in ["", "{}", "null", "[]", "not json"] {
             assert_eq!(saved_keys_from_json(damaged), SavedKeys::malformed());
         }
-    }
-
-    #[test]
-    fn signal_from_json_parses_a_join() {
-        let signal = signal_from_json(r#"{"type":"join"}"#).expect("a well-formed frame parses");
-        assert_eq!(signal, Signal::Join);
-    }
-
-    #[test]
-    fn signal_from_json_rejects_a_frame_type_that_does_not_exist() {
-        assert!(signal_from_json(r#"{"type":"not_a_real_frame"}"#).is_err());
     }
 
     #[test]

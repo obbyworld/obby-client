@@ -25,35 +25,33 @@ client.restore([
 
 client.handleConnected(true);
 
-// every command is a method, with the arguments it actually takes
-client.join("#obby");
-client.send(1, "#obby", "hello");
-client.setTyping("#obby", "active");
-client.command({
+// one method takes every command, with the fields it actually has
+const join: Command = { type: "join", channel: "#obby", key: null };
+client.send(join);
+client.send({ type: "send", id: 1, target: "#obby", text: "hello" });
+client.send({ type: "set_typing", target: "#obby", state: "active" });
+client.send({
   type: "history",
   id: 2,
   target: "#obby",
   range: { type: "before", at: { msgid: "m1", time_ms: 1767268800000 } },
   limit: 50,
 });
-client.markRead("#obby", Date.now());
-client.sendVoiceSignal("^general", { type: "join" });
-client.requestCallOffer("^general");
-client.watchNicks(["alice", "bob"]);
+client.send({ type: "mark_read", target: "#obby", at_ms: Date.now() });
+client.send({ type: "send_voice_signal", channel: "^general", signal: { type: "join" } });
+client.send({ type: "watch_nicks", nicks: ["alice", "bob"] });
+// @ts-expect-error a command that lacks a field does not compile
+client.send({ type: "request_call_offer" });
 
 const call: VoiceRoom | null = client.state().call;
 for (const person of Object.values(call?.participants ?? {})) {
   console.log(person?.nick, person?.role, person?.mic, person?.speaking);
 }
 
-// and the generic form stays, for a command a host builds itself
-const join: Command = { type: "join", channel: "#obby", key: null };
-client.command(join);
-
 // keys come from the last run, and what changed goes back to the store
 const stored: SavedKeys = { version: 1, identity: null, peers: [] };
 client.loadKeys(stored);
-client.command({ type: "encryption", nick: "alice", action: { type: "start" } });
+client.send({ type: "encryption", nick: "alice", action: { type: "start" } });
 const safetyNumber: string | undefined = client.safetyNumber();
 const sealed = client.encryptFile(new Uint8Array([1, 2, 3]));
 const opened: Uint8Array = decryptFile(sealed.upload, sealed.key, sealed.nonce);
@@ -78,7 +76,7 @@ for (const event of events) {
       }
       if (event.state.type === "offer_received" && event.safety_number) {
         const action = { type: "accept", safety_number: event.safety_number } as const;
-        client.command({ type: "encryption", nick: event.nick, action });
+        client.send({ type: "encryption", nick: event.nick, action });
       }
       break;
     case "keys_changed":

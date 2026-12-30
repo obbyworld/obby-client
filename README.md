@@ -119,7 +119,7 @@ The header is written to `bindings/obby-ffi/include/obby_ffi.h` and the librarie
 ## Usage
 
 You feed the engine and drain it. In: `handle_bytes` with whatever the socket read, `tick` with the
-time, and a method per command (`join`, `send`, and so on). Out: `poll_transmit` for bytes to send,
+time, and `send` with a command, which is `command` in Rust. Out: `poll_transmit` for bytes to send,
 `poll_event` for what happened, `poll_timeout` for when to call `tick` again, so you can sleep until
 then.
 
@@ -176,7 +176,7 @@ import { connect } from "obby-client/driver";
 
 const { client, events } = connect(new WebSocket("wss://irc.example.org/webirc"), { nick: "mynick" });
 for await (const event of events()) {
-  if (event.type === "registered") client.join("#obby");
+  if (event.type === "registered") client.send({ type: "join", channel: "#obby", key: null });
 }
 ```
 
@@ -217,7 +217,7 @@ socket.onmessage = (message) => {
   for (let bytes; (bytes = client.pollTransmit()); ) socket.send(bytes);
 };
 
-client.join("#obby");
+client.send({ type: "join", channel: "#obby", key: null });
 ```
 
 Events drain as a batch, because one call across the WebAssembly boundary costs the same for one
@@ -230,7 +230,7 @@ error and never as a surprise at runtime:
 for (const event of client.pollEvents()) {
   if (event.type === "registered") {
     console.log(`registered as ${event.nick}`);
-    client.join("#obby");
+    client.send({ type: "join", channel: "#obby", key: null });
   }
 }
 ```
@@ -263,7 +263,7 @@ client.handle_bytes(sock.recv(4096))
 for event in client.poll_events():
     render(event)
 
-client.join("#obby")
+client.send({"type": "join", "channel": "#obby", "key": None})
 client.tick(monotonic_ms, unix_ms)
 ```
 
@@ -320,18 +320,21 @@ obby_client_handle_bytes(client, buffer, length);
 obby_event_t *event = obby_client_poll_event(client);
 if (obby_event_get_kind(event) == OBBY_EVENT_KIND_REGISTERED) {
     printf("registered as %s\n", obby_event_text(event, OBBY_EVENT_FIELD_NICK));
-    obby_client_join(client, "#obby", NULL);
+    obby_client_command_from_json(client, "{\"type\":\"join\",\"channel\":\"#obby\"}");
 }
 obby_event_free(event);
 
-obby_client_send(client, 1, "#obby", "hello", NULL);
 obby_client_free(client);
 ```
 
-Config, commands and events are C types. `obby_event_get_kind` says what an event is,
-`obby_event_text` and `obby_event_number` read its fields, and `obby_event_json` gives the whole
-body for the parts the ABI does not flatten, such as a voice frame. JSON stays available for the
-long tail through `obby_client_command_from_json` and `obby_client_new_from_json`.
+Config and events are C types. `obby_event_get_kind` says what an event is, `obby_event_text` and
+`obby_event_number` read its fields, and `obby_event_json` gives the whole body for the parts the
+ABI does not flatten, such as a voice frame. `obby_client_new_from_json` takes the settings
+`obby_config_t` does not have.
+
+Every command is a JSON object, with the fields that
+[`llms.txt`](https://obbyworld.github.io/obby-client/llms.txt) lists under `Command`. Build it with a
+JSON library when it holds what a person typed: a quote in the text ends the string otherwise.
 
 A handle is not synchronised. Never touch one from two threads at once, not even for two calls that
 only read. Give each thread its own handle, or take your own lock.

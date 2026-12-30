@@ -15,16 +15,12 @@
 //! [`obby_client_free`]. Everything else mirrors the four inputs and three outputs of
 //! [`obby_client::Client`]: bytes and time go in, bytes and events come out.
 //!
-//! A C caller works in C types. [`obby_client_new`] takes an [`ObbyConfig`] struct, the commands a
-//! client sends every day are one function each ([`obby_client_join`], [`obby_client_send`]
-//! and the rest), and an event arrives as an [`ObbyEvent`] whose kind and fields are read with
-//! [`obby_event_get_kind`] and [`obby_event_text`]. Nothing on that path asks a C program to build or
-//! parse JSON.
+//! [`obby_client_command_from_json`] submits any [`Command`], as the JSON object every binding
+//! shares, so a new command needs no new function here.
 //!
-//! JSON remains the escape hatch for the long tail, since the alternative is one exported function
-//! per command variant and one struct per event shape, both of which change whenever the protocol
-//! does. [`obby_client_command_from_json`] submits any [`Command`],
-//! [`obby_client_new_from_json`] takes a whole [`Config`] including SASL credentials,
+//! [`obby_client_new`] takes an [`ObbyConfig`] struct, and an event arrives as an [`ObbyEvent`]
+//! whose kind and fields are read with [`obby_event_get_kind`] and [`obby_event_text`]. The rest is
+//! JSON: [`obby_client_new_from_json`] takes a whole [`Config`] including SASL credentials,
 //! [`obby_event_json`] gives an event's full body, and [`obby_client_poll_events_json`] drains every
 //! pending event at once, which is what a binding for a language with a JSON parser wants.
 //!
@@ -38,9 +34,7 @@ use std::ptr;
 use std::sync::OnceLock;
 
 use obby_client::proto::Casemapping;
-use obby_client::{
-    Client, Command, Config, Event, MessageKey, Now, SavedTarget, SendFailure, SendOptions,
-};
+use obby_client::{Client, Command, Config, Event, MessageKey, Now, SavedTarget, SendFailure};
 
 mod account;
 #[cfg(feature = "e2ee")]
@@ -406,10 +400,10 @@ pub unsafe extern "C" fn obby_client_poll_timeout(
     timeout.is_some()
 }
 
-/// Submit any command, as JSON.
+/// Submit any command, as JSON such as `{"type":"join","channel":"#obby"}`.
 ///
-/// Every command has this form; the ones a client sends constantly also have a function of their
-/// own, such as [`obby_client_join`].
+/// Build it with a JSON writer when it holds text from a person, which can have a quote or a
+/// backslash in it.
 ///
 /// Returns `true` when it parsed and was submitted, `false` when `client` or `command_json` is
 /// null, `command_json` is not valid UTF-8, or it does not parse as a `Command`.
@@ -529,7 +523,7 @@ pub unsafe extern "C" fn obby_client_targets_json(client: *mut ObbyClient) -> *m
 /// [`obby_client_free_string`].
 ///
 /// # Safety
-/// As [`obby_client_join`].
+/// As [`obby_client_command_from_json`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn obby_client_members_json(
     client: *mut ObbyClient,
@@ -550,7 +544,7 @@ pub unsafe extern "C" fn obby_client_members_json(
 /// [`obby_client_free_string`].
 ///
 /// # Safety
-/// As [`obby_client_join`]. `before` must be null or point to a readable [`ObbyMessageKey`].
+/// As [`obby_client_command_from_json`]. `before` must be null or point to a readable [`ObbyMessageKey`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn obby_client_messages_json(
     client: *mut ObbyClient,
@@ -578,7 +572,7 @@ pub unsafe extern "C" fn obby_client_messages_json(
 /// UTF-8. Freed with [`obby_client_free_string`].
 ///
 /// # Safety
-/// As [`obby_client_join`].
+/// As [`obby_client_command_from_json`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn obby_client_person_json(
     client: *mut ObbyClient,
@@ -731,9 +725,9 @@ pub enum ObbyEventKind {
     CallEnded,
     /// Someone sent a bodiless message with tags of its own. They are in [`obby_event_json`].
     TagMessage,
-    /// A message sent with [`obby_client_send`] arrived.
+    /// The message of a `send` command arrived.
     SendConfirmed,
-    /// A message sent with [`obby_client_send`] did not arrive.
+    /// The message of a `send` command did not arrive.
     SendFailed,
     /// We did not send a command.
     CommandRefused,
@@ -1145,558 +1139,6 @@ pub unsafe extern "C" fn obby_client_new(config: *const ObbyConfig) -> *mut Obby
     Box::into_raw(Box::new(ObbyClient(Client::new(settings))))
 }
 
-/// Read `count` C strings out of an array, skipping any element that is null or not valid UTF-8.
-///
-/// # Safety
-/// `ptr` must be null or point to `count` valid, NUL-terminated C strings, valid for reads for the
-/// duration of this call.
-unsafe fn strings_from_ptr_array(ptr: *const *const c_char, count: usize) -> Vec<String> {
-    if ptr.is_null() {
-        return Vec::new();
-    }
-    let elements = unsafe { std::slice::from_raw_parts(ptr, count) };
-    elements
-        .iter()
-        .filter_map(|&s| unsafe { str_from_ptr(s) })
-        .map(ToOwned::to_owned)
-        .collect()
-}
-
-/// Submit a command built here rather than parsed from JSON.
-///
-/// Returns false when the client is null or a required string is null or not valid UTF-8.
-unsafe fn submit(client: *mut ObbyClient, command: impl FnOnce() -> Option<Command>) -> bool {
-    let Some(client) = (unsafe { as_client(client) }) else {
-        return false;
-    };
-    let Some(command) = command() else {
-        return false;
-    };
-    client.command(command);
-    true
-}
-
-/// Join a channel, with `key` for a channel that needs one, or null.
-///
-/// # Safety
-/// `client` must be null or valid. Each string must be null or a NUL-terminated, valid UTF-8 C
-/// string, valid for reads for the duration of this call.
-///
-/// The handle must not be in use on another thread while this call runs.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_join(
-    client: *mut ObbyClient,
-    channel: *const c_char,
-    key: *const c_char,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::Join {
-                channel: str_from_ptr(channel)?.to_owned(),
-                key: str_from_ptr(key).map(Into::into),
-            })
-        })
-    }
-}
-
-/// Leave a channel, with `reason` shown to the others in it, or null.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_part(
-    client: *mut ObbyClient,
-    channel: *const c_char,
-    reason: *const c_char,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::Part {
-                channel: str_from_ptr(channel)?.to_owned(),
-                reason: str_from_ptr(reason).map(ToOwned::to_owned),
-            })
-        })
-    }
-}
-
-/// Say something to a channel or a person, under an id of the caller's own.
-///
-/// It ends in exactly one [`ObbyEventKind::SendConfirmed`] or [`ObbyEventKind::SendFailed`] event
-/// with that id. `options_json` is null, or an object with any of `kind` (`"message"`, `"notice"`
-/// or `"action"`), `reply_to`, `context` and `tags`. Returns false when it is not one.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_send(
-    client: *mut ObbyClient,
-    id: u64,
-    target: *const c_char,
-    text: *const c_char,
-    options_json: *const c_char,
-) -> bool {
-    let command = || {
-        let options: SendOptions = if options_json.is_null() {
-            SendOptions::default()
-        } else {
-            serde_json::from_str(unsafe { str_from_ptr(options_json) }?).ok()?
-        };
-        Some(Command::Send {
-            id,
-            target: unsafe { str_from_ptr(target) }?.to_owned(),
-            text: unsafe { str_from_ptr(text) }?.into(),
-            options,
-        })
-    };
-    unsafe { submit(client, command) }
-}
-
-/// Change our nick.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_set_nick(
-    client: *mut ObbyClient,
-    nick: *const c_char,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::SetNick {
-                nick: str_from_ptr(nick)?.to_owned(),
-            })
-        })
-    }
-}
-
-/// Set or clear a channel's topic. A null `topic` asks for the current one.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_set_topic(
-    client: *mut ObbyClient,
-    channel: *const c_char,
-    topic: *const c_char,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::SetTopic {
-                channel: str_from_ptr(channel)?.to_owned(),
-                topic: str_from_ptr(topic).map(ToOwned::to_owned),
-            })
-        })
-    }
-}
-
-/// Go away with a message, or come back by passing null.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_set_away(
-    client: *mut ObbyClient,
-    message: *const c_char,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::SetAway {
-                message: str_from_ptr(message).map(ToOwned::to_owned),
-            })
-        })
-    }
-}
-
-/// Quit, with a reason or null.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_quit(client: *mut ObbyClient, reason: *const c_char) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::Quit {
-                reason: str_from_ptr(reason).map(ToOwned::to_owned),
-            })
-        })
-    }
-}
-
-/// Say we are typing, so others can show it. `state` must be `"active"`, `"paused"` or `"done"`.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_set_typing(
-    client: *mut ObbyClient,
-    target: *const c_char,
-    state: *const c_char,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            let state = match str_from_ptr(state)? {
-                "active" => obby_client::Typing::Active,
-                "paused" => obby_client::Typing::Paused,
-                "done" => obby_client::Typing::Done,
-                _ => return None,
-            };
-            Some(Command::SetTyping {
-                target: str_from_ptr(target)?.to_owned(),
-                state,
-            })
-        })
-    }
-}
-
-/// React to a message with an emoji.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_add_reaction(
-    client: *mut ObbyClient,
-    target: *const c_char,
-    msgid: *const c_char,
-    emoji: *const c_char,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::AddReaction {
-                target: str_from_ptr(target)?.to_owned(),
-                msgid: str_from_ptr(msgid)?.to_owned(),
-                emoji: str_from_ptr(emoji)?.to_owned(),
-            })
-        })
-    }
-}
-
-/// Take a reaction back.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_remove_reaction(
-    client: *mut ObbyClient,
-    target: *const c_char,
-    msgid: *const c_char,
-    emoji: *const c_char,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::RemoveReaction {
-                target: str_from_ptr(target)?.to_owned(),
-                msgid: str_from_ptr(msgid)?.to_owned(),
-                emoji: str_from_ptr(emoji)?.to_owned(),
-            })
-        })
-    }
-}
-
-/// Ask the server to delete a message, with `reason` when it wants one, or null.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_redact_message(
-    client: *mut ObbyClient,
-    target: *const c_char,
-    msgid: *const c_char,
-    reason: *const c_char,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::RedactMessage {
-                target: str_from_ptr(target)?.to_owned(),
-                msgid: str_from_ptr(msgid)?.to_owned(),
-                reason: str_from_ptr(reason).map(ToOwned::to_owned),
-            })
-        })
-    }
-}
-
-/// Tell the server how far we have read, as milliseconds since the Unix epoch.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_mark_read(
-    client: *mut ObbyClient,
-    target: *const c_char,
-    at_ms: u64,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::MarkRead {
-                target: str_from_ptr(target)?.to_owned(),
-                at_ms,
-            })
-        })
-    }
-}
-
-/// Set one of our own metadata keys, or clear it with a null `value`.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_set_metadata(
-    client: *mut ObbyClient,
-    key: *const c_char,
-    value: *const c_char,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::SetMetadata {
-                target: None,
-                key: str_from_ptr(key)?.to_owned(),
-                value: str_from_ptr(value).map(ToOwned::to_owned),
-            })
-        })
-    }
-}
-
-/// Ask to be told when these metadata keys change on anyone we can see.
-///
-/// # Safety
-/// As [`obby_client_join`]. `keys` must be null or point to `count` valid, NUL-terminated C
-/// strings, valid for reads for the duration of this call; an element that is null or not valid
-/// UTF-8 is skipped rather than failing the whole call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_subscribe_metadata(
-    client: *mut ObbyClient,
-    keys: *const *const c_char,
-    count: usize,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::SubscribeMetadata {
-                keys: strings_from_ptr_array(keys, count),
-            })
-        })
-    }
-}
-
-/// Ask the server everything it will say about someone.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_whois(client: *mut ObbyClient, nick: *const c_char) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::Whois {
-                nick: str_from_ptr(nick)?.to_owned(),
-            })
-        })
-    }
-}
-
-/// Rename a channel, keeping everyone in it and everything said in it. `reason` may be null.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_rename_channel(
-    client: *mut ObbyClient,
-    channel: *const c_char,
-    new_name: *const c_char,
-    reason: *const c_char,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::RenameChannel {
-                channel: str_from_ptr(channel)?.to_owned(),
-                new_name: str_from_ptr(new_name)?.to_owned(),
-                reason: str_from_ptr(reason).map(ToOwned::to_owned),
-            })
-        })
-    }
-}
-
-/// Make an invitation link. A null `channel` invites to the network; `description` may be null too.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_create_invite_link(
-    client: *mut ObbyClient,
-    channel: *const c_char,
-    description: *const c_char,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::CreateInviteLink {
-                channel: str_from_ptr(channel).map(ToOwned::to_owned),
-                description: str_from_ptr(description).map(ToOwned::to_owned),
-            })
-        })
-    }
-}
-
-/// Ask for the invitation links we have made.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_list_invite_links(client: *mut ObbyClient) -> bool {
-    unsafe { submit(client, || Some(Command::ListInviteLinks)) }
-}
-
-/// Withdraw an invitation link.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_delete_invite_link(
-    client: *mut ObbyClient,
-    share_id: *const c_char,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::DeleteInviteLink {
-                share_id: str_from_ptr(share_id)?.to_owned(),
-            })
-        })
-    }
-}
-
-/// Redeem an invitation code. Only before registering, which is the point of it.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_redeem_invite_code(
-    client: *mut ObbyClient,
-    code: *const c_char,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::RedeemInviteCode {
-                code: str_from_ptr(code)?.to_owned(),
-            })
-        })
-    }
-}
-
-/// Mint a bearer token for one of the network's services, such as its file host.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_generate_token(
-    client: *mut ObbyClient,
-    service: *const c_char,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::GenerateToken {
-                service: str_from_ptr(service)?.to_owned(),
-            })
-        })
-    }
-}
-
-/// Watch these nicks, so the server says when they come and go.
-///
-/// # Safety
-/// As [`obby_client_subscribe_metadata`], with `nicks` in place of `keys`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_watch_nicks(
-    client: *mut ObbyClient,
-    nicks: *const *const c_char,
-    count: usize,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::WatchNicks {
-                nicks: strings_from_ptr_array(nicks, count),
-            })
-        })
-    }
-}
-
-/// Stop watching these nicks.
-///
-/// # Safety
-/// As [`obby_client_subscribe_metadata`], with `nicks` in place of `keys`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_unwatch_nicks(
-    client: *mut ObbyClient,
-    nicks: *const *const c_char,
-    count: usize,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::UnwatchNicks {
-                nicks: strings_from_ptr_array(nicks, count),
-            })
-        })
-    }
-}
-
-/// Send a voice signalling frame. A `join` starts a call and a `leave` ends it. `signal_json` is
-/// one frame in the shape [`obby_client::Signal`] serialises to, and a frame this ABI cannot read
-/// is refused.
-///
-/// Every other binding takes the frame as a typed value; C has no type to take, so it takes the
-/// JSON.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[cfg(feature = "voice")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_send_voice_signal(
-    client: *mut ObbyClient,
-    channel: *const c_char,
-    signal_json: *const c_char,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::SendVoiceSignal {
-                channel: str_from_ptr(channel)?.to_owned(),
-                signal: serde_json::from_str(str_from_ptr(signal_json)?).ok()?,
-            })
-        })
-    }
-}
-
-/// Ask for a new offer once the call can take one, because our tracks changed.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[cfg(feature = "voice")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_request_call_offer(
-    client: *mut ObbyClient,
-    channel: *const c_char,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::RequestCallOffer {
-                channel: str_from_ptr(channel)?.to_owned(),
-            })
-        })
-    }
-}
-
-/// Send one raw protocol line, without the trailing CRLF, for anything this ABI does not name.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_send_raw_line(
-    client: *mut ObbyClient,
-    line: *const c_char,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::SendRawLine {
-                line: str_from_ptr(line)?.into(),
-            })
-        })
-    }
-}
-
 /// Take the next event, or null when there are none.
 ///
 /// The caller owns what comes back and releases it with [`obby_event_free`].
@@ -2047,7 +1489,7 @@ mod tests {
     }
 
     #[test]
-    fn a_c_caller_never_has_to_touch_json() {
+    fn a_c_caller_builds_a_client_and_reads_an_event_in_c_types() {
         let nick = c"typed";
         let settings = config(nick);
         let client = unsafe { obby_client_new(&raw const settings) };
@@ -2076,30 +1518,16 @@ mod tests {
         assert!(unsafe { obby_event_text(event, ObbyEventField::Account) }.is_null());
         assert!(!unsafe { obby_event_json(event) }.is_null());
         unsafe { obby_event_free(event) };
-
-        assert!(unsafe { obby_client_join(client, c"#obby".as_ptr(), ptr::null()) });
-        assert!(unsafe {
-            obby_client_send(client, 1, c"#obby".as_ptr(), c"hello".as_ptr(), ptr::null())
-        });
-        assert!(unsafe { obby_client_quit(client, c"bye".as_ptr()) });
-        let sent = drain(client);
-        assert!(sent.contains("JOIN #obby"));
-        assert!(sent.contains("PRIVMSG #obby hello"));
-        assert!(sent.contains("QUIT bye"));
-
         unsafe { obby_client_free(client) };
     }
 
     #[test]
     fn a_command_with_a_missing_string_is_refused_rather_than_sent() {
-        let nick = c"typed";
-        let settings = config(nick);
-        let client = unsafe { obby_client_new(&raw const settings) };
-        assert!(!unsafe { obby_client_join(client, ptr::null(), ptr::null()) });
-        assert!(!unsafe {
-            obby_client_send(client, 1, c"#obby".as_ptr(), ptr::null(), ptr::null())
-        });
-        assert!(!unsafe { obby_client_join(ptr::null_mut(), c"#obby".as_ptr(), ptr::null()) });
+        let client = unsafe { obby_client_new_from_json(config_json("me").as_ptr()) };
+        for command in [ptr::null(), cr#"{"type":"join"}"#.as_ptr()] {
+            assert!(!unsafe { obby_client_command_from_json(client, command) });
+        }
+        assert_eq!(drain(client), "");
         unsafe { obby_client_free(client) };
     }
 

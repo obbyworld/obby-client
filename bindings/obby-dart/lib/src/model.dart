@@ -6099,49 +6099,6 @@ enum SendKind {
   final String wire;
 }
 
-/// Everything about a message besides where it goes and what it says.
-class SendOptions {
-  const SendOptions({
-    this.kind,
-    this.replyTo,
-    this.context,
-    this.tags,
-    this.file,
-  });
-
-  factory SendOptions.fromJson(Map<String, dynamic> json) => SendOptions(
-    kind: json['kind'] == null ? null : SendKind.fromWire(json['kind'] as String),
-    replyTo: json['reply_to'] == null ? null : json['reply_to'] as String,
-    context: json['context'] == null ? null : json['context'] as String,
-    tags: json['tags'] == null ? null : (json['tags'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
-    file: json['file'] == null ? null : EncryptedFile.fromJson(json['file'] as Map<String, dynamic>),
-  );
-
-  Map<String, dynamic> toJson() => {
-    if (kind != null) 'kind': kind?.wire,
-    if (replyTo != null) 'reply_to': replyTo,
-    if (context != null) 'context': context,
-    if (tags != null) 'tags': tags?.map((k, v) => MapEntry(k, v)),
-    if (file != null) 'file': file?.toJson(),
-  };
-
-  /// How it reads.
-  final SendKind? kind;
-
-  /// The id of the message it answers.
-  final String? replyTo;
-
-  /// The channel a private message belongs to, which makes it a whisper there.
-  final String? context;
-
-  /// Client tags to send with it. Every name starts with `+`.
-  final Map<String, String>? tags;
-
-  /// A file to somebody we encrypt with, after the host uploaded it. The text is its caption, and
-  /// may be empty.
-  final EncryptedFile? file;
-}
-
 /// Where the services of this server are.
 /// Every address is https with no user name in it, or http on this machine. We leave out any other.
 class Services {

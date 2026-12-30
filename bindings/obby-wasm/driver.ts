@@ -50,7 +50,7 @@ function toBytes(data: unknown): Uint8Array {
  * socket.binaryType = "arraybuffer";
  * const { client, events, close } = connect(socket, { nick: "mynick" });
  * for await (const event of events()) {
- *   if (event.type === "registered") client.join("#obby");
+ *   if (event.type === "registered") client.send({ type: "join", channel: "#obby", key: null });
  * }
  * ```
  */

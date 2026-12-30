@@ -2,6 +2,11 @@
 
 - The package includes the engine for Android, iOS, macOS, Linux and Windows. Remove `libraryPath`
   from your code, and the library you shipped yourself.
+- `send` takes every command, and the method per command is gone, `command` with a map included.
+  Write `client.send(const CommandJoin(channel: '#obby'))` for `client.join('#obby')`.
+- `CommandSend` is what `sendMessage`, `sendNotice` and `sendAction` were. It has an `id` you choose,
+  which comes back in one `ObbyEventSendConfirmed` or `ObbyEventSendFailed`, and a `kind`.
+- `CommandHistory` is what `fetchHistory` was.
 - A client you forget to close is freed when Dart collects it.
 - Dart refuses to send a client to another isolate.
 - `ObbyAsyncClient` lives through reconnects: build it from a `Config` and `attach` each transport.

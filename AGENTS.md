@@ -152,10 +152,13 @@ runs that consumer against the built module. That last step exists because `tsc`
 the generated file against itself: it cannot see that `serde_wasm_bindgen` hands JavaScript a `Map`
 where the definition says object.
 
-**The Dart package has no method per command.** `scripts/generate-model-types.py` writes every
-command, event and model type as a sealed class, and `ObbyClient.send` takes any `Command`. A host
-that lists every case in its `switch` gets a compile error for each thing a new engine adds, so keep
-the types closed: no `Unknown` variant and no hand-written copy.
+**No binding has a method per command.** Each has one function that takes any `Command`: `send` in
+TypeScript, Python and Dart, `obby_client_command_from_json` in C. The types of the commands are
+generated, so a new command needs no line of binding code, and `api_parity.rs` fails on one.
+
+**The Dart types are closed.** `scripts/generate-model-types.py` writes every command, event and
+model type as a sealed class. A host that lists every case in its `switch` gets a compile error for
+each thing a new engine adds, so there is no `Unknown` variant and no hand-written copy.
 
 **Everything that crosses a binding serialises `snake_case`.** `Command`, `Event` and `Change` all
 have a `type` tag in `snake_case`, so a Python, Dart or JavaScript host reads one convention rather

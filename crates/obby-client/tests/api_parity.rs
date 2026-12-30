@@ -3,6 +3,7 @@
 //! Nothing in the compiler notices when a binding lacks one, because each is free to expose whatever
 //! it likes. This test notices, and it names the binding that is behind.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -93,12 +94,12 @@ fn every_binding_can_send_every_command() {
         (
             "the WebAssembly binding",
             "bindings/obby-wasm/src/lib.rs",
-            "pub fn command(&mut self, command: CommandValue)",
+            "pub fn send(&mut self, command: CommandValue)",
         ),
         (
             "the Python binding",
             "bindings/obby-python/obby_client.pyi",
-            "def command(self, command: Command | str)",
+            "def send(self, command: Command) ",
         ),
         (
             "the Dart binding",
@@ -134,6 +135,59 @@ fn every_binding_can_send_every_command() {
             "{file} lacks {}. Run `make types`.",
             missing.join(", ")
         );
+    }
+}
+
+/// What a source file ships: no comments, and nothing from its tests on.
+fn shipped(source: &str) -> String {
+    let code = source.split("#[cfg(test)]").next().unwrap_or_default();
+    code.lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn a_new_command_needs_no_line_in_any_binding() {
+    let Some(root) = workspace_root() else {
+        return;
+    };
+    let commands = commands(&root);
+    for (dir, spelling) in [
+        (
+            "bindings/obby-ffi/src",
+            (|command| format!("Command::{command}")) as Spelling,
+        ),
+        ("bindings/obby-wasm/src", |command| {
+            format!("Command::{command}")
+        }),
+        ("bindings/obby-python/src", |command| {
+            format!("Command::{command}")
+        }),
+        ("bindings/obby-dart/lib", |command| {
+            format!("Command{command}(")
+        }),
+    ] {
+        let files = fs::read_dir(root.join(dir)).expect("every binding has its sources there");
+        for path in files.flatten().map(|entry| entry.path()) {
+            // the generated types name every command, in a directory of their own and a .d.ts
+            if !path
+                .extension()
+                .is_some_and(|it| it == "rs" || it == "dart")
+            {
+                continue;
+            }
+            let code = shipped(&source(&path));
+            let named: Vec<_> = commands
+                .iter()
+                .filter(|command| code.contains(&spelling(command)))
+                .collect();
+            assert!(
+                named.is_empty(),
+                "{} names {named:?}, where a host sends any command as a value",
+                path.display()
+            );
+        }
     }
 }
 
@@ -227,7 +281,7 @@ fn every_read_is_in_every_binding() {
 /// Every method name declared inside the Python binding's `#[pymethods]` block.
 ///
 /// `new` is the constructor pyo3 exposes as `__init__`, which is what the stub has to spell.
-fn python_methods(root: &Path) -> Vec<String> {
+fn python_methods(root: &Path) -> BTreeSet<String> {
     let path = root.join("bindings/obby-python/src/lib.rs");
     let source = source(&path);
     assert!(
@@ -250,23 +304,18 @@ fn python_methods(root: &Path) -> Vec<String> {
 }
 
 #[test]
-fn every_python_method_is_in_the_type_stub() {
+fn the_type_stub_has_exactly_the_python_methods() {
     let Some(root) = workspace_root() else {
         return;
     };
-
-    let stub_path = "bindings/obby-python/obby_client.pyi";
-    let stub = source(&root.join(stub_path));
-    assert!(!stub.is_empty(), "the type stub is missing at {stub_path}");
-
-    let missing: Vec<String> = python_methods(&root)
-        .into_iter()
-        .filter(|method| !stub.contains(&format!("def {method}(")))
+    let stub: BTreeSet<String> = source(&root.join("bindings/obby-python/obby_client.pyi"))
+        .lines()
+        .filter_map(|line| line.strip_prefix("    def ")?.split('(').next())
+        .map(ToOwned::to_owned)
         .collect();
-    assert!(
-        missing.is_empty(),
-        "the type stub has no entry for: {}. A method missing from it is invisible to mypy and to \
-         every editor, which is the whole reason the stub exists.",
-        missing.join(", ")
+    assert_eq!(
+        stub,
+        python_methods(&root),
+        "mypy and every editor believe the stub on the left"
     );
 }

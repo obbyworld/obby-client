@@ -5,14 +5,14 @@
 //! once as a batch, and bytes come out separately from events, matching `poll_transmit` versus
 //! `poll_event` in the wrapped API.
 //!
-//! `pythonize` is not part of this build. A command and the config both cross as JSON text rather
-//! than a native `dict`: without `pythonize`, the only other way to turn an arbitrary Python
-//! object into a `serde_json::Value` is a hand-written recursive walk of it, which is exactly the
-//! class of code `pythonize` exists to replace, and which is expensive to get right under the
+//! `pythonize` is not part of this build. We turn a command and the config into JSON text with the
+//! standard library's `json.dumps`: without `pythonize`, the only other way to turn an arbitrary
+//! Python object into a `serde_json::Value` is a hand-written recursive walk of it, which is exactly
+//! the class of code `pythonize` exists to replace, and which is expensive to get right under the
 //! "never panic" rule (nested containers, non-string keys, an int that does not fit an `i64`). A
 //! JSON string sidesteps all of that: `serde_json::from_str` either parses or turns into a
 //! `ValueError`, and it is also what lets the parser be exercised by `cargo test` with no
-//! interpreter attached. Building one in Python is one `json.dumps(...)` call away.
+//! interpreter attached.
 //!
 //! Events and the model cross the other direction, from an owned Rust value out to Python, where
 //! the natural shape is a real `dict`/`list` rather than a string the caller has to parse again.
@@ -21,10 +21,10 @@
 //! and just as correct.
 
 use ::obby_client::proto::Casemapping;
-use ::obby_client::{Client as CoreClient, Command, Config, MessageKey, Now, SendOptions, Typing};
+use ::obby_client::{Client as CoreClient, Config, MessageKey, Now};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyType};
+use pyo3::types::{PyBytes, PyDict, PyType};
 
 mod convert;
 
@@ -52,8 +52,8 @@ mod convert;
 ///
 ///     for event in client.poll_events():
 ///         if event["type"] == "registered":
-///             client.join("#obby")
-///             client.send(1, "#obby", "hello")
+///             client.send({"type": "join", "channel": "#obby", "key": None})
+///             client.send({"type": "send", "id": 1, "target": "#obby", "text": "hello"})
 /// ```
 #[pyclass(module = "obby_client")]
 pub struct Client {
@@ -221,130 +221,22 @@ impl Client {
         self.inner.poll_timeout()
     }
 
-    /// Do something on this connection. `command` is JSON text with the same shape as
-    /// `obby_client::Command`.
+    /// Do something on this connection. `command` has the shape of the type `Command`.
+    ///
+    /// A message ends in exactly one `send_confirmed` or `send_failed` event with its `id`.
+    ///
+    /// ```python
+    /// client.send({"type": "join", "channel": "#obby", "key": None})
+    /// client.send({"type": "send", "id": 1, "target": "#obby", "text": "hello"})
+    /// ```
     #[pyo3(text_signature = "(command)")]
-    fn command(&mut self, command: &Bound<'_, PyAny>) -> PyResult<()> {
+    fn send(&mut self, command: &Bound<'_, PyDict>) -> PyResult<()> {
         let py = command.py();
-        let command = python_to_json(command)?;
-        let command = convert::command_from_json(&command)
+        let command = convert::command_from_json(&python_to_json(command)?)
             .map_err(|_| PyValueError::new_err("command does not match the type Command"))?;
         let inner = &mut self.inner;
         py.detach(move || inner.command(command));
         Ok(())
-    }
-
-    /// Join a channel.
-    ///
-    /// ```python
-    /// client.join("#obby")
-    /// client.join("#staff", key="hunter2")
-    /// ```
-    #[pyo3(signature = (channel, key=None))]
-    fn join(&mut self, channel: String, key: Option<String>) {
-        self.inner.command(Command::Join {
-            channel,
-            key: key.map(Into::into),
-        });
-    }
-
-    /// Leave a channel.
-    #[pyo3(signature = (channel, reason=None))]
-    fn part(&mut self, channel: String, reason: Option<String>) {
-        self.inner.command(Command::Part { channel, reason });
-    }
-
-    /// Say something to a channel or a person, under an id of the host's own.
-    ///
-    /// It ends in exactly one `send_confirmed` or `send_failed` event with that id, whatever the
-    /// server supports and even when the connection drops. `options` holds any of `kind`,
-    /// `reply_to`, `context` and `tags`.
-    ///
-    /// ```python
-    /// client.send(1, "#obby", "agreed", {"reply_to": message["msgid"]})
-    /// ```
-    #[pyo3(signature = (id, target, text, options=None))]
-    fn send(
-        &mut self,
-        id: u64,
-        target: String,
-        text: String,
-        options: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<()> {
-        let options = match options {
-            Some(options) => convert::send_options_from_json(&python_to_json(options)?)
-                .map_err(|err| PyValueError::new_err(format!("invalid options: {err}")))?,
-            None => SendOptions::default(),
-        };
-        self.inner.send(id, target, text, options);
-        Ok(())
-    }
-
-    /// Change our nick.
-    fn set_nick(&mut self, nick: String) {
-        self.inner.command(Command::SetNick { nick });
-    }
-
-    /// Set or clear a channel topic.
-    #[pyo3(signature = (channel, topic=None))]
-    fn set_topic(&mut self, channel: String, topic: Option<String>) {
-        self.inner.command(Command::SetTopic { channel, topic });
-    }
-
-    /// Mark ourselves away, or come back.
-    #[pyo3(signature = (message=None))]
-    fn set_away(&mut self, message: Option<String>) {
-        self.inner.command(Command::SetAway { message });
-    }
-
-    /// Say we are typing, so others can show it. `state` is one of `"active"`, `"paused"`,
-    /// `"done"`.
-    fn set_typing(&mut self, target: String, state: &str) -> PyResult<()> {
-        let state = match state {
-            "active" => Typing::Active,
-            "paused" => Typing::Paused,
-            "done" => Typing::Done,
-            other => {
-                return Err(PyValueError::new_err(format!(
-                    "invalid typing state: {other:?}, expected active, paused or done"
-                )));
-            }
-        };
-        self.inner.command(Command::SetTyping { target, state });
-        Ok(())
-    }
-
-    /// React to a message with an emoji.
-    fn add_reaction(&mut self, target: String, msgid: String, emoji: String) {
-        self.inner.command(Command::AddReaction {
-            target,
-            msgid,
-            emoji,
-        });
-    }
-
-    /// Take a reaction back.
-    fn remove_reaction(&mut self, target: String, msgid: String, emoji: String) {
-        self.inner.command(Command::RemoveReaction {
-            target,
-            msgid,
-            emoji,
-        });
-    }
-
-    /// Ask the server to delete a message.
-    #[pyo3(signature = (target, msgid, reason=None))]
-    fn redact_message(&mut self, target: String, msgid: String, reason: Option<String>) {
-        self.inner.command(Command::RedactMessage {
-            target,
-            msgid,
-            reason,
-        });
-    }
-
-    /// Tell the server how far we have read, in milliseconds since the Unix epoch.
-    fn mark_read(&mut self, target: String, at_ms: u64) {
-        self.inner.command(Command::MarkRead { target, at_ms });
     }
 
     /// Hand a new client the chats the host stored, before it connects.
@@ -353,104 +245,6 @@ impl Client {
             .map_err(|err| PyValueError::new_err(format!("invalid saved chats: {err}")))?;
         self.inner.restore(saved);
         Ok(())
-    }
-
-    /// Set one of our own metadata keys, or clear it.
-    #[pyo3(signature = (key, value=None))]
-    fn set_metadata(&mut self, key: String, value: Option<String>) {
-        self.inner.command(Command::SetMetadata {
-            target: None,
-            key,
-            value,
-        });
-    }
-
-    /// Ask to be told when these metadata keys change on anyone we can see.
-    fn subscribe_metadata(&mut self, keys: Vec<String>) {
-        self.inner.command(Command::SubscribeMetadata { keys });
-    }
-
-    /// Ask the server everything it will say about someone. The record lands in the model under
-    /// the folded nick and arrives as one `whois_received` change when the reply finishes.
-    fn whois(&mut self, nick: String) {
-        self.inner.command(Command::Whois { nick });
-    }
-
-    /// Rename a channel, keeping everyone in it and everything said in it.
-    #[pyo3(signature = (channel, new_name, reason=None))]
-    fn rename_channel(&mut self, channel: String, new_name: String, reason: Option<String>) {
-        self.inner.command(Command::RenameChannel {
-            channel,
-            new_name,
-            reason,
-        });
-    }
-
-    /// Make an invitation link to a channel, or to the network when no channel is named.
-    #[pyo3(signature = (channel=None, description=None))]
-    fn create_invite_link(&mut self, channel: Option<String>, description: Option<String>) {
-        self.inner.command(Command::CreateInviteLink {
-            channel,
-            description,
-        });
-    }
-
-    /// Ask for the invitation links we have made.
-    fn list_invite_links(&mut self) {
-        self.inner.command(Command::ListInviteLinks);
-    }
-
-    /// Withdraw an invitation link.
-    fn delete_invite_link(&mut self, share_id: String) {
-        self.inner.command(Command::DeleteInviteLink { share_id });
-    }
-
-    /// Redeem an invitation code. Only before registering, which is the point of it.
-    fn redeem_invite_code(&mut self, code: String) {
-        self.inner.command(Command::RedeemInviteCode { code });
-    }
-
-    /// Mint a bearer token for one of the network's services, such as its file host.
-    fn generate_token(&mut self, service: String) {
-        self.inner.command(Command::GenerateToken { service });
-    }
-
-    /// Watch these nicks, so the server says when they come and go.
-    fn watch_nicks(&mut self, nicks: Vec<String>) {
-        self.inner.command(Command::WatchNicks { nicks });
-    }
-
-    /// Stop watching these nicks.
-    fn unwatch_nicks(&mut self, nicks: Vec<String>) {
-        self.inner.command(Command::UnwatchNicks { nicks });
-    }
-
-    /// Send a voice signalling frame. A `join` starts a call and a `leave` ends it. The frame is
-    /// the host's to build: everything in it comes from the media stack the core deliberately knows
-    /// nothing about.
-    fn send_voice_signal(&mut self, channel: String, signal: &Bound<'_, PyAny>) -> PyResult<()> {
-        let signal = convert::signal_from_json(&python_to_json(signal)?)
-            .map_err(|err| PyValueError::new_err(format!("invalid voice signal: {err}")))?;
-        self.inner
-            .command(Command::SendVoiceSignal { channel, signal });
-        Ok(())
-    }
-
-    /// Ask for a new offer once the call can take one, because our tracks changed.
-    fn request_call_offer(&mut self, channel: String) {
-        self.inner.command(Command::RequestCallOffer { channel });
-    }
-
-    /// Leave the network.
-    #[pyo3(signature = (reason=None))]
-    fn quit(&mut self, reason: Option<String>) {
-        self.inner.command(Command::Quit { reason });
-    }
-
-    /// Send a line we do not model. The escape hatch, so a host is never stuck waiting for us.
-    fn send_raw_line(&mut self, line: String) {
-        self.inner
-            .command(Command::SendRawLine { line: line.into() });
     }
 
     /// Feed whatever the transport read. Partial lines are held until the rest arrives.

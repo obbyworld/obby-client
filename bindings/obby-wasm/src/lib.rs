@@ -6,10 +6,7 @@
 //! separately from events, matching `poll_transmit` versus `poll_event` in the wrapped API.
 
 use obby_client::proto::Casemapping;
-use obby_client::{
-    Client, Command, Config, Event, FileError, MessageKey, Now, SavedKeys, SendOptions, Signal,
-    Typing,
-};
+use obby_client::{Client, Command, Config, Event, FileError, MessageKey, Now, SavedKeys};
 use wasm_bindgen::JsCast as _;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -31,21 +28,9 @@ unsafe extern "C" {
     #[wasm_bindgen(typescript_type = "Command")]
     pub type CommandValue;
 
-    /// [`SendOptions`], as TypeScript sees them.
-    #[wasm_bindgen(typescript_type = "SendOptions")]
-    pub type SendOptionsValue;
-
-    /// A [`Typing`] state, as TypeScript sees it.
-    #[wasm_bindgen(typescript_type = "TypingState")]
-    pub type TypingStateValue;
-
     /// Every [`obby_client::SavedTarget`], as TypeScript sees them.
     #[wasm_bindgen(typescript_type = "SavedTarget[]")]
     pub type SavedTargetsValue;
-
-    /// A [`Signal`], as TypeScript sees it.
-    #[wasm_bindgen(typescript_type = "VoiceSignal")]
-    pub type VoiceSignalValue;
 
     /// Everything drained by [`ObbyClient::poll_events`], as TypeScript sees it.
     #[wasm_bindgen(typescript_type = "ObbyEvent[]")]
@@ -191,8 +176,8 @@ fn file_error(error: FileError) -> JsValue {
 ///
 ///   for (const event of client.pollEvents()) {
 ///     if (event.type === "registered") {
-///       client.join("#obby");
-///       client.send(1, "#obby", `hello, I am ${event.nick}`);
+///       client.send({ type: "join", channel: "#obby", key: null });
+///       client.send({ type: "send", id: 1, target: "#obby", text: `hello, I am ${event.nick}` });
 ///     }
 ///   }
 ///   flush();
@@ -313,114 +298,6 @@ impl ObbyClient {
         self.inner.poll_timeout().map(as_js_number)
     }
 
-    /// Join a channel, with its key when it has one.
-    ///
-    /// @example
-    /// ```ts
-    /// client.join("#obby");
-    /// client.join("#staff", "hunter2");
-    /// ```
-    pub fn join(&mut self, channel: String, key: Option<String>) {
-        self.apply(Command::Join {
-            channel,
-            key: key.map(Into::into),
-        });
-    }
-
-    /// Leave a channel, with a reason the others in it see.
-    pub fn part(&mut self, channel: String, reason: Option<String>) {
-        self.apply(Command::Part { channel, reason });
-    }
-
-    /// Say something to a channel or a person, under an id of the host's own.
-    ///
-    /// It ends in exactly one `send_confirmed` or `send_failed` event with that id, whatever the
-    /// server supports and even when the connection drops.
-    ///
-    /// @example
-    /// ```ts
-    /// client.send(1, "#obby", "agreed", { reply_to: message.msgid });
-    /// ```
-    pub fn send(
-        &mut self,
-        id: f64,
-        target: String,
-        text: String,
-        options: Option<SendOptionsValue>,
-    ) -> Result<(), JsValue> {
-        let options: SendOptions = match options {
-            Some(options) => from_js(options.into())?,
-            None => SendOptions::default(),
-        };
-        self.inner.send(as_u64(id), target, text, options);
-        Ok(())
-    }
-
-    /// Change our nick.
-    #[wasm_bindgen(js_name = setNick)]
-    pub fn set_nick(&mut self, nick: String) {
-        self.apply(Command::SetNick { nick });
-    }
-
-    /// Set a channel's topic, or ask for the current one by passing nothing.
-    #[wasm_bindgen(js_name = setTopic)]
-    pub fn set_topic(&mut self, channel: String, topic: Option<String>) {
-        self.apply(Command::SetTopic { channel, topic });
-    }
-
-    /// Go away with a message, or come back by passing nothing.
-    #[wasm_bindgen(js_name = setAway)]
-    pub fn set_away(&mut self, message: Option<String>) {
-        self.apply(Command::SetAway { message });
-    }
-
-    /// Tell a target we are composing, paused, or done.
-    #[wasm_bindgen(js_name = setTyping)]
-    pub fn set_typing(&mut self, target: String, state: TypingStateValue) -> Result<(), JsValue> {
-        let state: Typing = from_js(state.into())?;
-        self.apply(Command::SetTyping { target, state });
-        Ok(())
-    }
-
-    /// React to a message with an emoji.
-    #[wasm_bindgen(js_name = addReaction)]
-    pub fn add_reaction(&mut self, target: String, msgid: String, emoji: String) {
-        self.apply(Command::AddReaction {
-            target,
-            msgid,
-            emoji,
-        });
-    }
-
-    /// Take one of our reactions back.
-    #[wasm_bindgen(js_name = removeReaction)]
-    pub fn remove_reaction(&mut self, target: String, msgid: String, emoji: String) {
-        self.apply(Command::RemoveReaction {
-            target,
-            msgid,
-            emoji,
-        });
-    }
-
-    /// Ask the server to redact a message.
-    #[wasm_bindgen(js_name = redactMessage)]
-    pub fn redact_message(&mut self, target: String, msgid: String, reason: Option<String>) {
-        self.apply(Command::RedactMessage {
-            target,
-            msgid,
-            reason,
-        });
-    }
-
-    /// Move our read marker in a target, at a time in milliseconds since the Unix epoch.
-    #[wasm_bindgen(js_name = markRead)]
-    pub fn mark_read(&mut self, target: String, at_ms: f64) {
-        self.apply(Command::MarkRead {
-            target,
-            at_ms: as_u64(at_ms),
-        });
-    }
-
     /// Hand a new client the chats the page stored, before it connects.
     pub fn restore(&mut self, saved: SavedTargetsValue) -> Result<(), JsValue> {
         self.inner
@@ -428,127 +305,19 @@ impl ObbyClient {
         Ok(())
     }
 
-    /// Set one of our own metadata keys, or clear it by passing nothing.
-    #[wasm_bindgen(js_name = setMetadata)]
-    pub fn set_metadata(&mut self, key: String, value: Option<String>) {
-        self.apply(Command::SetMetadata {
-            target: None,
-            key,
-            value,
-        });
-    }
-
-    /// Subscribe to the metadata keys we want told about.
-    #[wasm_bindgen(js_name = subscribeMetadata)]
-    pub fn subscribe_metadata(&mut self, keys: Vec<String>) {
-        self.apply(Command::SubscribeMetadata { keys });
-    }
-
-    /// Ask the server everything it will say about someone.
-    pub fn whois(&mut self, nick: String) {
-        self.apply(Command::Whois { nick });
-    }
-
-    /// Rename a channel, keeping everyone in it and everything said in it.
-    #[wasm_bindgen(js_name = renameChannel)]
-    pub fn rename_channel(&mut self, channel: String, new_name: String, reason: Option<String>) {
-        self.apply(Command::RenameChannel {
-            channel,
-            new_name,
-            reason,
-        });
-    }
-
-    /// Make an invitation link to a channel, or to the network when no channel is named.
-    #[wasm_bindgen(js_name = createInviteLink)]
-    pub fn create_invite_link(&mut self, channel: Option<String>, description: Option<String>) {
-        self.apply(Command::CreateInviteLink {
-            channel,
-            description,
-        });
-    }
-
-    /// Ask for the invitation links we have made.
-    #[wasm_bindgen(js_name = listInviteLinks)]
-    pub fn list_invite_links(&mut self) {
-        self.apply(Command::ListInviteLinks);
-    }
-
-    /// Withdraw an invitation link.
-    #[wasm_bindgen(js_name = deleteInviteLink)]
-    pub fn delete_invite_link(&mut self, share_id: String) {
-        self.apply(Command::DeleteInviteLink { share_id });
-    }
-
-    /// Redeem an invitation code. Only before registering, which is the point of it.
-    #[wasm_bindgen(js_name = redeemInviteCode)]
-    pub fn redeem_invite_code(&mut self, code: String) {
-        self.apply(Command::RedeemInviteCode { code });
-    }
-
-    /// Mint a bearer token for one of the network's services, such as its file host.
-    #[wasm_bindgen(js_name = generateToken)]
-    pub fn generate_token(&mut self, service: String) {
-        self.apply(Command::GenerateToken { service });
-    }
-
-    /// Watch nicks, so we hear when they come online.
-    #[wasm_bindgen(js_name = watchNicks)]
-    pub fn watch_nicks(&mut self, nicks: Vec<String>) {
-        self.apply(Command::WatchNicks { nicks });
-    }
-
-    /// Stop watching nicks.
-    #[wasm_bindgen(js_name = unwatchNicks)]
-    pub fn unwatch_nicks(&mut self, nicks: Vec<String>) {
-        self.apply(Command::UnwatchNicks { nicks });
-    }
-
-    /// Send one voice signalling frame. A `join` starts a call and a `leave` ends it.
-    #[wasm_bindgen(js_name = sendVoiceSignal)]
-    pub fn send_voice_signal(
-        &mut self,
-        channel: String,
-        signal: VoiceSignalValue,
-    ) -> Result<(), JsValue> {
-        let signal: Signal = from_js(signal.into())?;
-        self.apply(Command::SendVoiceSignal { channel, signal });
-        Ok(())
-    }
-
-    /// Ask for a new offer once the call can take one, because our tracks changed.
-    #[wasm_bindgen(js_name = requestCallOffer)]
-    pub fn request_call_offer(&mut self, channel: String) {
-        self.apply(Command::RequestCallOffer { channel });
-    }
-
-    /// Leave the server, with a reason the others see.
-    pub fn quit(&mut self, reason: Option<String>) {
-        self.apply(Command::Quit { reason });
-    }
-
-    /// Send one raw protocol line, for anything this API does not name.
-    #[wasm_bindgen(js_name = sendRawLine)]
-    pub fn send_raw_line(&mut self, line: String) {
-        self.apply(Command::SendRawLine { line: line.into() });
-    }
-
-    /// Do anything, as a [`Command`] object.
+    /// Do something on this connection.
     ///
-    /// Every command also has a method of its own, such as [`Self::join`]; this is the one call
-    /// that takes a command a host built itself.
-    ///
-    /// Anything the engine cannot read throws, rather than going quietly missing.
+    /// Anything the engine cannot read throws, rather than going quietly missing. A message ends in
+    /// exactly one `send_confirmed` or `send_failed` event with its `id`.
     ///
     /// @example
     /// ```ts
-    /// const command: Command = { type: "join", channel: "#obby", key: null };
-    /// client.command(command);
-    /// client.command({ type: "set_topic", channel: "#obby", topic: "the new topic" });
+    /// client.send({ type: "join", channel: "#obby", key: null });
+    /// client.send({ type: "send", id: 1, target: "#obby", text: "agreed", reply_to: message.msgid });
     /// ```
-    pub fn command(&mut self, command: CommandValue) -> Result<(), JsValue> {
+    pub fn send(&mut self, command: CommandValue) -> Result<(), JsValue> {
         let command: Command = from_js(command.into())?;
-        self.apply(command);
+        self.inner.command(command);
         Ok(())
     }
 
@@ -671,10 +440,6 @@ impl ObbyClient {
 }
 
 impl ObbyClient {
-    fn apply(&mut self, command: Command) {
-        self.inner.command(command);
-    }
-
     fn drain_events(&mut self) -> Vec<Event> {
         let mut events = Vec::new();
         while let Some(event) = self.inner.poll_event() {
@@ -698,7 +463,7 @@ mod tests {
     // there by design, since there is no JS engine to hold the value. Everything below either
     // calls the exported methods directly with non-`JsValue` arguments, which is safe on any
     // target, or exercises the same serde contract `serde_wasm_bindgen` relies on through
-    // `serde_json`. The `JsValue`-carrying methods (`new`, `command`, `pollEvents`, `model`) are
+    // `serde_json`. The `JsValue`-carrying methods (`new`, `send`, `pollEvents`, `model`) are
     // only exercised for real in a browser or through `wasm-pack test`.
 
     #[test]
@@ -745,16 +510,6 @@ mod tests {
             next_deadline > first_deadline,
             "the dead-link timer now owns the next wake-up"
         );
-    }
-
-    #[test]
-    fn command_forwards_to_the_engine() {
-        let mut client = new_client();
-        client.apply(Command::SetNick {
-            nick: "other".to_string(),
-        });
-        let sent = client.poll_transmit().expect("a NICK command is sent");
-        assert_eq!(sent, b"NICK other\r\n");
     }
 
     #[test]

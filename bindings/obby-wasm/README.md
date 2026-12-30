@@ -28,8 +28,10 @@ socket.onmessage = (message) => {
   for (let bytes; (bytes = client.pollTransmit()); ) socket.send(bytes);
 };
 
-client.command({ type: "join", channel: "#obby", key: null });
+client.send({ type: "join", channel: "#obby", key: null });
 ```
+
+`client.send()` takes every command, as an object of the type `Command`.
 
 `client.model()` returns everything the connection knows: channels, members, conversations and
 their messages. `client.pollTimeout()` says when `client.tick(performance.now(), Date.now())` next matters,
@@ -49,7 +51,7 @@ socket.binaryType = "arraybuffer";
 
 const { client, events } = connect(socket, { nick: "mynick" });
 for await (const event of events()) {
-  if (event.type === "registered") client.join("#obby");
+  if (event.type === "registered") client.send({ type: "join", channel: "#obby", key: null });
 }
 ```
 

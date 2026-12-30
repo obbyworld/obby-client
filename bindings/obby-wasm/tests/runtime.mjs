@@ -36,7 +36,7 @@ assert.equal(channel.name, "#obby");
 assert.equal(channel.members instanceof Map, false);
 assert.ok(Array.isArray(channel.log.messages), "the log is a list");
 
-client.send(1, "#obby", "hello");
+client.send({ type: "send", id: 1, target: "#obby", text: "hello" });
 const sent = new TextDecoder().decode(client.pollTransmit());
 assert.ok(sent.length > 0);
 
@@ -46,7 +46,7 @@ client.handleBytes(
     ":server CAP runtime ACK :obsidianirc/voice\r\n:runtime JOIN ^general\r\n",
   ),
 );
-client.sendVoiceSignal("^general", { type: "join" });
+client.send({ type: "send_voice_signal", channel: "^general", signal: { type: "join" } });
 client.handleBytes(
   new TextEncoder().encode('@obsidianirc/rtc={"type":"joined"} :server TAGMSG runtime\r\n'),
 );
@@ -68,14 +68,14 @@ assert.equal(ObbyClient.fold("[Bob]"), "{bob}", "names fold as RFC 1459 says by 
 client.seedRandom(new Uint8Array(32).fill(7));
 client.loadKeys({ version: 1, identity: null, peers: [] });
 while (client.pollTransmit());
-client.command({ type: "encryption", nick: "bob", action: { type: "start" } });
-assert.throws(() => client.command({ type: "encryption", nick: "bob", action: { type: "accept" } }));
-client.command({ type: "send_raw_line", line: "PRIVMSG bob :a secret" });
+client.send({ type: "encryption", nick: "bob", action: { type: "start" } });
+assert.throws(() => client.send({ type: "encryption", nick: "bob", action: { type: "accept" } }));
+client.send({ type: "send_raw_line", line: "PRIVMSG bob :a secret" });
 assert.equal(client.pollTransmit(), undefined, "plain text stays here");
 const refused = client.pollEvents().find((event) => event.type === "message_withheld");
 assert.deepEqual([refused.nick, refused.text], ["bob", "a secret"]);
 
-client.command({ type: "reset_encryption_identity" });
+client.send({ type: "reset_encryption_identity" });
 assert.match(client.safetyNumber(), /^[0-9A-F ]+$/i);
 const { saved } = client.pollEvents().findLast((event) => event.type === "keys_changed");
 assert.equal(typeof saved.identity.signing_key, "string", "a key crosses as text to store");

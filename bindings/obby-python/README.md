@@ -25,9 +25,12 @@ client.handle_bytes(sock.recv(4096))
 for event in client.poll_events():
     print(event)
 
-client.join("#obby")
+client.send({"type": "join", "channel": "#obby", "key": None})
 client.tick(monotonic_ms, unix_ms)
 ```
+
+`send` takes every command as a dict. The package has a type for each one, so mypy and your editor
+know its fields.
 
 ## Build from source
 

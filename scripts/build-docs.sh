@@ -217,7 +217,7 @@ cat >"$out/index.html" <<HTML
       </a>
       <a class="card" href="c/obby_ffi.h">
         <span class="name">C</span>
-        <span class="what">The generated header, typed config, commands and events</span>
+        <span class="what">The generated header, typed config and events</span>
       </a>
       <a class="card" href="rust/obby_proto/">
         <span class="name">obby-proto</span>
@@ -238,11 +238,10 @@ client.<span class="k">tick</span>(monotonicMs, unixMs);
 client.<span class="k">pollTransmit</span>();
 client.<span class="k">pollEvents</span>();
 client.<span class="k">pollTimeout</span>();</pre>
-<pre><span class="c">// every command is a method</span>
-client.<span class="k">join</span>(<span class="c">"#obby"</span>);
-client.<span class="k">send</span>(1, <span class="c">"#obby"</span>, <span class="c">"hello"</span>);
-client.<span class="k">setTyping</span>(<span class="c">"#obby"</span>, <span class="c">"active"</span>);
-client.<span class="k">command</span>({ type: <span class="c">"history"</span>, id: 2, target: <span class="c">"#obby"</span>, range: { type: <span class="c">"latest"</span> }, limit: 50 });
+<pre><span class="c">// one method takes every command</span>
+client.<span class="k">send</span>({ type: <span class="c">"join"</span>, channel: <span class="c">"#obby"</span>, key: <span class="k">null</span> });
+client.<span class="k">send</span>({ type: <span class="c">"send"</span>, id: 1, target: <span class="c">"#obby"</span>, text: <span class="c">"hello"</span> });
+client.<span class="k">send</span>({ type: <span class="c">"history"</span>, id: 2, target: <span class="c">"#obby"</span>, range: { type: <span class="c">"latest"</span> }, limit: 50 });
 
 <span class="c">// and the model is always readable</span>
 client.<span class="k">model</span>().channels;</pre>
