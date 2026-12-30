@@ -28,7 +28,8 @@ Change your code for these, in every language:
   `reconnect_abandoned` is gone.
 - Changes to the model carry what changed. `message_edited` is what the changes for reactions and
   deletions were, and `member_changed`, `member_left` and `members_reset` replace
-  `channel_members_changed`.
+  `channel_members_changed`. `channel_joined` has the server's time in `at_ms`, or nothing when it
+  sent none.
 - `watched` has each nick the way you wrote it. Watch your nicks again when you log in to another
   account, because the list starts empty.
 - While you are disconnected, `commands` and your own modes are empty.

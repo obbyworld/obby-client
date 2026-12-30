@@ -40,6 +40,7 @@ Change your code for these:
 - The fields of every type have Dart names, such as `replyTo` for `reply_to`.
 - `ModelChangeMessageAdded` carries the message and the unread counts, and the other changes carry
   what changed. `ModelChangeMessageEdited` is what the changes for reactions and deletions were.
+- `ModelChangeChannelJoined` has the server's time in `atMs`, or null when it sent none.
 - `ReadMarker` says whether the server told us a marker, and `Redaction` who deleted a message.
 - `MessageKindJoin` has `netjoin` and `MessageKindQuit` has `netsplit`, for people who come and go
   because two servers found or lost each other.

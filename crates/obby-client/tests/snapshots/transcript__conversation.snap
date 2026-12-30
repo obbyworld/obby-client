@@ -39,7 +39,7 @@ IsupportToken { token: "CASEMAPPING", value: Some("rfc1459") }
 IsupportToken { token: "CHANTYPES", value: Some("#") }
 IsupportToken { token: "STATUSMSG", value: Some("@+") }
 IsupportToken { token: "PREFIX", value: Some("(ov)@+") }
-ModelChanged { change: ChannelJoined { channel: "#obby" } }
+ModelChanged { change: ChannelJoined { channel: "#obby", at_ms: None } }
 ModelChanged { change: MemberChanged { channel: "#obby", member: Member { person: Person { nick: "alice", account: Some("alice_acct"), away: None, bot: false, username: None, host: None, realname: None, operator: false, metadata: {} }, prefixes: "" } } }
 ModelChanged { change: MessageAdded { target: "#obby", message: ChatMessage { key: MessageKey { time_ms: 0, seq: 0 }, msgid: None, sender: "alice", kind: Join { netjoin: false }, text: "", account: None, host: Some("host"), context: None, recipient: None, mentions_me: false, tags: {}, historical: false, own: false, reply_to: None, reactions: {}, invoked_by: None, link_preview: None, encryption: None, redacted: None }, send_id: None, unread: 0, mentions: 0 } }
 ModelChanged { change: MessageAdded { target: "#obby", message: ChatMessage { key: MessageKey { time_ms: 1788688800000, seq: 1 }, msgid: Some("a1"), sender: "alice", kind: Privmsg, text: "morning everyone", account: None, host: Some("host"), context: None, recipient: None, mentions_me: false, tags: {}, historical: false, own: false, reply_to: None, reactions: {}, invoked_by: None, link_preview: None, encryption: None, redacted: None }, send_id: None, unread: 1, mentions: 0 } }

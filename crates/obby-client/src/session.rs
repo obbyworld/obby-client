@@ -96,10 +96,13 @@ pub enum ModelChange {
         /// What happened.
         edit: MessageEdit,
     },
-    /// We joined a channel.
+    /// We joined a channel, or are back in it after a reconnect.
     ChannelJoined {
         /// The channel.
         channel: String,
+        /// When, in milliseconds since the Unix epoch, when the server said.
+        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        at_ms: Option<u64>,
     },
     /// We are not in a channel, or no longer.
     ChannelParted {
@@ -394,7 +397,10 @@ fn join(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<ModelChange>> {
         channel.member_or_insert(key.clone());
     }
     if is_me {
-        let joined = ModelChange::ChannelJoined { channel: name };
+        let joined = ModelChange::ChannelJoined {
+            channel: name,
+            at_ms: line.tag("time").and_then(obby_proto::parse_server_time),
+        };
         return Some([joined].into_iter().chain(recounted).collect());
     }
     let mut changes: Vec<ModelChange> = ctx.member_changed(&folded, &key).into_iter().collect();
@@ -1275,12 +1281,26 @@ mod tests {
         assert_eq!(
             h.feed(":me!u@h JOIN #obby"),
             [ModelChange::ChannelJoined {
-                channel: "#obby".to_string()
+                channel: "#obby".to_string(),
+                at_ms: None,
             }]
         );
         h.feed(":bob!u@h JOIN #obby");
         assert!(h.has_member("#obby", "me") && h.has_member("#obby", "bob"));
         assert_eq!(h.person("bob").nick.as_str(), "bob");
+    }
+
+    #[test]
+    fn joining_has_the_time_the_server_gives_it() {
+        let mut h = Harness::new();
+        let joined = h.feed("@time=2026-09-06T10:00:00.000Z :me!u@h JOIN #obby");
+        assert_eq!(
+            joined,
+            [ModelChange::ChannelJoined {
+                channel: "#obby".to_string(),
+                at_ms: Some(1_788_688_800_000),
+            }]
+        );
     }
 
     #[test]

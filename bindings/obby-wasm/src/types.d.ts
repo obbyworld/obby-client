@@ -1993,13 +1993,17 @@ msgid: string,
  */
 edit: MessageEdit, } | 
 /**
- * We joined a channel.
+ * We joined a channel, or are back in it after a reconnect.
  */
 { "type": "channel_joined", 
 /**
  * The channel.
  */
-channel: string, } | 
+channel: string, 
+/**
+ * When, in milliseconds since the Unix epoch, when the server said.
+ */
+at_ms: number | null, } | 
 /**
  * We are not in a channel, or no longer.
  */

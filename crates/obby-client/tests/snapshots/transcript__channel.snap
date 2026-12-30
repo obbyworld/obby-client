@@ -32,7 +32,7 @@ IsupportToken { token: "CASEMAPPING", value: Some("rfc1459") }
 IsupportToken { token: "CHANTYPES", value: Some("#") }
 IsupportToken { token: "PREFIX", value: Some("(qaohv)~&@%+") }
 IsupportToken { token: "CHANMODES", value: Some("beI,k,l,imnpst") }
-ModelChanged { change: ChannelJoined { channel: "#obby" } }
+ModelChanged { change: ChannelJoined { channel: "#obby", at_ms: None } }
 ModelChanged { change: MembersReset { channel: "#obby" } }
 ModelChanged { change: ChannelTopicChanged { channel: "#obby", topic: Some("a channel about obby"), by: None, at_ms: None } }
 ModelChanged { change: MemberChanged { channel: "#obby", member: Member { person: Person { nick: "bob", account: None, away: None, bot: false, username: None, host: None, realname: None, operator: false, metadata: {} }, prefixes: "@" } } }

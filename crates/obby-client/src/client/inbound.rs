@@ -211,7 +211,7 @@ impl Client {
             }
             // NAMES gives us nicks and prefixes and nothing else, so joining is when we go and ask
             // who these people actually are
-            if let ModelChange::ChannelJoined { channel } = change {
+            if let ModelChange::ChannelJoined { channel, .. } = change {
                 self.pending_joins.finish(&self.isupport.fold(channel));
                 self.request_who(channel);
             }

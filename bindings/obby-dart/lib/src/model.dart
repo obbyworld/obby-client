@@ -3914,24 +3914,30 @@ class ModelChangeMessageEdited extends ModelChange {
   final MessageEdit edit;
 }
 
-/// We joined a channel.
+/// We joined a channel, or are back in it after a reconnect.
 class ModelChangeChannelJoined extends ModelChange {
   const ModelChangeChannelJoined({
     required this.channel,
+    this.atMs,
   });
 
   factory ModelChangeChannelJoined.fromJson(Map<String, dynamic> json) => ModelChangeChannelJoined(
     channel: json['channel'] as String,
+    atMs: json['at_ms'] == null ? null : json['at_ms'] as int,
   );
 
   @override
   Map<String, dynamic> toJson() => {
     'type': 'channel_joined',
     'channel': channel,
+    'at_ms': atMs,
   };
 
   /// The channel.
   final String channel;
+
+  /// When, in milliseconds since the Unix epoch, when the server said.
+  final int? atMs;
 }
 
 /// We are not in a channel, or no longer.

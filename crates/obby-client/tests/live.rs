@@ -147,7 +147,7 @@ fn registers_joins_and_speaks_to_a_real_server() -> Result<(), Box<dyn std::erro
                     );
                 }
                 Event::ModelChanged {
-                    change: obby_client::ModelChange::ChannelJoined { channel },
+                    change: obby_client::ModelChange::ChannelJoined { channel, .. },
                 } if channel == CHANNEL => {
                     joined = true;
                     client.send(

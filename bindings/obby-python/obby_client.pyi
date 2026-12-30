@@ -1467,10 +1467,12 @@ class ModelChangeMessageEdited(TypedDict):
     """What happened."""
 
 class ModelChangeChannelJoined(TypedDict):
-    """We joined a channel."""
+    """We joined a channel, or are back in it after a reconnect."""
     type: Literal["channel_joined"]
     channel: str
     """The channel."""
+    at_ms: int | None
+    """When, in milliseconds since the Unix epoch, when the server said."""
 
 class ModelChangeChannelParted(TypedDict):
     """We are not in a channel, or no longer."""

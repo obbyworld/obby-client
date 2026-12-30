@@ -54,7 +54,7 @@ IsupportToken { token: "CHANMODES", value: Some("beI,k,l,imnpst") }
 IsupportToken { token: "WHOX", value: None }
 AllowedCommandsChanged
 AllowedCommandsChanged
-ModelChanged { change: ChannelJoined { channel: "#obby" } }
+ModelChanged { change: ChannelJoined { channel: "#obby", at_ms: None } }
 ModelChanged { change: ChannelModesChanged { channel: "#obby", modes: {}, named_modes: {"obsidianirc/censor": None, "obsidianirc/history": Some("30d")} } }
 ModelChanged { change: MessageAdded { target: "#obby", message: ChatMessage { key: MessageKey { time_ms: 0, seq: 0 }, msgid: None, sender: "irc.example.org", kind: Mode, text: "+obsidianirc/censor +obsidianirc/history=30d", account: None, host: None, context: None, recipient: None, mentions_me: false, tags: {}, historical: false, own: false, reply_to: None, reactions: {}, invoked_by: None, link_preview: None, encryption: None, redacted: None }, send_id: None, unread: 0, mentions: 0 } }
 ModelChanged { change: MessageAdded { target: "#obby", message: ChatMessage { key: MessageKey { time_ms: 1788688800000, seq: 1 }, msgid: Some("p1"), sender: "alice", kind: Privmsg, text: "look at https://example.org", account: None, host: Some("host"), context: None, recipient: None, mentions_me: false, tags: {}, historical: false, own: false, reply_to: None, reactions: {}, invoked_by: None, link_preview: None, encryption: None, redacted: None }, send_id: None, unread: 1, mentions: 0 } }
@@ -63,4 +63,4 @@ BotsChanged { nick: "weatherbot" }
 BotsChanged { nick: "weatherbot" }
 ModelChanged { change: WhoisReceived { nick: "alice", whois: Whois { nick: "alice", username: Some("ident"), host: Some("host.example"), realname: Some("Alice Smith"), server: Some("irc.example.org"), server_info: Some("ObbyIRCd"), operator: None, channels: ["~@#obby"], account: Some("alice_acct"), away: None, modes: None, security_groups: [], notes: [], sessions: [WhoisSession { host: None, ip: None, secure: Some("is using a Secure Connection"), certificate: None, idle_s: Some(42), signon_ms: Some(1787477054000), country_code: None, country: None, network: None }], complete: true } } }
 ModelChanged { change: ChannelRenamed { from: "#obby", to: "#obby-world" } }
-ModelChanged { change: ChannelJoined { channel: "^general" } }
+ModelChanged { change: ChannelJoined { channel: "^general", at_ms: None } }
