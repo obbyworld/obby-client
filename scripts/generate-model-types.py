@@ -437,44 +437,18 @@ def py_type(ref) -> str:
     raise GeneratorError(f"no Python type for {ref!r}")
 
 
-def py_field_lines(fields: list[NamedField], indent: str = "    ") -> list[str]:
-    lines = []
-    for field in fields:
-        lines.append(f"{indent}{field.name}: {py_type(field.type)}")
-    return lines
-
-
-def _has_keyword_field(fields: list[NamedField]) -> bool:
-    return any(keyword.iskeyword(f.name) for f in fields)
-
-
-def _functional_typeddict(name: str, fields: list[NamedField]) -> str:
-    # a field like ModelChange's `from` is a Python keyword, so it cannot be a class-body
-    # attribute name; TypedDict's functional form takes it as a plain string key instead
-    items = ", ".join(f'"{f.name}": {py_type(f.type)}' for f in fields)
-    return f'{name} = TypedDict("{name}", {{{items}}})'
+def py_field_type(field: NamedField) -> str:
+    return f"NotRequired[{py_type(field.type)}]" if field.optional else py_type(field.type)
 
 
 def py_object_decl(decl: ObjectDecl) -> list[str]:
-    required = [f for f in decl.fields if not f.optional]
-    optional = [f for f in decl.fields if f.optional]
-    if not optional:
-        if _has_keyword_field(decl.fields):
-            return [_functional_typeddict(decl.name, decl.fields)]
-        lines = [f"class {decl.name}(TypedDict):"]
-        lines += py_field_lines(decl.fields) or ["    pass"]
-        return lines
-    if _has_keyword_field(decl.fields):
-        raise GeneratorError(
-            f"{decl.name} mixes optional fields with a Python-keyword field name, which the "
-            "functional TypedDict form cannot express as a total=False subclass"
-        )
-    lines = [f"class _{decl.name}Required(TypedDict):"]
-    lines += py_field_lines(required) or ["    pass"]
-    lines.append("")
-    lines.append(f"class {decl.name}(_{decl.name}Required, total=False):")
-    lines += py_field_lines(optional)
-    return lines
+    if any(keyword.iskeyword(field.name) for field in decl.fields):
+        # a field like ModelChange's `from` is a Python keyword, so it cannot be a class-body
+        # attribute name; TypedDict's functional form takes it as a plain string key instead
+        items = ", ".join(f'"{field.name}": {py_field_type(field)}' for field in decl.fields)
+        return [f'{decl.name} = TypedDict("{decl.name}", {{{items}}})']
+    fields = [f"    {field.name}: {py_field_type(field)}" for field in decl.fields]
+    return [f"class {decl.name}(TypedDict):", *(fields or ["    pass"])]
 
 
 def py_string_union_decl(decl: StringUnionDecl) -> list[str]:
@@ -511,6 +485,8 @@ def render_pyi_section(decls: list) -> str:
         "# Do not edit by hand.",
         "",
         "from typing import Literal, TypedDict, Union",
+        "",
+        "from typing_extensions import NotRequired",
         "",
     ]
     for decl in decls:
@@ -644,14 +620,7 @@ def dart_encode_expr(ref, value_expr: str, nullable: bool = False) -> str:
 
 
 def _required(field: NamedField) -> str:
-    return "" if isinstance(_effective(field), OptionalType) else "required "
-
-
-def _effective(field: NamedField):
-    """A field marked optional may be absent from the JSON entirely, which reads back as Dart
-    `null` from a plain map index, so its type and decode both have to be nullable regardless of
-    what the TypeScript field type itself says."""
-    return OptionalType(field.type) if field.optional else field.type
+    return "" if isinstance(field.type, OptionalType) else "required "
 
 
 def dart_doc(doc: str | None, indent: str = "") -> list[str]:
@@ -661,11 +630,8 @@ def dart_doc(doc: str | None, indent: str = "") -> list[str]:
 
 
 def _encoded_entry(field: NamedField) -> str:
-    """The `toJson` entry for a field. The engine has its own default for one marked optional, and
-    reads a `null` there as a value of the wrong type, so an unset one is left out."""
-    name = camel(field.name)
-    entry = f"'{field.name}': {dart_encode_expr(_effective(field), name)},"
-    return f"if ({name} != null) {entry}" if field.optional else entry
+    """The `toJson` entry for a field."""
+    return f"'{field.name}': {dart_encode_expr(field.type, camel(field.name))},"
 
 
 def dart_object_decl(decl: ObjectDecl) -> list[str]:
@@ -679,7 +645,7 @@ def dart_object_decl(decl: ObjectDecl) -> list[str]:
     lines.append(f"  factory {decl.name}.fromJson(Map<String, dynamic> json) => {decl.name}(")
     for field in decl.fields:
         json_expr = f"json['{field.name}']"
-        decode = dart_decode_expr(_effective(field), json_expr)
+        decode = dart_decode_expr(field.type, json_expr)
         lines.append(f"    {camel(field.name)}: {decode},")
     lines.append("  );")
     lines.append("")
@@ -690,7 +656,7 @@ def dart_object_decl(decl: ObjectDecl) -> list[str]:
     lines.append("")
     for field in decl.fields:
         lines += dart_doc(field.doc, "  ")
-        lines.append(f"  final {dart_type(_effective(field))} {camel(field.name)};")
+        lines.append(f"  final {dart_type(field.type)} {camel(field.name)};")
         lines.append("")
     while lines[-1] == "":
         lines.pop()
@@ -761,7 +727,7 @@ def dart_union_decl(decl: UnionDecl) -> list[str]:
         lines.append(f"  factory {cls}.fromJson(Map<String, dynamic> json) => {cls}(")
         for field in variant.fields:
             json_expr = f"json['{field.name}']"
-            decode = dart_decode_expr(_effective(field), json_expr)
+            decode = dart_decode_expr(field.type, json_expr)
             lines.append(f"    {camel(field.name)}: {decode},")
         lines.append("  );")
         lines.append("")
@@ -774,7 +740,7 @@ def dart_union_decl(decl: UnionDecl) -> list[str]:
         lines.append("")
         for field in variant.fields:
             lines += dart_doc(field.doc, "  ")
-            lines.append(f"  final {dart_type(_effective(field))} {camel(field.name)};")
+            lines.append(f"  final {dart_type(field.type)} {camel(field.name)};")
             lines.append("")
         while lines[-1] == "":
             lines.pop()

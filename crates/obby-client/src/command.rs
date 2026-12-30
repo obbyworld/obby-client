@@ -8,6 +8,17 @@ use alloc::string::String;
 
 use crate::secret::Secret;
 
+/// Read a `null` as if the field was left out.
+#[cfg(feature = "serde")]
+pub(crate) fn null_as_default<'de, D, T>(value: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de> + Default,
+{
+    use serde::Deserialize as _;
+    Option::deserialize(value).map(Option::unwrap_or_default)
+}
+
 /// Whether we are still composing a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -51,32 +62,31 @@ pub enum SendKind {
 /// Everything about a message besides where it goes and what it says.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(optional_fields = nullable))]
 #[cfg_attr(feature = "serde", serde(default))]
 pub struct SendOptions {
     /// How it reads.
-    #[cfg_attr(feature = "ts", ts(as = "Option<SendKind>", optional))]
+    #[cfg_attr(feature = "ts", ts(as = "Option<SendKind>"))]
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "null_as_default"))]
     pub kind: SendKind,
     /// The id of the message it answers.
-    #[cfg_attr(feature = "ts", ts(optional))]
     pub reply_to: Option<String>,
     /// The channel a private message belongs to, which makes it a whisper there.
-    #[cfg_attr(feature = "ts", ts(optional))]
     pub context: Option<String>,
     /// Client tags to send with it. Every name starts with `+`.
-    #[cfg_attr(feature = "ts", ts(as = "Option<BTreeMap<String, String>>", optional))]
+    #[cfg_attr(feature = "ts", ts(as = "Option<BTreeMap<String, String>>"))]
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "null_as_default"))]
     pub tags: BTreeMap<String, String>,
     /// A file to somebody we encrypt with, after the host uploaded it. The text is its caption, and
     /// may be empty.
     #[cfg(feature = "e2ee")]
-    #[cfg_attr(feature = "ts", ts(optional))]
     pub file: Option<crate::e2ee::EncryptedFile>,
 }
 
 /// A place in the history of a chat: one message, or a moment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts", optional_fields = nullable))]
 #[cfg_attr(feature = "ts", ts(rename = "HistoryPoint"))]
 pub struct At {
     /// The id of the message, when it has one. Many servers give none.
@@ -122,7 +132,7 @@ pub enum HistoryRange {
 /// Something to do on this connection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts", optional_fields = nullable))]
 #[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Command {

@@ -13,7 +13,7 @@ use crate::secret::Secret;
 /// A chat a host stored and hands back to a new client.
 #[derive(Debug, Clone, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts", optional_fields = nullable))]
 pub struct SavedTarget {
     /// The channel name or the nick.
     pub name: String,

@@ -38,7 +38,7 @@ pub enum LoginStep {
 /// What a host answers a [`LoginStep`] with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts", optional_fields = nullable))]
 #[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum LoginAnswer {
@@ -59,7 +59,6 @@ pub enum LoginAnswer {
         /// What the token is.
         kind: TokenKind,
         /// The provider's name on this server.
-        #[cfg_attr(feature = "ts", ts(optional))]
         provider: Option<String>,
     },
     /// Give up on this login.

@@ -58,6 +58,8 @@ class Client:
 
 from typing import Literal, TypedDict, Union
 
+from typing_extensions import NotRequired
+
 class Abilities(TypedDict):
     reply: bool
     react: bool
@@ -275,25 +277,23 @@ class ClientState(TypedDict):
 class CommandJoin(TypedDict):
     type: Literal["join"]
     channel: str
-    key: Secret | None
+    key: NotRequired[Secret | None]
 
 class CommandPart(TypedDict):
     type: Literal["part"]
     channel: str
-    reason: str | None
+    reason: NotRequired[str | None]
 
-class _CommandSendRequired(TypedDict):
+class CommandSend(TypedDict):
     type: Literal["send"]
     id: int
     target: str
     text: Secret
-
-class CommandSend(_CommandSendRequired, total=False):
-    kind: SendKind
-    reply_to: str
-    context: str
-    tags: dict[str, str]
-    file: EncryptedFile
+    kind: NotRequired[SendKind | None]
+    reply_to: NotRequired[str | None]
+    context: NotRequired[str | None]
+    tags: NotRequired[dict[str, str] | None]
+    file: NotRequired[EncryptedFile | None]
 
 class CommandSetNick(TypedDict):
     type: Literal["set_nick"]
@@ -302,11 +302,11 @@ class CommandSetNick(TypedDict):
 class CommandSetTopic(TypedDict):
     type: Literal["set_topic"]
     channel: str
-    topic: str | None
+    topic: NotRequired[str | None]
 
 class CommandSetAway(TypedDict):
     type: Literal["set_away"]
-    message: str | None
+    message: NotRequired[str | None]
 
 class CommandSetTyping(TypedDict):
     type: Literal["set_typing"]
@@ -329,7 +329,7 @@ class CommandRedactMessage(TypedDict):
     type: Literal["redact_message"]
     target: str
     msgid: str
-    reason: str | None
+    reason: NotRequired[str | None]
 
 class CommandMarkRead(TypedDict):
     type: Literal["mark_read"]
@@ -347,7 +347,7 @@ class CommandKick(TypedDict):
     type: Literal["kick"]
     channel: str
     nick: str
-    reason: str | None
+    reason: NotRequired[str | None]
 
 class CommandSetMode(TypedDict):
     type: Literal["set_mode"]
@@ -360,7 +360,7 @@ class CommandSetNamedMode(TypedDict):
     channel: str
     name: str
     set: bool
-    value: str | None
+    value: NotRequired[str | None]
 
 class CommandRequestModes(TypedDict):
     type: Literal["request_modes"]
@@ -390,9 +390,9 @@ class CommandFetchMetadata(TypedDict):
 
 class CommandSetMetadata(TypedDict):
     type: Literal["set_metadata"]
-    target: str | None
+    target: NotRequired[str | None]
     key: str
-    value: str | None
+    value: NotRequired[str | None]
 
 class CommandSubscribeMetadata(TypedDict):
     type: Literal["subscribe_metadata"]
@@ -406,12 +406,12 @@ class CommandRenameChannel(TypedDict):
     type: Literal["rename_channel"]
     channel: str
     new_name: str
-    reason: str | None
+    reason: NotRequired[str | None]
 
 class CommandCreateInviteLink(TypedDict):
     type: Literal["create_invite_link"]
-    channel: str | None
-    description: str | None
+    channel: NotRequired[str | None]
+    description: NotRequired[str | None]
 
 class CommandListInviteLinks(TypedDict):
     type: Literal["list_invite_links"]
@@ -427,7 +427,7 @@ class CommandRedeemInviteCode(TypedDict):
 class CommandRunBotCommand(TypedDict):
     type: Literal["run_bot_command"]
     target: str
-    bot: str | None
+    bot: NotRequired[str | None]
     name: str
     options: dict[str, Secret]
     private: bool
@@ -503,7 +503,7 @@ class CommandManageBouncer(TypedDict):
 
 class CommandQuit(TypedDict):
     type: Literal["quit"]
-    reason: str | None
+    reason: NotRequired[str | None]
 
 class CommandEncryption(TypedDict):
     type: Literal["encryption"]
@@ -520,19 +520,17 @@ class CommandSendRawLine(TypedDict):
 Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandHistory, CommandKick, CommandSetMode, CommandSetNamedMode, CommandRequestModes, CommandListMasks, CommandListChannels, CommandInvite, CommandSetRealname, CommandFetchMetadata, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandRunBotCommand, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandEncryption, CommandResetEncryptionIdentity, CommandSendRawLine]
 
 
-class _ConfigRequired(TypedDict):
+class Config(TypedDict):
     nick: str
-
-class Config(_ConfigRequired, total=False):
-    username: str
-    realname: str
-    password: Secret
-    sasl: SaslCredentials
-    register: Registration
-    bouncer_network: str
-    allow_insecure_login: bool
-    retention: int
-    alt_nicks: list[str]
+    username: NotRequired[str | None]
+    realname: NotRequired[str | None]
+    password: NotRequired[Secret | None]
+    sasl: NotRequired[SaslCredentials | None]
+    register: NotRequired[Registration | None]
+    bouncer_network: NotRequired[str | None]
+    allow_insecure_login: NotRequired[bool | None]
+    retention: NotRequired[int | None]
+    alt_nicks: NotRequired[list[str] | None]
 
 
 ConnectionPhase = Literal["disconnected", "negotiating", "registering", "registered"]
@@ -617,7 +615,7 @@ class HistoryEdit(TypedDict):
 
 
 class HistoryPoint(TypedDict):
-    msgid: str | None
+    msgid: NotRequired[str | None]
     time_ms: int
 
 
@@ -687,13 +685,11 @@ class LoginAnswerPasskey(TypedDict):
     type: Literal["passkey"]
     response: str
 
-class _LoginAnswerBearerRequired(TypedDict):
+class LoginAnswerBearer(TypedDict):
     type: Literal["bearer"]
     token: Secret
     kind: TokenKind
-
-class LoginAnswerBearer(_LoginAnswerBearerRequired, total=False):
-    provider: str
+    provider: NotRequired[str | None]
 
 class LoginAnswerCancel(TypedDict):
     type: Literal["cancel"]
@@ -1238,12 +1234,10 @@ class RefusalKeysUnavailable(TypedDict):
 Refusal = Union[RefusalDisconnected, RefusalNotOffered, RefusalInsecureLink, RefusalInvalid, RefusalTooLong, RefusalUnknownBotCommand, RefusalBotOption, RefusalKeysUnavailable]
 
 
-class _RegistrationRequired(TypedDict):
+class Registration(TypedDict):
+    account: NotRequired[str | None]
+    email: NotRequired[str | None]
     password: Secret
-
-class Registration(_RegistrationRequired, total=False):
-    account: str
-    email: str
 
 
 class SaslCredentialsPassword(TypedDict):
@@ -1259,13 +1253,11 @@ class SaslCredentialsScram(TypedDict):
     username: str
     password: Secret
 
-class _SaslCredentialsBearerRequired(TypedDict):
+class SaslCredentialsBearer(TypedDict):
     mechanism: Literal["bearer"]
     token: Secret
     kind: TokenKind
-
-class SaslCredentialsBearer(_SaslCredentialsBearerRequired, total=False):
-    provider: str
+    provider: NotRequired[str | None]
 
 class SaslCredentialsPasskey(TypedDict):
     mechanism: Literal["passkey"]
@@ -1301,8 +1293,8 @@ class SavedPeer(TypedDict):
 class SavedTarget(TypedDict):
     name: str
     is_channel: bool
-    key: Secret | None
-    topic: str | None
+    key: NotRequired[Secret | None]
+    topic: NotRequired[str | None]
     read_marker: ReadMarker
     messages: list[ChatMessage]
 
@@ -1517,18 +1509,18 @@ class VoiceSignalJoined(TypedDict):
 class VoiceSignalOffer(TypedDict):
     type: Literal["offer"]
     sdp: str
-    tracks: list[VoiceTrackHint] | None
+    tracks: NotRequired[list[VoiceTrackHint] | None]
 
 class VoiceSignalAnswer(TypedDict):
     type: Literal["answer"]
     sdp: str
-    tracks: list[VoiceTrackHint] | None
+    tracks: NotRequired[list[VoiceTrackHint] | None]
 
 class VoiceSignalIce(TypedDict):
     type: Literal["ice"]
     cand: str
-    mid: str | None
-    mlineidx: int | None
+    mid: NotRequired[str | None]
+    mlineidx: NotRequired[int | None]
 
 class VoiceSignalPresence(TypedDict):
     type: Literal["presence"]
@@ -1565,7 +1557,7 @@ class VoiceSignalSilent(TypedDict):
 
 class VoiceSignalReact(TypedDict):
     type: Literal["react"]
-    member: str | None
+    member: NotRequired[str | None]
     emoji: str
 
 class VoiceSignalPromote(TypedDict):

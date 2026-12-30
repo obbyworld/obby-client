@@ -1211,11 +1211,11 @@ class CommandSend extends Command {
     'id': id,
     'target': target,
     'text': text,
-    if (kind != null) 'kind': kind?.wire,
-    if (replyTo != null) 'reply_to': replyTo,
-    if (context != null) 'context': context,
-    if (tags != null) 'tags': tags?.map((k, v) => MapEntry(k, v)),
-    if (file != null) 'file': file?.toJson(),
+    'kind': kind?.wire,
+    'reply_to': replyTo,
+    'context': context,
+    'tags': tags?.map((k, v) => MapEntry(k, v)),
+    'file': file?.toJson(),
   };
 
   /// The host's own id for this message.
@@ -2370,15 +2370,15 @@ class Config {
 
   Map<String, dynamic> toJson() => {
     'nick': nick,
-    if (username != null) 'username': username,
-    if (realname != null) 'realname': realname,
-    if (password != null) 'password': password,
-    if (sasl != null) 'sasl': sasl?.toJson(),
-    if (register != null) 'register': register?.toJson(),
-    if (bouncerNetwork != null) 'bouncer_network': bouncerNetwork,
-    if (allowInsecureLogin != null) 'allow_insecure_login': allowInsecureLogin,
-    if (retention != null) 'retention': retention,
-    if (altNicks != null) 'alt_nicks': altNicks?.map((e) => e).toList(),
+    'username': username,
+    'realname': realname,
+    'password': password,
+    'sasl': sasl?.toJson(),
+    'register': register?.toJson(),
+    'bouncer_network': bouncerNetwork,
+    'allow_insecure_login': allowInsecureLogin,
+    'retention': retention,
+    'alt_nicks': altNicks?.map((e) => e).toList(),
   };
 
   /// The nick to register with.
@@ -3223,7 +3223,7 @@ class LoginAnswerBearer extends LoginAnswer {
     'type': 'bearer',
     'token': token,
     'kind': kind.wire,
-    if (provider != null) 'provider': provider,
+    'provider': provider,
   };
 
   /// The token.
@@ -5939,8 +5939,8 @@ class Registration {
   );
 
   Map<String, dynamic> toJson() => {
-    if (account != null) 'account': account,
-    if (email != null) 'email': email,
+    'account': account,
+    'email': email,
     'password': password,
   };
 
@@ -6051,7 +6051,7 @@ class SaslCredentialsBearer extends SaslCredentials {
     'mechanism': 'bearer',
     'token': token,
     'kind': kind.wire,
-    if (provider != null) 'provider': provider,
+    'provider': provider,
   };
 
   /// The token.

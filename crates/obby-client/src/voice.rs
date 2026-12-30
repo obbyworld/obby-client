@@ -354,6 +354,7 @@ pub enum Signal {
         tracks: Option<Vec<TrackHint>>,
     },
     /// An SDP offer, from either side: ours to the SFU, or the SFU renegotiating with us.
+    #[cfg_attr(feature = "ts", ts(optional_fields = nullable))]
     Offer {
         /// The whole offer SDP, whatever its size.
         sdp: String,
@@ -361,6 +362,7 @@ pub enum Signal {
         tracks: Option<Vec<TrackHint>>,
     },
     /// An SDP answer, from either side.
+    #[cfg_attr(feature = "ts", ts(optional_fields = nullable))]
     Answer {
         /// The whole answer SDP, whatever its size.
         sdp: String,
@@ -368,6 +370,7 @@ pub enum Signal {
         tracks: Option<Vec<TrackHint>>,
     },
     /// One ICE candidate, from either side.
+    #[cfg_attr(feature = "ts", ts(optional_fields = nullable))]
     Ice {
         /// The candidate string.
         cand: String,
@@ -418,6 +421,7 @@ pub enum Signal {
     Silent,
     /// React with an emoji. Outbound carries no `member` (the sender is implicit); the server's
     /// rebroadcast adds it.
+    #[cfg_attr(feature = "ts", ts(optional_fields = nullable))]
     React {
         /// Who reacted, present only on the inbound broadcast.
         member: Option<String>,

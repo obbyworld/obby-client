@@ -102,46 +102,66 @@ pub enum Phase {
 /// actually cares about. An empty username or realname is filled in from the nick.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts", optional_fields = nullable))]
 #[cfg_attr(feature = "serde", serde(default))]
 pub struct Config {
     /// The nick to register with.
     pub nick: String,
     /// The username sent in `USER`. Defaults to the nick.
-    #[cfg_attr(feature = "ts", ts(as = "Option<String>", optional))]
+    #[cfg_attr(feature = "ts", ts(as = "Option<String>"))]
+    #[cfg_attr(
+        feature = "serde",
+        serde(deserialize_with = "crate::command::null_as_default")
+    )]
     pub username: String,
     /// The realname sent in `USER`. Defaults to the nick.
-    #[cfg_attr(feature = "ts", ts(as = "Option<String>", optional))]
+    #[cfg_attr(feature = "ts", ts(as = "Option<String>"))]
+    #[cfg_attr(
+        feature = "serde",
+        serde(deserialize_with = "crate::command::null_as_default")
+    )]
     pub realname: String,
     /// The server password, sent as `PASS` before anything else.
-    #[cfg_attr(feature = "ts", ts(optional))]
     pub password: Option<Secret>,
     /// What to log in with. With this set the connection has an account or it stops.
-    #[cfg_attr(feature = "ts", ts(optional))]
     pub sasl: Option<Credentials>,
     /// An account to register on the way in. While this is set, [`Self::sasl`] waits.
     ///
     /// Once [`AccountUpdate::Registered`] says that the account exists, the host clears this and
     /// sets the login.
-    #[cfg_attr(feature = "ts", ts(optional))]
     pub register: Option<Registration>,
     /// The bouncer's network this connection is for, from [`BouncerNetwork::id`]. The bouncer keeps
     /// its channels, so a reconnect joins none.
-    #[cfg_attr(feature = "ts", ts(optional))]
     pub bouncer_network: Option<String>,
     /// Send passwords and tokens over a link that is not encrypted, for a server the person said
     /// they trust that way.
-    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>"))]
+    #[cfg_attr(
+        feature = "serde",
+        serde(deserialize_with = "crate::command::null_as_default")
+    )]
     pub allow_insecure_login: bool,
     /// How many messages each channel and conversation keeps.
-    #[cfg_attr(feature = "ts", ts(as = "Option<usize>", optional))]
+    #[cfg_attr(feature = "ts", ts(as = "Option<usize>"))]
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "retention_or_default"))]
     pub retention: usize,
     /// Nicks to fall back through when the server says ours is taken during registration.
     ///
     /// After this list we try the wanted nick with underscores, then with a number. We ask for the
     /// wanted nick again every minute, and at once when we see its owner leave it.
-    #[cfg_attr(feature = "ts", ts(as = "Option<Vec<String>>", optional))]
+    #[cfg_attr(feature = "ts", ts(as = "Option<Vec<String>>"))]
+    #[cfg_attr(
+        feature = "serde",
+        serde(deserialize_with = "crate::command::null_as_default")
+    )]
     pub alt_nicks: Vec<String>,
+}
+
+#[cfg(feature = "serde")]
+fn retention_or_default<'de, D: serde::Deserializer<'de>>(value: D) -> Result<usize, D::Error> {
+    use serde::Deserialize as _;
+    let given: Option<usize> = Option::deserialize(value)?;
+    Ok(given.unwrap_or(crate::model::DEFAULT_RETENTION))
 }
 
 impl Default for Config {

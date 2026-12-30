@@ -13,13 +13,11 @@ pub(super) const REGISTRATION: &str = "draft/account-registration";
 /// An account to register before the server lets us in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts", optional_fields = nullable))]
 pub struct Registration {
     /// The account's name, or nothing for the nick.
-    #[cfg_attr(feature = "ts", ts(optional))]
     pub account: Option<String>,
     /// Where the server sends codes, which some servers ask for.
-    #[cfg_attr(feature = "ts", ts(optional))]
     pub email: Option<String>,
     /// The new account's password.
     pub password: Secret,

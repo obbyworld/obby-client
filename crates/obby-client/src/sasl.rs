@@ -15,7 +15,7 @@ pub(crate) const CHUNK: usize = 400;
 /// What to authenticate with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts", optional_fields = nullable))]
 #[cfg_attr(feature = "ts", ts(rename = "SaslCredentials"))]
 #[cfg_attr(feature = "serde", serde(tag = "mechanism", rename_all = "snake_case"))]
 #[non_exhaustive]
@@ -50,7 +50,6 @@ pub enum Credentials {
         /// What the token is.
         kind: TokenKind,
         /// The provider's name on this server, which an opaque token needs.
-        #[cfg_attr(feature = "ts", ts(optional))]
         provider: Option<String>,
     },
     /// A passkey. The server's challenge reaches the host as [`crate::LoginStep::Passkey`].

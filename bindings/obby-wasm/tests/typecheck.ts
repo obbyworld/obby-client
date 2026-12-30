@@ -26,7 +26,7 @@ client.restore([
 client.handleConnected(true, 0, 0);
 
 // one method takes every command, with the fields it actually has
-const join: Command = { type: "join", channel: "#obby", key: null };
+const join: Command = { type: "join", channel: "#obby" };
 client.send(join, 0, 0);
 client.send({ type: "send", id: 1, target: "#obby", text: "hello" }, 0, 0);
 client.send({ type: "set_typing", target: "#obby", state: "active" }, 0, 0);

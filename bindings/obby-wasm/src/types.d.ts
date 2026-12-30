@@ -137,7 +137,7 @@ command: string,
  * What they gave with it, by the name of each option. A number and a yes or no are text here.
  * We leave out what the bot told us is a password.
  */
-options: { [key in string]?: string }, };
+options: { [key in string]: string }, };
 
 /**
  * One thing a bot command asks for.
@@ -177,7 +177,7 @@ export type BotOptionProblem = "missing" | "unknown" | "not_integer" | "not_numb
 /**
  * The bots we know about, keyed by their folded nick.
  */
-export type BotRegistry = { known: { [key in string]?: Bot }, };
+export type BotRegistry = { known: { [key in string]: Bot }, };
 
 /**
  * A network the bouncer connects to.
@@ -191,7 +191,7 @@ id: string,
  * Everything the bouncer told us about it, such as `name`, `host`, `nickname`, and a `state` of
  * `connected`, `connecting` or `disconnected`.
  */
-attributes: { [key in string]?: string }, };
+attributes: { [key in string]: string }, };
 
 /**
  * Something to do with the bouncer's networks.
@@ -200,7 +200,7 @@ export type BouncerRequest = { "type": "list" } | { "type": "add",
 /**
  * At least its `host`.
  */
-attributes: { [key in string]?: Secret }, } | { "type": "change", 
+attributes: { [key in string]: Secret }, } | { "type": "change", 
 /**
  * Which one.
  */
@@ -208,7 +208,7 @@ id: string,
 /**
  * The attributes to set. An empty value removes one.
  */
-attributes: { [key in string]?: Secret }, } | { "type": "delete", 
+attributes: { [key in string]: Secret }, } | { "type": "delete", 
 /**
  * Which one.
  */
@@ -238,7 +238,7 @@ error: string | null, } | { "type": "removed" } | { "type": "unanswered" } | { "
 /**
  * What the server offers and what we hold.
  */
-export type Capabilities = { available: { [key in string]?: string | null }, acknowledged: { [key in string]?: string | null }, 
+export type Capabilities = { available: { [key in string]: string | null }, acknowledged: { [key in string]: string | null }, 
 /**
  * Capabilities we asked for and are still waiting on. Registration cannot finish while this is
  * non-empty, because `CAP END` before the last reply loses the capability.
@@ -292,11 +292,11 @@ topic_at_ms: number | null,
 /**
  * Channel modes currently set, with their arguments.
  */
-modes: { [key in string]?: string | null }, 
+modes: { [key in string]: string | null }, 
 /**
  * Who is in it.
  */
-members: { [key in CaseFolded]?: Membership }, 
+members: { [key in CaseFolded]: Membership }, 
 /**
  * What was said.
  */
@@ -315,7 +315,7 @@ mentions: number,
  * These are plain `draft/metadata-2` keys with no vendor prefix, despite everything else Obby
  * adds being namespaced.
  */
-metadata: { [key in string]?: string }, 
+metadata: { [key in string]: string }, 
 /**
  * How far we have read.
  */
@@ -331,7 +331,7 @@ typing: Array<CaseFolded>,
  * the same feature differently. The names are stable, so this is what a user interface should
  * show and what a setting should be keyed by.
  */
-named_modes: { [key in string]?: string | null }, };
+named_modes: { [key in string]: string | null }, };
 
 /**
  * One message, as the model holds it.
@@ -385,7 +385,7 @@ mentions_me: boolean,
 /**
  * The tags it carried that have no field of their own, bounded in number and size.
  */
-tags: { [key in string]?: string }, 
+tags: { [key in string]: string }, 
 /**
  * True when this arrived inside a history batch rather than live.
  */
@@ -404,7 +404,7 @@ reply_to: string | null,
 /**
  * Reactions, keyed by the emoji, holding who reacted.
  */
-reactions: { [key in string]?: Array<string> }, 
+reactions: { [key in string]: Array<string> }, 
 /**
  * The bot command this message says it answers. Nobody verifies who invoked it.
  */
@@ -446,7 +446,7 @@ can: Abilities,
 /**
  * What the server said about itself, by token name.
  */
-isupport: { [key in string]?: string | null }, 
+isupport: { [key in string]: string | null }, 
 /**
  * The commands the server says we may use.
  */
@@ -483,7 +483,7 @@ channel: string,
 /**
  * Its key, when it has one.
  */
-key: Secret | null, } | { "type": "part", 
+key?: Secret | null, } | { "type": "part", 
 /**
  * The channel to leave.
  */
@@ -491,7 +491,7 @@ channel: string,
 /**
  * Why, shown to the others in it.
  */
-reason: string | null, } | { "type": "send", 
+reason?: string | null, } | { "type": "send", 
 /**
  * The host's own id for this message.
  */
@@ -507,24 +507,24 @@ text: Secret,
 /**
  * How it reads.
  */
-kind?: SendKind, 
+kind?: SendKind | null, 
 /**
  * The id of the message it answers.
  */
-reply_to?: string, 
+reply_to?: string | null, 
 /**
  * The channel a private message belongs to, which makes it a whisper there.
  */
-context?: string, 
+context?: string | null, 
 /**
  * Client tags to send with it. Every name starts with `+`.
  */
-tags?: { [key in string]?: string }, 
+tags?: { [key in string]: string } | null, 
 /**
  * A file to somebody we encrypt with, after the host uploaded it. The text is its caption, and
  * may be empty.
  */
-file?: EncryptedFile, } | { "type": "set_nick", 
+file?: EncryptedFile | null, } | { "type": "set_nick", 
 /**
  * The nick to take.
  */
@@ -536,11 +536,11 @@ channel: string,
 /**
  * The new topic, or nothing to clear it.
  */
-topic: string | null, } | { "type": "set_away", 
+topic?: string | null, } | { "type": "set_away", 
 /**
  * The away message, or nothing to come back.
  */
-message: string | null, } | { "type": "set_typing", 
+message?: string | null, } | { "type": "set_typing", 
 /**
  * Who we are typing to.
  */
@@ -584,7 +584,7 @@ msgid: string,
 /**
  * Why, when the server wants a reason.
  */
-reason: string | null, } | { "type": "mark_read", 
+reason?: string | null, } | { "type": "mark_read", 
 /**
  * The channel or person.
  */
@@ -621,7 +621,7 @@ nick: string,
 /**
  * Why, shown to everyone in it.
  */
-reason: string | null, } | { "type": "set_mode", 
+reason?: string | null, } | { "type": "set_mode", 
 /**
  * The channel, or our nick.
  */
@@ -649,7 +649,7 @@ set: boolean,
 /**
  * What it takes, if anything.
  */
-value: string | null, } | { "type": "request_modes", 
+value?: string | null, } | { "type": "request_modes", 
 /**
  * The channel.
  */
@@ -686,7 +686,7 @@ targets: Array<string>, } | { "type": "set_metadata",
 /**
  * The channel, or nothing for ourselves.
  */
-target: string | null, 
+target?: string | null, 
 /**
  * The key, such as `display-name`, `color` or `avatar`.
  */
@@ -694,7 +694,7 @@ key: string,
 /**
  * The value, or nothing to clear the key.
  */
-value: string | null, } | { "type": "subscribe_metadata", 
+value?: string | null, } | { "type": "subscribe_metadata", 
 /**
  * The keys to watch.
  */
@@ -714,15 +714,15 @@ new_name: string,
 /**
  * Why, shown to the others in it.
  */
-reason: string | null, } | { "type": "create_invite_link", 
+reason?: string | null, } | { "type": "create_invite_link", 
 /**
  * The channel it joins, or nothing to invite to the network.
  */
-channel: string | null, 
+channel?: string | null, 
 /**
  * What it is for.
  */
-description: string | null, } | { "type": "list_invite_links" } | { "type": "delete_invite_link", 
+description?: string | null, } | { "type": "list_invite_links" } | { "type": "delete_invite_link", 
 /**
  * Which one, from [`Command::ListInviteLinks`].
  */
@@ -739,7 +739,7 @@ target: string,
  * Which bot. Without one, the first of [`State::bots`](crate::State::bots) that is in the
  * chat and offers the command runs it, unless the server has a command by that name.
  */
-bot: string | null, 
+bot?: string | null, 
 /**
  * The command, without its leading slash.
  */
@@ -747,7 +747,7 @@ name: string,
 /**
  * What the user typed for each option, by its name.
  */
-options: { [key in string]?: Secret }, 
+options: { [key in string]: Secret }, 
 /**
  * Keep it between us and the bot in a channel. A command with a password always is, and so
  * is one that the bot takes in private only.
@@ -841,7 +841,7 @@ request: BouncerRequest, } | { "type": "quit",
 /**
  * Why.
  */
-reason: string | null, } | { "type": "encryption", 
+reason?: string | null, } | { "type": "encryption", 
 /**
  * The other person.
  */
@@ -869,47 +869,47 @@ nick: string,
 /**
  * The username sent in `USER`. Defaults to the nick.
  */
-username?: string, 
+username?: string | null, 
 /**
  * The realname sent in `USER`. Defaults to the nick.
  */
-realname?: string, 
+realname?: string | null, 
 /**
  * The server password, sent as `PASS` before anything else.
  */
-password?: Secret, 
+password?: Secret | null, 
 /**
  * What to log in with. With this set the connection has an account or it stops.
  */
-sasl?: SaslCredentials, 
+sasl?: SaslCredentials | null, 
 /**
  * An account to register on the way in. While this is set, [`Self::sasl`] waits.
  *
  * Once [`AccountUpdate::Registered`] says that the account exists, the host clears this and
  * sets the login.
  */
-register?: Registration, 
+register?: Registration | null, 
 /**
  * The bouncer's network this connection is for, from [`BouncerNetwork::id`]. The bouncer keeps
  * its channels, so a reconnect joins none.
  */
-bouncer_network?: string, 
+bouncer_network?: string | null, 
 /**
  * Send passwords and tokens over a link that is not encrypted, for a server the person said
  * they trust that way.
  */
-allow_insecure_login?: boolean, 
+allow_insecure_login?: boolean | null, 
 /**
  * How many messages each channel and conversation keeps.
  */
-retention?: number, 
+retention?: number | null, 
 /**
  * Nicks to fall back through when the server says ours is taken during registration.
  *
  * After this list we try the wanted nick with underscores, then with a number. We ask for the
  * wanted nick again every minute, and at once when we see its owner leave it.
  */
-alt_nicks?: Array<string>, };
+alt_nicks?: Array<string> | null, };
 
 /**
  * How far the connection has got.
@@ -1064,7 +1064,7 @@ export type HistoryPoint = {
 /**
  * The id of the message, when it has one. Many servers give none.
  */
-msgid: string | null, 
+msgid?: string | null, 
 /**
  * The time of the message, or the moment, in milliseconds since the Unix epoch. We ask the
  * server by this when there is no id.
@@ -1206,7 +1206,7 @@ modes: string,
  * These are plain `draft/metadata-2` keys with no vendor prefix, despite everything else Obby
  * adds being namespaced.
  */
-metadata: { [key in string]?: string }, 
+metadata: { [key in string]: string }, 
 /**
  * Our away message, when we are away.
  */
@@ -1235,7 +1235,7 @@ kind: TokenKind,
 /**
  * The provider's name on this server.
  */
-provider?: string, } | { "type": "cancel" };
+provider?: string | null, } | { "type": "cancel" };
 
 /**
  * Something only the person or their device can give, which the login waits for.
@@ -1360,7 +1360,7 @@ new_nick: string, } | { "type": "topic" } | { "type": "mode" };
 /**
  * The messages of one channel or conversation, ordered and bounded.
  */
-export type MessageLog = { messages: Array<ChatMessage>, by_msgid: { [key in string]?: MessageKey }, retention: number, };
+export type MessageLog = { messages: Array<ChatMessage>, by_msgid: { [key in string]: MessageKey }, retention: number, };
 
 /**
  * Where a message came from, as sent in the `:`-prefixed source.
@@ -1411,7 +1411,7 @@ export type Model = {
 /**
  * Who we are.
  */
-me: LocalUser, channels: { [key in CaseFolded]?: Channel }, conversations: { [key in CaseFolded]?: Conversation }, people: { [key in CaseFolded]?: Person }, whois: { [key in CaseFolded]?: Whois }, retention: number, next_seq: number, };
+me: LocalUser, channels: { [key in CaseFolded]: Channel }, conversations: { [key in CaseFolded]: Conversation }, people: { [key in CaseFolded]: Person }, whois: { [key in CaseFolded]: Whois }, retention: number, next_seq: number, };
 
 /**
  * What changed, for a host that wants to react without diffing the whole model.
@@ -1520,11 +1520,11 @@ channel: string,
 /**
  * Every mode it has now, by letter, with its argument.
  */
-modes: { [key in string]?: string | null }, 
+modes: { [key in string]: string | null }, 
 /**
  * Every mode it has now, by name, with its argument.
  */
-named_modes: { [key in string]?: string | null }, } | { "type": "read_marker_moved", 
+named_modes: { [key in string]: string | null }, } | { "type": "read_marker_moved", 
 /**
  * The channel or person.
  */
@@ -1924,7 +1924,7 @@ sender: string,
 /**
  * The tags it carried, bounded in number and size.
  */
-tags: { [key in string]?: string }, 
+tags: { [key in string]: string }, 
 /**
  * True when it arrived inside history rather than live.
  */
@@ -2007,7 +2007,7 @@ operator: boolean,
  * These are plain `draft/metadata-2` keys with no vendor prefix, despite everything else Obby
  * adds being namespaced.
  */
-metadata: { [key in string]?: string }, };
+metadata: { [key in string]: string }, };
 
 /**
  * A parsed protocol line.
@@ -2086,11 +2086,11 @@ export type Registration = {
 /**
  * The account's name, or nothing for the nick.
  */
-account?: string, 
+account?: string | null, 
 /**
  * Where the server sends codes, which some servers ask for.
  */
-email?: string, 
+email?: string | null, 
 /**
  * The new account's password.
  */
@@ -2127,7 +2127,7 @@ kind: TokenKind,
 /**
  * The provider's name on this server, which an opaque token needs.
  */
-provider?: string, } | { "mechanism": "passkey", 
+provider?: string | null, } | { "mechanism": "passkey", 
 /**
  * The account to log in as.
  */
@@ -2208,11 +2208,11 @@ is_channel: boolean,
 /**
  * The key that lets us into the channel, when it has one.
  */
-key: Secret | null, 
+key?: Secret | null, 
 /**
  * The channel's topic.
  */
-topic: string | null, 
+topic?: string | null, 
 /**
  * How far we read.
  */
@@ -2277,7 +2277,7 @@ open_file_hosts: Array<string>,
 /**
  * The services the server makes tokens for: the address of each, by its name.
  */
-token_services: { [key in string]?: string }, 
+token_services: { [key in string]: string }, 
 /**
  * The key to subscribe to web push with.
  */
@@ -2319,11 +2319,11 @@ topic_at_ms: number | null,
 /**
  * Channel modes currently set, by letter, with their arguments.
  */
-modes: { [key in string]?: string | null }, 
+modes: { [key in string]: string | null }, 
 /**
  * Channel modes currently set, by name, with their arguments.
  */
-named_modes: { [key in string]?: string | null }, 
+named_modes: { [key in string]: string | null }, 
 /**
  * Whether we may write here, as far as we know: in a channel with the mode `moderated` only
  * somebody with a rank may. A server can still refuse a message, for example because of a ban.
@@ -2332,7 +2332,7 @@ may_write: boolean,
 /**
  * Metadata the server holds about the channel. What it holds about a person is in `person`.
  */
-channel_metadata: { [key in string]?: string }, 
+channel_metadata: { [key in string]: string }, 
 /**
  * Who a private chat is with, with their metadata, as far as we know them.
  */
@@ -2594,7 +2594,7 @@ joined: boolean,
 /**
  * Everyone in the call and ourselves, keyed by their folded nick.
  */
-participants: { [key in CaseFolded]?: VoiceParticipant }, 
+participants: { [key in CaseFolded]: VoiceParticipant }, 
 /**
  * Whose media each incoming track is, as the last offer or answer named them.
  */
@@ -2648,7 +2648,7 @@ sdp: string,
 /**
  * Whose media each track is. Only the server sends these.
  */
-tracks: Array<VoiceTrackHint> | null, } | { "type": "answer", 
+tracks?: Array<VoiceTrackHint> | null, } | { "type": "answer", 
 /**
  * The whole answer SDP, whatever its size.
  */
@@ -2656,7 +2656,7 @@ sdp: string,
 /**
  * Whose media each track is. Only the server sends these.
  */
-tracks: Array<VoiceTrackHint> | null, } | { "type": "ice", 
+tracks?: Array<VoiceTrackHint> | null, } | { "type": "ice", 
 /**
  * The candidate string.
  */
@@ -2664,11 +2664,11 @@ cand: string,
 /**
  * The media line it applies to.
  */
-mid: string | null, 
+mid?: string | null, 
 /**
  * The media line's index, when `mid` is absent.
  */
-mlineidx: number | null, } | { "type": "presence", 
+mlineidx?: number | null, } | { "type": "presence", 
 /**
  * Who this is about.
  */
@@ -2708,7 +2708,7 @@ state: OnOff, } | { "type": "speaking" } | { "type": "silent" } | { "type": "rea
 /**
  * Who reacted, present only on the inbound broadcast.
  */
-member: string | null, 
+member?: string | null, 
 /**
  * The emoji.
  */

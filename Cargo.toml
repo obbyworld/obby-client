@@ -34,7 +34,7 @@ zeroize = { version = "1", default-features = false, features = ["alloc"] }
 insta = "1.47"
 # generates the TypeScript definitions from the Rust types, so the two cannot drift. Behind the
 # `ts` feature, which nothing but the generator turns on
-ts-rs = { version = "10", features = ["serde-json-impl"] }
+ts-rs = { version = "12", features = ["serde-json-impl", "no-serde-warnings"] }
 # a dev-only TLS stack, so the live smoke test can reach a real server. Never a dependency of the
 # published crates, whose whole point is that they open no sockets
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
