@@ -29,6 +29,8 @@ pub(super) enum AfterLoss {
     #[default]
     Wait,
     ReconnectAtOnce,
+    /// We asked the host for a retry, and no connection came since.
+    Retrying,
     /// The host asked to leave, or the login failed.
     StayDown,
 }
@@ -48,8 +50,6 @@ pub(super) struct Link {
     /// that, so a server that changes it later could pass one person off as another.
     pub(super) casemapping_is_settled: bool,
     pub(super) backoff: ReconnectBackoff,
-    /// True from a [`Event::ReconnectAfter`] until the next connection.
-    pub(super) is_retrying: bool,
     /// Settings that arrived while a connection was running on the old ones.
     next_config: Option<Config>,
 }
@@ -66,14 +66,13 @@ impl Client {
         let after_ms = match self.link.after_loss {
             AfterLoss::StayDown => return,
             AfterLoss::ReconnectAtOnce => 0,
-            AfterLoss::Wait => self.link.backoff.next_delay_ms(),
+            AfterLoss::Wait | AfterLoss::Retrying => self.link.backoff.next_delay_ms(),
         };
         self.ask_to_reconnect(after_ms);
     }
 
     fn ask_to_reconnect(&mut self, after_ms: u64) {
-        self.link.after_loss = AfterLoss::Wait;
-        self.link.is_retrying = true;
+        self.link.after_loss = AfterLoss::Retrying;
         self.events.push_back(Event::ReconnectAfter { after_ms });
     }
 
@@ -174,7 +173,7 @@ impl Client {
     pub fn check_link(&mut self, now: Now) {
         self.set_clocks(now);
         if self.link.transport == Transport::Down {
-            if self.link.is_retrying && self.link.after_loss != AfterLoss::StayDown {
+            if self.link.after_loss == AfterLoss::Retrying {
                 self.reconnect_now();
             }
             return;

@@ -47,7 +47,6 @@ impl Client {
             Transport::InTheClear
         };
         self.link.after_loss = AfterLoss::Wait;
-        self.link.is_retrying = false;
         // the last time we heard may be hours old, or the host's clock may have started long before
         // us, so the first tick on this link sets its deadlines again
         self.clock_is_stale = true;
