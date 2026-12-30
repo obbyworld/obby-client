@@ -71,7 +71,8 @@ impl Client {
     ///
     /// They apply from the next connection on. Call [`Client::reconnect_now`] to use them at once.
     /// With another account or another network of a bouncer, the client leaves its channels and
-    /// forgets their keys. The settings hold no address, so make a new client for another server.
+    /// forgets their keys and every private conversation. The settings hold no address, so make a
+    /// new client for another server.
     ///
     /// ```
     /// # use obby_client::{Client, Config};
@@ -103,6 +104,7 @@ impl Client {
         self.account = AccountRequests::default();
         self.channel_keys.clear();
         self.markers = Markers::default();
+        self.model.forget_conversations();
         let channels: Vec<_> = self.model.channels().map(|(key, _)| key.clone()).collect();
         for channel in channels {
             if let Some(left) = self.model.remove_channel(&channel) {
@@ -405,7 +407,7 @@ mod tests {
         client.update_config(config);
         client.handle_disconnected();
         client.join("#staff", Some("opensesame".into()));
-        client.handle_bytes(b":me!u@h JOIN #staff\r\n");
+        client.handle_bytes(b":me!u@h JOIN #staff\r\n:amy!u@h PRIVMSG me :just between us\r\n");
         events(&mut client);
         client
     }
@@ -420,7 +422,7 @@ mod tests {
     }
 
     #[test]
-    fn another_account_starts_without_the_channels_of_the_last_one() {
+    fn another_account_starts_without_the_chats_of_the_last_one() {
         let mut bob = Config::new("me");
         bob.sasl = Some(Credentials::Passkey {
             username: "bob".into(),
@@ -438,7 +440,8 @@ mod tests {
                     }
                 }]
             );
-            assert_eq!(client.model().channels().count(), 0);
+            assert_eq!(client.targets(), []);
+            assert!(client.person("amy").is_none());
             assert!(client.channel_keys.is_empty());
         }
     }
@@ -465,6 +468,7 @@ mod tests {
             client.update_config(after);
             assert_eq!(events(&mut client), [] as [Event; 0]);
             assert_eq!(client.channel_keys.len(), 1);
+            assert_eq!(client.targets().len(), 2);
         }
     }
 

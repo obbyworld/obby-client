@@ -807,6 +807,12 @@ impl Model {
             })
     }
 
+    /// Forget every private conversation.
+    pub(crate) fn forget_conversations(&mut self) {
+        self.conversations.clear();
+        self.forget_strangers();
+    }
+
     /// Record that someone started or stopped composing a message somewhere.
     ///
     /// Returns true when this changed anything, so a caller does not report a state that already
