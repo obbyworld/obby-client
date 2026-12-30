@@ -21,11 +21,12 @@ pub struct Now {
     pub unix_ms: u64,
 }
 
-/// The reference client's `PING` keepalive interval.
-pub(crate) const PING_KEEPALIVE_MS: u64 = 30_000;
+/// How long the server is silent before we ask it for a sign of life.
+pub(crate) const PING_KEEPALIVE_MS: u64 = 60_000;
 
-/// The reference client's `PONG` timeout: no reply this long after a `PING` means the link is dead.
-pub(crate) const DEAD_LINK_MS: u64 = 10_000;
+/// How long the server gets for that sign. It reads our `PING` only after the lines of ours it holds
+/// back, which takes up to 40 seconds when we send a lot.
+pub(crate) const DEAD_LINK_MS: u64 = 45_000;
 
 /// How long the server gets for one step of a login.
 pub(crate) const LOGIN_STEP_MS: u64 = 30_000;

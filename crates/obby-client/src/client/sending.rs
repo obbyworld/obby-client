@@ -136,6 +136,11 @@ impl Sending {
         })
     }
 
+    /// True while the server has something of ours and has not said what became of it.
+    pub(super) fn is_unanswered(&self) -> bool {
+        self.part(|_, _| true).is_some()
+    }
+
     /// The host's id for the message this part is of.
     fn id_at(&self, (at, _): (usize, usize)) -> Option<u64> {
         self.outgoing.get(at).map(|send| send.id)

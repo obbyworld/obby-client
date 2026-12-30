@@ -640,13 +640,7 @@ impl Client {
 
         for deadline in self.timers.expire(now) {
             match deadline {
-                Deadline::PingKeepalive => {
-                    self.send_line(&Message::new("PING", [self.model.me.nick.clone()]));
-                    self.timers.set(
-                        Deadline::DeadLink,
-                        now.monotonic_ms.saturating_add(DEAD_LINK_MS),
-                    );
-                }
+                Deadline::PingKeepalive => self.ping(DEAD_LINK_MS),
                 Deadline::DeadLink => self.events.push_back(Event::LinkDead),
                 Deadline::Login => self.login_timed_out(),
                 Deadline::SteadyLink => self.link.backoff.reset(),

@@ -11,7 +11,7 @@ use crate::caps::Capabilities;
 use crate::label::Labels;
 use crate::session::Change;
 use crate::timer::{
-    CHECK_LINK_MS, Deadline, Now, PING_KEEPALIVE_MS, ReconnectBackoff, STEADY_LINK_MS,
+    CHECK_LINK_MS, DEAD_LINK_MS, Deadline, Now, PING_KEEPALIVE_MS, ReconnectBackoff, STEADY_LINK_MS,
 };
 
 /// The transport, as the host described it.
@@ -165,11 +165,21 @@ impl Client {
         if self.link.transport == Transport::Down || self.link.halted {
             return;
         }
-        self.send_line(&Message::new("PING", [self.nick().to_string()]));
         self.timers.clear(&Deadline::PingKeepalive);
+        // a server that holds back what we sent answers our PING only after it
+        self.ping(if self.sending.is_unanswered() {
+            DEAD_LINK_MS
+        } else {
+            CHECK_LINK_MS
+        });
+    }
+
+    /// Ask for a sign of life, and take the link for dead when none comes in this time.
+    pub(super) fn ping(&mut self, wait_ms: u64) {
+        self.send_line(&Message::new("PING", [self.nick().to_string()]));
         self.timers.set(
             Deadline::DeadLink,
-            now.monotonic_ms.saturating_add(CHECK_LINK_MS),
+            self.monotonic_ms.saturating_add(wait_ms),
         );
     }
 
@@ -483,6 +493,18 @@ mod tests {
         assert_eq!(events(&mut client), [] as [Event; 0]);
         client.tick(at(resumed + CHECK_LINK_MS));
         assert_eq!(events(&mut client), [Event::LinkDead]);
+    }
+
+    #[test]
+    fn a_checked_link_gets_its_full_wait_while_the_server_holds_back_our_messages() {
+        let mut client = registered();
+        client.tick(at(0));
+        client.send(1, "bob", "hi", SendOptions::default());
+        client.check_link(at(1_000));
+        client.tick(at(DEAD_LINK_MS));
+        assert!(!events(&mut client).contains(&Event::LinkDead));
+        client.tick(at(1_000 + DEAD_LINK_MS));
+        assert!(events(&mut client).contains(&Event::LinkDead));
     }
 
     #[test]
