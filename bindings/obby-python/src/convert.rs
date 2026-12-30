@@ -116,14 +116,8 @@ mod tests {
 
     #[test]
     fn signal_from_json_parses_a_join() {
-        let signal = signal_from_json(r#"{"type":"join","channel":"^general"}"#)
-            .expect("a well-formed frame parses");
-        assert_eq!(
-            signal,
-            Signal::Join {
-                channel: "^general".to_string(),
-            }
-        );
+        let signal = signal_from_json(r#"{"type":"join"}"#).expect("a well-formed frame parses");
+        assert_eq!(signal, Signal::Join);
     }
 
     #[test]

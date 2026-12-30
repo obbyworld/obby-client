@@ -24,7 +24,7 @@ const MAX_BYTES_HELD: usize = 512 * 1024;
 ///
 /// `None` when it is larger than the media server accepts.
 pub(crate) fn split(signal: &Signal, sdp: &str, id: &str) -> Option<Vec<String>> {
-    let whole = signal.to_json();
+    let whole = signal.description_json(sdp, None);
     if tag_section(&whole) <= MAX_TAG_SECTION {
         return Some(alloc::vec![whole]);
     }
@@ -34,7 +34,7 @@ pub(crate) fn split(signal: &Signal, sdp: &str, id: &str) -> Option<Vec<String>>
             seq: u32::try_from(seq).unwrap_or(u32::MAX),
             total: u32::try_from(total).unwrap_or(u32::MAX),
         };
-        signal.part_json(sdp, &chunk)
+        signal.description_json(sdp, Some(&chunk))
     };
     let room = MAX_TAG_SECTION
         .checked_sub(tag_section(&part("", MAX_PARTS_SENT, MAX_PARTS_SENT)))
@@ -178,7 +178,9 @@ mod tests {
         let signal = offer("v=0\r\n");
         assert_eq!(
             split(&signal, "v=0\r\n", "1"),
-            Some(alloc::vec![signal.to_json()])
+            Some(alloc::vec![
+                r#"{"type":"offer","sdp":"v=0\r\n"}"#.to_string()
+            ])
         );
     }
 

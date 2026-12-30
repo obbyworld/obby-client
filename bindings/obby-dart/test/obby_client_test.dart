@@ -125,7 +125,7 @@ void main() {
     client.send(
       const CommandSendVoiceSignal(
         channel: '^general',
-        signal: VoiceSignalJoin(channel: '^general'),
+        signal: VoiceSignalJoin(),
       ),
     );
     expect(utf8.decode(client.pollTransmit()!), contains('TAGMSG ^general'));

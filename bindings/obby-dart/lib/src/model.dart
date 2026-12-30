@@ -114,7 +114,6 @@ sealed class CallEnd {
       'parted' => CallEndParted.fromJson(json),
       'kicked' => CallEndKicked.fromJson(json),
       'quit' => CallEndQuit.fromJson(json),
-      'killed' => CallEndKilled.fromJson(json),
       'disconnected' => CallEndDisconnected.fromJson(json),
       'channel_renamed' => CallEndChannelRenamed.fromJson(json),
       'nick_changed' => CallEndNickChanged.fromJson(json),
@@ -179,31 +178,6 @@ class CallEndQuit extends CallEnd {
 
   @override
   Map<String, dynamic> toJson() => {'type': 'quit'};
-}
-
-class CallEndKilled extends CallEnd {
-  const CallEndKilled({
-    this.by,
-    this.reason,
-  });
-
-  factory CallEndKilled.fromJson(Map<String, dynamic> json) => CallEndKilled(
-    by: json['by'] == null ? null : json['by'] as String,
-    reason: json['reason'] == null ? null : json['reason'] as String,
-  );
-
-  @override
-  Map<String, dynamic> toJson() => {
-    'type': 'killed',
-    'by': by,
-    'reason': reason,
-  };
-
-  /// Who did.
-  final String? by;
-
-  /// What they gave as the reason.
-  final String? reason;
 }
 
 class CallEndDisconnected extends CallEnd {
@@ -2999,9 +2973,9 @@ class VoiceParticipant {
 }
 
 /// The `state` a `presence` notification carries.
-/// One wire `type: "presence"` actually carries three incompatible shapes: a membership change (`Joined`/`Left`), a toggle
+/// One wire `type: "presence"` carries three shapes: a membership change (`Joined`/`Left`), a toggle
 /// (`On`/`Off`, read together with [`Signal::Presence`]'s `kind`), or an activity flag
-/// (`Speaking`/`Silent`/`DeafOn`/`DeafOff`, which carries no `kind` at all).
+/// (`Speaking`/`Silent`).
 enum VoicePresence {
   joined('joined'),
   left('left'),
@@ -3009,8 +2983,6 @@ enum VoicePresence {
   off('off'),
   speaking('speaking'),
   silent('silent'),
-  deafOn('deaf_on'),
-  deafOff('deaf_off'),
   unknown('unknown');
 
   const VoicePresence(this.wire);
@@ -3096,12 +3068,9 @@ enum VoiceRoomKind {
 }
 
 /// One `obsidianirc/rtc` signalling frame.
-/// Every variant is one JSON object's `type`. The published
-/// <https://github.com/obbyworld/extensions/blob/main/voice.md> documents only 9 of these, the
-/// wire carries 19, and this enum follows the wire. Outbound intent and inbound notification are modelled as distinct shapes where the
-/// wire actually distinguishes them (`mic`/`video`/`screen`/`hand`/`speaking`/`silent`/`deaf`
-/// versus the `presence` they get rebroadcast as; `promote`/`demote` versus `role`), rather than
-/// collapsed into one type as the published table's prose implies.
+/// Every variant is one JSON object's `type`. What we ask for and what the server announces are
+/// distinct frames on the wire, so they are distinct here: `mic`, `video`, `screen`, `hand`, `deaf`,
+/// `speaking` and `silent` come back as `presence`, and `promote` and `demote` as `role`.
 sealed class VoiceSignal {
   const VoiceSignal();
 
@@ -3135,41 +3104,21 @@ sealed class VoiceSignal {
 }
 
 class VoiceSignalJoin extends VoiceSignal {
-  const VoiceSignalJoin({
-    required this.channel,
-  });
+  const VoiceSignalJoin();
 
-  factory VoiceSignalJoin.fromJson(Map<String, dynamic> json) => VoiceSignalJoin(
-    channel: json['channel'] as String,
-  );
+  factory VoiceSignalJoin.fromJson(Map<String, dynamic> json) => const VoiceSignalJoin();
 
   @override
-  Map<String, dynamic> toJson() => {
-    'type': 'join',
-    'channel': channel,
-  };
-
-  /// The channel to join.
-  final String channel;
+  Map<String, dynamic> toJson() => {'type': 'join'};
 }
 
 class VoiceSignalLeave extends VoiceSignal {
-  const VoiceSignalLeave({
-    required this.channel,
-  });
+  const VoiceSignalLeave();
 
-  factory VoiceSignalLeave.fromJson(Map<String, dynamic> json) => VoiceSignalLeave(
-    channel: json['channel'] as String,
-  );
+  factory VoiceSignalLeave.fromJson(Map<String, dynamic> json) => const VoiceSignalLeave();
 
   @override
-  Map<String, dynamic> toJson() => {
-    'type': 'leave',
-    'channel': channel,
-  };
-
-  /// The channel to leave.
-  final String channel;
+  Map<String, dynamic> toJson() => {'type': 'leave'};
 }
 
 class VoiceSignalJoined extends VoiceSignal {
@@ -3205,13 +3154,13 @@ class VoiceSignalJoined extends VoiceSignal {
   /// The nick of everyone who was in the call before us.
   final List<String> members;
 
-  /// The room's kind, present only for a `$` channel.
+  /// Who may publish. The server always says.
   final VoiceRoomKind? mode;
 
-  /// The role granted to us specifically, present only for a `$` channel.
+  /// The role granted to us. The server always says.
   final VoiceRole? role;
 
-  /// Who currently publishes, for a `$` channel.
+  /// Who may publish now. The server always says.
   final List<String>? streamers;
 
   /// The TURN credentials for this call.
@@ -3335,7 +3284,7 @@ class VoiceSignalPresence extends VoiceSignal {
   /// Which toggle, when `state` is [`PresenceState::On`] or [`PresenceState::Off`].
   final VoiceToggle? kind;
 
-  /// The role granted, when `state` is [`PresenceState::Joined`] in a `$` room.
+  /// The role granted, when `state` is [`PresenceState::Joined`].
   final VoiceRole? role;
 }
 

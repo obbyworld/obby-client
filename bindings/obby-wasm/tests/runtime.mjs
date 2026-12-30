@@ -46,7 +46,7 @@ client.handleBytes(
     ":server CAP runtime ACK :obsidianirc/voice\r\n:runtime JOIN ^general\r\n",
   ),
 );
-client.sendVoiceSignal("^general", { type: "join", channel: "^general" });
+client.sendVoiceSignal("^general", { type: "join" });
 client.handleBytes(
   new TextEncoder().encode('@obsidianirc/rtc={"type":"joined"} :server TAGMSG runtime\r\n'),
 );

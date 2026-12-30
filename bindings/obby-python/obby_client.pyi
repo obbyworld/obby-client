@@ -105,11 +105,6 @@ class CallEndKicked(TypedDict):
 class CallEndQuit(TypedDict):
     type: Literal["quit"]
 
-class CallEndKilled(TypedDict):
-    type: Literal["killed"]
-    by: str | None
-    reason: str | None
-
 class CallEndDisconnected(TypedDict):
     type: Literal["disconnected"]
 
@@ -139,7 +134,7 @@ class CallEndUnsupported(TypedDict):
 class CallEndTakenOver(TypedDict):
     type: Literal["taken_over"]
 
-CallEnd = Union[CallEndLeft, CallEndParted, CallEndKicked, CallEndQuit, CallEndKilled, CallEndDisconnected, CallEndChannelRenamed, CallEndNickChanged, CallEndRefused, CallEndRemoved, CallEndUnanswered, CallEndNotInChannel, CallEndUnsupported, CallEndTakenOver]
+CallEnd = Union[CallEndLeft, CallEndParted, CallEndKicked, CallEndQuit, CallEndDisconnected, CallEndChannelRenamed, CallEndNickChanged, CallEndRefused, CallEndRemoved, CallEndUnanswered, CallEndNotInChannel, CallEndUnsupported, CallEndTakenOver]
 
 
 class Capabilities(TypedDict):
@@ -670,7 +665,7 @@ class VoiceParticipant(TypedDict):
     speaking: OnOff
 
 
-VoicePresence = Literal["joined", "left", "on", "off", "speaking", "silent", "deaf_on", "deaf_off", "unknown"]
+VoicePresence = Literal["joined", "left", "on", "off", "speaking", "silent", "unknown"]
 
 
 VoiceRole = Literal["publisher", "viewer"]
@@ -690,11 +685,9 @@ VoiceRoomKind = Literal["publish", "stream"]
 
 class VoiceSignalJoin(TypedDict):
     type: Literal["join"]
-    channel: str
 
 class VoiceSignalLeave(TypedDict):
     type: Literal["leave"]
-    channel: str
 
 class VoiceSignalJoined(TypedDict):
     type: Literal["joined"]

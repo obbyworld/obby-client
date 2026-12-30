@@ -74,14 +74,7 @@ pub enum CallEnd {
     },
     /// We left the network.
     Quit,
-    /// An operator disconnected us.
-    Killed {
-        /// Who did.
-        by: Option<String>,
-        /// What they gave as the reason.
-        reason: Option<String>,
-    },
-    /// The connection to the server dropped.
+    /// The connection to the server dropped, which is also how a server removes us.
     Disconnected,
     /// The channel got another name, and the media server knows the call by the old one.
     ChannelRenamed {
@@ -204,20 +197,17 @@ impl Call {
         }));
     }
 
-    fn transmit(&self, json: String, out: &mut Vec<Effect>) {
-        out.push(Effect::Send {
+    fn transmit(&self, json: Option<String>, out: &mut Vec<Effect>) {
+        out.extend(json.map(|json| Effect::Send {
             channel: self.room.channel.clone(),
             json,
-        });
+        }));
     }
 
     fn ask_to_join(&mut self, out: &mut Vec<Effect>) {
         self.join_held = false;
         self.wait = Some(Wait::new(JOIN_WAIT_MS));
-        let join = Signal::Join {
-            channel: self.room.channel.clone(),
-        };
-        self.transmit(join.to_json(), out);
+        self.transmit(Signal::Join.to_json(&self.room.channel), out);
     }
 
     /// Finish an exchange, and start the next one when it is already wanted.
@@ -367,23 +357,9 @@ impl Call {
             (Signal::Ice { .. }, _) => match &mut self.held_out {
                 Some(held) if held.len() < MAX_CANDIDATES_HELD => held.push(signal),
                 Some(_) => {}
-                None => self.transmit(signal.to_json(), out),
+                None => self.transmit(signal.to_json(&self.room.channel), out),
             },
-            (
-                Signal::Mic { .. }
-                | Signal::Video { .. }
-                | Signal::Screen { .. }
-                | Signal::Hand { .. }
-                | Signal::Deaf { .. }
-                | Signal::Speaking
-                | Signal::Silent
-                | Signal::React { .. }
-                | Signal::Promote { .. }
-                | Signal::Demote { .. },
-                _,
-            ) => self.transmit(signal.to_json(), out),
-            // the rest are the server's to send
-            _ => {}
+            _ => self.transmit(signal.to_json(&self.room.channel), out),
         }
     }
 
@@ -402,10 +378,10 @@ impl Call {
             self.wait = Some(Wait::new(ANSWER_WAIT_MS.saturating_mul(parts)));
         }
         for json in frames {
-            self.transmit(json, out);
+            self.transmit(Some(json), out);
         }
         for candidate in self.held_out.take().unwrap_or_default() {
-            self.transmit(candidate.to_json(), out);
+            self.transmit(candidate.to_json(&self.room.channel), out);
         }
     }
 }
@@ -496,7 +472,7 @@ impl Calls {
     }
 
     pub(crate) fn say(&mut self, channel: &str, signal: Signal, around: &Surroundings<'_>) {
-        if matches!(signal, Signal::Join { .. }) {
+        if matches!(signal, Signal::Join) {
             self.start(channel, around);
             return;
         }
@@ -504,7 +480,7 @@ impl Calls {
         let Some(call) = self.call.as_mut().filter(|call| call.key == key) else {
             return;
         };
-        if matches!(signal, Signal::Leave { .. }) {
+        if matches!(signal, Signal::Leave) {
             self.leave(CallEnd::Left);
         } else if call.room.joined {
             self.descriptions = self.descriptions.wrapping_add(1);
@@ -587,14 +563,11 @@ impl Calls {
 
     fn say_leave(&mut self, key: &CaseFolded, channel: &str) {
         self.leaving = Some(key.clone());
-        let channel = channel.to_string();
-        let leave = Signal::Leave {
-            channel: channel.clone(),
-        };
-        self.effects.push(Effect::Send {
-            channel,
-            json: leave.to_json(),
-        });
+        let leave = Signal::Leave.to_json(channel);
+        self.effects.extend(leave.map(|json| Effect::Send {
+            channel: channel.to_string(),
+            json,
+        }));
     }
 
     /// End the call, for when the media server knows already or can no longer be told.
@@ -655,18 +628,13 @@ impl Call {
         let first = message.param(0).unwrap_or_default();
         let second = message.param(1).unwrap_or_default();
         let by_me = by.as_deref().is_some_and(is_me);
-        let reason = |index: usize| message.param(index).map(str::to_string);
         match message.command.to_ascii_uppercase().as_str() {
             "PART" if by_me && first.split(',').any(is_ours) => Some(CallEnd::Parted),
             "KICK" if is_ours(first) && is_me(second) => Some(CallEnd::Kicked {
                 by,
-                reason: reason(2),
+                reason: message.param(2).map(str::to_string),
             }),
             "QUIT" if by_me => Some(CallEnd::Quit),
-            "KILL" if is_me(first) => Some(CallEnd::Killed {
-                by,
-                reason: reason(1),
-            }),
             "RENAME" if is_ours(first) => Some(CallEnd::ChannelRenamed {
                 to: second.to_string(),
             }),

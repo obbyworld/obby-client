@@ -64,8 +64,7 @@ int main(void) {
                              ":ctest!u@h JOIN ^general\r\n";
     obby_client_handle_bytes(client, (const uint8_t *)in_channel, strlen(in_channel));
     assert(obby_client_call_json(client) == NULL);
-    assert(obby_client_send_voice_signal(client, "^general",
-                                         "{\"type\":\"join\",\"channel\":\"^general\"}"));
+    assert(obby_client_send_voice_signal(client, "^general", "{\"type\":\"join\"}"));
     expect_sent(client, "TAGMSG ^general");
     assert(!obby_client_send_voice_signal(client, "^general", "not a frame"));
 

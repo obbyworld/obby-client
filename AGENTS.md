@@ -38,7 +38,7 @@ crates/
                        it ends
     src/room.rs        who is in the call and what they are doing
     src/sdp.rs         session descriptions larger than one line
-    src/turn.rs        which relay addresses a call may use
+    src/turn.rs        which relay addresses are well formed
     src/e2ee.rs        X3DH and the double ratchet
   tests/transcripts/   recorded sessions, replayed and snapshotted
   examples/echo-bot.rs a working client in one file, built by CI

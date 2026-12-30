@@ -61,15 +61,7 @@ by: string | null,
 /**
  * What they gave as the reason.
  */
-reason: string | null, } | { "type": "quit" } | { "type": "killed", 
-/**
- * Who did.
- */
-by: string | null, 
-/**
- * What they gave as the reason.
- */
-reason: string | null, } | { "type": "disconnected" } | { "type": "channel_renamed", 
+reason: string | null, } | { "type": "quit" } | { "type": "disconnected" } | { "type": "channel_renamed", 
 /**
  * The new name, to join the call again under.
  */
@@ -1087,11 +1079,11 @@ speaking: OnOff, };
 /**
  * The `state` a `presence` notification carries.
  *
- * One wire `type: "presence"` actually carries three incompatible shapes: a membership change (`Joined`/`Left`), a toggle
+ * One wire `type: "presence"` carries three shapes: a membership change (`Joined`/`Left`), a toggle
  * (`On`/`Off`, read together with [`Signal::Presence`]'s `kind`), or an activity flag
- * (`Speaking`/`Silent`/`DeafOn`/`DeafOff`, which carries no `kind` at all).
+ * (`Speaking`/`Silent`).
  */
-export type VoicePresence = "joined" | "left" | "on" | "off" | "speaking" | "silent" | "deaf_on" | "deaf_off" | "unknown";
+export type VoicePresence = "joined" | "left" | "on" | "off" | "speaking" | "silent" | "unknown";
 
 /**
  * Whether a room participant may publish audio and video, or only receive it.
@@ -1135,36 +1127,25 @@ export type VoiceRoomKind = "publish" | "stream";
 /**
  * One `obsidianirc/rtc` signalling frame.
  *
- * Every variant is one JSON object's `type`. The published
- * <https://github.com/obbyworld/extensions/blob/main/voice.md> documents only 9 of these, the
- * wire carries 19, and this enum follows the wire. Outbound intent and inbound notification are modelled as distinct shapes where the
- * wire actually distinguishes them (`mic`/`video`/`screen`/`hand`/`speaking`/`silent`/`deaf`
- * versus the `presence` they get rebroadcast as; `promote`/`demote` versus `role`), rather than
- * collapsed into one type as the published table's prose implies.
+ * Every variant is one JSON object's `type`. What we ask for and what the server announces are
+ * distinct frames on the wire, so they are distinct here: `mic`, `video`, `screen`, `hand`, `deaf`,
+ * `speaking` and `silent` come back as `presence`, and `promote` and `demote` as `role`.
  */
-export type VoiceSignal = { "type": "join", 
-/**
- * The channel to join.
- */
-channel: string, } | { "type": "leave", 
-/**
- * The channel to leave.
- */
-channel: string, } | { "type": "joined", 
+export type VoiceSignal = { "type": "join" } | { "type": "leave" } | { "type": "joined", 
 /**
  * The nick of everyone who was in the call before us.
  */
 members: Array<string>, 
 /**
- * The room's kind, present only for a `$` channel.
+ * Who may publish. The server always says.
  */
 mode: VoiceRoomKind | null, 
 /**
- * The role granted to us specifically, present only for a `$` channel.
+ * The role granted to us. The server always says.
  */
 role: VoiceRole | null, 
 /**
- * Who currently publishes, for a `$` channel.
+ * Who may publish now. The server always says.
  */
 streamers: Array<string> | null, 
 /**
@@ -1216,7 +1197,7 @@ state: VoicePresence,
  */
 kind: VoiceToggle | null, 
 /**
- * The role granted, when `state` is [`PresenceState::Joined`] in a `$` room.
+ * The role granted, when `state` is [`PresenceState::Joined`].
  */
 role: VoiceRole | null, } | { "type": "mic", 
 /**

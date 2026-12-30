@@ -69,8 +69,6 @@ impl Participant {
         match (state, kind) {
             (PresenceState::On, Some(kind)) => self.set(kind, OnOff::On),
             (PresenceState::Off, Some(kind)) => self.set(kind, OnOff::Off),
-            (PresenceState::DeafOn, _) => self.set(ToggleKind::Deaf, OnOff::On),
-            (PresenceState::DeafOff, _) => self.set(ToggleKind::Deaf, OnOff::Off),
             (PresenceState::Speaking, _) => self.speaking = OnOff::On,
             (PresenceState::Silent, _) => self.speaking = OnOff::Off,
             _ => {}

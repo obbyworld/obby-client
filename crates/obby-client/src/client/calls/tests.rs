@@ -104,12 +104,7 @@ fn connect(client: &mut Client) {
 }
 
 fn start(client: &mut Client, channel: &str) {
-    client.send_voice_signal(
-        channel,
-        Signal::Join {
-            channel: channel.to_string(),
-        },
-    );
+    client.send_voice_signal(channel, Signal::Join);
 }
 
 /// A client in the call, with the first offer asked for and nothing else pending.
@@ -363,12 +358,7 @@ fn a_call_that_cannot_start_leaves_the_one_we_are_in_alone() {
 #[test]
 fn a_leave_the_media_server_never_confirms_holds_the_next_join_for_a_moment_only() {
     let mut client = in_call();
-    client.send_voice_signal(
-        ROOM,
-        Signal::Leave {
-            channel: ROOM.to_string(),
-        },
-    );
+    client.send_voice_signal(ROOM, Signal::Leave);
     start(&mut client, ROOM);
     assert_eq!(frame_types(&mut client), ["leave"]);
     tick(&mut client, 1_000);
@@ -460,8 +450,14 @@ fn signalling_is_never_a_message_in_the_channel() {
 fn a_frame_we_cannot_read_is_counted_and_leaves_the_call_alone() {
     let mut client = in_call();
     let before = client.dropped_lines();
-    frame(&mut client, "^General", "not-json");
-    assert_eq!(client.dropped_lines(), before + 1);
+    let ours_to_send = r#"{"type":"mic","state":"on"}"#;
+    for (index, json) in ["not-json", r#"{"type":"nonsense"}"#, ours_to_send]
+        .into_iter()
+        .enumerate()
+    {
+        frame(&mut client, "^General", json);
+        assert_eq!(client.dropped_lines(), before + index as u64 + 1, "{json}");
+    }
     assert!(client.call().is_some());
 }
 
@@ -654,7 +650,7 @@ fn the_relay_password_never_reaches_a_log() {
 
 #[test]
 fn each_way_out_of_the_channel_ends_the_call_once() {
-    let cases: [(&str, CallEnd); 7] = [
+    let cases: [(&str, CallEnd); 6] = [
         (
             ":op!u@h KICK ^General me :behave",
             CallEnd::Kicked {
@@ -664,13 +660,6 @@ fn each_way_out_of_the_channel_ends_the_call_once() {
         ),
         (":me!u@h PART ^general", CallEnd::Parted),
         (":me!u@h QUIT :bye", CallEnd::Quit),
-        (
-            ":oper!u@h KILL me :spam",
-            CallEnd::Killed {
-                by: Some("oper".to_string()),
-                reason: Some("spam".to_string()),
-            },
-        ),
         (
             ":op!u@h RENAME ^general ^lounge :moved",
             CallEnd::ChannelRenamed {
@@ -744,14 +733,21 @@ fn a_dropped_connection_ends_the_call_and_nothing_rejoins_it() {
 }
 
 #[test]
+fn a_kill_ends_the_call_with_the_connection_it_cuts() {
+    let mut client = in_call();
+    feed(&mut client, ":oper!u@h KILL me :spam");
+    feed(
+        &mut client,
+        "ERROR :Closing Link: me (Killed (oper (spam)))",
+    );
+    client.handle_disconnected();
+    assert_eq!(ended(&mut client), CallEnd::Disconnected);
+}
+
+#[test]
 fn leaving_and_quitting_end_the_call_at_once() {
     let mut client = in_call();
-    client.send_voice_signal(
-        ROOM,
-        Signal::Leave {
-            channel: ROOM.to_string(),
-        },
-    );
+    client.send_voice_signal(ROOM, Signal::Leave);
     assert_eq!(ended(&mut client), CallEnd::Left);
     assert_eq!(frames(&mut client)[0]["type"], "leave");
 

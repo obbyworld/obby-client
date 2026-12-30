@@ -18,7 +18,7 @@ client.sendMessage("#obby", "hello");
 client.setTyping("#obby", "active");
 client.fetchHistory("#obby", null, 50);
 client.markRead("#obby", Date.now());
-client.sendVoiceSignal("^general", { type: "join", channel: "^general" });
+client.sendVoiceSignal("^general", { type: "join" });
 client.requestCallOffer("^general");
 client.watchNicks(["alice", "bob"]);
 
