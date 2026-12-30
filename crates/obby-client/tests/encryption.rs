@@ -1151,3 +1151,52 @@ fn a_server_cannot_loosen_who_a_name_stands_for() {
         alice.assert_never_sent(SECRET);
     }
 }
+
+#[test]
+fn a_comparison_counts_only_for_the_number_that_was_compared() {
+    let mut alice = Person::new("alice", 1, SavedKeys::default());
+    let mut bob = Person::new("bob", 2, SavedKeys::default());
+    let mut eve = Person::new("bob", 3, SavedKeys::default());
+    for person in [&mut alice, &mut bob, &mut eve] {
+        person.connect(ECHO);
+    }
+    bob.act("alice", EncryptionAction::Start);
+    relay(&mut alice, &mut bob, ECHO);
+    let compared = alice.shown();
+    eve.act("alice", EncryptionAction::Start);
+    relay(&mut alice, &mut eve, ECHO);
+    alice.accept("bob");
+    relay(&mut alice, &mut eve, ECHO);
+
+    let verified = |verified| EncryptionState::Established {
+        verified,
+        peer_closed: false,
+    };
+    for (safety_number, is_verified) in [(compared, false), (alice.shown(), true)] {
+        alice.act("bob", EncryptionAction::MarkVerified { safety_number });
+        assert_eq!(alice.state(), &verified(is_verified));
+    }
+}
+
+#[test]
+fn starting_over_an_offer_shows_its_number_again_and_accepts_nothing() {
+    let mut alice = Person::new("alice", 1, SavedKeys::default());
+    let mut bob = Person::new("bob", 2, SavedKeys::default());
+    alice.connect(ECHO);
+    bob.connect(ECHO);
+    bob.act("alice", EncryptionAction::Start);
+    relay(&mut alice, &mut bob, ECHO);
+    let shown = alice.events.last().cloned();
+    alice.act("bob", EncryptionAction::Start);
+    assert_eq!(alice.state(), &EncryptionState::OfferReceived);
+    assert_eq!(alice.events.last().cloned(), shown);
+    assert_eq!(
+        alice
+            .events
+            .iter()
+            .filter(|event| Some(*event) == shown.as_ref())
+            .count(),
+        2
+    );
+    assert_eq!(alice.take_lines(), []);
+}

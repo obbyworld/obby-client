@@ -135,6 +135,11 @@ impl Side {
         self.act(EncryptionAction::TrustNewKey { safety_number });
     }
 
+    fn mark_verified(&mut self) {
+        let safety_number = self.shown();
+        self.act(EncryptionAction::MarkVerified { safety_number });
+    }
+
     fn hear(&mut self, value: &str) -> Opened {
         let carrier = match Value::parse(value) {
             Value::Frame(frame) if !frame.is_message() => Carrier::Control,
@@ -285,8 +290,10 @@ fn only_ending_encryption_returns_a_chat_to_plain_text() {
         EncryptionAction::Accept {
             safety_number: safety_number.clone(),
         },
-        EncryptionAction::TrustNewKey { safety_number },
-        EncryptionAction::MarkVerified,
+        EncryptionAction::TrustNewKey {
+            safety_number: safety_number.clone(),
+        },
+        EncryptionAction::MarkVerified { safety_number },
         EncryptionAction::Start,
     ] {
         let tried = alloc::format!("{action:?}");
@@ -618,12 +625,12 @@ fn an_answer_under_another_key_is_a_changed_key() {
 #[test]
 fn a_changed_key_is_no_longer_a_verified_one() {
     let (mut alice, _) = encrypted_pair();
-    alice.act(EncryptionAction::MarkVerified);
+    alice.mark_verified();
     assert!(alice.saved.as_ref().expect("saved").peers[0].verified);
     let mut stranger = Side::new(50);
     stranger.start();
     alice.hear(&stranger.out.remove(0));
-    alice.act(EncryptionAction::MarkVerified);
+    alice.mark_verified();
     alice.trust_new_key();
     assert!(!alice.saved.as_ref().expect("saved").peers[0].verified);
 }
@@ -813,7 +820,7 @@ fn a_nick_we_know_under_another_key_has_to_be_reviewed() {
 #[test]
 fn a_stranger_who_takes_a_friends_nick_cannot_pass_for_the_friend() {
     let (mut alice, _) = encrypted_pair();
-    alice.act(EncryptionAction::MarkVerified);
+    alice.mark_verified();
     let friend = alice.safety_number.clone();
     let mut stranger = Side::new(50);
     stranger.start();

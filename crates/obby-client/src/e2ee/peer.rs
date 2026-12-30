@@ -31,7 +31,8 @@ const MAX_AUTOMATIC_ANSWERS: u32 = 5;
 #[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum EncryptionAction {
-    /// Offer to encrypt, or offer again after a session stopped.
+    /// Offer to encrypt, or offer again after a session stopped. While an offer of theirs waits
+    /// this shows it again, because only [`EncryptionAction::Accept`] names the key it takes.
     Start,
     /// Take up the offer they made.
     Accept {
@@ -48,7 +49,10 @@ pub enum EncryptionAction {
         safety_number: String,
     },
     /// Record that the user compared the safety number with them.
-    MarkVerified,
+    MarkVerified {
+        /// The number they compared.
+        safety_number: String,
+    },
 }
 
 /// How far a chat has got towards being encrypted.

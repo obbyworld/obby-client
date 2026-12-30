@@ -345,8 +345,9 @@ impl Chats {
             EncryptionAction::TrustNewKey { safety_number } => {
                 self.trust_new_key(&mut peer, &safety_number, env);
             }
-            EncryptionAction::MarkVerified => {
-                if peer.pin.is_some() && peer.link.review.is_none() {
+            EncryptionAction::MarkVerified { safety_number } => {
+                let is_shown = |pin: super::keys::Fingerprint| pin.is_shown_as(&safety_number);
+                if peer.link.review.is_none() && peer.pin.is_some_and(is_shown) {
                     self.unsaved |= !peer.verified;
                     peer.verified = true;
                 }
@@ -360,7 +361,7 @@ impl Chats {
             return;
         }
         if peer.link.incoming.is_some() {
-            self.accept(peer, env);
+            peer.reported = (EncryptionState::None, None);
             return;
         }
         self.protect(peer);

@@ -2374,12 +2374,22 @@ class EncryptionActionTrustNewKey extends EncryptionAction {
 }
 
 class EncryptionActionMarkVerified extends EncryptionAction {
-  const EncryptionActionMarkVerified();
+  const EncryptionActionMarkVerified({
+    required this.safetyNumber,
+  });
 
-  factory EncryptionActionMarkVerified.fromJson(Map<String, dynamic> json) => const EncryptionActionMarkVerified();
+  factory EncryptionActionMarkVerified.fromJson(Map<String, dynamic> json) => EncryptionActionMarkVerified(
+    safetyNumber: json['safety_number'] as String,
+  );
 
   @override
-  Map<String, dynamic> toJson() => {'type': 'mark_verified'};
+  Map<String, dynamic> toJson() => {
+    'type': 'mark_verified',
+    'safety_number': safetyNumber,
+  };
+
+  /// The number they compared.
+  final String safetyNumber;
 }
 
 /// Why a chat the user wants encrypted has no session.

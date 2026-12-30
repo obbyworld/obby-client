@@ -571,6 +571,7 @@ class EncryptionActionTrustNewKey(TypedDict):
 
 class EncryptionActionMarkVerified(TypedDict):
     type: Literal["mark_verified"]
+    safety_number: str
 
 EncryptionAction = Union[EncryptionActionStart, EncryptionActionAccept, EncryptionActionReject, EncryptionActionEnd, EncryptionActionTrustNewKey, EncryptionActionMarkVerified]
 

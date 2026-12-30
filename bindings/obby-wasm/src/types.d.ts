@@ -854,7 +854,11 @@ safety_number: string, } | { "type": "reject" } | { "type": "end" } | { "type": 
 /**
  * The number shown for the new key.
  */
-safety_number: string, } | { "type": "mark_verified" };
+safety_number: string, } | { "type": "mark_verified", 
+/**
+ * The number they compared.
+ */
+safety_number: string, };
 
 /**
  * Why a chat the user wants encrypted has no session.
