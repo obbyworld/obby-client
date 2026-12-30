@@ -1422,3 +1422,37 @@ fn printing_what_we_send_shows_neither_text_nor_file() {
     assert!(!printed.contains("files.example"), "{printed}");
     assert!(printed.contains("size: 7"), "{printed}");
 }
+
+#[test]
+fn starting_with_keys_nobody_could_read_is_refused() {
+    let mut alice = Person::new("alice", 1, SavedKeys::malformed());
+    alice.connect(ECHO);
+    let before = alice.events.len();
+    alice.act("bob", EncryptionAction::Start);
+    let refused = Event::CommandRefused {
+        command: "encryption".to_owned(),
+        reason: Refusal::KeysUnavailable,
+    };
+    assert_eq!(alice.events[before..], [refused]);
+    say_it_every_way(&mut alice, "bob");
+    alice.assert_never_sent(SECRET);
+}
+
+#[test]
+fn our_echo_in_another_chat_is_not_the_text_we_sent() {
+    let (mut alice, _) = pair(ECHO);
+    alice.say("bob", SECRET);
+    alice.write(format!("PRIVMSG bob :{SECRET}"));
+    for mut line in alice.take_lines() {
+        line.source = Some(Source::parse("alice!u@h"));
+        line.tags.remove("label");
+        line.params[0] = "mallory".to_owned();
+        alice.feed(&line.to_string());
+    }
+    assert!(
+        alice
+            .messages("mallory")
+            .iter()
+            .all(|message| message.text.is_empty())
+    );
+}

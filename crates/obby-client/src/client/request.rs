@@ -29,6 +29,10 @@ pub enum Refusal {
     },
     /// It does not fit in one line, and half a password or half an address is a wrong one.
     TooLong,
+    /// The stored encryption keys could not be read, so the user has to load others or make a new
+    /// identity first.
+    #[cfg(feature = "e2ee")]
+    KeysUnavailable,
 }
 
 impl Client {
@@ -40,12 +44,15 @@ impl Client {
             });
         }
         #[cfg(feature = "e2ee")]
-        if let Command::Encryption { nick, .. } = command
-            && self.person_in(nick).is_none()
-        {
-            return Some(Refusal::Invalid {
-                argument: "nick".to_string(),
-            });
+        if let Command::Encryption { nick, .. } = command {
+            if self.chats.has_no_keys() {
+                return Some(Refusal::KeysUnavailable);
+            }
+            if self.person_in(nick).is_none() {
+                return Some(Refusal::Invalid {
+                    argument: "nick".to_string(),
+                });
+            }
         }
         let needed = checks::needed_capabilities(command);
         if let Some(first) = needed.first()

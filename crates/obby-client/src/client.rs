@@ -396,7 +396,11 @@ pub enum Event {
         /// What is wrong with them.
         reason: crate::e2ee::KeysProblem,
     },
-    /// Something for a person whose chat is encrypted was not sent, and nothing shows it as sent.
+    /// A raw line for a person whose chat is encrypted was not sent, and nothing shows it as sent.
+    /// A message with an id ends in [`Event::SendFailed`] and never here.
+    ///
+    /// No event is no proof that it arrived. A server can swallow a text and return its echo, and
+    /// without `echo-message` a line counts as sent once the host has written it.
     ///
     /// With [`crate::e2ee::WithheldReason::Unconfirmed`] it did leave, encrypted, and may have
     /// arrived, so a host that offers to send it again says so.

@@ -745,11 +745,8 @@ impl Chats {
         body: Body<'_>,
         env: &mut Env<'_>,
     ) -> Result<Vec<String>, WithheldReason> {
-        if matches!(self.keys, Keys::Rejected) {
+        if self.has_no_keys() {
             return Err(WithheldReason::KeysUnavailable);
-        }
-        if !self.is_withheld(nick, env.casemapping) {
-            return Err(WithheldReason::NotReady);
         }
         let mut peer = self.take(nick, env.casemapping);
         let sealed = self.seal_for(&mut peer, body, env);
@@ -804,7 +801,12 @@ impl Chats {
     /// Whether plain text to this person has to be encrypted or refused, which it also is while we
     /// do not know which chats are encrypted.
     pub(crate) fn is_withheld(&self, nick: &str, casemapping: Casemapping) -> bool {
-        matches!(self.keys, Keys::Rejected) || self.is_guarded(nick, casemapping)
+        self.has_no_keys() || self.is_guarded(nick, casemapping)
+    }
+
+    /// True while the stored keys are ones we cannot use.
+    pub(crate) fn has_no_keys(&self) -> bool {
+        matches!(self.keys, Keys::Rejected)
     }
 
     /// Make sure we have what a session needs, and an identity.

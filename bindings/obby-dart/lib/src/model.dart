@@ -2416,6 +2416,12 @@ enum EncryptionProblem {
 /// Encryption covers texts, captions and files. The server still sees who writes to whom and when,
 /// how long a message is, what we reply to or redact, how far we have read, and every reaction. In
 /// a chat the user encrypts we tell it neither that the user is typing nor why they redact.
+/// What it cannot promise, for a host to word its own promises by:
+/// - A nick proves nothing. The safety number says whose key it is, and until the two people
+/// compared it the first key we saw may be anybody's, the server's included.
+/// - A server can swallow a message. Without `echo-message` nobody finds out.
+/// - Text the user sends to a services bot, such as `PRIVMSG MemoServ :SEND bob hi`, goes to the
+/// bot, and the engine cannot tell that it is meant for somebody else. It catches `MEMO SEND`.
 sealed class EncryptionState {
   const EncryptionState();
 
@@ -5551,6 +5557,7 @@ sealed class Refusal {
       'insecure_link' => RefusalInsecureLink.fromJson(json),
       'invalid' => RefusalInvalid.fromJson(json),
       'too_long' => RefusalTooLong.fromJson(json),
+      'keys_unavailable' => RefusalKeysUnavailable.fromJson(json),
       _ => throw ArgumentError.value(tag, 'type', 'unknown Refusal variant'),
     };
   }
@@ -5610,6 +5617,15 @@ class RefusalTooLong extends Refusal {
 
   @override
   Map<String, dynamic> toJson() => {'type': 'too_long'};
+}
+
+class RefusalKeysUnavailable extends Refusal {
+  const RefusalKeysUnavailable();
+
+  factory RefusalKeysUnavailable.fromJson(Map<String, dynamic> json) => const RefusalKeysUnavailable();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'keys_unavailable'};
 }
 
 /// An account to register before the server lets us in.

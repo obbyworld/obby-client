@@ -1215,7 +1215,10 @@ class RefusalInvalid(TypedDict):
 class RefusalTooLong(TypedDict):
     type: Literal["too_long"]
 
-Refusal = Union[RefusalNotOffered, RefusalInsecureLink, RefusalInvalid, RefusalTooLong]
+class RefusalKeysUnavailable(TypedDict):
+    type: Literal["keys_unavailable"]
+
+Refusal = Union[RefusalNotOffered, RefusalInsecureLink, RefusalInvalid, RefusalTooLong, RefusalKeysUnavailable]
 
 
 class _RegistrationRequired(TypedDict):

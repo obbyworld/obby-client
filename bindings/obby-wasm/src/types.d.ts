@@ -875,6 +875,13 @@ export type EncryptionProblem = "session_lost" | "no_response" | "rejected" | "u
  * Encryption covers texts, captions and files. The server still sees who writes to whom and when,
  * how long a message is, what we reply to or redact, how far we have read, and every reaction. In
  * a chat the user encrypts we tell it neither that the user is typing nor why they redact.
+ *
+ * What it cannot promise, for a host to word its own promises by:
+ * - A nick proves nothing. The safety number says whose key it is, and until the two people
+ *   compared it the first key we saw may be anybody's, the server's included.
+ * - A server can swallow a message. Without `echo-message` nobody finds out.
+ * - Text the user sends to a services bot, such as `PRIVMSG MemoServ :SEND bob hi`, goes to the
+ *   bot, and the engine cannot tell that it is meant for somebody else. It catches `MEMO SEND`.
  */
 export type EncryptionState = { "type": "none" } | { "type": "negotiating" } | { "type": "offer_received" } | { "type": "established", 
 /**
@@ -1925,7 +1932,7 @@ capability: string, } | { "type": "insecure_link" } | { "type": "invalid",
 /**
  * Which argument.
  */
-argument: string, } | { "type": "too_long" };
+argument: string, } | { "type": "too_long" } | { "type": "keys_unavailable" };
 
 /**
  * An account to register before the server lets us in.

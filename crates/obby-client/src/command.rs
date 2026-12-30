@@ -473,6 +473,10 @@ pub enum Command {
         action: crate::e2ee::EncryptionAction,
     },
     /// Make a new encryption identity, after the user agreed. Everyone we know sees a changed key.
+    ///
+    /// After [`KeysRejected`](crate::Event::KeysRejected) the engine no longer knows who the user
+    /// encrypted with, so from here on every chat it does not know is unencrypted and takes plain
+    /// text. Tell the user before you send this.
     #[cfg(feature = "e2ee")]
     ResetEncryptionIdentity,
     /// Send a line we do not model. The escape hatch, so a host is never stuck waiting for us.
