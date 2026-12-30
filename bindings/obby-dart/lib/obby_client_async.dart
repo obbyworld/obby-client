@@ -25,7 +25,8 @@ import 'obby_client.dart';
 ///
 /// ```dart
 /// final socket = await SecureSocket.connect('irc.libera.chat', 6697);
-/// final driver = ObbyAsyncClient(socket, socket.add, nick: 'mynick', secure: true);
+/// const config = Config(nick: 'mynick');
+/// final driver = ObbyAsyncClient(config, socket, socket.add, secure: true);
 ///
 /// await for (final event in driver.events) {
 ///   if (event is ObbyEventRegistered) driver.send(const CommandJoin(channel: '#obby'));
@@ -33,30 +34,15 @@ import 'obby_client.dart';
 /// ```
 class ObbyAsyncClient {
   /// Build the engine and start driving it over [incoming]/[send]. [secure] says that
-  /// the transport is encrypted. Every optional field has the same default [ObbyClient.new] does.
+  /// the transport is encrypted.
   ObbyAsyncClient(
+    Config config,
     Stream<List<int>> incoming,
     void Function(List<int> data) send, {
-    required String nick,
     required bool secure,
-    String? username,
-    String? realname,
-    String? password,
-    SaslCredentials? sasl,
-    int? retention,
-    List<String>? altNicks,
     String? libraryPath,
   }) : this.withClient(
-         ObbyClient(
-           nick: nick,
-           username: username,
-           realname: realname,
-           password: password,
-           sasl: sasl,
-           retention: retention,
-           altNicks: altNicks,
-           libraryPath: libraryPath,
-         ),
+         ObbyClient(config, libraryPath: libraryPath),
          incoming,
          send,
          secure: secure,

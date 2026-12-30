@@ -6,11 +6,18 @@ import 'package:obby_client/obby_client.dart';
 import 'package:obby_client/obby_client_async.dart';
 import 'package:test/test.dart';
 
+const config = Config(nick: 'me');
+
 void main() {
   test('connecting queues the registration burst onto the fake socket', () {
     final incoming = StreamController<List<int>>();
     final sent = <String>[];
-    final driver = ObbyAsyncClient(incoming.stream, (data) => sent.add(utf8.decode(data)), nick: 'me', secure: true);
+    final driver = ObbyAsyncClient(
+      config,
+      incoming.stream,
+      (data) => sent.add(utf8.decode(data)),
+      secure: true,
+    );
     addTearDown(() async {
       await driver.close();
       await incoming.close();
@@ -22,7 +29,7 @@ void main() {
 
   test('a 001 fed into the incoming stream produces a registered event', () async {
     final incoming = StreamController<List<int>>();
-    final driver = ObbyAsyncClient(incoming.stream, (_) {}, nick: 'me', secure: true);
+    final driver = ObbyAsyncClient(config, incoming.stream, (_) {}, secure: true);
     addTearDown(() async {
       await driver.close();
       await incoming.close();
@@ -38,7 +45,7 @@ void main() {
 
   test('a chunk arriving after the transport errored is dropped', () async {
     final incoming = StreamController<List<int>>();
-    final driver = ObbyAsyncClient(incoming.stream, (_) {}, nick: 'me', secure: true);
+    final driver = ObbyAsyncClient(config, incoming.stream, (_) {}, secure: true);
     addTearDown(driver.close);
 
     incoming.addError(const SocketException('the link died'));
@@ -51,7 +58,7 @@ void main() {
 
   test('the transport closing ends the event stream without closing the client', () async {
     final incoming = StreamController<List<int>>();
-    final driver = ObbyAsyncClient(incoming.stream, (_) {}, nick: 'me', secure: true);
+    final driver = ObbyAsyncClient(config, incoming.stream, (_) {}, secure: true);
     addTearDown(driver.close);
 
     final last = driver.events.toList();
@@ -63,7 +70,7 @@ void main() {
 
   test('a message still waiting when the transport closes ends as failed', () async {
     final incoming = StreamController<List<int>>();
-    final driver = ObbyAsyncClient(incoming.stream, (_) {}, nick: 'me');
+    final driver = ObbyAsyncClient(config, incoming.stream, (_) {}, secure: true);
     addTearDown(driver.close);
 
     final events = driver.events.toList();

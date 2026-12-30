@@ -6,7 +6,7 @@ import 'package:obby_client/obby_client.dart';
 import 'package:test/test.dart';
 
 void main() {
-  ObbyClient open() => ObbyClient(nick: 'me');
+  ObbyClient open() => ObbyClient(const Config(nick: 'me'));
 
   /// A client whose server granted these capabilities, with nothing left to write.
   ObbyClient granted(String capabilities) {
@@ -15,6 +15,10 @@ void main() {
     while (client.pollTransmit() != null) {}
     return client;
   }
+
+  test('a config carries only the fields it was given', () {
+    expect(const Config(nick: 'me').toJson(), {'nick': 'me'});
+  });
 
   test('only the nick is required to build a client', () {
     final client = open();
@@ -237,8 +241,10 @@ void main() {
 
   test('a login asks for a code and takes the answer', () {
     final client = ObbyClient(
-      nick: 'me',
-      sasl: const SaslCredentialsPassword(username: 'alice', password: 'hunter2'),
+      const Config(
+        nick: 'me',
+        sasl: SaslCredentialsPassword(username: 'alice', password: 'hunter2'),
+      ),
     );
     addTearDown(client.close);
     client.seedRandom(Uint8List(32));

@@ -26,7 +26,7 @@ export 'types.dart';
 /// isolate its own client.
 ///
 /// ```dart
-/// final client = ObbyClient(nick: 'me');
+/// final client = ObbyClient(const Config(nick: 'me'));
 /// final socket = await SecureSocket.connect('irc.libera.chat', 6697);
 /// client.handleConnected(secure: true);
 ///
@@ -51,36 +51,9 @@ class ObbyClient {
   Pointer<ObbyClientHandle> _handle;
 
   /// Open a connection's engine.
-  ///
-  /// Only [nick] is required; the engine defaults everything else.
-  factory ObbyClient({
-    required String nick,
-    String? username,
-    String? realname,
-    String? password,
-    SaslCredentials? sasl,
-    int? retention,
-    List<String>? altNicks,
-    String? libraryPath,
-  }) {
-    return ObbyClient.fromConfig({
-      'nick': nick,
-      if (username != null) 'username': username,
-      if (realname != null) 'realname': realname,
-      if (password != null) 'password': password,
-      if (sasl != null) 'sasl': sasl.toJson(),
-      if (retention != null) 'retention': retention,
-      if (altNicks != null) 'alt_nicks': altNicks,
-    }, libraryPath: libraryPath);
-  }
-
-  /// Open a connection's engine from a config map already in the wire shape.
-  ///
-  /// For a host that already has a config to hand, built or loaded some other way. Only `nick` is
-  /// required in [config]; every other field has a default.
-  factory ObbyClient.fromConfig(Map<String, dynamic> config, {String? libraryPath}) {
+  factory ObbyClient(Config config, {String? libraryPath}) {
     final bindings = Bindings(_load(libraryPath));
-    final json = _encodeConfig(config).toNativeUtf8();
+    final json = jsonEncode(config.toJson()).toNativeUtf8();
     try {
       final handle = bindings.newClient(json);
       if (handle == nullptr) {
@@ -91,10 +64,6 @@ class ObbyClient {
       calloc.free(json);
     }
   }
-
-  /// The engine reads a missing field as its default, and refuses a null one.
-  static String _encodeConfig(Map<String, dynamic> config) =>
-      jsonEncode({...config}..removeWhere((_, value) => value == null));
 
   static DynamicLibrary _load(String? path) {
     if (path != null) {
@@ -157,7 +126,7 @@ class ObbyClient {
   /// ```
   void updateConfig(Config config) {
     _alive();
-    final json = _encodeConfig(config.toJson()).toNativeUtf8();
+    final json = jsonEncode(config.toJson()).toNativeUtf8();
     try {
       if (!_bindings.updateConfig(_handle, json)) {
         throw ArgumentError.value(config, 'config', 'the engine refused it');
