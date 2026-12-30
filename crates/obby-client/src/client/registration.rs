@@ -95,6 +95,7 @@ impl Client {
             nick: self.nick.clone(),
         });
         self.pacer.refill();
+        self.plan_nick_reclaim();
         self.register_from_config();
         self.resume();
         for (channel, key) in core::mem::take(&mut self.held_joins) {
@@ -219,28 +220,5 @@ impl Client {
         self.introduce_ourselves();
         self.phase = Phase::Registering;
         self.send_line(&Message::new("CAP", ["END"]));
-    }
-
-    /// Walk the fallback nicks, then append underscores. Only during registration: after `001` the
-    /// host asked for the rename and gets to decide what to do about it.
-    pub(super) fn handle_nick_refused(&mut self, message: &Message) {
-        if self.phase == Phase::Registered {
-            self.events.push_back(Event::RawLine {
-                message: message.clone(),
-            });
-            return;
-        }
-        let refused = message.param(1).unwrap_or(&self.nick).to_string();
-        let trying = match self.config.alt_nicks.get(self.nick_attempt) {
-            Some(alt) => alt.clone(),
-            None => alloc::format!("{}_", self.nick),
-        };
-        self.nick_attempt += 1;
-        self.set_own_nick(trying.clone());
-        self.events.push_back(Event::NickInUse {
-            refused,
-            trying: trying.clone(),
-        });
-        self.send_line(&Message::new("NICK", [trying]));
     }
 }

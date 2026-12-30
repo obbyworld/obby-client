@@ -30,6 +30,9 @@ pub(crate) const DEAD_LINK_MS: u64 = 10_000;
 /// How long the server gets for one step of a login.
 pub(crate) const LOGIN_STEP_MS: u64 = 30_000;
 
+/// How long we wait before we ask for the nick we wanted again. Servers count nick changes.
+pub(crate) const RECLAIM_NICK_MS: u64 = 60_000;
+
 /// How long a link the host doubts gets to answer before we call it dead.
 pub(crate) const CHECK_LINK_MS: u64 = 4_000;
 
@@ -56,6 +59,8 @@ pub(crate) enum Deadline {
     DeadLink,
     /// Give up on a login the server stopped answering.
     Login,
+    /// Time to ask for the nick we wanted again.
+    ReclaimNick,
     /// Time to ask for the next channel's missed history.
     CatchUp,
     /// A target's typing indicator expires, keyed by whatever the host uses to identify it (for

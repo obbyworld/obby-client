@@ -27,6 +27,7 @@ mod inbound;
 mod link;
 mod login;
 mod markers;
+mod nick;
 mod pacing;
 mod reads;
 mod registration;
@@ -102,8 +103,8 @@ pub struct Config {
     pub retention: usize,
     /// Nicks to fall back through when the server says ours is taken during registration.
     ///
-    /// Registration stalls forever if nobody answers a 433, so the engine walks this list and then
-    /// starts appending underscores rather than leaving the connection hung.
+    /// After this list we try the wanted nick with underscores, then with a number. We ask for the
+    /// wanted nick again every minute, and at once when we see its owner leave it.
     #[cfg_attr(feature = "ts", ts(as = "Option<Vec<String>>", optional))]
     pub alt_nicks: Vec<String>,
 }
@@ -424,7 +425,8 @@ pub struct Client {
     login: Login,
     account: AccountRequests,
     random: Option<Random>,
-    nick_attempt: usize,
+    /// How many nicks the server refused on this connection.
+    nick_refusals: usize,
     /// Bytes read from the transport that do not yet form a whole line.
     partial: Vec<u8>,
     outbox: VecDeque<Vec<u8>>,
@@ -492,7 +494,7 @@ impl Client {
             account: AccountRequests::default(),
             random: None,
             held_joins: Vec::new(),
-            nick_attempt: 0,
+            nick_refusals: 0,
             partial: Vec::new(),
             outbox: VecDeque::new(),
             events: VecDeque::new(),
@@ -536,6 +538,7 @@ impl Client {
                 }
                 Deadline::DeadLink => self.events.push_back(Event::LinkDead),
                 Deadline::Login => self.login_timed_out(),
+                Deadline::ReclaimNick => self.reclaim_nick(),
                 Deadline::CatchUp => self.send_catch_up(1),
                 Deadline::Typing(target, who) => self.expire_typing(&target, &who),
                 #[cfg(feature = "voice")]
@@ -1178,10 +1181,11 @@ impl Client {
         {
             return;
         }
-        if message.is("433") || message.is("432") {
+        if matches!(message.command.as_str(), "432" | "433" | "436" | "437") {
             self.handle_nick_refused(message);
             return;
         }
+        self.notice_free_nick(message);
         if self.handle_login_reply(message) {
             return;
         }
@@ -1528,8 +1532,8 @@ mod tests {
         client.handle_bytes(b":s 433 * me2 :Nickname is already in use\r\n");
         assert_eq!(drain(&mut client), "NICK me3\r\n");
         client.handle_bytes(b":s 433 * me3 :Nickname is already in use\r\n");
-        assert_eq!(drain(&mut client), "NICK me3_\r\n", "the list is exhausted");
-        assert_eq!(client.nick(), "me3_");
+        assert_eq!(drain(&mut client), "NICK me_\r\n", "the list is exhausted");
+        assert_eq!(client.nick(), "me_");
     }
 
     #[test]

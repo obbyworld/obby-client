@@ -132,6 +132,9 @@ impl Client {
             self.surface_unmodelled(message, history);
             return None;
         };
+        if self.nick != self.model.me.nick {
+            self.nick.clone_from(&self.model.me.nick);
+        }
         let mut added = None;
         for change in &changes {
             if let Change::MessageAdded { key, target, .. } = change {

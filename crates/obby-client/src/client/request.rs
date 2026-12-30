@@ -76,7 +76,12 @@ impl Client {
             Command::ConfirmRecovery { account, code } => self.send_recovery_code(&account, &code),
             Command::SetPassword { password } => self.send_new_password(password),
             Command::ManageTwoFactor { request } => self.send_two_factor(request),
-            other => return Some(other),
+            other => {
+                if matches!(other, Command::SetNick { .. }) {
+                    self.keep_this_nick();
+                }
+                return Some(other);
+            }
         }
         None
     }

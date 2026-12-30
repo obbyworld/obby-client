@@ -183,7 +183,8 @@ impl Client {
         self.link.halted = false;
         self.adopt_next_config();
         self.model.me.account = None;
-        self.nick_attempt = 0;
+        self.nick_refusals = 0;
+        self.keep_this_nick();
         self.monitor.forget_presence();
         self.model.forget_whois();
         #[cfg(feature = "obby")]

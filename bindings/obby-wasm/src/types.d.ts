@@ -639,8 +639,8 @@ retention?: number,
 /**
  * Nicks to fall back through when the server says ours is taken during registration.
  *
- * Registration stalls forever if nobody answers a 433, so the engine walks this list and then
- * starts appending underscores rather than leaving the connection hung.
+ * After this list we try the wanted nick with underscores, then with a number. We ask for the
+ * wanted nick again every minute, and at once when we see its owner leave it.
  */
 alt_nicks?: Array<string>, };
 
