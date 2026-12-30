@@ -16,6 +16,7 @@ This program joins a channel, prints what happens, and connects again when the c
 ```c
 #include <netdb.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -94,6 +95,8 @@ static void talk(obby_client_t *irc) {
 }
 
 int main(void) {
+    /* without this, a write to a connection that is gone ends the program */
+    signal(SIGPIPE, SIG_IGN);
     const char *reconnect = "{\"type\":\"reconnect_after\",\"after_ms\":";
     obby_client_t *irc = obby_client_new("{\"nick\":\"mynick\"}");
     /* nothing asks for a retry after a refused login, for example, and then we stop */

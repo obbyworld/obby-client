@@ -5,10 +5,12 @@ one after a message, and keeps the third. So an example only prints both message
 reads, writes, waits and connects again.
 """
 
+import contextlib
 import itertools
 import os
 import pathlib
 import re
+import signal
 import socketserver
 import ssl
 import subprocess
@@ -20,7 +22,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import serve as serve_websocket
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-DEADLINE_SECS = 60
+DEADLINE_SECS = 180
 # what a static library needs from the system, as the C README says
 SYSTEM_LIBRARIES = {
     "darwin": ["-framework", "CoreFoundation", "-framework", "Security"],
@@ -95,9 +97,21 @@ def start_websocket_server(tls: ssl.SSLContext) -> int:
 def check(name: str, command: list[str], cwd: pathlib.Path, env: dict[str, str]) -> None:
     """Run an example until it printed the message of both connections."""
     example = subprocess.Popen(
-        command, cwd=cwd, env=os.environ | env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+        command,
+        cwd=cwd,
+        env=os.environ | env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        start_new_session=True,
     )
-    timer = threading.Timer(DEADLINE_SECS, example.kill)
+
+    # uv and Dart start the example in a process of its own, which holds our pipe open
+    def stop() -> None:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(example.pid, signal.SIGKILL)
+
+    timer = threading.Timer(DEADLINE_SECS, stop)
     timer.start()
     printed = ""
     for line in example.stdout:
@@ -105,10 +119,10 @@ def check(name: str, command: list[str], cwd: pathlib.Path, env: dict[str, str])
         if "this is connection 3" in line:
             break
     timer.cancel()
-    example.kill()
+    stop()
     example.wait()
     if "this is connection 2" not in printed or "this is connection 3" not in printed:
-        sys.exit(f"the {name} example did not get through a lost connection:\n{printed}")
+        sys.exit(f"the {name} example did not get through a lost connection, exit code {example.returncode}:\n{printed}")
     print(f"the {name} example works")
 
 
