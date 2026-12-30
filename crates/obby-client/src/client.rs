@@ -100,8 +100,10 @@ pub struct Config {
     /// What to log in with. With this set the connection has an account or it stops.
     #[cfg_attr(feature = "ts", ts(optional))]
     pub sasl: Option<Credentials>,
-    /// An account to register on the way in. We log in with it from then on, and [`Self::sasl`]
-    /// waits until it exists.
+    /// An account to register on the way in. While this is set, [`Self::sasl`] waits.
+    ///
+    /// Once [`AccountUpdate::Registered`] says that the account exists, the host clears this and
+    /// sets the login.
     #[cfg_attr(feature = "ts", ts(optional))]
     pub register: Option<Registration>,
     /// The bouncer's network this connection is for, from [`BouncerNetwork::id`]. The bouncer keeps
@@ -156,6 +158,24 @@ impl Config {
             self.realname.clone_from(&self.nick);
         }
         self
+    }
+
+    /// The account these settings name. A certificate, a token and a guest name none.
+    fn account(&self) -> Option<&str> {
+        match (&self.sasl, &self.register) {
+            (_, Some(registration)) => Some(registration.account.as_ref().unwrap_or(&self.nick)),
+            (Some(credentials), None) => credentials.username(),
+            (None, None) => None,
+        }
+    }
+
+    /// True when these settings are for someone else than the old ones, who has other channels.
+    fn leaves_identity_of(&self, old: &Self) -> bool {
+        let other_account = old.account().is_some_and(|old| {
+            self.account()
+                .is_none_or(|new| !new.eq_ignore_ascii_case(old))
+        });
+        other_account || self.bouncer_network != old.bouncer_network
     }
 }
 
@@ -418,7 +438,10 @@ pub enum Event {
     },
 }
 
-/// One connection.
+/// One connection to one server, over any number of links.
+///
+/// It remembers the channels, their keys and the account from one link to the next, so a host makes
+/// a new client for every other server.
 pub struct Client {
     config: Config,
     phase: Phase,

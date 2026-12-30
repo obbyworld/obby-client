@@ -1,12 +1,15 @@
 //! The life of the link: losing it, coming back, and checking that it is still there.
 
 use alloc::string::String;
+use alloc::vec::Vec;
 use obby_proto::Message;
 
+use super::account::AccountRequests;
 use super::markers::Markers;
 use super::{Client, Config, Event, Phase};
 use crate::caps::Capabilities;
 use crate::label::Labels;
+use crate::session::Change;
 use crate::timer::{
     CHECK_LINK_MS, Deadline, Now, PING_KEEPALIVE_MS, ReconnectBackoff, STEADY_LINK_MS,
 };
@@ -67,6 +70,8 @@ impl Client {
     /// Replace the settings this client was built with.
     ///
     /// They apply from the next connection on. Call [`Client::reconnect_now`] to use them at once.
+    /// With another account or another network of a bouncer, the client leaves its channels and
+    /// forgets their keys. The settings hold no address, so make a new client for another server.
     ///
     /// ```
     /// # use obby_client::{Client, Config};
@@ -83,9 +88,27 @@ impl Client {
 
     fn adopt_next_config(&mut self) {
         if let Some(config) = self.link.next_config.take() {
-            self.config = config.with_defaults();
+            let config = config.with_defaults();
+            if config.leaves_identity_of(&self.config) {
+                self.forget_identity();
+            }
+            self.config = config;
             self.model.set_retention(self.config.retention);
             self.set_own_nick(self.config.nick.clone());
+        }
+    }
+
+    /// Forget what belongs to the account we had, before we connect as someone else.
+    fn forget_identity(&mut self) {
+        self.account = AccountRequests::default();
+        self.channel_keys.clear();
+        let channels: Vec<_> = self.model.channels().map(|(key, _)| key.clone()).collect();
+        for channel in channels {
+            if let Some(left) = self.model.remove_channel(&channel) {
+                self.events.push_back(Event::ModelChanged {
+                    change: Change::ChannelParted { channel: left.name },
+                });
+            }
         }
     }
 
@@ -231,9 +254,8 @@ impl Client {
 
 #[cfg(test)]
 mod tests {
-    use alloc::vec::Vec;
-
     use super::*;
+    use crate::{Credentials, Registration};
 
     fn at(ms: u64) -> Now {
         Now {
@@ -384,6 +406,75 @@ mod tests {
             sent(&mut client),
             "CAP LS 302\r\nNICK other\r\nUSER other 0 * other\r\n"
         );
+    }
+
+    /// A client that logs in as alice, and is in a channel with a key.
+    fn settled(config: Config) -> Client {
+        let mut client = registered();
+        client.update_config(config);
+        client.handle_disconnected();
+        client.join("#staff", Some("opensesame".into()));
+        client.handle_bytes(b":me!u@h JOIN #staff\r\n");
+        events(&mut client);
+        client
+    }
+
+    fn as_alice() -> Config {
+        let mut config = Config::new("me");
+        config.sasl = Some(Credentials::Password {
+            username: "alice".into(),
+            password: "hunter2".into(),
+        });
+        config
+    }
+
+    #[test]
+    fn another_account_starts_without_the_channels_of_the_last_one() {
+        let mut bob = Config::new("me");
+        bob.sasl = Some(Credentials::Passkey {
+            username: "bob".into(),
+        });
+        let mut network = as_alice();
+        network.bouncer_network = Some("42".into());
+        for config in [bob, network, Config::new("me")] {
+            let mut client = settled(as_alice());
+            client.update_config(config);
+            assert_eq!(
+                events(&mut client),
+                [Event::ModelChanged {
+                    change: Change::ChannelParted {
+                        channel: "#staff".into()
+                    }
+                }]
+            );
+            assert_eq!(client.model().channels().count(), 0);
+            assert!(client.channel_keys.is_empty());
+        }
+    }
+
+    #[test]
+    fn the_same_account_keeps_its_channels() {
+        let mut changed_password = as_alice();
+        changed_password.sasl = Some(Credentials::Scram {
+            username: "Alice".into(),
+            password: "new".into(),
+        });
+        let mut registers = Config::new("me");
+        registers.register = Some(Registration {
+            account: Some("alice".into()),
+            email: None,
+            password: "hunter2".into(),
+        });
+        for (before, after) in [
+            (as_alice(), changed_password),
+            (registers, as_alice()),
+            (Config::new("me"), as_alice()),
+        ] {
+            let mut client = settled(before);
+            client.update_config(after);
+            assert_eq!(events(&mut client), [] as [Event; 0]);
+            assert_eq!(client.channel_keys.len(), 1);
+        }
     }
 
     #[test]

@@ -674,8 +674,10 @@ password?: Secret,
  */
 sasl?: SaslCredentials, 
 /**
- * An account to register on the way in. We log in with it from then on, and [`Self::sasl`]
- * waits until it exists.
+ * An account to register on the way in. While this is set, [`Self::sasl`] waits.
+ *
+ * Once [`AccountUpdate::Registered`] says that the account exists, the host clears this and
+ * sets the login.
  */
 register?: Registration, 
 /**

@@ -126,6 +126,16 @@ impl Mechanism {
 }
 
 impl Credentials {
+    /// The account they name, when they name one.
+    pub(crate) fn username(&self) -> Option<&str> {
+        match self {
+            Self::Password { username, .. }
+            | Self::Scram { username, .. }
+            | Self::Passkey { username } => Some(username),
+            Self::External | Self::Bearer { .. } | Self::Anonymous => None,
+        }
+    }
+
     /// The mechanism to log in with, or `None` when the server offers none of ours.
     ///
     /// A server that names no mechanisms gets asked for the most common one and answers for itself.
