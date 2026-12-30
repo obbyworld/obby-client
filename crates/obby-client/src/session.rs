@@ -1129,7 +1129,7 @@ mod tests {
                 host: text("*@h4ks.local"),
                 ip: text("172.18.0.1"),
                 secure: text("is using a Secure Connection"),
-                idle_secs: Some(42),
+                idle_s: Some(42),
                 signon_ms: Some(1_787_477_054_000),
                 ..WhoisSession::default()
             }]

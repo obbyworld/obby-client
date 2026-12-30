@@ -92,7 +92,7 @@ fn describe(session: &mut WhoisSession, line: &Line) {
     match line.command.as_str() {
         "276" => session.certificate = text.split_whitespace().last().map(ToString::to_string),
         "317" => {
-            session.idle_secs = line.param(2).and_then(|secs| secs.parse().ok());
+            session.idle_s = line.param(2).and_then(|secs| secs.parse().ok());
             session.signon_ms = time_ms(line, 3);
         }
         // the last parameter only describes the others

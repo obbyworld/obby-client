@@ -91,7 +91,7 @@ mod tests {
     #[test]
     fn credentials_from_json_parses_a_mechanism() {
         let credentials =
-            credentials_from_json(r#"{"mechanism":"password","username":"me","password":"pw"}"#)
+            credentials_from_json(r#"{"type":"password","username":"me","password":"pw"}"#)
                 .expect("a well-formed mechanism parses");
         assert_eq!(
             credentials,
@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn credentials_from_json_rejects_a_mechanism_that_does_not_exist() {
-        assert!(credentials_from_json(r#"{"mechanism":"not_a_real_mechanism"}"#).is_err());
+        assert!(credentials_from_json(r#"{"type":"not_a_real_mechanism"}"#).is_err());
     }
 
     #[test]

@@ -13,6 +13,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use crate::json::{Json, Object, field_string};
+use crate::secret::Secret;
 
 /// The tag a frame rides on. It is a server tag, so only the server can attach one: we send ours on
 /// a TAGMSG to the room, and every frame we read was vetted by the server.
@@ -236,7 +237,7 @@ impl TrackHint {
 /// with no warning;
 /// whoever integrates this signalling plane needs to leave and rejoin (or otherwise trigger a
 /// fresh `joined`) before that happens, since nothing here does it automatically.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 pub struct TurnCredentials {
@@ -248,19 +249,7 @@ pub struct TurnCredentials {
     /// The short-lived TURN username.
     pub username: String,
     /// The short-lived TURN password.
-    pub password: String,
-}
-
-impl core::fmt::Debug for TurnCredentials {
-    /// Hand-written because a derived one would print the password into whatever log a host writes
-    /// its events to.
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("TurnCredentials")
-            .field("urls", &self.urls)
-            .field("username", &self.username)
-            .field("password", &"<redacted>")
-            .finish()
-    }
+    pub password: Secret,
 }
 
 impl TurnCredentials {
@@ -273,7 +262,7 @@ impl TurnCredentials {
         Some(Self {
             urls,
             username: field_string(value, "username")?,
-            password: field_string(value, "password")?,
+            password: field_string(value, "password")?.into(),
         })
     }
 }
@@ -699,7 +688,7 @@ mod tests {
             turn: Some(TurnCredentials {
                 urls: alloc::vec!["turn:relay.example.org".to_string()],
                 username: "u".to_string(),
-                password: "p".to_string(),
+                password: "p".into(),
             }),
             tracks: Some(alloc::vec![TrackHint {
                 track_id: "t1".to_string(),

@@ -72,7 +72,7 @@ impl Client {
     ///
     /// ```python
     /// client = Client("mynick", retention=200)
-    /// client = Client("mynick", sasl={"mechanism": "password", "username": "me", "password": "pw"})
+    /// client = Client("mynick", sasl={"type": "password", "username": "me", "password": "pw"})
     /// ```
     #[new]
     #[pyo3(signature = (nick, *, username=None, realname=None, password=None, sasl=None, retention=None, alt_nicks=None))]

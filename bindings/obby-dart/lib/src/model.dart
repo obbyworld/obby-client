@@ -4090,8 +4090,8 @@ sealed class ObbyEvent {
       'history_page' => ObbyEventHistoryPage.fromJson(json),
       'history_failed' => ObbyEventHistoryFailed.fromJson(json),
       'history_gap' => ObbyEventHistoryGap.fromJson(json),
-      'mask_listed' => ObbyEventMaskListed.fromJson(json),
-      'channel_listed' => ObbyEventChannelListed.fromJson(json),
+      'masks_listed' => ObbyEventMasksListed.fromJson(json),
+      'channels_listed' => ObbyEventChannelsListed.fromJson(json),
       'invite_links' => ObbyEventInviteLinks.fromJson(json),
       'named_modes_offered' => ObbyEventNamedModesOffered.fromJson(json),
       'invited' => ObbyEventInvited.fromJson(json),
@@ -4965,14 +4965,14 @@ class ObbyEventHistoryGap extends ObbyEvent {
   final int beforeMs;
 }
 
-class ObbyEventMaskListed extends ObbyEvent {
-  const ObbyEventMaskListed({
+class ObbyEventMasksListed extends ObbyEvent {
+  const ObbyEventMasksListed({
     required this.channel,
     required this.mode,
     required this.masks,
   });
 
-  factory ObbyEventMaskListed.fromJson(Map<String, dynamic> json) => ObbyEventMaskListed(
+  factory ObbyEventMasksListed.fromJson(Map<String, dynamic> json) => ObbyEventMasksListed(
     channel: json['channel'] as String,
     mode: json['mode'] as String,
     masks: (json['masks'] as List? ?? const []).map((e) => ListedMask.fromJson(e as Map<String, dynamic>)).toList(),
@@ -4980,7 +4980,7 @@ class ObbyEventMaskListed extends ObbyEvent {
 
   @override
   Map<String, dynamic> toJson() => {
-    'type': 'mask_listed',
+    'type': 'masks_listed',
     'channel': channel,
     'mode': mode,
     'masks': masks.map((e) => e.toJson()).toList(),
@@ -4996,18 +4996,18 @@ class ObbyEventMaskListed extends ObbyEvent {
   final List<ListedMask> masks;
 }
 
-class ObbyEventChannelListed extends ObbyEvent {
-  const ObbyEventChannelListed({
+class ObbyEventChannelsListed extends ObbyEvent {
+  const ObbyEventChannelsListed({
     required this.channels,
   });
 
-  factory ObbyEventChannelListed.fromJson(Map<String, dynamic> json) => ObbyEventChannelListed(
+  factory ObbyEventChannelsListed.fromJson(Map<String, dynamic> json) => ObbyEventChannelsListed(
     channels: (json['channels'] as List? ?? const []).map((e) => ListedChannel.fromJson(e as Map<String, dynamic>)).toList(),
   );
 
   @override
   Map<String, dynamic> toJson() => {
-    'type': 'channel_listed',
+    'type': 'channels_listed',
     'channels': channels.map((e) => e.toJson()).toList(),
   };
 
@@ -5685,7 +5685,7 @@ sealed class SaslCredentials {
   Map<String, dynamic> toJson();
 
   factory SaslCredentials.fromJson(Map<String, dynamic> json) {
-    final tag = json['mechanism'] as String;
+    final tag = json['type'] as String;
     return switch (tag) {
       'password' => SaslCredentialsPassword.fromJson(json),
       'external' => SaslCredentialsExternal.fromJson(json),
@@ -5693,7 +5693,7 @@ sealed class SaslCredentials {
       'bearer' => SaslCredentialsBearer.fromJson(json),
       'passkey' => SaslCredentialsPasskey.fromJson(json),
       'anonymous' => SaslCredentialsAnonymous.fromJson(json),
-      _ => throw ArgumentError.value(tag, 'mechanism', 'unknown SaslCredentials variant'),
+      _ => throw ArgumentError.value(tag, 'type', 'unknown SaslCredentials variant'),
     };
   }
 }
@@ -5711,7 +5711,7 @@ class SaslCredentialsPassword extends SaslCredentials {
 
   @override
   Map<String, dynamic> toJson() => {
-    'mechanism': 'password',
+    'type': 'password',
     'username': username,
     'password': password,
   };
@@ -5729,7 +5729,7 @@ class SaslCredentialsExternal extends SaslCredentials {
   factory SaslCredentialsExternal.fromJson(Map<String, dynamic> json) => const SaslCredentialsExternal();
 
   @override
-  Map<String, dynamic> toJson() => {'mechanism': 'external'};
+  Map<String, dynamic> toJson() => {'type': 'external'};
 }
 
 class SaslCredentialsScram extends SaslCredentials {
@@ -5745,7 +5745,7 @@ class SaslCredentialsScram extends SaslCredentials {
 
   @override
   Map<String, dynamic> toJson() => {
-    'mechanism': 'scram',
+    'type': 'scram',
     'username': username,
     'password': password,
   };
@@ -5772,7 +5772,7 @@ class SaslCredentialsBearer extends SaslCredentials {
 
   @override
   Map<String, dynamic> toJson() => {
-    'mechanism': 'bearer',
+    'type': 'bearer',
     'token': token,
     'kind': kind.wire,
     'provider': provider,
@@ -5799,7 +5799,7 @@ class SaslCredentialsPasskey extends SaslCredentials {
 
   @override
   Map<String, dynamic> toJson() => {
-    'mechanism': 'passkey',
+    'type': 'passkey',
     'username': username,
   };
 
@@ -5813,7 +5813,7 @@ class SaslCredentialsAnonymous extends SaslCredentials {
   factory SaslCredentialsAnonymous.fromJson(Map<String, dynamic> json) => const SaslCredentialsAnonymous();
 
   @override
-  Map<String, dynamic> toJson() => {'mechanism': 'anonymous'};
+  Map<String, dynamic> toJson() => {'type': 'anonymous'};
 }
 
 /// Why a login ended without succeeding.
@@ -6336,7 +6336,7 @@ class TurnCredentials {
   factory TurnCredentials.fromJson(Map<String, dynamic> json) => TurnCredentials(
     urls: (json['urls'] as List? ?? const []).map((e) => e as String).toList(),
     username: json['username'] as String,
-    password: json['password'] as String,
+    password: json['password'] as Secret,
   );
 
   Map<String, dynamic> toJson() => {
@@ -6354,7 +6354,7 @@ class TurnCredentials {
   final String username;
 
   /// The short-lived TURN password.
-  final String password;
+  final Secret password;
 }
 
 /// A kind of second factor.
@@ -7570,7 +7570,7 @@ class WhoisSession {
     this.ip,
     this.secure,
     this.certificate,
-    this.idleSecs,
+    this.idleS,
     this.signonMs,
     this.countryCode,
     this.country,
@@ -7582,7 +7582,7 @@ class WhoisSession {
     ip: json['ip'] == null ? null : json['ip'] as String,
     secure: json['secure'] == null ? null : json['secure'] as String,
     certificate: json['certificate'] == null ? null : json['certificate'] as String,
-    idleSecs: json['idle_secs'] == null ? null : json['idle_secs'] as int,
+    idleS: json['idle_s'] == null ? null : json['idle_s'] as int,
     signonMs: json['signon_ms'] == null ? null : json['signon_ms'] as int,
     countryCode: json['country_code'] == null ? null : json['country_code'] as String,
     country: json['country'] == null ? null : json['country'] as String,
@@ -7594,7 +7594,7 @@ class WhoisSession {
     'ip': ip,
     'secure': secure,
     'certificate': certificate,
-    'idle_secs': idleSecs,
+    'idle_s': idleS,
     'signon_ms': signonMs,
     'country_code': countryCode,
     'country': country,
@@ -7614,7 +7614,7 @@ class WhoisSession {
   final String? certificate;
 
   /// How long it has been idle, from `317`.
-  final int? idleSecs;
+  final int? idleS;
 
   /// When it connected, in milliseconds since the Unix epoch, from `317`.
   final int? signonMs;

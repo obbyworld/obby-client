@@ -6,7 +6,7 @@ for the wire shapes, and emits the same shapes into bindings/obby-python/obby_cl
 bindings/obby-dart/lib/src/model.dart. Run through `make types`, never by hand.
 
 The parser only understands the subset of TypeScript ts-rs actually emits for this project: object
-types, unions of object types discriminated by a "type" or "mechanism" field, unions of string
+types, unions of object types discriminated by a "type" field, unions of string
 literals, Array<T>, index-signature records, T | null, optional fields, and the primitives string,
 number, boolean and bigint. Anything outside that raises GeneratorError rather than guessing, since
 a silent misparse would ship a wrong type to every host.
@@ -162,7 +162,6 @@ class UnionVariant:
 class UnionDecl:
     name: str
     doc: str | None
-    discriminant: str
     variants: list[UnionVariant]
 
 
@@ -372,29 +371,20 @@ class Parser:
         raise GeneratorError(f"{name} is a union that is neither all string literals nor all objects")
 
     def _build_union(self, name: str, doc: str | None, alts: list[_ObjectNode]) -> UnionDecl:
-        discriminant = None
         variants = []
         for node in alts:
             if not node.members or not isinstance(node.members[0], NamedField):
                 raise GeneratorError(f"{name} has a variant with no discriminant field")
             head = node.members[0]
-            if head.name not in ("type", "mechanism"):
-                raise GeneratorError(
-                    f"{name} variant discriminant must be named 'type' or 'mechanism', got "
-                    f"{head.name!r}"
-                )
-            if discriminant is None:
-                discriminant = head.name
-            elif discriminant != head.name:
-                raise GeneratorError(f"{name} mixes discriminant fields {discriminant!r}/{head.name!r}")
+            if head.name != "type":
+                raise GeneratorError(f"{name} variant discriminant must be 'type', got {head.name!r}")
             if not isinstance(head.type, LiteralType):
                 raise GeneratorError(f"{name} discriminant field must be a string literal")
             rest = node.members[1:]
             if not all(isinstance(m, NamedField) for m in rest):
                 raise GeneratorError(f"{name} variant {head.type.value!r} mixes in a record field")
             variants.append(UnionVariant(head.type.value, node.doc, list(rest)))
-        assert discriminant is not None
-        return UnionDecl(name, doc, discriminant, variants)
+        return UnionDecl(name, doc, variants)
 
 
 def parse_types(text: str) -> list:
@@ -462,7 +452,7 @@ def py_union_decl(decl: UnionDecl) -> list[str]:
     for variant in decl.variants:
         cls = variant_class_name(decl.name, variant.tag)
         variant_names.append(cls)
-        discriminant_field = NamedField(decl.discriminant, False, LiteralType(variant.tag), None)
+        discriminant_field = NamedField("type", False, LiteralType(variant.tag), None)
         lines += py_object_decl(ObjectDecl(cls, None, [discriminant_field, *variant.fields]))
         lines.append("")
     lines.append(f"{decl.name} = Union[{', '.join(variant_names)}]")
@@ -691,13 +681,13 @@ def dart_union_decl(decl: UnionDecl) -> list[str]:
     lines.append("  Map<String, dynamic> toJson();")
     lines.append("")
     lines.append(f"  factory {decl.name}.fromJson(Map<String, dynamic> json) {{")
-    lines.append(f"    final tag = json['{decl.discriminant}'] as String;")
+    lines.append(f"    final tag = json['type'] as String;")
     lines.append("    return switch (tag) {")
     for variant in decl.variants:
         cls = variant_class_name(decl.name, variant.tag)
         lines.append(f"      '{variant.tag}' => {cls}.fromJson(json),")
     lines.append(
-        f"      _ => throw ArgumentError.value(tag, '{decl.discriminant}', "
+        f"      _ => throw ArgumentError.value(tag, 'type', "
         f"'unknown {decl.name} variant'),"
     )
     lines.append("    };")
@@ -715,7 +705,7 @@ def dart_union_decl(decl: UnionDecl) -> list[str]:
             lines.append(f"  factory {cls}.fromJson(Map<String, dynamic> json) => const {cls}();")
             lines.append("")
             lines.append("  @override")
-            lines.append(f"  Map<String, dynamic> toJson() => {{'{decl.discriminant}': '{variant.tag}'}};")
+            lines.append(f"  Map<String, dynamic> toJson() => {{'type': '{variant.tag}'}};")
             lines.append("}")
             lines.append("")
             continue
@@ -733,7 +723,7 @@ def dart_union_decl(decl: UnionDecl) -> list[str]:
         lines.append("")
         lines.append("  @override")
         lines.append("  Map<String, dynamic> toJson() => {")
-        lines.append(f"    '{decl.discriminant}': '{variant.tag}',")
+        lines.append(f"    'type': '{variant.tag}',")
         for field in variant.fields:
             lines.append(f"    {_encoded_entry(field)}")
         lines.append("  };")

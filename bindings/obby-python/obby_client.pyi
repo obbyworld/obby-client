@@ -1033,14 +1033,14 @@ class ObbyEventHistoryGap(TypedDict):
     after_ms: int
     before_ms: int
 
-class ObbyEventMaskListed(TypedDict):
-    type: Literal["mask_listed"]
+class ObbyEventMasksListed(TypedDict):
+    type: Literal["masks_listed"]
     channel: str
     mode: str
     masks: list[ListedMask]
 
-class ObbyEventChannelListed(TypedDict):
-    type: Literal["channel_listed"]
+class ObbyEventChannelsListed(TypedDict):
+    type: Literal["channels_listed"]
     channels: list[ListedChannel]
 
 class ObbyEventInviteLinks(TypedDict):
@@ -1081,7 +1081,7 @@ class ObbyEventEventsLost(TypedDict):
     type: Literal["events_lost"]
     count: int
 
-ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventPersistenceChanged, ObbyEventBouncerNetworkChanged, ObbyEventBouncerNetworkRemoved, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventServicesChanged, ObbyEventPushRegistered, ObbyEventPushUnregistered, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventEncryptionChanged, ObbyEventKeysChanged, ObbyEventKeysRejected, ObbyEventMessageWithheld, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventHistoryPage, ObbyEventHistoryFailed, ObbyEventHistoryGap, ObbyEventMaskListed, ObbyEventChannelListed, ObbyEventInviteLinks, ObbyEventNamedModesOffered, ObbyEventInvited, ObbyEventCommandRefused, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage, ObbyEventEventsLost]
+ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventPersistenceChanged, ObbyEventBouncerNetworkChanged, ObbyEventBouncerNetworkRemoved, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventServicesChanged, ObbyEventPushRegistered, ObbyEventPushUnregistered, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventEncryptionChanged, ObbyEventKeysChanged, ObbyEventKeysRejected, ObbyEventMessageWithheld, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventHistoryPage, ObbyEventHistoryFailed, ObbyEventHistoryGap, ObbyEventMasksListed, ObbyEventChannelsListed, ObbyEventInviteLinks, ObbyEventNamedModesOffered, ObbyEventInvited, ObbyEventCommandRefused, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage, ObbyEventEventsLost]
 
 
 OnOff = Literal["on", "off"]
@@ -1186,30 +1186,30 @@ class Registration(TypedDict):
 
 
 class SaslCredentialsPassword(TypedDict):
-    mechanism: Literal["password"]
+    type: Literal["password"]
     username: str
     password: Secret
 
 class SaslCredentialsExternal(TypedDict):
-    mechanism: Literal["external"]
+    type: Literal["external"]
 
 class SaslCredentialsScram(TypedDict):
-    mechanism: Literal["scram"]
+    type: Literal["scram"]
     username: str
     password: Secret
 
 class SaslCredentialsBearer(TypedDict):
-    mechanism: Literal["bearer"]
+    type: Literal["bearer"]
     token: Secret
     kind: TokenKind
     provider: NotRequired[str | None]
 
 class SaslCredentialsPasskey(TypedDict):
-    mechanism: Literal["passkey"]
+    type: Literal["passkey"]
     username: str
 
 class SaslCredentialsAnonymous(TypedDict):
-    mechanism: Literal["anonymous"]
+    type: Literal["anonymous"]
 
 SaslCredentials = Union[SaslCredentialsPassword, SaslCredentialsExternal, SaslCredentialsScram, SaslCredentialsBearer, SaslCredentialsPasskey, SaslCredentialsAnonymous]
 
@@ -1315,7 +1315,7 @@ TokenKind = Literal["jwt", "oauth2", "opaque"]
 class TurnCredentials(TypedDict):
     urls: list[str]
     username: str
-    password: str
+    password: Secret
 
 
 TwoFactorKind = Literal["totp", "passkey", "provider", "certificate"]
@@ -1563,7 +1563,7 @@ class WhoisSession(TypedDict):
     ip: str | None
     secure: str | None
     certificate: str | None
-    idle_secs: int | None
+    idle_s: int | None
     signon_ms: int | None
     country_code: str | None
     country: str | None

@@ -159,7 +159,7 @@ fn a_mask_list_is_one_event_when_it_ends() {
                 &format!(":s {end} me #obby :End of list"),
             ],
         );
-        let listed = |masks| Event::MaskListed {
+        let listed = |masks| Event::MasksListed {
             channel: "#obby".into(),
             mode,
             masks,
@@ -214,7 +214,7 @@ fn a_channel_list_is_one_event_when_it_ends() {
     };
     assert_eq!(
         events,
-        [Event::ChannelListed {
+        [Event::ChannelsListed {
             channels: vec![
                 channel("#obby", 12, Some("[+nt] all about obby")),
                 channel("#obby-dev", 7, None),
@@ -230,7 +230,7 @@ fn a_list_cut_off_by_a_dead_link_leaves_nothing_behind() {
     client.handle_disconnected();
     super::register(&mut client, "");
     let events = hear(&mut client, &[":s 368 me #obby :End of list"]);
-    assert!(matches!(&events[..], [Event::MaskListed { masks, .. }] if masks.is_empty()));
+    assert!(matches!(&events[..], [Event::MasksListed { masks, .. }] if masks.is_empty()));
 }
 
 #[test]

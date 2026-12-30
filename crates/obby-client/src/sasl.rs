@@ -19,7 +19,7 @@ pub(crate) const CHUNK: usize = 400;
 #[cfg_attr(feature = "ts", ts(rename = "SaslCredentials"))]
 #[cfg_attr(
     feature = "serde",
-    serde(tag = "mechanism", rename_all = "snake_case", deny_unknown_fields)
+    serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)
 )]
 pub enum Credentials {
     /// A username and password, by SCRAM when the server offers it.

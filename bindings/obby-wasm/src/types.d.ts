@@ -1724,7 +1724,7 @@ after_ms: number,
 /**
  * The time of the first message after it.
  */
-before_ms: number, } | { "type": "mask_listed", 
+before_ms: number, } | { "type": "masks_listed", 
 /**
  * The channel.
  */
@@ -1736,7 +1736,7 @@ mode: string,
 /**
  * What is on it.
  */
-masks: Array<ListedMask>, } | { "type": "channel_listed", 
+masks: Array<ListedMask>, } | { "type": "channels_listed", 
 /**
  * The channels.
  */
@@ -1977,7 +1977,7 @@ password: Secret, };
 /**
  * What to authenticate with.
  */
-export type SaslCredentials = { "mechanism": "password", 
+export type SaslCredentials = { "type": "password", 
 /**
  * The account to log in as.
  */
@@ -1985,7 +1985,7 @@ username: string,
 /**
  * Its password.
  */
-password: Secret, } | { "mechanism": "external" } | { "mechanism": "scram", 
+password: Secret, } | { "type": "external" } | { "type": "scram", 
 /**
  * The account to log in as.
  */
@@ -1993,7 +1993,7 @@ username: string,
 /**
  * Its password.
  */
-password: Secret, } | { "mechanism": "bearer", 
+password: Secret, } | { "type": "bearer", 
 /**
  * The token.
  */
@@ -2005,11 +2005,11 @@ kind: TokenKind,
 /**
  * The provider's name on this server, which an opaque token needs.
  */
-provider?: string | null, } | { "mechanism": "passkey", 
+provider?: string | null, } | { "type": "passkey", 
 /**
  * The account to log in as.
  */
-username: string, } | { "mechanism": "anonymous" };
+username: string, } | { "type": "anonymous" };
 
 /**
  * Why a login ended without succeeding.
@@ -2283,7 +2283,7 @@ username: string,
 /**
  * The short-lived TURN password.
  */
-password: string, };
+password: Secret, };
 
 /**
  * A kind of second factor.
@@ -2746,7 +2746,7 @@ certificate: string | null,
 /**
  * How long it has been idle, from `317`.
  */
-idle_secs: number | null, 
+idle_s: number | null, 
 /**
  * When it connected, in milliseconds since the Unix epoch, from `317`.
  */

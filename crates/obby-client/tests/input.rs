@@ -112,7 +112,7 @@ fn a_setting_we_do_not_have_is_an_error() {
             "mail",
         ),
         (
-            r#"{"nick":"me","sasl":{"mechanism":"bearer","token":"hunter2","kind":"jwt","name":"a"}}"#,
+            r#"{"nick":"me","sasl":{"type":"bearer","token":"hunter2","kind":"jwt","name":"a"}}"#,
             "name",
         ),
     ] {

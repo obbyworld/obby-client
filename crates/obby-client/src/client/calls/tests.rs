@@ -651,7 +651,7 @@ fn only_a_well_formed_relay_reaches_the_host() {
 fn the_relay_password_never_reaches_a_log() {
     let client = in_call();
     let turn = room(&client).turn.clone().expect("the server sent some");
-    assert_eq!(turn.password, "p");
+    assert_eq!(turn.password.expose(), "p");
     assert!(format!("{turn:?}").contains("redacted"));
 }
 

@@ -838,7 +838,7 @@ pub struct WhoisSession {
     /// The fingerprint of its certificate, from `276`.
     pub certificate: Option<String>,
     /// How long it has been idle, from `317`.
-    pub idle_secs: Option<u32>,
+    pub idle_s: Option<u32>,
     /// When it connected, in milliseconds since the Unix epoch, from `317`.
     #[cfg_attr(feature = "ts", ts(type = "number | null"))]
     pub signon_ms: Option<u64>,

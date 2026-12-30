@@ -24,6 +24,10 @@ Change your code for these:
   `messages` and `person`.
 - An `ArgumentError` names the field the engine cannot read and leaves out its value. A `Config`
   needs a valid nick, and an unknown field in its JSON is an error.
+- `ObbyEventMaskListed` and `ObbyEventChannelListed` are now `ObbyEventMasksListed` and
+  `ObbyEventChannelsListed`, `WhoisSession.idleSecs` is `idleS`, and `ObbyEventPersistenceChanged` has its
+  `setting` and `active` in `status`.
+- The JSON of `SaslCredentials` names its kind in `type`, where it was `mechanism`.
 - The fields of every type have Dart names, such as `replyTo` for `reply_to`.
 - `ModelChangeMessageAdded` carries the message and the unread counts, and the other changes carry
   what changed. `ModelChangeMessageEdited` is what the changes for reactions and deletions were.

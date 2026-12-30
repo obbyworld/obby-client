@@ -111,7 +111,7 @@ impl Client {
             "322" => keep(&mut self.listings.channels, listed_channel(message)),
             "323" => {
                 let channels = core::mem::take(&mut self.listings.channels);
-                self.events.push_back(Event::ChannelListed { channels });
+                self.events.push_back(Event::ChannelsListed { channels });
             }
             "INVITELINK" => keep(&mut self.listings.links, Invitation::parse_entry(message)),
             "NOTE" => return self.handle_invite_note(message),
@@ -127,7 +127,7 @@ impl Client {
                 return true;
             }
             if command == end {
-                self.events.push_back(Event::MaskListed {
+                self.events.push_back(Event::MasksListed {
                     channel: message.param(1).unwrap_or_default().to_string(),
                     mode,
                     masks: core::mem::take(&mut self.listings.masks),

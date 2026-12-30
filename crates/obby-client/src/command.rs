@@ -279,7 +279,7 @@ pub enum Command {
     },
     /// Ask who is banned from a channel, or excepted from a ban or from needing an invitation.
     ///
-    /// The answer is one [`Event::MaskListed`](crate::Event::MaskListed).
+    /// The answer is one [`Event::MasksListed`](crate::Event::MasksListed).
     ListMasks {
         /// The channel.
         channel: String,
@@ -288,7 +288,7 @@ pub enum Command {
     },
     /// Ask for the channels of the network.
     ///
-    /// The answer is one [`Event::ChannelListed`](crate::Event::ChannelListed). Wait for it before
+    /// The answer is one [`Event::ChannelsListed`](crate::Event::ChannelsListed). Wait for it before
     /// asking again, because a second request makes some servers cut the first one short.
     ListChannels {
         /// Which ones, in the forms the `ELIST` token offers, such as `>10` or `*obby*`. Empty for

@@ -369,7 +369,7 @@ fn a_whois_keeps_each_connection_apart() {
                 host: text("bob@home.example"),
                 ip: text("192.0.2.1"),
                 certificate: text("a1b2"),
-                idle_secs: Some(42),
+                idle_s: Some(42),
                 signon_ms: Some(1_788_688_770_000),
                 country_code: text("GB"),
                 country: text("United Kingdom"),

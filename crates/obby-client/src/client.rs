@@ -544,7 +544,7 @@ pub enum Event {
         before_ms: u64,
     },
     /// The answer to [`Command::ListMasks`], once it is complete.
-    MaskListed {
+    MasksListed {
         /// The channel.
         channel: String,
         /// Which list: `b`, `e` or `I`.
@@ -553,7 +553,7 @@ pub enum Event {
         masks: Vec<ListedMask>,
     },
     /// The answer to [`Command::ListChannels`], once it is complete.
-    ChannelListed {
+    ChannelsListed {
         /// The channels.
         channels: Vec<ListedChannel>,
     },
