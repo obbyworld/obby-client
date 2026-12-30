@@ -22,6 +22,8 @@ Change your code for these:
   open, and `ObbyEventReconnectAfter` says when to try again.
 - `model` and `modelJson` are gone. Read the part you need with `state`, `targets`, `members`,
   `messages` and `person`.
+- An `ArgumentError` names the field the engine cannot read and leaves out its value. A `Config`
+  needs a valid nick, and an unknown field in its JSON is an error.
 - The fields of every type have Dart names, such as `replyTo` for `reply_to`.
 - `ModelChangeMessageAdded` carries the message and the unread counts, and the other changes carry
   what changed. `ModelChangeMessageEdited` is what the changes for reactions and deletions were.

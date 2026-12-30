@@ -426,6 +426,7 @@ name = "obby-ffi"
 version = "0.4.1"
 dependencies = [
  "obby-client",
+ "serde",
  "serde_json",
 ]
 

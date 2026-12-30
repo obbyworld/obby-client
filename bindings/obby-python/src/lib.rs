@@ -94,9 +94,8 @@ impl Client {
         }
         config.password = password.map(Into::into);
         if let Some(sasl) = sasl {
-            let sasl = convert::credentials_from_json(&python_to_json(sasl)?).map_err(|_| {
-                PyValueError::new_err("sasl does not match the type SaslCredentials")
-            })?;
+            let sasl = convert::credentials_from_json(&python_to_json(sasl)?)
+                .map_err(|why| PyValueError::new_err(format!("sasl: {why}")))?;
             config.sasl = Some(sasl);
         }
         if let Some(retention) = retention {
@@ -119,7 +118,7 @@ impl Client {
     fn from_config(_cls: &Bound<'_, PyType>, config: &Bound<'_, PyAny>) -> PyResult<Self> {
         let config = python_to_json(config)?;
         let config = convert::config_from_json(&config)
-            .map_err(|_| PyValueError::new_err("config does not match the type Config"))?;
+            .map_err(|why| PyValueError::new_err(format!("config: {why}")))?;
         Ok(Self {
             inner: CoreClient::new(config),
         })
@@ -189,7 +188,7 @@ impl Client {
     fn update_config(&mut self, config: &Bound<'_, PyAny>) -> PyResult<()> {
         let config = python_to_json(config)?;
         let config = convert::config_from_json(&config)
-            .map_err(|_| PyValueError::new_err("config does not match the type Config"))?;
+            .map_err(|why| PyValueError::new_err(format!("config: {why}")))?;
         self.inner.update_config(config);
         Ok(())
     }
@@ -247,7 +246,7 @@ impl Client {
     ) -> PyResult<()> {
         let py = command.py();
         let command = convert::command_from_json(&python_to_json(command)?)
-            .map_err(|_| PyValueError::new_err("command does not match the type Command"))?;
+            .map_err(|why| PyValueError::new_err(format!("command: {why}")))?;
         let inner = &mut self.inner;
         let now = Now {
             monotonic_ms,
@@ -260,7 +259,7 @@ impl Client {
     /// Hand a new client the chats the host stored, before it connects.
     fn restore(&mut self, saved: &Bound<'_, PyAny>) -> PyResult<()> {
         let saved = convert::saved_from_json(&python_to_json(saved)?)
-            .map_err(|err| PyValueError::new_err(format!("invalid saved chats: {err}")))?;
+            .map_err(|err| PyValueError::new_err(format!("saved: {err}")))?;
         self.inner.restore(saved);
         Ok(())
     }
@@ -376,7 +375,7 @@ impl Client {
             &python_to_json(edit)?,
             casemapping,
         )
-        .map_err(|err| PyValueError::new_err(format!("invalid message or edit: {err}")))?;
+        .map_err(PyValueError::new_err)?;
         json_to_python(message.py(), &edited)
     }
 

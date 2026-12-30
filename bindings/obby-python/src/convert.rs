@@ -8,26 +8,28 @@
 //! develop` plus a Python smoke test.
 
 use ::obby_client::proto::Casemapping;
-use ::obby_client::{Client, Command, Config, Credentials, Event, SavedKeys, SavedTarget};
+use ::obby_client::{
+    Client, Command, Config, Credentials, Event, InputError, SavedKeys, SavedTarget, from_json,
+};
 
 /// Parse a config sent as JSON text, in the shape `Config`'s serde derive expects.
-pub(crate) fn config_from_json(json: &str) -> Result<Config, serde_json::Error> {
-    serde_json::from_str(json)
+pub(crate) fn config_from_json(json: &str) -> Result<Config, InputError> {
+    from_json(json)
 }
 
 /// Parse SASL credentials sent as JSON text, in the shape `Credentials`'s serde derive expects.
-pub(crate) fn credentials_from_json(json: &str) -> Result<Credentials, serde_json::Error> {
-    serde_json::from_str(json)
+pub(crate) fn credentials_from_json(json: &str) -> Result<Credentials, InputError> {
+    from_json(json)
 }
 
 /// Parse a command sent as JSON text, in the shape `Command`'s serde derive expects.
-pub(crate) fn command_from_json(json: &str) -> Result<Command, serde_json::Error> {
-    serde_json::from_str(json)
+pub(crate) fn command_from_json(json: &str) -> Result<Command, InputError> {
+    from_json(json)
 }
 
 /// Parse the chats a host stored, in the shape `SavedTarget`'s serde derive expects.
-pub(crate) fn saved_from_json(json: &str) -> Result<Vec<SavedTarget>, serde_json::Error> {
-    serde_json::from_str(json)
+pub(crate) fn saved_from_json(json: &str) -> Result<Vec<SavedTarget>, InputError> {
+    from_json(json)
 }
 
 /// Read stored encryption keys. Text we cannot read becomes keys the engine rejects out loud.
@@ -36,18 +38,11 @@ pub(crate) fn saved_keys_from_json(json: &str) -> SavedKeys {
 }
 
 /// Apply an edit to a stored message, both as JSON text.
-pub(crate) fn edited_json(
-    message: &str,
-    edit: &str,
-    casemapping: &str,
-) -> Result<String, serde_json::Error> {
-    let message = serde_json::from_str(message)?;
-    let edit = serde_json::from_str(edit)?;
-    serde_json::to_string(&Client::edited(
-        message,
-        &edit,
-        Casemapping::parse(casemapping),
-    ))
+pub(crate) fn edited_json(message: &str, edit: &str, casemapping: &str) -> Result<String, String> {
+    let message = from_json(message).map_err(|why| format!("message: {why}"))?;
+    let edit = from_json(edit).map_err(|why| format!("edit: {why}"))?;
+    let edited = Client::edited(message, &edit, Casemapping::parse(casemapping));
+    serde_json::to_string(&edited).map_err(|why| why.to_string())
 }
 
 /// Every event queued since the last drain, oldest first.

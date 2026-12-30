@@ -76,7 +76,7 @@ int main(void) {
 
     assert(obby_client_command_from_json(client,
         "{\"type\":\"history\",\"id\":9,\"target\":\"#obby\",\"limit\":50,"
-        "\"range\":{\"type\":\"before\",\"at\":{\"msgid\":\"m1\",\"time_ms\":1}}}", 0, 0));
+        "\"range\":{\"type\":\"before\",\"at\":{\"msgid\":\"m1\",\"time_ms\":1}}}", 5000, 5000));
     expect_sent(client, "CHATHISTORY BEFORE #obby msgid=m1 50");
 
     const char *logged_in = ":server 900 ctest ctest!u@h ctest :Logged in\r\n";
@@ -168,20 +168,19 @@ int main(void) {
         client, "{\"type\":\"send_raw_line\",\"line\":\"PRIVMSG bob :a secret\"}", 0, 0));
     /* nobody can agree on keys without a connection, so nothing may go out */
     assert(obby_client_poll_transmit(client).len == 0);
-    bool withheld = false;
+    bool refused = false;
     for (event = obby_client_poll_event(client); event != NULL;
          event = obby_client_poll_event(client)) {
         if (obby_event_get_kind(event) == OBBY_EVENT_KIND_ENCRYPTION_CHANGED) {
             assert(strcmp(obby_event_text(event, OBBY_EVENT_FIELD_STATE), "stopped") == 0);
         }
-        if (obby_event_get_kind(event) == OBBY_EVENT_KIND_MESSAGE_WITHHELD) {
-            assert(strcmp(obby_event_text(event, OBBY_EVENT_FIELD_TEXT), "a secret") == 0);
-            assert(obby_event_text(event, OBBY_EVENT_FIELD_REASON) != NULL);
-            withheld = true;
+        if (obby_event_get_kind(event) == OBBY_EVENT_KIND_COMMAND_REFUSED) {
+            assert(strcmp(obby_event_text(event, OBBY_EVENT_FIELD_REASON), "disconnected") == 0);
+            refused = true;
         }
         obby_event_free(event);
     }
-    assert(withheld);
+    assert(refused);
     assert(obby_client_command_from_json(client, "{\"type\":\"reset_encryption_identity\"}", 0, 0));
     char *number = obby_client_safety_number(client);
     assert(number != NULL);

@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use obby_proto::Message;
 
 use super::link::{AfterLoss, Transport};
-use super::{Client, Event, Phase};
+use super::{Client, Event, Phase, Refusal, checks};
 use crate::command::Command;
 use crate::sasl::SaslFailure;
 use crate::timer::Now;
@@ -52,6 +52,12 @@ impl Client {
         self.link.after_loss = AfterLoss::Wait;
         self.phase = Phase::Negotiating;
         self.model.me.nick.clone_from(&self.config.nick);
+        if !checks::is_name(self.nick()) {
+            let argument = "nick".to_string();
+            self.refuse("set_nick", Refusal::Invalid { argument });
+            self.stop();
+            return;
+        }
         self.arm_keepalive();
         // CAP LS goes first so the server holds registration open while we negotiate
         self.send_line(&Message::new("CAP", ["LS", "302"]));

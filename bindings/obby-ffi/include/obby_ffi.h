@@ -417,6 +417,12 @@ typedef struct obby_config_t {
 } obby_config_t;
 
 /**
+ * Why the last JSON that this thread handed over did not read, or null when all of it did. It names
+ * the field and leaves out its value. Freed with [`obby_client_free_string`].
+ */
+char *obby_last_error(void);
+
+/**
  * Create a client from a JSON-encoded [`Config`], for a caller that wants a field
  * [`ObbyConfig`] does not have, such as SASL credentials or alternate nicks.
  *

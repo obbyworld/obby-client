@@ -111,6 +111,9 @@ external Pointer<Utf8> editedJson(
   Pointer<Utf8> casemapping,
 );
 
+@Native<Pointer<Utf8> Function()>(symbol: 'obby_last_error')
+external Pointer<Utf8> lastError();
+
 @Native<Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>)>(symbol: 'obby_client_fold')
 external Pointer<Utf8> fold(Pointer<Utf8> name, Pointer<Utf8> casemapping);
 

@@ -65,7 +65,7 @@ class ObbyClient implements Finalizable {
     try {
       final handle = native.newClient(json);
       if (handle == nullptr) {
-        throw ArgumentError.value(config, 'config', 'the engine refused it');
+        throw ArgumentError(_takeString(native.lastError()), 'config');
       }
       return ObbyClient._(handle);
     } finally {
@@ -87,7 +87,7 @@ class ObbyClient implements Finalizable {
     _alive();
     final json = jsonEncode([for (final target in saved) target.toJson()]);
     if (!_withString(json, (json) => native.restore(_handle, json))) {
-      throw ArgumentError.value(saved, 'saved', 'the engine refused it');
+      throw ArgumentError(_takeString(native.lastError()), 'saved');
     }
   }
 
@@ -186,7 +186,7 @@ class ObbyClient implements Finalizable {
     final json = jsonEncode(config.toJson()).toNativeUtf8();
     try {
       if (!native.updateConfig(_handle, json)) {
-        throw ArgumentError.value(config, 'config', 'the engine refused it');
+        throw ArgumentError(_takeString(native.lastError()), 'config');
       }
     } finally {
       calloc.free(json);
@@ -345,7 +345,7 @@ class ObbyClient implements Finalizable {
         casemapping.toNativeUtf8(allocator: arena),
       );
       if (result == nullptr) {
-        throw ArgumentError.value(edit, 'edit', 'the engine refused it');
+        throw ArgumentError(_takeString(native.lastError()), 'edit');
       }
       final json = result.toDartString();
       native.freeString(result);
@@ -398,11 +398,7 @@ class ObbyClient implements Finalizable {
     final json = jsonEncode(command.toJson()).toNativeUtf8();
     try {
       if (!native.command(_handle, json, monotonicMs, unixMs)) {
-        throw ArgumentError.value(
-          command,
-          'command',
-          'a number in it is negative or too large, or its mode is not one letter',
-        );
+        throw ArgumentError(_takeString(native.lastError()), 'command');
       }
     } finally {
       calloc.free(json);
@@ -424,7 +420,7 @@ class ObbyClient implements Finalizable {
   /// Read a string the engine allocated, then hand it back to the engine to free.
   ///
   /// The engine's allocator is not Dart's, so releasing this any other way corrupts the heap.
-  String? _takeString(Pointer<Utf8> pointer) {
+  static String? _takeString(Pointer<Utf8> pointer) {
     if (pointer == nullptr) {
       return null;
     }

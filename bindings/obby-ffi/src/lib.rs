@@ -29,12 +29,15 @@
 //! pointer, a bad length, invalid UTF-8 or malformed JSON all return an error code or a null result
 //! instead.
 
+use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char};
 use std::ptr;
 use std::sync::OnceLock;
 
 use obby_client::proto::Casemapping;
-use obby_client::{Client, Command, Config, Event, MessageKey, Now, SavedTarget, SendFailure};
+use obby_client::{
+    Client, Command, Config, Event, MessageKey, Now, SavedTarget, SendFailure, from_json,
+};
 
 mod account;
 #[cfg(feature = "e2ee")]
@@ -98,6 +101,24 @@ unsafe fn str_from_ptr<'a>(ptr: *const c_char) -> Option<&'a str> {
     unsafe { CStr::from_ptr(ptr) }.to_str().ok()
 }
 
+thread_local! {
+    static LAST_ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// Read JSON from the caller, and keep the reason when it does not read.
+fn read<T: serde::de::DeserializeOwned>(json: &str) -> Option<T> {
+    from_json(json)
+        .map_err(|why| LAST_ERROR.set(Some(why.to_string())))
+        .ok()
+}
+
+/// Why the last JSON that this thread handed over did not read, or null when all of it did. It names
+/// the field and leaves out its value. Freed with [`obby_client_free_string`].
+#[unsafe(no_mangle)]
+pub extern "C" fn obby_last_error() -> *mut c_char {
+    LAST_ERROR.take().map_or(ptr::null_mut(), string_out)
+}
+
 /// Build a byte buffer for the caller, freed with [`obby_client_free_bytes`].
 ///
 /// Boxing the slice first guarantees the allocation's capacity equals its length, which is what
@@ -133,7 +154,7 @@ pub unsafe extern "C" fn obby_client_new_from_json(config_json: *const c_char) -
     let Some(json) = (unsafe { str_from_ptr(config_json) }) else {
         return ptr::null_mut();
     };
-    let Ok(config) = serde_json::from_str::<Config>(json) else {
+    let Some(config) = read::<Config>(json) else {
         return ptr::null_mut();
     };
     Box::into_raw(Box::new(ObbyClient(Client::new(config))))
@@ -238,7 +259,7 @@ pub unsafe extern "C" fn obby_client_update_config(
     else {
         return false;
     };
-    let Ok(config) = serde_json::from_str::<Config>(json) else {
+    let Some(config) = read::<Config>(json) else {
         return false;
     };
     client.update_config(config);
@@ -447,7 +468,7 @@ pub unsafe extern "C" fn obby_client_command_from_json(
     let Some(json) = (unsafe { str_from_ptr(command_json) }) else {
         return false;
     };
-    let Ok(command) = serde_json::from_str::<Command>(json) else {
+    let Some(command) = read::<Command>(json) else {
         return false;
     };
     client.command(
@@ -480,7 +501,7 @@ pub unsafe extern "C" fn obby_client_restore(
     let Some(json) = (unsafe { str_from_ptr(saved_json) }) else {
         return false;
     };
-    let Ok(saved) = serde_json::from_str::<Vec<SavedTarget>>(json) else {
+    let Some(saved) = read::<Vec<SavedTarget>>(json) else {
         return false;
     };
     client.restore(saved);
@@ -634,8 +655,8 @@ pub unsafe extern "C" fn obby_client_edited_json(
     casemapping: *const c_char,
 ) -> *mut c_char {
     let edited = || {
-        let message = serde_json::from_str(unsafe { str_from_ptr(message_json) }?).ok()?;
-        let edit = serde_json::from_str(unsafe { str_from_ptr(edit_json) }?).ok()?;
+        let message = read(unsafe { str_from_ptr(message_json) }?)?;
+        let edit = read(unsafe { str_from_ptr(edit_json) }?)?;
         let casemapping = unsafe { str_from_ptr(casemapping) }.unwrap_or_default();
         Some(Client::edited(
             message,
@@ -1618,6 +1639,9 @@ mod tests {
 
         let unknown_command = CString::new(r#"{"type":"not-a-real-command"}"#).unwrap();
         assert!(!unsafe { obby_client_command_from_json(client, unknown_command.as_ptr(), 0, 0) });
+        let why = text(obby_last_error());
+        assert_eq!(why, "the field `type` holds a value we cannot read");
+        assert!(obby_last_error().is_null());
 
         unsafe { obby_client_free(client) };
     }

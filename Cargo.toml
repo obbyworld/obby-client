@@ -19,7 +19,7 @@ obby-proto = { path = "crates/obby-proto", version = "0.4.1", default-features =
 obby-client = { path = "crates/obby-client", version = "0.4.1", default-features = false }
 thiserror = { version = "2", default-features = false }
 serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
-serde_json = "1"
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
 base64 = { version = "0.22", default-features = false, features = ["alloc"] }
 # the e2ee primitives the wire format names: X25519, Ed25519, XChaCha20-Poly1305, HKDF-SHA256.
 # all pure Rust so the ratchet builds for wasm, which is the whole reason it can live in the core

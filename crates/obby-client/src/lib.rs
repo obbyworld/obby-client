@@ -37,6 +37,8 @@ mod command;
 mod e2ee;
 #[cfg(feature = "obby")]
 mod extensions;
+#[cfg(feature = "serde")]
+mod input;
 #[cfg(feature = "obby")]
 mod json;
 mod model;
@@ -78,6 +80,8 @@ pub use extensions::{
     Bot, BotCommand, BotInvocation, BotOption, BotOptionKind, BotOptionProblem, Bots, Commands,
     LinkPreview, PRIVILEGED_COMMANDS, is_privileged,
 };
+#[cfg(feature = "serde")]
+pub use input::{InputError, from_json};
 #[cfg(feature = "e2ee")]
 pub use model::MessageEncryption;
 pub use model::{

@@ -6,7 +6,9 @@
 //! separately from events, matching `poll_transmit` versus `poll_event` in the wrapped API.
 
 use obby_client::proto::Casemapping;
-use obby_client::{Client, Command, Config, Event, FileError, MessageKey, Now, SavedKeys};
+use obby_client::{
+    Client, Command, Config, Event, FileError, MessageKey, Now, SavedKeys, from_json,
+};
 use wasm_bindgen::JsCast as _;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -83,17 +85,11 @@ fn to_js<T: serde::Serialize + ?Sized>(value: &T) -> Result<JsValue, serde_wasm_
     value.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
 }
 
-/// Read a value a host passed in.
-///
-/// A parse error can quote the value it failed on, which may be a password, so we leave it out.
+/// Read a value a host passed in. The error names the field and leaves out its value.
 fn from_js<T: serde::de::DeserializeOwned>(value: JsValue) -> Result<T, JsValue> {
-    let name = core::any::type_name::<T>().rsplit("::").next();
-    serde_wasm_bindgen::from_value(value).map_err(|_| {
-        JsValue::from_str(&format!(
-            "the argument does not match the type {}",
-            name.unwrap_or_default()
-        ))
-    })
+    let value: serde_json::Value = serde_wasm_bindgen::from_value(value)
+        .map_err(|_| JsValue::from_str("this holds more than plain JSON values"))?;
+    from_json(&value.to_string()).map_err(|why| JsValue::from_str(&why.to_string()))
 }
 
 /// A JavaScript number of milliseconds, or an id, as the engine's `u64`.
@@ -299,8 +295,7 @@ impl ObbyClient {
 
     /// Hand a new client the chats the page stored, before it connects.
     pub fn restore(&mut self, saved: SavedTargetsValue) -> Result<(), JsValue> {
-        self.inner
-            .restore(serde_wasm_bindgen::from_value(saved.into())?);
+        self.inner.restore(from_js(saved.into())?);
         Ok(())
     }
 

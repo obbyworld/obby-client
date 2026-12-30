@@ -9,16 +9,24 @@ import 'package:test/test.dart';
 void main() {
   ObbyClient open() => ObbyClient(const Config(nick: 'me'));
 
+  /// A client whose link is up, with nothing left to write.
+  ObbyClient connected() {
+    final client = open()..handleConnected(secure: true, 0, 0);
+    while (client.pollTransmit() != null) {}
+    return client;
+  }
+
   /// A client whose server granted these capabilities, with nothing left to write.
   ObbyClient granted(String capabilities) {
-    final client = open();
+    final client = connected();
     client.handleBytes(Uint8List.fromList(utf8.encode(':s CAP * ACK :$capabilities\r\n')), 0, 0);
     while (client.pollTransmit() != null) {}
     return client;
   }
 
-  test('a config carries only the fields it was given', () {
-    expect(const Config(nick: 'me').toJson(), {'nick': 'me'});
+  test('a config holds null for each setting it was not given', () {
+    final json = const Config(nick: 'me').toJson()..removeWhere((_, value) => value == null);
+    expect(json, {'nick': 'me'});
   });
 
   test('only the nick is required to build a client', () {
@@ -87,7 +95,7 @@ void main() {
   });
 
   test('a ping is answered with the same token', () {
-    final client = open();
+    final client = connected();
     addTearDown(client.close);
     client.handleBytes(Uint8List.fromList(utf8.encode('PING :abc\r\n')), 0, 0);
     expect(utf8.decode(client.pollTransmit()!), 'PONG abc\r\n');
@@ -178,10 +186,10 @@ void main() {
   });
 
   test('join sends a JOIN', () {
-    final client = open();
+    final client = connected();
     addTearDown(client.close);
-    while (client.pollTransmit() != null) {}
 
+    client.handleBytes(utf8.encode(':s 001 me :Welcome\r\n'), 0, 0);
     client.send(const CommandJoin(channel: '#obby'), 0, 0);
     expect(utf8.decode(client.pollTransmit()!), 'JOIN #obby\r\n');
   });
@@ -196,11 +204,18 @@ void main() {
   test('a command the engine cannot read says what is wrong with it', () {
     final client = open();
     addTearDown(client.close);
-    final saysWhy = throwsA(
-      isA<ArgumentError>().having((error) => error.message, 'message', contains('negative')),
+    Matcher blames(String field) => throwsA(
+      isA<ArgumentError>().having((error) => error.message, 'message', contains('`$field`')),
     );
-    expect(() => client.send(const CommandSend(id: -1, target: 'bob', text: 'hi'), 0, 0), saysWhy);
-    expect(() => client.send(const CommandListMasks(channel: '#c', mode: 'bans'), 0, 0), saysWhy);
+    expect(
+      () => client.send(const CommandSend(id: -1, target: 'bob', text: 'hi'), 0, 0),
+      blames('id'),
+    );
+    expect(
+      () => client.send(const CommandListMasks(channel: '#c', mode: 'bans'), 0, 0),
+      blames('mode'),
+    );
+    expect(() => ObbyClient(const Config(nick: '')), blames('nick'));
   });
 
   test('a message sends a PRIVMSG', () {
@@ -323,9 +338,8 @@ void main() {
   });
 
   test('quit sends a QUIT', () {
-    final client = open();
+    final client = connected();
     addTearDown(client.close);
-    while (client.pollTransmit() != null) {}
 
     client.send(const CommandQuit(reason: 'see you later'), 0, 0);
     expect(utf8.decode(client.pollTransmit()!), 'QUIT :see you later\r\n');

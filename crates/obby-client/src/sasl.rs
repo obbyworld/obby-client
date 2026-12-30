@@ -17,7 +17,10 @@ pub(crate) const CHUNK: usize = 400;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts", optional_fields = nullable))]
 #[cfg_attr(feature = "ts", ts(rename = "SaslCredentials"))]
-#[cfg_attr(feature = "serde", serde(tag = "mechanism", rename_all = "snake_case"))]
+#[cfg_attr(
+    feature = "serde",
+    serde(tag = "mechanism", rename_all = "snake_case", deny_unknown_fields)
+)]
 #[non_exhaustive]
 pub enum Credentials {
     /// A username and password, by SCRAM when the server offers it.

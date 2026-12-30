@@ -25,6 +25,7 @@ e2ee = ["obby-client/e2ee"]
 
 [dependencies]
 obby-client = { workspace = true, features = ["std", "serde"] }
+serde.workspace = true
 serde_json.workspace = true
 
 [lints.rust]

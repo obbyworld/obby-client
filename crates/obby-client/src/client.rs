@@ -103,22 +103,23 @@ pub enum Phase {
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts", optional_fields = nullable))]
-#[cfg_attr(feature = "serde", serde(default))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct Config {
     /// The nick to register with.
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "nick"))]
     pub nick: String,
     /// The username sent in `USER`. Defaults to the nick.
     #[cfg_attr(feature = "ts", ts(as = "Option<String>"))]
     #[cfg_attr(
         feature = "serde",
-        serde(deserialize_with = "crate::command::null_as_default")
+        serde(default, deserialize_with = "crate::command::null_as_default")
     )]
     pub username: String,
     /// The realname sent in `USER`. Defaults to the nick.
     #[cfg_attr(feature = "ts", ts(as = "Option<String>"))]
     #[cfg_attr(
         feature = "serde",
-        serde(deserialize_with = "crate::command::null_as_default")
+        serde(default, deserialize_with = "crate::command::null_as_default")
     )]
     pub realname: String,
     /// The server password, sent as `PASS` before anything else.
@@ -138,12 +139,18 @@ pub struct Config {
     #[cfg_attr(feature = "ts", ts(as = "Option<bool>"))]
     #[cfg_attr(
         feature = "serde",
-        serde(deserialize_with = "crate::command::null_as_default")
+        serde(default, deserialize_with = "crate::command::null_as_default")
     )]
     pub allow_insecure_login: bool,
     /// How many messages each channel and conversation keeps.
     #[cfg_attr(feature = "ts", ts(as = "Option<usize>"))]
-    #[cfg_attr(feature = "serde", serde(deserialize_with = "retention_or_default"))]
+    #[cfg_attr(
+        feature = "serde",
+        serde(
+            default = "default_retention",
+            deserialize_with = "retention_or_default"
+        )
+    )]
     pub retention: usize,
     /// Nicks to fall back through when the server says ours is taken during registration.
     ///
@@ -152,21 +159,30 @@ pub struct Config {
     #[cfg_attr(feature = "ts", ts(as = "Option<Vec<String>>"))]
     #[cfg_attr(
         feature = "serde",
-        serde(deserialize_with = "crate::command::null_as_default")
+        serde(default, deserialize_with = "crate::command::null_as_default")
     )]
     pub alt_nicks: Vec<String>,
 }
 
 #[cfg(feature = "serde")]
-fn retention_or_default<'de, D: serde::Deserializer<'de>>(value: D) -> Result<usize, D::Error> {
-    use serde::Deserialize as _;
-    let given: Option<usize> = Option::deserialize(value)?;
-    Ok(given.unwrap_or(crate::model::DEFAULT_RETENTION))
+fn default_retention() -> usize {
+    crate::model::DEFAULT_RETENTION
 }
 
-impl Default for Config {
-    fn default() -> Self {
-        Self::new(String::new())
+#[cfg(feature = "serde")]
+fn retention_or_default<'de, D: serde::Deserializer<'de>>(value: D) -> Result<usize, D::Error> {
+    use serde::Deserialize as _;
+    Ok(Option::deserialize(value)?.unwrap_or_else(default_retention))
+}
+
+#[cfg(feature = "serde")]
+fn nick<'de, D: serde::Deserializer<'de>>(value: D) -> Result<String, D::Error> {
+    use serde::{Deserialize as _, de::Error as _};
+    let nick = String::deserialize(value)?;
+    if checks::is_name(&nick) {
+        Ok(nick)
+    } else {
+        Err(D::Error::custom("not a nick"))
     }
 }
 
@@ -196,6 +212,7 @@ impl Config {
         if self.realname.is_empty() {
             self.realname.clone_from(&self.nick);
         }
+        self.alt_nicks.retain(|nick| checks::is_name(nick));
         self
     }
 
@@ -847,6 +864,9 @@ impl Client {
     ///     monotonic_ms: 0,
     ///     unix_ms: 1_788_688_770_000,
     /// };
+    ///
+    /// client.handle_connected(true, now);
+    /// while client.poll_transmit().is_some() {}
     ///
     /// // a socket read splits wherever it likes, and the engine holds the remainder
     /// client.handle_bytes(b"PING :ab", now);
