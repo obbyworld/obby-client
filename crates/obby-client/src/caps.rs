@@ -50,6 +50,9 @@ pub const WANTED_CAPS: &[&str] = &[
     "draft/account-registration",
     "draft/account-recovery",
     "draft/account-2fa",
+    "draft/persistence",
+    "soju.im/bouncer-networks",
+    "soju.im/bouncer-networks-notify",
     "znc.in/playback",
     #[cfg(feature = "obby")]
     "obsidianirc/cmdslist",

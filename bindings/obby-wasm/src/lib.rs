@@ -50,6 +50,14 @@ unsafe extern "C" {
     #[wasm_bindgen(typescript_type = "TwoFactorRequest")]
     pub type TwoFactorRequestValue;
 
+    /// A [`obby_client::Persistence`], as TypeScript sees it.
+    #[wasm_bindgen(typescript_type = "Persistence")]
+    pub type PersistenceValue;
+
+    /// A [`obby_client::BouncerRequest`], as TypeScript sees it.
+    #[wasm_bindgen(typescript_type = "BouncerRequest")]
+    pub type BouncerRequestValue;
+
     /// Everything drained by [`ObbyClient::poll_events`], as TypeScript sees it.
     #[wasm_bindgen(typescript_type = "ObbyEvent[]")]
     pub type EventsValue;
@@ -533,6 +541,22 @@ impl ObbyClient {
     pub fn manage_two_factor(&mut self, request: TwoFactorRequestValue) -> Result<(), JsValue> {
         let request = serde_wasm_bindgen::from_value(request.into())?;
         self.apply(Command::ManageTwoFactor { request });
+        Ok(())
+    }
+
+    /// Choose whether the server keeps us online while no client is connected.
+    #[wasm_bindgen(js_name = setPersistence)]
+    pub fn set_persistence(&mut self, setting: PersistenceValue) -> Result<(), JsValue> {
+        let setting = serde_wasm_bindgen::from_value(setting.into())?;
+        self.apply(Command::SetPersistence { setting });
+        Ok(())
+    }
+
+    /// Look at or change the networks of a bouncer.
+    #[wasm_bindgen(js_name = manageBouncer)]
+    pub fn manage_bouncer(&mut self, request: BouncerRequestValue) -> Result<(), JsValue> {
+        let request = serde_wasm_bindgen::from_value(request.into())?;
+        self.apply(Command::ManageBouncer { request });
         Ok(())
     }
 

@@ -218,6 +218,9 @@ impl Client {
             return;
         }
         self.introduce_ourselves();
+        if !self.bind_bouncer_network() {
+            return;
+        }
         self.phase = Phase::Registering;
         self.send_line(&Message::new("CAP", ["END"]));
     }

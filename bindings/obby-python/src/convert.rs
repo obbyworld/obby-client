@@ -9,7 +9,8 @@
 
 use ::obby_client::proto::Casemapping;
 use ::obby_client::{
-    Client, Command, Config, Credentials, Event, LoginAnswer, SendOptions, Signal, TwoFactorRequest,
+    BouncerRequest, Client, Command, Config, Credentials, Event, LoginAnswer, Persistence,
+    SendOptions, Signal, TwoFactorRequest,
 };
 
 /// Parse a config sent as JSON text, in the shape `Config`'s serde derive expects.
@@ -33,6 +34,16 @@ pub(crate) fn two_factor_request_from_json(
     json: &str,
 ) -> Result<TwoFactorRequest, serde_json::Error> {
     serde_json::from_str(json)
+}
+
+/// Parse a bouncer request sent as JSON text, in the shape `BouncerRequest`'s serde derive expects.
+pub(crate) fn bouncer_request_from_json(json: &str) -> Result<BouncerRequest, serde_json::Error> {
+    serde_json::from_str(json)
+}
+
+/// Read a persistence setting by the name `Persistence`'s serde derive gives it.
+pub(crate) fn persistence_from_text(text: &str) -> Result<Persistence, serde_json::Error> {
+    serde_json::from_value(text.into())
 }
 
 /// Parse a command sent as JSON text, in the shape `Command`'s serde derive expects.

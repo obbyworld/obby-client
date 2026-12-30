@@ -44,14 +44,18 @@ impl Client {
         }
 
         for (name, newest) in rejoining {
-            let folded = self.isupport.fold(&name);
-            let key = self.channel_keys.get(&folded).cloned();
-            self.pending_joins.start(folded, self.monotonic_ms);
-            let join = match key {
-                Some(key) => Message::new("JOIN", [name.clone(), key]),
-                None => Message::new("JOIN", [name.clone()]),
-            };
-            self.send_line(&join);
+            // a bouncer keeps us in our channels, and joining one that another of our clients left
+            // would put them all back in it
+            if self.config.bouncer_network.is_none() {
+                let folded = self.isupport.fold(&name);
+                let key = self.channel_keys.get(&folded).cloned();
+                self.pending_joins.start(folded, self.monotonic_ms);
+                let join = match key {
+                    Some(key) => Message::new("JOIN", [name.clone(), key]),
+                    None => Message::new("JOIN", [name.clone()]),
+                };
+                self.send_line(&join);
+            }
             // ask only for what happened while we were gone, rather than refetching a whole window
             // and leaning on dedup to sort it out
             if let (true, Some(msgid)) = (self.caps.has("draft/chathistory"), newest) {

@@ -225,6 +225,121 @@ class BotRegistry {
   final Map<String, Bot> known;
 }
 
+/// A network the bouncer connects to.
+class BouncerNetwork {
+  const BouncerNetwork({
+    required this.id,
+    required this.attributes,
+  });
+
+  factory BouncerNetwork.fromJson(Map<String, dynamic> json) => BouncerNetwork(
+    id: json['id'] as String,
+    attributes: (json['attributes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'attributes': attributes.map((k, v) => MapEntry(k, v)),
+  };
+
+  /// Its id, which `bouncer_network` in the config takes to connect to it.
+  final String id;
+
+  /// Everything the bouncer told us about it, such as `name`, `host`, `nickname`, and a `state` of
+  /// `connected`, `connecting` or `disconnected`.
+  final Map<String, String> attributes;
+}
+
+/// Something to do with the bouncer's networks.
+sealed class BouncerRequest {
+  const BouncerRequest();
+
+  Map<String, dynamic> toJson();
+
+  factory BouncerRequest.fromJson(Map<String, dynamic> json) {
+    final tag = json['type'] as String;
+    return switch (tag) {
+      'list' => BouncerRequestList.fromJson(json),
+      'add' => BouncerRequestAdd.fromJson(json),
+      'change' => BouncerRequestChange.fromJson(json),
+      'delete' => BouncerRequestDelete.fromJson(json),
+      _ => throw ArgumentError.value(tag, 'type', 'unknown BouncerRequest variant'),
+    };
+  }
+}
+
+class BouncerRequestList extends BouncerRequest {
+  const BouncerRequestList();
+
+  factory BouncerRequestList.fromJson(Map<String, dynamic> json) => const BouncerRequestList();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'list'};
+}
+
+class BouncerRequestAdd extends BouncerRequest {
+  const BouncerRequestAdd({
+    required this.attributes,
+  });
+
+  factory BouncerRequestAdd.fromJson(Map<String, dynamic> json) => BouncerRequestAdd(
+    attributes: (json['attributes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'add',
+    'attributes': attributes.map((k, v) => MapEntry(k, v)),
+  };
+
+  /// At least its `host`.
+  final Map<String, String> attributes;
+}
+
+class BouncerRequestChange extends BouncerRequest {
+  const BouncerRequestChange({
+    required this.id,
+    required this.attributes,
+  });
+
+  factory BouncerRequestChange.fromJson(Map<String, dynamic> json) => BouncerRequestChange(
+    id: json['id'] as String,
+    attributes: (json['attributes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'change',
+    'id': id,
+    'attributes': attributes.map((k, v) => MapEntry(k, v)),
+  };
+
+  /// Which one.
+  final String id;
+
+  /// The attributes to set. An empty value removes one.
+  final Map<String, String> attributes;
+}
+
+class BouncerRequestDelete extends BouncerRequest {
+  const BouncerRequestDelete({
+    required this.id,
+  });
+
+  factory BouncerRequestDelete.fromJson(Map<String, dynamic> json) => BouncerRequestDelete(
+    id: json['id'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'delete',
+    'id': id,
+  };
+
+  /// Which one.
+  final String id;
+}
+
 /// Why a call ended, or never started.
 sealed class CallEnd {
   const CallEnd();
@@ -796,6 +911,8 @@ sealed class Command {
       'confirm_recovery' => CommandConfirmRecovery.fromJson(json),
       'set_password' => CommandSetPassword.fromJson(json),
       'manage_two_factor' => CommandManageTwoFactor.fromJson(json),
+      'set_persistence' => CommandSetPersistence.fromJson(json),
+      'manage_bouncer' => CommandManageBouncer.fromJson(json),
       'quit' => CommandQuit.fromJson(json),
       'send_raw_line' => CommandSendRawLine.fromJson(json),
       _ => throw ArgumentError.value(tag, 'type', 'unknown Command variant'),
@@ -1646,6 +1763,44 @@ class CommandManageTwoFactor extends Command {
   final TwoFactorRequest request;
 }
 
+class CommandSetPersistence extends Command {
+  const CommandSetPersistence({
+    required this.setting,
+  });
+
+  factory CommandSetPersistence.fromJson(Map<String, dynamic> json) => CommandSetPersistence(
+    setting: Persistence.fromWire(json['setting'] as String),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'set_persistence',
+    'setting': setting.wire,
+  };
+
+  /// The choice.
+  final Persistence setting;
+}
+
+class CommandManageBouncer extends Command {
+  const CommandManageBouncer({
+    required this.request,
+  });
+
+  factory CommandManageBouncer.fromJson(Map<String, dynamic> json) => CommandManageBouncer(
+    request: BouncerRequest.fromJson(json['request'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'manage_bouncer',
+    'request': request.toJson(),
+  };
+
+  /// What to do.
+  final BouncerRequest request;
+}
+
 class CommandQuit extends Command {
   const CommandQuit({
     this.reason,
@@ -1695,6 +1850,7 @@ class Config {
     this.password,
     this.sasl,
     this.register,
+    this.bouncerNetwork,
     this.allowInsecureLogin,
     this.retention,
     this.altNicks,
@@ -1707,6 +1863,7 @@ class Config {
     password: json['password'] == null ? null : json['password'] as Secret,
     sasl: json['sasl'] == null ? null : SaslCredentials.fromJson(json['sasl'] as Map<String, dynamic>),
     register: json['register'] == null ? null : Registration.fromJson(json['register'] as Map<String, dynamic>),
+    bouncerNetwork: json['bouncer_network'] == null ? null : json['bouncer_network'] as String,
     allowInsecureLogin: json['allow_insecure_login'] == null ? null : json['allow_insecure_login'] as bool? ?? false,
     retention: json['retention'] == null ? null : json['retention'] as int,
     altNicks: json['alt_nicks'] == null ? null : (json['alt_nicks'] as List? ?? const []).map((e) => e as String).toList(),
@@ -1719,6 +1876,7 @@ class Config {
     if (password != null) 'password': password,
     if (sasl != null) 'sasl': sasl?.toJson(),
     if (register != null) 'register': register?.toJson(),
+    if (bouncerNetwork != null) 'bouncer_network': bouncerNetwork,
     if (allowInsecureLogin != null) 'allow_insecure_login': allowInsecureLogin,
     if (retention != null) 'retention': retention,
     if (altNicks != null) 'alt_nicks': altNicks?.map((e) => e).toList(),
@@ -1742,6 +1900,10 @@ class Config {
   /// An account to register on the way in. We log in with it from then on, and [`Self::sasl`]
   /// waits until it exists.
   final Registration? register;
+
+  /// The bouncer's network this connection is for, from [`BouncerNetwork::id`]. The bouncer keeps
+  /// its channels, so a reconnect joins none.
+  final String? bouncerNetwork;
 
   /// Send passwords and tokens over a link that is not encrypted, for a server the person said
   /// they trust that way.
@@ -3015,6 +3177,9 @@ sealed class ObbyEvent {
       'sasl_failed' => ObbyEventSaslFailed.fromJson(json),
       'account' => ObbyEventAccount.fromJson(json),
       'two_factor' => ObbyEventTwoFactor.fromJson(json),
+      'persistence_changed' => ObbyEventPersistenceChanged.fromJson(json),
+      'bouncer_network_changed' => ObbyEventBouncerNetworkChanged.fromJson(json),
+      'bouncer_network_removed' => ObbyEventBouncerNetworkRemoved.fromJson(json),
       'request_refused' => ObbyEventRequestRefused.fromJson(json),
       'sts_policy' => ObbyEventStsPolicy.fromJson(json),
       'nick_in_use' => ObbyEventNickInUse.fromJson(json),
@@ -3209,6 +3374,69 @@ class ObbyEventTwoFactor extends ObbyEvent {
 
   /// What it said.
   final TwoFactorUpdate update;
+}
+
+class ObbyEventPersistenceChanged extends ObbyEvent {
+  const ObbyEventPersistenceChanged({
+    required this.setting,
+    required this.active,
+  });
+
+  factory ObbyEventPersistenceChanged.fromJson(Map<String, dynamic> json) => ObbyEventPersistenceChanged(
+    setting: Persistence.fromWire(json['setting'] as String),
+    active: json['active'] as bool? ?? false,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'persistence_changed',
+    'setting': setting.wire,
+    'active': active,
+  };
+
+  /// What the account asks for.
+  final Persistence setting;
+
+  /// True when the server does keep us online.
+  final bool active;
+}
+
+class ObbyEventBouncerNetworkChanged extends ObbyEvent {
+  const ObbyEventBouncerNetworkChanged({
+    required this.network,
+  });
+
+  factory ObbyEventBouncerNetworkChanged.fromJson(Map<String, dynamic> json) => ObbyEventBouncerNetworkChanged(
+    network: BouncerNetwork.fromJson(json['network'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'bouncer_network_changed',
+    'network': network.toJson(),
+  };
+
+  /// All we know of it by now.
+  final BouncerNetwork network;
+}
+
+class ObbyEventBouncerNetworkRemoved extends ObbyEvent {
+  const ObbyEventBouncerNetworkRemoved({
+    required this.id,
+  });
+
+  factory ObbyEventBouncerNetworkRemoved.fromJson(Map<String, dynamic> json) => ObbyEventBouncerNetworkRemoved(
+    id: json['id'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'bouncer_network_removed',
+    'id': id,
+  };
+
+  /// Which one.
+  final String id;
 }
 
 class ObbyEventRequestRefused extends ObbyEvent {
@@ -3772,6 +4000,20 @@ enum OnOff {
   const OnOff(this.wire);
 
   static OnOff fromWire(String wire) =>
+      values.firstWhere((value) => value.wire == wire);
+
+  final String wire;
+}
+
+/// What the account asks of the server for the time nobody is connected.
+enum Persistence {
+  on('on'),
+  off('off'),
+  serverDefault('server_default');
+
+  const Persistence(this.wire);
+
+  static Persistence fromWire(String wire) =>
       values.firstWhere((value) => value.wire == wire);
 
   final String wire;

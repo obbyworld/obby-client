@@ -76,6 +76,41 @@ description: string | null, };
 export type BotRegistry = { known: { [key in string]?: Bot }, };
 
 /**
+ * A network the bouncer connects to.
+ */
+export type BouncerNetwork = { 
+/**
+ * Its id, which `bouncer_network` in the config takes to connect to it.
+ */
+id: string, 
+/**
+ * Everything the bouncer told us about it, such as `name`, `host`, `nickname`, and a `state` of
+ * `connected`, `connecting` or `disconnected`.
+ */
+attributes: { [key in string]?: string }, };
+
+/**
+ * Something to do with the bouncer's networks.
+ */
+export type BouncerRequest = { "type": "list" } | { "type": "add", 
+/**
+ * At least its `host`.
+ */
+attributes: { [key in string]?: string }, } | { "type": "change", 
+/**
+ * Which one.
+ */
+id: string, 
+/**
+ * The attributes to set. An empty value removes one.
+ */
+attributes: { [key in string]?: string }, } | { "type": "delete", 
+/**
+ * Which one.
+ */
+id: string, };
+
+/**
  * Why a call ended, or never started.
  */
 export type CallEnd = { "type": "left" } | { "type": "parted" } | { "type": "kicked", 
@@ -585,7 +620,15 @@ password: Secret, } | { "type": "manage_two_factor",
 /**
  * What to do.
  */
-request: TwoFactorRequest, } | { "type": "quit", 
+request: TwoFactorRequest, } | { "type": "set_persistence", 
+/**
+ * The choice.
+ */
+setting: Persistence, } | { "type": "manage_bouncer", 
+/**
+ * What to do.
+ */
+request: BouncerRequest, } | { "type": "quit", 
 /**
  * Why.
  */
@@ -627,6 +670,11 @@ sasl?: SaslCredentials,
  * waits until it exists.
  */
 register?: Registration, 
+/**
+ * The bouncer's network this connection is for, from [`BouncerNetwork::id`]. The bouncer keeps
+ * its channels, so a reconnect joins none.
+ */
+bouncer_network?: string, 
 /**
  * Send passwords and tokens over a link that is not encrypted, for a server the person said
  * they trust that way.
@@ -1129,7 +1177,23 @@ update: AccountUpdate, } | { "type": "two_factor",
 /**
  * What it said.
  */
-update: TwoFactorUpdate, } | { "type": "request_refused", 
+update: TwoFactorUpdate, } | { "type": "persistence_changed", 
+/**
+ * What the account asks for.
+ */
+setting: Persistence, 
+/**
+ * True when the server does keep us online.
+ */
+active: boolean, } | { "type": "bouncer_network_changed", 
+/**
+ * All we know of it by now.
+ */
+network: BouncerNetwork, } | { "type": "bouncer_network_removed", 
+/**
+ * Which one.
+ */
+id: string, } | { "type": "request_refused", 
 /**
  * The protocol's word for the command, such as `REGISTER`.
  */
@@ -1304,6 +1368,11 @@ historical: boolean, };
  * The two states an intent frame like `mic` or `hand` toggles between.
  */
 export type OnOff = "on" | "off";
+
+/**
+ * What the account asks of the server for the time nobody is connected.
+ */
+export type Persistence = "on" | "off" | "server_default";
 
 /**
  * Someone we know about, held once however many channels we share.

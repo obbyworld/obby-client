@@ -76,6 +76,8 @@ impl Client {
             Command::ConfirmRecovery { account, code } => self.send_recovery_code(&account, &code),
             Command::SetPassword { password } => self.send_new_password(password),
             Command::ManageTwoFactor { request } => self.send_two_factor(request),
+            Command::SetPersistence { setting } => self.send_persistence(setting),
+            Command::ManageBouncer { request } => self.send_bouncer_request(request),
             other => {
                 if matches!(other, Command::SetNick { .. }) {
                     self.keep_this_nick();
@@ -89,6 +91,8 @@ impl Client {
     /// Handle an answer to one of these commands. False when the line is about something else.
     pub(super) fn handle_request_reply(&mut self, message: &Message) -> bool {
         self.handle_account_reply(message)
+            || self.handle_persistence(message)
+            || self.handle_bouncer(message)
     }
 
     /// Send a request, or tell the host why it stays here. True when it went out.
@@ -105,10 +109,14 @@ impl Client {
                 .send_labeled(&Message::new(request.command, request.params))
                 .is_ok();
         };
-        self.events.push_back(Event::RequestRefused {
-            command: request.command.to_string(),
-            reason: refusal,
-        });
+        self.refuse_request(request.command, refusal);
         false
+    }
+
+    pub(super) fn refuse_request(&mut self, command: &str, reason: Refusal) {
+        self.events.push_back(Event::RequestRefused {
+            command: command.to_string(),
+            reason,
+        });
     }
 }

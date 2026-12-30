@@ -92,6 +92,8 @@ class Client:
     def confirm_recovery(self, account: str, code: str) -> None: ...
     def set_password(self, password: str) -> None: ...
     def manage_two_factor(self, request: TwoFactorRequest | str) -> None: ...
+    def set_persistence(self, setting: Persistence) -> None: ...
+    def manage_bouncer(self, request: BouncerRequest | str) -> None: ...
     def quit(self, reason: str | None = None) -> None: ...
     def send_raw_line(self, line: str) -> None: ...
 
@@ -146,6 +148,30 @@ class BotCommand(TypedDict):
 
 class BotRegistry(TypedDict):
     known: dict[str, Bot]
+
+
+class BouncerNetwork(TypedDict):
+    id: str
+    attributes: dict[str, str]
+
+
+class BouncerRequestList(TypedDict):
+    type: Literal["list"]
+
+class BouncerRequestAdd(TypedDict):
+    type: Literal["add"]
+    attributes: dict[str, str]
+
+class BouncerRequestChange(TypedDict):
+    type: Literal["change"]
+    id: str
+    attributes: dict[str, str]
+
+class BouncerRequestDelete(TypedDict):
+    type: Literal["delete"]
+    id: str
+
+BouncerRequest = Union[BouncerRequestList, BouncerRequestAdd, BouncerRequestChange, BouncerRequestDelete]
 
 
 class CallEndLeft(TypedDict):
@@ -427,6 +453,14 @@ class CommandManageTwoFactor(TypedDict):
     type: Literal["manage_two_factor"]
     request: TwoFactorRequest
 
+class CommandSetPersistence(TypedDict):
+    type: Literal["set_persistence"]
+    setting: Persistence
+
+class CommandManageBouncer(TypedDict):
+    type: Literal["manage_bouncer"]
+    request: BouncerRequest
+
 class CommandQuit(TypedDict):
     type: Literal["quit"]
     reason: str | None
@@ -435,7 +469,7 @@ class CommandSendRawLine(TypedDict):
     type: Literal["send_raw_line"]
     line: str
 
-Command = Union[CommandJoin, CommandPart, CommandSendMessage, CommandSendNotice, CommandSendAction, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandFetchHistory, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandQuit, CommandSendRawLine]
+Command = Union[CommandJoin, CommandPart, CommandSendMessage, CommandSendNotice, CommandSendAction, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandFetchHistory, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandSendRawLine]
 
 
 class _ConfigRequired(TypedDict):
@@ -447,6 +481,7 @@ class Config(_ConfigRequired, total=False):
     password: Secret
     sasl: SaslCredentials
     register: Registration
+    bouncer_network: str
     allow_insecure_login: bool
     retention: int
     alt_nicks: list[str]
@@ -735,6 +770,19 @@ class ObbyEventTwoFactor(TypedDict):
     type: Literal["two_factor"]
     update: TwoFactorUpdate
 
+class ObbyEventPersistenceChanged(TypedDict):
+    type: Literal["persistence_changed"]
+    setting: Persistence
+    active: bool
+
+class ObbyEventBouncerNetworkChanged(TypedDict):
+    type: Literal["bouncer_network_changed"]
+    network: BouncerNetwork
+
+class ObbyEventBouncerNetworkRemoved(TypedDict):
+    type: Literal["bouncer_network_removed"]
+    id: str
+
 class ObbyEventRequestRefused(TypedDict):
     type: Literal["request_refused"]
     command: str
@@ -849,10 +897,13 @@ class ObbyEventTagMessage(TypedDict):
     tags: dict[str, str]
     historical: bool
 
-ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventRequestRefused, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventReconnectAbandoned, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventCommandRefused, ObbyEventCommandInvalid, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
+ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventPersistenceChanged, ObbyEventBouncerNetworkChanged, ObbyEventBouncerNetworkRemoved, ObbyEventRequestRefused, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventReconnectAbandoned, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventCommandRefused, ObbyEventCommandInvalid, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
 
 
 OnOff = Literal["on", "off"]
+
+
+Persistence = Literal["on", "off", "server_default"]
 
 
 class Person(TypedDict):

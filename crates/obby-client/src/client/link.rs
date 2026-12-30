@@ -177,6 +177,7 @@ impl Client {
         self.caps = Capabilities::default();
         self.forget_login();
         self.forget_account_requests();
+        self.bouncer_networks.clear();
         self.held_joins.clear();
         self.link.listed = false;
         self.link.introduced = false;

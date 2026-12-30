@@ -402,13 +402,15 @@ impl Client {
             code == "ACCOUNT_REQUIRED_TO_CONNECT" && self.phase != Phase::Registered;
         self.events.push_back(Event::ServerReply {
             severity,
-            command,
+            command: command.clone(),
             code,
             context,
             text,
         });
         if account_required {
             self.fail_login(SaslFailure::AccountRequired);
+        } else if severity == Severity::Fail {
+            self.stop_when_unbound(&command);
         }
         true
     }

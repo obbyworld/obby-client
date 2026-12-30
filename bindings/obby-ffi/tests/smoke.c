@@ -112,10 +112,10 @@ int main(void) {
     assert(obby_client_answer_login(client, "{\"type\":\"code\",\"code\":\"123456\"}"));
     assert(!obby_client_answer_login(client, "123456"));
 
-    const char *offer = ":server CAP * LS :draft/account-registration draft/account-recovery "
-                        "draft/account-2fa\r\n"
-                        ":server CAP * ACK :draft/account-registration draft/account-recovery "
-                        "draft/account-2fa\r\n"
+#define CAPS "draft/account-registration draft/account-recovery draft/account-2fa " \
+             "draft/persistence soju.im/bouncer-networks"
+    const char *offer = ":server CAP * LS :" CAPS "\r\n"
+                        ":server CAP * ACK :" CAPS "\r\n"
                         ":server REGISTER VERIFICATION_REQUIRED alice :Check your mail\r\n";
     obby_client_handle_bytes(client, (const uint8_t *)offer, strlen(offer));
     event = obby_client_poll_event(client);
@@ -142,6 +142,11 @@ int main(void) {
     assert(obby_client_manage_two_factor(client, "{\"type\":\"list\"}"));
     expect_sent(client, "2FA LIST");
     assert(!obby_client_manage_two_factor(client, "list"));
+    assert(obby_client_set_persistence(client, "server_default"));
+    expect_sent(client, "PERSISTENCE SET DEFAULT");
+    assert(!obby_client_set_persistence(client, "sometimes"));
+    assert(obby_client_manage_bouncer(client, "{\"type\":\"list\"}"));
+    expect_sent(client, "BOUNCER LISTNETWORKS");
 
     const char *nicks[] ={"alice", "bob"};
     assert(obby_client_watch_nicks(client, nicks, 2));

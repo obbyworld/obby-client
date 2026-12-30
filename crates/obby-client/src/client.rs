@@ -1,6 +1,6 @@
 //! The connection engine.
 
-use alloc::collections::VecDeque;
+use alloc::collections::{BTreeMap, VecDeque};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use obby_proto::{Casemapping, Isupport, Message};
@@ -18,6 +18,7 @@ use crate::session::Change;
 use crate::timer::{DEAD_LINK_MS, Deadline, Now, Timers};
 
 mod account;
+mod bouncer;
 #[cfg(feature = "voice")]
 mod calls;
 mod checks;
@@ -29,6 +30,7 @@ mod login;
 mod markers;
 mod nick;
 mod pacing;
+mod persistence;
 mod reads;
 mod registration;
 mod request;
@@ -39,12 +41,14 @@ mod testing;
 
 use account::AccountRequests;
 pub use account::{AccountUpdate, Registration, TwoFactorKind, TwoFactorRequest, TwoFactorUpdate};
+pub use bouncer::{BouncerNetwork, BouncerRequest};
 use inbound::{PendingJoins, refused_join};
 use link::Link;
 use login::Login;
 pub use login::{LoginAnswer, LoginStep};
 use markers::Markers;
 use pacing::Pacer;
+pub use persistence::Persistence;
 pub use reads::{State, TargetSummary, Watched};
 pub use request::Refusal;
 pub use sending::SendFailure;
@@ -94,6 +98,10 @@ pub struct Config {
     /// waits until it exists.
     #[cfg_attr(feature = "ts", ts(optional))]
     pub register: Option<Registration>,
+    /// The bouncer's network this connection is for, from [`BouncerNetwork::id`]. The bouncer keeps
+    /// its channels, so a reconnect joins none.
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub bouncer_network: Option<String>,
     /// Send passwords and tokens over a link that is not encrypted, for a server the person said
     /// they trust that way.
     #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
@@ -126,6 +134,7 @@ impl Config {
             password: None,
             sasl: None,
             register: None,
+            bouncer_network: None,
             allow_insecure_login: false,
             retention: crate::model::DEFAULT_RETENTION,
             alt_nicks: Vec::new(),
@@ -206,6 +215,23 @@ pub enum Event {
     TwoFactor {
         /// What it said.
         update: TwoFactorUpdate,
+    },
+    /// The server said whether it keeps us online while no client is connected.
+    PersistenceChanged {
+        /// What the account asks for.
+        setting: Persistence,
+        /// True when the server does keep us online.
+        active: bool,
+    },
+    /// The bouncer told us about one of its networks. The list starts empty on each connection.
+    BouncerNetworkChanged {
+        /// All we know of it by now.
+        network: BouncerNetwork,
+    },
+    /// The bouncer no longer has a network.
+    BouncerNetworkRemoved {
+        /// Which one.
+        id: String,
     },
     /// We sent nothing for a command, because this server or this link has no place for it.
     RequestRefused {
@@ -424,6 +450,8 @@ pub struct Client {
     dropped_lines: u64,
     login: Login,
     account: AccountRequests,
+    /// The attributes of each network of the bouncer, by its id.
+    bouncer_networks: BTreeMap<String, BTreeMap<String, String>>,
     random: Option<Random>,
     /// How many nicks the server refused on this connection.
     nick_refusals: usize,
@@ -492,6 +520,7 @@ impl Client {
             clock_is_stale: false,
             login: Login::default(),
             account: AccountRequests::default(),
+            bouncer_networks: BTreeMap::new(),
             random: None,
             held_joins: Vec::new(),
             nick_refusals: 0,

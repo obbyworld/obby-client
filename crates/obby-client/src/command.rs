@@ -332,6 +332,16 @@ pub enum Command {
         /// What to do.
         request: crate::TwoFactorRequest,
     },
+    /// Choose whether the server keeps us online while no client is connected.
+    SetPersistence {
+        /// The choice.
+        setting: crate::Persistence,
+    },
+    /// Look at or change the networks of a bouncer.
+    ManageBouncer {
+        /// What to do.
+        request: crate::BouncerRequest,
+    },
     /// Leave the network.
     Quit {
         /// Why.

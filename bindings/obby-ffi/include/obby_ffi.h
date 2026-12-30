@@ -160,6 +160,18 @@ typedef enum obby_event_kind {
      * We sent nothing for a command, because this server or this link has no place for it.
      */
     OBBY_EVENT_KIND_REQUEST_REFUSED,
+    /**
+     * The server said whether it keeps us online while no client is connected.
+     */
+    OBBY_EVENT_KIND_PERSISTENCE_CHANGED,
+    /**
+     * The bouncer told us about one of its networks. Its attributes are in [`obby_event_json`].
+     */
+    OBBY_EVENT_KIND_BOUNCER_NETWORK_CHANGED,
+    /**
+     * The bouncer no longer has a network.
+     */
+    OBBY_EVENT_KIND_BOUNCER_NETWORK_REMOVED,
 } obby_event_kind;
 
 /**
@@ -254,7 +266,8 @@ typedef enum obby_event_field {
      */
     OBBY_EVENT_FIELD_LINE,
     /**
-     * The id the host gave a message. Read with [`obby_event_number`].
+     * The id the host gave a message, read with [`obby_event_number`], or the text a bouncer knows
+     * a network by.
      */
     OBBY_EVENT_FIELD_ID,
     /**
@@ -1085,6 +1098,24 @@ bool obby_client_set_password(struct obby_client_t *client, const char *password
  * As [`crate::obby_client_join`].
  */
 bool obby_client_manage_two_factor(struct obby_client_t *client, const char *request_json);
+
+/**
+ * Choose whether the server keeps us online while no client is connected. `setting` is `on`, `off`
+ * or `server_default`.
+ *
+ * # Safety
+ * As [`crate::obby_client_join`].
+ */
+bool obby_client_set_persistence(struct obby_client_t *client, const char *setting);
+
+/**
+ * Look at or change the networks of a bouncer. `request_json` is one request in the shape
+ * [`obby_client::BouncerRequest`] serialises to, such as `{"type":"list"}`.
+ *
+ * # Safety
+ * As [`crate::obby_client_join`].
+ */
+bool obby_client_manage_bouncer(struct obby_client_t *client, const char *request_json);
 
 /**
  * Answer what a login asked for. `answer_json` is one answer in the shape

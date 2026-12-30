@@ -44,6 +44,20 @@ pub(crate) fn event_out(out: &mut ObbyEvent, event: &Event) {
             let update = serde_json::to_value(update).unwrap_or_default();
             out.member(ObbyEventField::Step, &update, "type");
         }
+        Event::PersistenceChanged { setting, active } => {
+            out.kind = ObbyEventKind::PersistenceChanged;
+            let setting = serde_json::to_value(setting).unwrap_or_default();
+            out.text(ObbyEventField::Value, setting.as_str().unwrap_or_default());
+            out.number(ObbyEventField::Active, u64::from(*active));
+        }
+        Event::BouncerNetworkChanged { network } => {
+            out.kind = ObbyEventKind::BouncerNetworkChanged;
+            out.text(ObbyEventField::Id, &network.id);
+        }
+        Event::BouncerNetworkRemoved { id } => {
+            out.kind = ObbyEventKind::BouncerNetworkRemoved;
+            out.text(ObbyEventField::Id, id);
+        }
         Event::RequestRefused { command, reason } => {
             out.kind = ObbyEventKind::RequestRefused;
             out.text(ObbyEventField::Command, command);
@@ -165,6 +179,44 @@ pub unsafe extern "C" fn obby_client_manage_two_factor(
     unsafe {
         submit(client, || {
             Some(Command::ManageTwoFactor {
+                request: serde_json::from_str(str_from_ptr(request_json)?).ok()?,
+            })
+        })
+    }
+}
+
+/// Choose whether the server keeps us online while no client is connected. `setting` is `on`, `off`
+/// or `server_default`.
+///
+/// # Safety
+/// As [`crate::obby_client_join`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_set_persistence(
+    client: *mut ObbyClient,
+    setting: *const c_char,
+) -> bool {
+    unsafe {
+        submit(client, || {
+            Some(Command::SetPersistence {
+                setting: serde_json::from_value(str_from_ptr(setting)?.into()).ok()?,
+            })
+        })
+    }
+}
+
+/// Look at or change the networks of a bouncer. `request_json` is one request in the shape
+/// [`obby_client::BouncerRequest`] serialises to, such as `{"type":"list"}`.
+///
+/// # Safety
+/// As [`crate::obby_client_join`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_manage_bouncer(
+    client: *mut ObbyClient,
+    request_json: *const c_char,
+) -> bool {
+    unsafe {
+        submit(client, || {
+            Some(Command::ManageBouncer {
                 request: serde_json::from_str(str_from_ptr(request_json)?).ok()?,
             })
         })

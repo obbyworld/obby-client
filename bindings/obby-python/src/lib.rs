@@ -485,6 +485,23 @@ impl Client {
         Ok(())
     }
 
+    /// Choose whether the server keeps us online while no client is connected: `on`, `off` or
+    /// `server_default`.
+    fn set_persistence(&mut self, setting: &str) -> PyResult<()> {
+        let setting = convert::persistence_from_text(setting)
+            .map_err(|err| PyValueError::new_err(format!("invalid setting: {err}")))?;
+        self.inner.command(Command::SetPersistence { setting });
+        Ok(())
+    }
+
+    /// Look at or change the networks of a bouncer, with a dict or JSON text.
+    fn manage_bouncer(&mut self, request: &Bound<'_, PyAny>) -> PyResult<()> {
+        let request = convert::bouncer_request_from_json(&python_to_json(request)?)
+            .map_err(|err| PyValueError::new_err(format!("invalid bouncer request: {err}")))?;
+        self.inner.command(Command::ManageBouncer { request });
+        Ok(())
+    }
+
     /// Leave the network.
     #[pyo3(signature = (reason=None))]
     fn quit(&mut self, reason: Option<String>) {

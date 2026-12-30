@@ -741,6 +741,12 @@ pub enum ObbyEventKind {
     TwoFactor,
     /// We sent nothing for a command, because this server or this link has no place for it.
     RequestRefused,
+    /// The server said whether it keeps us online while no client is connected.
+    PersistenceChanged,
+    /// The bouncer told us about one of its networks. Its attributes are in [`obby_event_json`].
+    BouncerNetworkChanged,
+    /// The bouncer no longer has a network.
+    BouncerNetworkRemoved,
 }
 
 /// One value on an [`ObbyEvent`].
@@ -792,7 +798,8 @@ pub enum ObbyEventField {
     BearerToken,
     /// A protocol line, as it would have gone out.
     Line,
-    /// The id the host gave a message. Read with [`obby_event_number`].
+    /// The id the host gave a message, read with [`obby_event_number`], or the text a bouncer knows
+    /// a network by.
     Id,
     /// The capability something needs.
     Capability,
