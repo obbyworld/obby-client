@@ -49,8 +49,12 @@ import 'package:obby_client/obby_client_async.dart';
 final driver = ObbyAsyncClient(const Config(nick: 'mynick'));
 
 Future<void> connect() async {
-  final socket = await SecureSocket.connect('irc.libera.chat', 6697);
-  driver.attach(socket, socket.add, secure: true);
+  try {
+    final socket = await SecureSocket.connect('irc.libera.chat', 6697);
+    driver.attach(socket, socket.add, secure: true);
+  } on IOException {
+    driver.connectFailed();
+  }
 }
 
 driver.events.listen((events) {

@@ -101,6 +101,13 @@ assert.equal((await last.next()).value.type, "reconnect_after");
 assert.equal((await last.next()).done, true, "the stream ends once it is drained");
 dropping.close();
 
+// a socket that never opened asks for the next one as well
+const refused = new FakeSocket();
+const unopened = connect(refused, { nick: "refused" });
+refused.onclose();
+assert.equal((await unopened.events().next()).value.type, "reconnect_after");
+unopened.close();
+
 // closing detaches the handlers, so a late message cannot reach a freed client
 const late = new FakeSocket();
 const ending = connect(late, { nick: "late" });

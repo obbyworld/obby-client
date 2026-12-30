@@ -20,8 +20,12 @@ import 'obby_client.dart';
 /// final driver = ObbyAsyncClient(const Config(nick: 'mynick'));
 ///
 /// Future<void> connect() async {
-///   final socket = await SecureSocket.connect('irc.libera.chat', 6697);
-///   driver.attach(socket, socket.add, secure: true);
+///   try {
+///     final socket = await SecureSocket.connect('irc.libera.chat', 6697);
+///     driver.attach(socket, socket.add, secure: true);
+///   } on IOException {
+///     driver.connectFailed();
+///   }
 /// }
 ///
 /// driver.events.listen((events) {
@@ -86,6 +90,14 @@ class ObbyAsyncClient {
     _write = null;
     unawaited(_incoming?.cancel());
     _incoming = null;
+    client.handleDisconnected();
+    pump();
+  }
+
+  /// Reports that the transport you tried to open never opened, so the engine says when to try
+  /// again. Does nothing while another one is attached.
+  void connectFailed() {
+    if (_write != null || _isClosed) return;
     client.handleDisconnected();
     pump();
   }

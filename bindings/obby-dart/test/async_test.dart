@@ -77,6 +77,26 @@ void main() {
     expect('${next.sent}', contains('JOIN #obby'));
   });
 
+  test('every connection that cannot be opened asks for another one', () async {
+    await link.dies();
+    driver
+      ..connectFailed()
+      ..connectFailed();
+    await pumpEventQueue();
+    final delays = events.whereType<ObbyEventReconnectAfter>().map((event) => event.afterMs);
+    expect(delays, [2000, 4000, 8000]);
+  });
+
+  test('a connection that cannot be opened ends neither the one we have nor a closed driver', () async {
+    await link.says(':server 001 me :Welcome');
+    driver.connectFailed();
+    await pumpEventQueue();
+    expect(events.whereType<ObbyEventReconnectAfter>(), isEmpty);
+    driver
+      ..close()
+      ..connectFailed();
+  });
+
   test('the old transport is not heard after a new one', () async {
     final next = FakeLink()..attachTo(driver);
     await link.says(':server 001 me :Welcome');
