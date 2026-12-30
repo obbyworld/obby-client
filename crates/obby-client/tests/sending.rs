@@ -201,20 +201,51 @@ fn a_refusal_of_something_else_leaves_the_message_waiting() {
 }
 
 #[test]
-fn a_message_nobody_answers_fails_in_time() {
-    let mut client = connected(EVERYTHING);
+fn a_silent_server_fails_a_message_only_once_it_went_past_it() {
+    for is_late in [true, false] {
+        let mut client = connected(EVERYTHING);
+        client.tick(at(1_000));
+        let label = label(&say(&mut client, 1, "hello")[0]);
+        assert!(client.poll_timeout().unwrap() <= 31_000);
+        client.tick(at(31_000));
+        let asked = written(&mut client);
+        let token = asked.last().unwrap().strip_prefix("PING ").unwrap();
+        client.tick(at(200_000));
+        assert_eq!(
+            ends(&hear(&mut client, &[])),
+            [],
+            "it may still be in a queue"
+        );
+
+        let echo = format!("@label={label};msgid=a :me!u@h PRIVMSG #obby :hello");
+        let pong = format!(":s PONG s :{token}");
+        let (answers, end) = if is_late {
+            (vec![echo.as_str(), pong.as_str()], None)
+        } else {
+            (vec![pong.as_str()], Some(SendFailure::TimedOut))
+        };
+        assert_eq!(ends(&hear(&mut client, &answers)), [(1, end)]);
+    }
+}
+
+#[test]
+fn a_message_waiting_in_our_own_queue_never_counts_as_lost() {
+    let mut client = connected("echo-message server-time");
     client.tick(at(1_000));
-    say(&mut client, 1, "hello");
-    let due = client.poll_timeout().unwrap();
-    assert!(
-        due <= 31_000,
-        "a host that sleeps until then hears about it"
-    );
-    client.tick(at(30_999));
-    assert_eq!(ends(&hear(&mut client, &[])), []);
-    client.tick(at(31_000));
-    let failed = [(1, Some(SendFailure::TimedOut))];
-    assert_eq!(ends(&hear(&mut client, &[])), failed);
+    let long = vec!["word"; 60].join("\n");
+    let mut events = Vec::new();
+    client.send(1, "#obby", long, SendOptions::default());
+    for second in 1..120 {
+        client.tick(at(1_000 * second));
+        for line in written(&mut client) {
+            let answer = line.strip_prefix("PING ").map_or_else(
+                || format!(":me!u@h {line}"),
+                |token| format!(":s PONG s {token}"),
+            );
+            events.extend(hear(&mut client, &[&answer]));
+        }
+    }
+    assert_eq!(ends(&events), [(1, None)]);
 }
 
 #[test]

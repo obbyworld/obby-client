@@ -621,7 +621,7 @@ impl Client {
             self.events.push_back(Event::CommandTimedOut { command });
         }
         self.pending_joins.expire(now.monotonic_ms);
-        self.expire_sends();
+        self.chase_sends();
         self.release_paced();
     }
 

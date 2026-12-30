@@ -4,6 +4,9 @@
 //! waits for the server to say what became of it. How it says so depends on what it supports: a
 //! label on the echo or on an `ACK`, an unlabelled echo, or nothing at all, and then the answer to a
 //! `PING` sent right behind the message tells us the server got that far without complaining.
+//!
+//! A server that answers each message and stays silent about one gets the same `PING` later. Only
+//! when it answers that first do we know the message will never arrive.
 
 use alloc::collections::VecDeque;
 use alloc::string::{String, ToString};
@@ -41,7 +44,7 @@ pub enum SendFailure {
         /// Which argument.
         argument: String,
     },
-    /// The server never answered, so the message may or may not have arrived.
+    /// The server went past the message without saying what became of it.
     TimedOut,
     /// The connection is down, or went down before the server answered.
     Disconnected,
@@ -55,6 +58,8 @@ const DEFAULT_HOST_BYTES: usize = 63;
 const MIN_TEXT_BYTES: usize = 64;
 
 const CONCAT_TAG: &str = "draft/multiline-concat";
+
+const PING_PREFIX: &str = "obby-sent-";
 
 /// The refusals that name the target of the message they answer, or nothing.
 const REFUSALS: [&str; 20] = [
@@ -83,10 +88,18 @@ struct Outgoing {
     parts: Vec<Part>,
     /// The first part, once it has its place in the chat. It stands for the whole message.
     key: Option<MessageKey>,
-    /// What the `PONG` behind the last part will say, when nothing else will confirm it.
-    pong: Option<String>,
-    /// Runs from the moment something last went out.
+    /// True when the server answers each part, and false when only a `PONG` can confirm them.
+    is_answered: bool,
+    /// When to ask whether the server is past this message, unless it answers before.
     deadline_ms: Option<u64>,
+}
+
+impl Outgoing {
+    /// The `PING` behind this message. A server takes our lines in order, so once it answers this
+    /// one it is done with every line before it.
+    fn ping(&self) -> Message {
+        Message::new("PING", [alloc::format!("{PING_PREFIX}{}", self.serial)])
+    }
 }
 
 /// Every message still waiting to hear how it ended, oldest first.
@@ -311,26 +324,25 @@ impl Client {
                 is_done: false,
             });
         }
-        let pong = (!has_labels && !self.caps.has("echo-message"))
-            .then(|| alloc::format!("obby-sent-{serial}"));
-        if let Some(token) = &pong {
-            self.pacer.queue(
-                Lane::Send,
-                Paced {
-                    lines: alloc::vec![Message::new("PING", [token.clone()])],
-                    part: None,
-                },
-            );
-        }
-        self.sending.outgoing.push_back(Outgoing {
+        let send = Outgoing {
             id,
             serial,
             target: self.isupport.fold(target),
             parts: waiting,
             key: None,
-            pong,
+            is_answered: has_labels || self.caps.has("echo-message"),
             deadline_ms: None,
-        });
+        };
+        if !send.is_answered {
+            self.pacer.queue(
+                Lane::Send,
+                Paced {
+                    lines: alloc::vec![send.ping()],
+                    part: None,
+                },
+            );
+        }
+        self.sending.outgoing.push_back(send);
         self.release_paced();
     }
 
@@ -345,12 +357,18 @@ impl Client {
     /// Send as much of what is waiting as the server has room for.
     pub(super) fn release_paced(&mut self) {
         while let Some(paced) = self.pacer.pop_due(self.monotonic_ms) {
-            for line in &paced.lines {
-                self.send_line(line);
-            }
+            let is_out = paced.lines.iter().all(|line| self.send_line(line));
             let Some((serial, index)) = paced.part else {
                 continue;
             };
+            if !is_out {
+                let is_it = |send: &Outgoing| send.serial == serial;
+                if let Some(at) = self.sending.outgoing.iter().position(is_it) {
+                    let argument = "text".to_string();
+                    self.fail_send(at, SendFailure::Invalid { argument });
+                }
+                continue;
+            }
             let deadline = self.monotonic_ms.saturating_add(DEFAULT_TIMEOUT_MS);
             if let Some(send) = self
                 .sending
@@ -358,7 +376,7 @@ impl Client {
                 .iter_mut()
                 .find(|send| send.serial == serial)
             {
-                send.deadline_ms = Some(deadline);
+                send.deadline_ms = send.is_answered.then_some(deadline);
                 if let Some(part) = send.parts.get_mut(index) {
                     part.is_sent = true;
                 }
@@ -406,11 +424,20 @@ impl Client {
         }
     }
 
-    /// The server answered the `PING` behind a message, so it took everything before it.
+    /// The server answered the `PING` behind a message, so it is done with everything before it.
     pub(super) fn settle_pong(&mut self, token: &str) {
+        let serial = token.strip_prefix(PING_PREFIX).map(str::parse::<u64>);
+        let Some(Ok(serial)) = serial else { return };
+        // a deadline still running means another part went out behind this `PING`
+        let lost = self.sending.part(|send, _| {
+            send.serial == serial && send.is_answered && send.deadline_ms.is_none()
+        });
+        if let Some((at, _)) = lost {
+            self.fail_send(at, SendFailure::TimedOut);
+        }
         while let Some(found) = self
             .sending
-            .part(|send, _| send.pong.as_deref() == Some(token))
+            .part(|send, _| send.serial == serial && !send.is_answered)
         {
             self.finish_part(found, None);
         }
@@ -454,12 +481,23 @@ impl Client {
         }
     }
 
-    pub(super) fn expire_sends(&mut self) {
-        while let Some(at) = self.sending.outgoing.iter().position(|send| {
-            send.deadline_ms
-                .is_some_and(|deadline| deadline <= self.monotonic_ms)
-        }) {
-            self.fail_send(at, SendFailure::TimedOut);
+    /// Ask about every message the server has been silent about for too long.
+    ///
+    /// Silence alone says nothing: a server holds back a client that sends a lot, so the message
+    /// may still be waiting its turn.
+    pub(super) fn chase_sends(&mut self) {
+        let now_ms = self.monotonic_ms;
+        let overdue: Vec<Message> = self
+            .sending
+            .outgoing
+            .iter_mut()
+            .filter_map(|send| {
+                send.deadline_ms.take_if(|due| *due <= now_ms)?;
+                Some(send.ping())
+            })
+            .collect();
+        for ping in overdue {
+            self.send_line(&ping);
         }
     }
 
