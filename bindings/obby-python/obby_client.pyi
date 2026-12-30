@@ -59,6 +59,8 @@ class Client:
     def watch_nicks(self, nicks: list[str]) -> None: ...
     def unwatch_nicks(self, nicks: list[str]) -> None: ...
     def send_voice_signal(self, channel: str, signal: VoiceSignal | str) -> None: ...
+    def request_call_offer(self, channel: str) -> None: ...
+    def call(self) -> VoiceRoom | None: ...
     def quit(self, reason: str | None = None) -> None: ...
     def send_raw_line(self, line: str) -> None: ...
 
@@ -87,6 +89,57 @@ class BotCommand(TypedDict):
 
 class BotRegistry(TypedDict):
     known: dict[str, Bot]
+
+
+class CallEndLeft(TypedDict):
+    type: Literal["left"]
+
+class CallEndParted(TypedDict):
+    type: Literal["parted"]
+
+class CallEndKicked(TypedDict):
+    type: Literal["kicked"]
+    by: str | None
+    reason: str | None
+
+class CallEndQuit(TypedDict):
+    type: Literal["quit"]
+
+class CallEndKilled(TypedDict):
+    type: Literal["killed"]
+    by: str | None
+    reason: str | None
+
+class CallEndDisconnected(TypedDict):
+    type: Literal["disconnected"]
+
+class CallEndChannelRenamed(TypedDict):
+    type: Literal["channel_renamed"]
+    to: str
+
+class CallEndNickChanged(TypedDict):
+    type: Literal["nick_changed"]
+
+class CallEndRefused(TypedDict):
+    type: Literal["refused"]
+    error: str | None
+
+class CallEndRemoved(TypedDict):
+    type: Literal["removed"]
+
+class CallEndUnanswered(TypedDict):
+    type: Literal["unanswered"]
+
+class CallEndNotInChannel(TypedDict):
+    type: Literal["not_in_channel"]
+
+class CallEndUnsupported(TypedDict):
+    type: Literal["unsupported"]
+
+class CallEndTakenOver(TypedDict):
+    type: Literal["taken_over"]
+
+CallEnd = Union[CallEndLeft, CallEndParted, CallEndKicked, CallEndQuit, CallEndKilled, CallEndDisconnected, CallEndChannelRenamed, CallEndNickChanged, CallEndRefused, CallEndRemoved, CallEndUnanswered, CallEndNotInChannel, CallEndUnsupported, CallEndTakenOver]
 
 
 class Capabilities(TypedDict):
@@ -131,12 +184,6 @@ class ChatMessage(TypedDict):
     reactions: dict[str, list[str]]
     link_preview: LinkPreview | None
     redacted: bool
-
-
-class ChunkMeta(TypedDict):
-    id: str
-    seq: int
-    total: int
 
 
 class CommandJoin(TypedDict):
@@ -263,6 +310,10 @@ class CommandSendVoiceSignal(TypedDict):
     channel: str
     signal: VoiceSignal
 
+class CommandRequestCallOffer(TypedDict):
+    type: Literal["request_call_offer"]
+    channel: str
+
 class CommandQuit(TypedDict):
     type: Literal["quit"]
     reason: str | None
@@ -271,7 +322,7 @@ class CommandSendRawLine(TypedDict):
     type: Literal["send_raw_line"]
     line: str
 
-Command = Union[CommandJoin, CommandPart, CommandSendMessage, CommandSendNotice, CommandSendAction, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandFetchHistory, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandQuit, CommandSendRawLine]
+Command = Union[CommandJoin, CommandPart, CommandSendMessage, CommandSendNotice, CommandSendAction, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandFetchHistory, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandQuit, CommandSendRawLine]
 
 
 class _ConfigRequired(TypedDict):
@@ -284,6 +335,7 @@ class Config(_ConfigRequired, total=False):
     sasl: SaslCredentials
     retention: int
     alt_nicks: list[str]
+    server_host: str
 
 
 ConnectionPhase = Literal["disconnected", "negotiating", "registering", "registered"]
@@ -515,6 +567,15 @@ class ObbyEventVoice(TypedDict):
     channel: str
     signal: VoiceSignal
 
+class ObbyEventCallOfferNeeded(TypedDict):
+    type: Literal["call_offer_needed"]
+    channel: str
+
+class ObbyEventCallEnded(TypedDict):
+    type: Literal["call_ended"]
+    channel: str
+    reason: CallEnd
+
 class ObbyEventTypingChanged(TypedDict):
     type: Literal["typing_changed"]
     target: str
@@ -542,7 +603,7 @@ class ObbyEventRawLine(TypedDict):
     type: Literal["raw_line"]
     message: RawMessage
 
-ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventSaslFailed, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventReconnectAbandoned, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventVoice, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventLineRefused, ObbyEventRawLine]
+ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventSaslFailed, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventReconnectAbandoned, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventLineRefused, ObbyEventRawLine]
 
 
 OnOff = Literal["on", "off"]
@@ -602,15 +663,15 @@ TypingState = Literal["active", "paused", "done"]
 class VoiceParticipant(TypedDict):
     nick: str
     role: VoiceRole
-    mic: OnOff
-    video: OnOff
+    mic: OnOff | None
+    video: OnOff | None
+    screen: OnOff | None
+    hand: OnOff | None
+    deaf: OnOff | None
     speaking: OnOff
-    deaf: OnOff
-    screen: OnOff
-    hand: OnOff
 
 
-VoicePresence = Literal["joined", "left", "on", "off", "speaking", "silent", "deaf_on", "deaf_off"]
+VoicePresence = Literal["joined", "left", "on", "off", "speaking", "silent", "deaf_on", "deaf_off", "unknown"]
 
 
 VoiceRole = Literal["publisher", "viewer"]
@@ -619,7 +680,9 @@ VoiceRole = Literal["publisher", "viewer"]
 class VoiceRoom(TypedDict):
     channel: str
     kind: VoiceRoomKind
+    joined: bool
     participants: dict[CaseFolded, VoiceParticipant]
+    tracks: list[VoiceTrackHint]
     turn: TurnCredentials | None
 
 
@@ -647,12 +710,11 @@ class VoiceSignalOffer(TypedDict):
     type: Literal["offer"]
     sdp: str
     tracks: list[VoiceTrackHint] | None
-    chunk: ChunkMeta | None
 
 class VoiceSignalAnswer(TypedDict):
     type: Literal["answer"]
     sdp: str
-    chunk: ChunkMeta | None
+    tracks: list[VoiceTrackHint] | None
 
 class VoiceSignalIce(TypedDict):
     type: Literal["ice"]
@@ -718,12 +780,14 @@ class VoiceSignalError(TypedDict):
 VoiceSignal = Union[VoiceSignalJoin, VoiceSignalLeave, VoiceSignalJoined, VoiceSignalOffer, VoiceSignalAnswer, VoiceSignalIce, VoiceSignalPresence, VoiceSignalMic, VoiceSignalVideo, VoiceSignalScreen, VoiceSignalHand, VoiceSignalDeaf, VoiceSignalSpeaking, VoiceSignalSilent, VoiceSignalReact, VoiceSignalPromote, VoiceSignalDemote, VoiceSignalRole, VoiceSignalError]
 
 
-VoiceToggle = Literal["mic", "video", "screen", "hand"]
+VoiceToggle = Literal["mic", "video", "screen", "hand", "deaf"]
 
 
 class VoiceTrackHint(TypedDict):
-    mid: str
+    track_id: str
     member: str
+    kind: str
+    mid: str | None
 
 
 class WatchList(TypedDict):

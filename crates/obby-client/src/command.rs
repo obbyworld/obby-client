@@ -205,7 +205,7 @@ pub enum Command {
         /// The nicks to stop watching.
         nicks: alloc::vec::Vec<String>,
     },
-    /// Send a voice signalling frame to a room.
+    /// Send a voice signalling frame. `Join` starts a call and `Leave` ends it.
     ///
     /// The frame is the host's to build, because everything in it comes from the media stack the
     /// core deliberately knows nothing about.
@@ -213,8 +213,15 @@ pub enum Command {
     SendVoiceSignal {
         /// The channel to signal in.
         channel: String,
-        /// The frame. The engine encodes it as the JSON that travels in the tag.
+        /// The frame. The engine encodes it as the JSON that travels in the tag, in as many lines
+        /// as it takes.
         signal: crate::voice::Signal,
+    },
+    /// Ask for a new offer once the call can take one, because our tracks changed.
+    #[cfg(feature = "voice")]
+    RequestCallOffer {
+        /// The channel the call is in.
+        channel: String,
     },
     /// Leave the network.
     Quit {

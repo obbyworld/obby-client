@@ -33,7 +33,12 @@ crates/
     src/monitor.rs     watching who is online
     src/json.rs        the JSON a wire tag carries, read without a JSON crate
     src/extensions.rs  the Obby extensions: link previews, command list, invitations, bots
-    src/voice.rs       voice signalling and room state, never the media plane
+    src/voice.rs       voice signalling frames and their JSON, never the media plane
+    src/call.rs        the one call we can be in: who may signal it, whose turn it is to offer, how
+                       it ends
+    src/room.rs        who is in the call and what they are doing
+    src/sdp.rs         session descriptions larger than one line
+    src/turn.rs        which relay addresses a call may use
     src/e2ee.rs        X3DH and the double ratchet
   tests/transcripts/   recorded sessions, replayed and snapshotted
   examples/echo-bot.rs a working client in one file, built by CI

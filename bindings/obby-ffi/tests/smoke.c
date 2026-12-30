@@ -60,10 +60,39 @@ int main(void) {
     assert(obby_client_mark_read(client, "#obby", 1788688800123));
     expect_sent(client, "MARKREAD #obby timestamp=2026-09-06T10:00:00.123Z");
 
+    const char *in_channel = ":server CAP ctest ACK :obsidianirc/voice\r\n"
+                             ":ctest!u@h JOIN ^general\r\n";
+    obby_client_handle_bytes(client, (const uint8_t *)in_channel, strlen(in_channel));
+    assert(obby_client_call_json(client) == NULL);
     assert(obby_client_send_voice_signal(client, "^general",
                                          "{\"type\":\"join\",\"channel\":\"^general\"}"));
     expect_sent(client, "TAGMSG ^general");
     assert(!obby_client_send_voice_signal(client, "^general", "not a frame"));
+
+    const char *in_call =
+        "@obsidianirc/rtc={\"type\":\"joined\"} :server TAGMSG ctest\r\n";
+    obby_client_handle_bytes(client, (const uint8_t *)in_call, strlen(in_call));
+    char *call = obby_client_call_json(client);
+    assert(call != NULL && strstr(call, "\"nick\":\"ctest\"") != NULL);
+    obby_client_free_string(call);
+    assert(obby_client_request_call_offer(client, "^general"));
+
+    bool offer_needed = false;
+    const char *kicked = ":op!u@h KICK ^general ctest :bye\r\n";
+    obby_client_handle_bytes(client, (const uint8_t *)kicked, strlen(kicked));
+    bool ended = false;
+    while ((event = obby_client_poll_event(client)) != NULL) {
+        if (obby_event_get_kind(event) == OBBY_EVENT_KIND_CALL_OFFER_NEEDED) {
+            offer_needed = true;
+        }
+        if (obby_event_get_kind(event) == OBBY_EVENT_KIND_CALL_ENDED) {
+            ended = true;
+            assert(strcmp(obby_event_text(event, OBBY_EVENT_FIELD_REASON), "kicked") == 0);
+            assert(strcmp(obby_event_text(event, OBBY_EVENT_FIELD_CHANNEL), "^general") == 0);
+        }
+        obby_event_free(event);
+    }
+    assert(offer_needed && ended);
 
     const char *nicks[] = {"alice", "bob"};
     assert(obby_client_watch_nicks(client, nicks, 2));

@@ -1,0 +1,963 @@
+//! One call, from joining it to every way it can end, driven the way a host drives it.
+
+use crate::{
+    CallEnd, Client, Command, Config, Event, Now, OnOff, Participant, PresenceState, Role, Room,
+    Signal,
+};
+
+const ROOM: &str = "^general";
+
+fn feed(client: &mut Client, line: &str) {
+    client.handle_bytes(format!("{line}\r\n").as_bytes());
+}
+
+fn tick(client: &mut Client, monotonic_ms: u64) {
+    client.tick(Now {
+        monotonic_ms,
+        unix_ms: monotonic_ms,
+    });
+}
+
+fn sent(client: &mut Client) -> Vec<String> {
+    std::iter::from_fn(|| client.poll_transmit())
+        .map(|bytes| String::from_utf8_lossy(&bytes).trim_end().to_string())
+        .collect()
+}
+
+/// Every call event since the last look.
+fn heard(client: &mut Client) -> Vec<Event> {
+    std::iter::from_fn(|| client.poll_event())
+        .filter(|event| {
+            matches!(
+                event,
+                Event::Voice { .. } | Event::CallOfferNeeded { .. } | Event::CallEnded { .. }
+            )
+        })
+        .collect()
+}
+
+fn escape(json: &str) -> String {
+    json.chars().fold(String::new(), |mut out, c| {
+        match c {
+            ';' => out.push_str("\\:"),
+            ' ' => out.push_str("\\s"),
+            '\\' => out.push_str("\\\\"),
+            c => out.push(c),
+        }
+        out
+    })
+}
+
+fn unescape(value: &str) -> String {
+    let mut out = String::new();
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => match chars.next() {
+                Some(':') => out.push(';'),
+                Some('s') => out.push(' '),
+                Some(c) => out.push(c),
+                None => {}
+            },
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// A frame the way the server sends it, to our nick or to the channel.
+fn frame(client: &mut Client, target: &str, json: &str) {
+    let json = escape(json);
+    feed(
+        client,
+        &format!("@obsidianirc/rtc={json} :s TAGMSG {target}"),
+    );
+}
+
+/// The JSON of every frame we sent.
+fn frames(client: &mut Client) -> Vec<serde_json::Value> {
+    sent(client)
+        .iter()
+        .filter_map(|line| line.strip_prefix("@obsidianirc/rtc="))
+        .filter_map(|line| line.split_once(' '))
+        .map(|(tag, _)| serde_json::from_str(&unescape(tag)).expect("we send valid JSON"))
+        .collect()
+}
+
+/// A registered client sitting in the voice channel, with no call yet.
+fn in_channel_with(config: Config) -> Client {
+    let mut client = Client::new(config);
+    client.handle_connected();
+    feed(&mut client, ":s CAP * LS :message-tags obsidianirc/voice");
+    feed(&mut client, ":s CAP * ACK :message-tags obsidianirc/voice");
+    feed(&mut client, ":s 001 me :Welcome");
+    feed(&mut client, ":s 005 me CHANTYPES=#^$ :are supported");
+    for channel in ["^General", "^other", "$stage", "#text"] {
+        feed(&mut client, &format!(":me!u@h JOIN {channel}"));
+    }
+    let _ = (sent(&mut client), heard(&mut client));
+    client
+}
+
+fn in_channel() -> Client {
+    in_channel_with(Config::new("me"))
+}
+
+fn start(client: &mut Client, channel: &str) {
+    client.send_voice_signal(
+        channel,
+        Signal::Join {
+            channel: channel.to_string(),
+        },
+    );
+}
+
+/// A client in the call, with the first offer asked for and nothing else pending.
+fn in_call() -> Client {
+    let mut client = in_channel();
+    start(&mut client, ROOM);
+    frame(
+        &mut client,
+        "me",
+        r#"{"type":"joined","channel":"^General","members":["alice"],"mode":"voice","role":"streamer","streamers":["alice","me"],"turn":{"username":"u","password":"p","urls":["turn:relay.example.org:3478?transport=udp"],"ttl":21600}}"#,
+    );
+    let _ = (sent(&mut client), heard(&mut client));
+    client
+}
+
+fn offer(sdp: &str) -> Signal {
+    Signal::Offer {
+        sdp: sdp.to_string(),
+        tracks: None,
+    }
+}
+
+fn answer(sdp: &str) -> Signal {
+    Signal::Answer {
+        sdp: sdp.to_string(),
+        tracks: None,
+    }
+}
+
+fn room(client: &Client) -> &Room {
+    client.call().expect("we are in a call")
+}
+
+fn person<'a>(client: &'a Client, nick: &str) -> &'a Participant {
+    room(client)
+        .participants
+        .values()
+        .find(|person| person.nick == nick)
+        .expect("they are in the call")
+}
+
+/// The one way the call ended, checking that it ended once and is gone.
+fn ended(client: &mut Client) -> CallEnd {
+    let ends: Vec<CallEnd> = heard(client)
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::CallEnded { reason, .. } => Some(reason),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ends.len(), 1, "a call ends exactly once: {ends:?}");
+    assert!(client.call().is_none());
+    ends[0].clone()
+}
+
+// ------------------------------------------------------------------------- joining
+
+#[test]
+fn a_call_is_asked_for_under_the_servers_own_spelling_of_the_channel() {
+    let mut client = in_channel();
+    start(&mut client, "^GENERAL");
+    assert_eq!(
+        sent(&mut client),
+        [r#"@obsidianirc/rtc={"type":"join","channel":"^General"} TAGMSG ^General"#]
+    );
+    assert!(!room(&client).joined);
+}
+
+#[test]
+fn being_first_in_a_call_still_joins_it() {
+    let mut client = in_channel();
+    start(&mut client, ROOM);
+    frame(
+        &mut client,
+        "me",
+        r#"{"type":"joined","channel":"^General","mode":"voice","role":"streamer","streamers":["me"]}"#,
+    );
+    assert!(room(&client).joined);
+    assert_eq!(room(&client).participants.len(), 1);
+    assert_eq!(person(&client, "me").mic, Some(OnOff::Off));
+}
+
+#[test]
+fn signals_to_our_nick_belong_to_the_call_we_started() {
+    let mut client = in_channel();
+    start(&mut client, ROOM);
+    frame(
+        &mut client,
+        "me",
+        r#"{"type":"joined","members":["alice"]}"#,
+    );
+    let events = heard(&mut client);
+    assert!(matches!(
+        &events[..],
+        [
+            Event::Voice { channel, signal: Signal::Joined { .. } },
+            Event::CallOfferNeeded { .. },
+        ] if channel == "^General"
+    ));
+    assert_eq!(room(&client).channel, "^General");
+}
+
+#[test]
+fn a_call_that_cannot_start_says_why() {
+    let mut client = in_channel();
+    start(&mut client, "^elsewhere");
+    assert_eq!(ended(&mut client), CallEnd::NotInChannel);
+    start(&mut client, "#text");
+    assert_eq!(ended(&mut client), CallEnd::Unsupported);
+
+    let mut plain = Client::new(Config::new("me"));
+    feed(&mut plain, ":s 001 me :Welcome");
+    feed(&mut plain, ":s 005 me CHANTYPES=#^$ :are supported");
+    feed(&mut plain, ":me!u@h JOIN ^general");
+    start(&mut plain, ROOM);
+    assert_eq!(ended(&mut plain), CallEnd::Unsupported);
+}
+
+#[test]
+fn a_refused_join_ends_the_call_with_what_the_server_said() {
+    let mut client = in_channel();
+    start(&mut client, ROOM);
+    frame(&mut client, "me", r#"{"type":"error","error":"room_full"}"#);
+    assert_eq!(
+        ended(&mut client),
+        CallEnd::Refused {
+            error: Some("room_full".to_string())
+        }
+    );
+
+    start(&mut client, ROOM);
+    feed(&mut client, ":s 404 me ^General :You need voice (+v)");
+    assert!(matches!(ended(&mut client), CallEnd::Refused { .. }));
+}
+
+#[test]
+fn a_join_nobody_answers_ends_after_half_a_minute_from_the_next_tick() {
+    let mut client = in_channel();
+    tick(&mut client, 1_000);
+    start(&mut client, ROOM);
+    // the host went a while without telling us the time, which is not time the server spent
+    tick(&mut client, 40_000);
+    assert!(client.call().is_some());
+    tick(&mut client, 69_999);
+    assert!(client.call().is_some());
+    let _ = frames(&mut client);
+    tick(&mut client, 70_000);
+    assert_eq!(ended(&mut client), CallEnd::Unanswered);
+    assert_eq!(frames(&mut client)[0]["type"], "leave");
+}
+
+#[test]
+fn a_second_call_ends_the_first() {
+    let mut client = in_call();
+    start(&mut client, "^other");
+    let types: Vec<_> = frames(&mut client)
+        .iter()
+        .map(|frame| (frame["type"].to_string(), frame["channel"].to_string()))
+        .collect();
+    assert_eq!(
+        types,
+        [
+            (r#""leave""#.to_string(), r#""^General""#.to_string()),
+            (r#""join""#.to_string(), r#""^other""#.to_string()),
+        ]
+    );
+    assert!(matches!(
+        &heard(&mut client)[..],
+        [Event::CallEnded { channel, reason: CallEnd::Left }] if channel == "^General"
+    ));
+    assert_eq!(room(&client).channel, "^other");
+}
+
+// ------------------------------------------------------------------------- who may signal
+
+#[test]
+fn only_the_server_can_signal() {
+    let mut client = in_call();
+    let before = room(&client).clone();
+    for line in [
+        r#"@obsidianirc/rtc={"type":"presence","member":"eve","state":"joined"} :eve!u@h TAGMSG ^General"#,
+        r#"@obsidianirc/rtc={"type":"presence","member":"eve","state":"joined"} :s!u@h TAGMSG ^General"#,
+        r#"@obsidianirc/rtc={"type":"presence","member":"eve","state":"joined"} :other.server TAGMSG ^General"#,
+        r#"@+obsidianirc/rtc={"type":"presence","member":"eve","state":"joined"} :s TAGMSG ^General"#,
+        r#"@batch=h;obsidianirc/rtc={"type":"presence","member":"eve","state":"joined"} :s TAGMSG ^General"#,
+    ] {
+        feed(&mut client, line);
+        assert_eq!(room(&client), &before, "{line}");
+    }
+    assert_eq!(heard(&mut client), []);
+}
+
+#[test]
+fn a_signal_with_no_call_of_ours_behind_it_has_no_effect() {
+    let mut client = in_channel();
+    frame(
+        &mut client,
+        "^General",
+        r#"{"type":"presence","member":"alice","state":"joined"}"#,
+    );
+    frame(
+        &mut client,
+        "me",
+        r#"{"type":"joined","members":["alice"]}"#,
+    );
+    frame(&mut client, "me", r#"{"type":"offer","sdp":"v=0"}"#);
+    assert!(client.call().is_none());
+    assert_eq!(heard(&mut client), []);
+}
+
+#[test]
+fn a_signal_for_another_channel_has_no_effect_on_our_call() {
+    let mut client = in_call();
+    let before = room(&client).clone();
+    frame(
+        &mut client,
+        "^other",
+        r#"{"type":"presence","member":"eve","state":"joined"}"#,
+    );
+    frame(
+        &mut client,
+        "^General",
+        r#"{"type":"presence","member":"eve","state":"joined","channel":"^other"}"#,
+    );
+    frame(
+        &mut client,
+        "me",
+        r#"{"type":"joined","members":["eve"],"channel":"^other"}"#,
+    );
+    frame(&mut client, "^General", r#"{"type":"offer","sdp":"v=0"}"#);
+    assert_eq!(room(&client), &before);
+    assert_eq!(heard(&mut client), []);
+}
+
+#[test]
+fn signalling_is_never_a_message_in_the_channel() {
+    let mut client = in_call();
+    frame(
+        &mut client,
+        "^General",
+        r#"{"type":"presence","member":"alice","state":"on","kind":"mic"}"#,
+    );
+    let key = client.isupport().fold(ROOM);
+    let channel = client.model().channel(&key).expect("we are in it");
+    assert_eq!(channel.log.len(), 0);
+}
+
+#[test]
+fn a_frame_we_cannot_read_is_counted_and_leaves_the_call_alone() {
+    let mut client = in_call();
+    let before = client.dropped_lines();
+    frame(&mut client, "^General", "not-json");
+    assert_eq!(client.dropped_lines(), before + 1);
+    assert!(client.call().is_some());
+}
+
+// ------------------------------------------------------------------------- who is in it
+
+#[test]
+fn people_who_were_there_before_us_are_listed_with_what_the_server_has_not_said() {
+    let client = in_call();
+    let alice = person(&client, "alice");
+    assert_eq!(alice.role, Role::Publisher);
+    assert_eq!(
+        alice.mic, None,
+        "the server never says who was unmuted already"
+    );
+    assert_eq!(person(&client, "me").mic, Some(OnOff::Off));
+}
+
+#[test]
+fn everyone_listening_to_a_stream_is_in_the_roster() {
+    let mut client = in_channel();
+    start(&mut client, "$stage");
+    frame(
+        &mut client,
+        "me",
+        r#"{"type":"joined","channel":"$stage","members":["alice","bob"],"mode":"stream","role":"viewer","streamers":["alice"]}"#,
+    );
+    assert_eq!(person(&client, "alice").role, Role::Publisher);
+    assert_eq!(person(&client, "bob").role, Role::Viewer);
+    assert_eq!(person(&client, "me").role, Role::Viewer);
+
+    frame(
+        &mut client,
+        "$stage",
+        r#"{"type":"role","member":"bob","role":"streamer","channel":"$stage"}"#,
+    );
+    assert_eq!(person(&client, "bob").role, Role::Publisher);
+}
+
+#[test]
+fn each_toggle_shows_on_the_person_who_made_it() {
+    let mut client = in_call();
+    for kind in ["mic", "video", "screen", "hand", "deaf"] {
+        frame(
+            &mut client,
+            "^General",
+            &format!(r#"{{"type":"presence","member":"alice","state":"on","kind":"{kind}"}}"#),
+        );
+    }
+    frame(
+        &mut client,
+        "^General",
+        r#"{"type":"presence","member":"alice","state":"speaking","kind":"speaking"}"#,
+    );
+    let alice = person(&client, "alice");
+    for toggle in [alice.mic, alice.video, alice.screen, alice.hand, alice.deaf] {
+        assert_eq!(toggle, Some(OnOff::On));
+    }
+    assert_eq!(alice.speaking, OnOff::On);
+}
+
+#[test]
+fn a_state_we_do_not_know_keeps_the_person_visible() {
+    let mut client = in_call();
+    for member in ["alice", "carol"] {
+        frame(
+            &mut client,
+            "^General",
+            &format!(r#"{{"type":"presence","member":"{member}","state":"levitating"}}"#),
+        );
+        assert_eq!(person(&client, member).nick, member);
+    }
+    assert!(heard(&mut client).iter().all(|event| matches!(
+        event,
+        Event::Voice {
+            signal: Signal::Presence {
+                state: PresenceState::Unknown,
+                ..
+            },
+            ..
+        }
+    )));
+}
+
+#[test]
+fn joined_replaces_the_roster() {
+    let mut client = in_call();
+    start(&mut client, ROOM);
+    frame(
+        &mut client,
+        "me",
+        r#"{"type":"joined","channel":"^General","members":["bob"]}"#,
+    );
+    let mut nicks: Vec<&str> = room(&client)
+        .participants
+        .values()
+        .map(|person| person.nick.as_str())
+        .collect();
+    nicks.sort_unstable();
+    assert_eq!(nicks, ["bob", "me"]);
+}
+
+#[test]
+fn one_person_under_two_spellings_is_one_person() {
+    let mut client = in_call();
+    frame(
+        &mut client,
+        "^General",
+        r#"{"type":"presence","member":"ALICE","state":"on","kind":"mic"}"#,
+    );
+    assert_eq!(room(&client).participants.len(), 2);
+    assert_eq!(person(&client, "alice").mic, Some(OnOff::On));
+}
+
+#[test]
+fn a_flood_of_made_up_people_stops_growing_the_roster() {
+    let mut client = in_call();
+    for index in 0..3_000 {
+        frame(
+            &mut client,
+            "^General",
+            &format!(r#"{{"type":"presence","member":"n{index}","state":"joined"}}"#),
+        );
+    }
+    assert_eq!(room(&client).participants.len(), 1_000);
+}
+
+// ------------------------------------------------------------------------- track hints and TURN
+
+#[test]
+fn one_bad_track_hint_never_loses_the_rest() {
+    let mut client = in_call();
+    frame(
+        &mut client,
+        "me",
+        r#"{"type":"offer","sdp":"v=0","tracks":[{"track_id":"t1","member":"alice","kind":"audio"},{"track_id":7},"junk",{"track_id":"t2","mid":"3","member":"alice","kind":"video"}]}"#,
+    );
+    let tracks = &room(&client).tracks;
+    assert_eq!(tracks.len(), 2);
+    assert_eq!(tracks[0].track_id, "t1");
+    assert_eq!(tracks[0].mid, None);
+    assert_eq!(tracks[1].mid.as_deref(), Some("3"));
+    assert_eq!(tracks[1].kind, "video");
+}
+
+fn turn_urls(config: Config, urls: &str) -> Option<Vec<String>> {
+    let mut client = in_channel_with(config);
+    start(&mut client, ROOM);
+    frame(
+        &mut client,
+        "me",
+        &format!(r#"{{"type":"joined","turn":{{"username":"u","password":"p","urls":{urls}}}}}"#),
+    );
+    let kept = room(&client).turn.as_ref().map(|turn| turn.urls.clone());
+    let told = heard(&mut client)
+        .into_iter()
+        .find_map(|event| match event {
+            Event::Voice {
+                signal: Signal::Joined { turn, .. },
+                ..
+            } => Some(turn.map(|turn| turn.urls)),
+            _ => None,
+        });
+    assert_eq!(told, Some(kept.clone()), "the event and the read agree");
+    kept
+}
+
+#[test]
+fn only_a_public_relay_reaches_the_host() {
+    assert_eq!(
+        turn_urls(
+            Config::new("me"),
+            r#"["turn:relay.example.org:3478","stun:stun.example.org","turn:192.168.1.1:3478"]"#
+        ),
+        Some(vec!["turn:relay.example.org:3478".to_string()])
+    );
+    assert_eq!(
+        turn_urls(Config::new("me"), r#"["turn:127.0.0.1:3478"]"#),
+        None
+    );
+}
+
+#[test]
+fn a_relay_on_the_local_network_is_usable_when_the_server_is_on_it_too() {
+    let mut config = Config::new("me");
+    config.server_host = Some("192.168.1.20".to_string());
+    assert_eq!(
+        turn_urls(config, r#"["turn:192.168.1.20:3478"]"#),
+        Some(vec!["turn:192.168.1.20:3478".to_string()])
+    );
+}
+
+#[test]
+fn the_relay_password_never_reaches_a_log() {
+    let client = in_call();
+    let turn = room(&client).turn.clone().expect("the server sent some");
+    assert_eq!(turn.password, "p");
+    assert!(format!("{turn:?}").contains("redacted"));
+}
+
+// ------------------------------------------------------------------------- every way out
+
+#[test]
+fn each_way_out_of_the_channel_ends_the_call_once() {
+    let cases: [(&str, CallEnd); 7] = [
+        (
+            ":op!u@h KICK ^General me :behave",
+            CallEnd::Kicked {
+                by: Some("op".to_string()),
+                reason: Some("behave".to_string()),
+            },
+        ),
+        (":me!u@h PART ^general", CallEnd::Parted),
+        (":me!u@h QUIT :bye", CallEnd::Quit),
+        (
+            ":oper!u@h KILL me :spam",
+            CallEnd::Killed {
+                by: Some("oper".to_string()),
+                reason: Some("spam".to_string()),
+            },
+        ),
+        (
+            ":op!u@h RENAME ^general ^lounge :moved",
+            CallEnd::ChannelRenamed {
+                to: "^lounge".to_string(),
+            },
+        ),
+        (":me!u@h NICK myself", CallEnd::NickChanged),
+        (
+            r#"@obsidianirc/rtc={"type":"presence","member":"me","state":"left"} :s TAGMSG ^General"#,
+            CallEnd::Removed,
+        ),
+    ];
+    for (line, reason) in cases {
+        let mut client = in_call();
+        feed(&mut client, line);
+        assert_eq!(ended(&mut client), reason, "{line}");
+        assert_eq!(
+            frames(&mut client),
+            [""; 0],
+            "{line}: nothing is left to leave"
+        );
+        client.handle_disconnected();
+        assert_eq!(heard(&mut client), [], "{line}: it already ended");
+    }
+}
+
+#[test]
+fn someone_elses_exit_leaves_our_call_alone() {
+    let mut client = in_call();
+    for line in [
+        ":op!u@h KICK ^General alice :behave",
+        ":op!u@h KICK ^other me :behave",
+        ":alice!u@h PART ^General",
+        ":alice!u@h NICK alicia",
+        ":me!u@h PART ^other",
+        ":op!u@h RENAME #text #words :moved",
+        ":s 404 me ^General :You need voice (+v)",
+    ] {
+        feed(&mut client, line);
+        assert!(client.call().is_some(), "{line}");
+    }
+}
+
+#[test]
+fn a_replayed_kick_leaves_the_live_call_alone() {
+    let mut client = in_call();
+    feed(&mut client, ":s BATCH +h chathistory ^General");
+    feed(&mut client, "@batch=h :op!u@h KICK ^General me :last week");
+    feed(&mut client, ":s BATCH -h");
+    assert!(client.call().is_some());
+}
+
+#[test]
+fn a_dropped_connection_ends_the_call_and_nothing_rejoins_it() {
+    let mut client = in_call();
+    client.handle_disconnected();
+    assert_eq!(ended(&mut client), CallEnd::Disconnected);
+
+    client.handle_connected();
+    feed(&mut client, ":s CAP * LS :obsidianirc/voice");
+    feed(&mut client, ":s CAP * ACK :obsidianirc/voice");
+    feed(&mut client, ":s 001 me :Welcome");
+    feed(&mut client, ":me!u@h JOIN ^General");
+    assert_eq!(frames(&mut client), [""; 0]);
+    frame(
+        &mut client,
+        "me",
+        r#"{"type":"joined","channel":"^General","members":["alice"]}"#,
+    );
+    assert!(client.call().is_none());
+}
+
+#[test]
+fn leaving_and_quitting_end_the_call_at_once() {
+    let mut client = in_call();
+    client.send_voice_signal(
+        ROOM,
+        Signal::Leave {
+            channel: ROOM.to_string(),
+        },
+    );
+    assert_eq!(ended(&mut client), CallEnd::Left);
+    assert_eq!(frames(&mut client)[0]["type"], "leave");
+
+    let mut client = in_call();
+    client.quit(None);
+    assert_eq!(ended(&mut client), CallEnd::Quit);
+}
+
+#[test]
+fn another_session_of_ours_joining_the_call_takes_it_over() {
+    let mut client = in_call();
+    frame(
+        &mut client,
+        "me",
+        r#"{"type":"joined","channel":"^General","members":["alice"]}"#,
+    );
+    assert_eq!(ended(&mut client), CallEnd::TakenOver);
+    assert_eq!(
+        frames(&mut client),
+        [""; 0],
+        "a leave would end the call the other session just joined"
+    );
+}
+
+#[test]
+fn a_call_that_ended_sends_nothing_more() {
+    let mut client = in_call();
+    feed(&mut client, ":op!u@h KICK ^General me :behave");
+    let _ = heard(&mut client);
+    client.send_voice_signal(ROOM, Signal::Mic { state: OnOff::On });
+    client.send_voice_signal(ROOM, offer("v=0"));
+    client.request_call_offer(ROOM);
+    assert_eq!(frames(&mut client), [""; 0]);
+    assert_eq!(heard(&mut client), []);
+}
+
+// ------------------------------------------------------------------------- offers and answers
+
+fn asks_for_an_offer(client: &mut Client) -> bool {
+    heard(client)
+        .iter()
+        .any(|event| matches!(event, Event::CallOfferNeeded { .. }))
+}
+
+#[test]
+fn one_offer_is_in_flight_at_a_time_and_the_next_waits_for_its_answer() {
+    let mut client = in_call();
+    client.send_voice_signal(ROOM, offer("first"));
+    client.request_call_offer(ROOM);
+    client.request_call_offer(ROOM);
+    client.send_voice_signal(ROOM, offer("too early"));
+    let sent = frames(&mut client);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["sdp"], "first");
+    assert!(!asks_for_an_offer(&mut client));
+
+    frame(&mut client, "me", r#"{"type":"answer","sdp":"v=0"}"#);
+    let events = heard(&mut client);
+    assert!(matches!(
+        &events[..],
+        [
+            Event::Voice {
+                signal: Signal::Answer { .. },
+                ..
+            },
+            Event::CallOfferNeeded { .. }
+        ]
+    ));
+    client.send_voice_signal(ROOM, offer("second"));
+    assert_eq!(frames(&mut client)[0]["sdp"], "second");
+    frame(&mut client, "me", r#"{"type":"answer","sdp":"v=0"}"#);
+    assert!(!asks_for_an_offer(&mut client), "nothing else was waiting");
+    client.request_call_offer(ROOM);
+    assert!(asks_for_an_offer(&mut client));
+}
+
+#[test]
+fn when_both_sides_offer_ours_gives_way_and_goes_again() {
+    let mut client = in_call();
+    client.send_voice_signal(ROOM, offer("ours"));
+    let _ = frames(&mut client);
+
+    frame(&mut client, "me", r#"{"type":"offer","sdp":"theirs"}"#);
+    let events = heard(&mut client);
+    assert!(matches!(
+        &events[..],
+        [Event::Voice {
+            signal: Signal::Offer { .. },
+            ..
+        }]
+    ));
+    // the server refuses the offer of ours that met its own, which is no news to the host
+    frame(
+        &mut client,
+        "me",
+        r#"{"type":"error","error":"set_remote: InvalidModificationError"}"#,
+    );
+    assert_eq!(heard(&mut client), []);
+
+    client.send_voice_signal(ROOM, answer("our answer"));
+    assert_eq!(frames(&mut client)[0]["type"], "answer");
+    assert!(asks_for_an_offer(&mut client));
+    client.send_voice_signal(ROOM, offer("again"));
+    assert_eq!(frames(&mut client)[0]["sdp"], "again");
+}
+
+#[test]
+fn an_offer_that_arrives_while_the_host_makes_one_goes_first() {
+    let mut client = in_call();
+    frame(&mut client, "me", r#"{"type":"offer","sdp":"theirs"}"#);
+    client.send_voice_signal(ROOM, offer("made too late"));
+    assert_eq!(frames(&mut client), [""; 0]);
+    client.send_voice_signal(ROOM, answer("ours"));
+    assert_eq!(frames(&mut client).len(), 1);
+    assert!(asks_for_an_offer(&mut client));
+}
+
+#[test]
+fn an_answer_nobody_asked_for_goes_nowhere_in_either_direction() {
+    let mut client = in_call();
+    frame(&mut client, "me", r#"{"type":"answer","sdp":"v=0"}"#);
+    assert_eq!(heard(&mut client), []);
+    client.send_voice_signal(ROOM, answer("v=0"));
+    assert_eq!(frames(&mut client), [""; 0]);
+}
+
+#[test]
+fn a_refused_offer_is_reported_and_frees_the_next_one() {
+    let mut client = in_call();
+    client.send_voice_signal(ROOM, offer("bad"));
+    client.request_call_offer(ROOM);
+    frame(
+        &mut client,
+        "me",
+        r#"{"type":"error","error":"set_remote: failed to unmarshal SDP"}"#,
+    );
+    assert!(matches!(
+        &heard(&mut client)[..],
+        [
+            Event::Voice {
+                signal: Signal::Error { .. },
+                ..
+            },
+            Event::CallOfferNeeded { .. }
+        ]
+    ));
+}
+
+#[test]
+fn a_call_the_media_server_forgot_is_over() {
+    let mut client = in_call();
+    client.send_voice_signal(ROOM, offer("v=0"));
+    frame(
+        &mut client,
+        "me",
+        r#"{"type":"error","error":"not_in_room"}"#,
+    );
+    assert_eq!(ended(&mut client), CallEnd::Removed);
+}
+
+#[test]
+fn an_offer_nobody_answers_ends_the_call() {
+    let mut client = in_call();
+    tick(&mut client, 1_000);
+    client.send_voice_signal(ROOM, offer("v=0"));
+    tick(&mut client, 1_000);
+    tick(&mut client, 120_999);
+    assert!(client.call().is_some());
+    tick(&mut client, 121_000);
+    assert_eq!(ended(&mut client), CallEnd::Unanswered);
+}
+
+#[test]
+fn candidates_wait_for_the_description_they_belong_to() {
+    let candidate = r#"{"type":"ice","cand":"candidate:1","mid":"0","mlineidx":0}"#;
+    let ours = Signal::Ice {
+        cand: "candidate:2".to_string(),
+        mid: Some("0".to_string()),
+        mlineidx: Some(0),
+    };
+    let mut client = in_call();
+    client.send_voice_signal(ROOM, ours);
+    frame(&mut client, "me", candidate);
+    assert_eq!(frames(&mut client), [""; 0]);
+    assert_eq!(heard(&mut client), []);
+
+    client.send_voice_signal(ROOM, offer("v=0"));
+    let types: Vec<_> = frames(&mut client)
+        .iter()
+        .map(|frame| frame["type"].to_string())
+        .collect();
+    assert_eq!(types, [r#""offer""#, r#""ice""#]);
+
+    frame(&mut client, "me", r#"{"type":"answer","sdp":"v=0"}"#);
+    assert!(matches!(
+        &heard(&mut client)[..],
+        [
+            Event::Voice {
+                signal: Signal::Answer { .. },
+                ..
+            },
+            Event::Voice {
+                signal: Signal::Ice { .. },
+                ..
+            }
+        ]
+    ));
+}
+
+// ------------------------------------------------------------------------- large signals
+
+#[test]
+fn an_offer_larger_than_a_line_crosses_in_lines_the_server_takes() {
+    let sdp = "a=fmtp:111 minptime=10; \\useinband \"fec\" 👍\r\n".repeat(900);
+    let mut client = in_call();
+    client.send_voice_signal(ROOM, offer(&sdp));
+    let lines = sent(&mut client);
+    assert!(lines.len() > 1);
+    let mut joined = String::new();
+    for (index, line) in lines.iter().enumerate() {
+        let tags = line.find(' ').expect("the tags end at a space") + 1;
+        assert!(tags <= 7_800, "the tags of part {index} take {tags} bytes");
+        let tag = &line["@obsidianirc/rtc=".len()..tags - 1];
+        let part: serde_json::Value = serde_json::from_str(&unescape(tag)).expect("valid JSON");
+        assert_eq!(part["seq"], index);
+        assert_eq!(part["total"], lines.len());
+        joined.push_str(part["sdp"].as_str().expect("every part carries a slice"));
+    }
+    assert_eq!(joined, sdp);
+}
+
+#[test]
+fn a_description_too_large_for_the_server_is_reported_and_never_half_sent() {
+    let mut client = in_call();
+    client.send_voice_signal(ROOM, offer(&"x".repeat(600_000)));
+    assert_eq!(sent(&mut client), [""; 0]);
+    assert!(matches!(
+        &heard(&mut client)[..],
+        [Event::Voice {
+            signal: Signal::Error { .. },
+            ..
+        }]
+    ));
+}
+
+fn part(seq: u32, total: u32, sdp: &str) -> String {
+    format!(
+        r#"{{"type":"offer","sdp":"{sdp}","id":"abc","seq":{seq},"total":{total},"tracks":[{{"track_id":"t{seq}","member":"alice","kind":"audio"}}]}}"#
+    )
+}
+
+#[test]
+fn an_offer_in_parts_reaches_the_host_whole() {
+    let mut client = in_call();
+    frame(&mut client, "me", &part(1, 3, "b"));
+    frame(&mut client, "me", &part(0, 3, "a"));
+    frame(&mut client, "me", &part(0, 3, "a"));
+    assert_eq!(heard(&mut client), []);
+    frame(&mut client, "me", &part(2, 3, "c"));
+    let events = heard(&mut client);
+    let [
+        Event::Voice {
+            signal: Signal::Offer { sdp, tracks },
+            ..
+        },
+    ] = &events[..]
+    else {
+        panic!("one whole offer: {events:?}");
+    };
+    assert_eq!(sdp, "abc");
+    let tracks = tracks.as_ref().expect("the first part carries the hints");
+    assert_eq!(tracks[0].track_id, "t0");
+}
+
+#[test]
+fn parts_die_with_the_call_they_came_in() {
+    let mut client = in_call();
+    frame(&mut client, "me", &part(0, 2, "a"));
+    start(&mut client, ROOM);
+    frame(&mut client, "me", r#"{"type":"joined"}"#);
+    let _ = heard(&mut client);
+    frame(&mut client, "me", &part(1, 2, "b"));
+    assert_eq!(heard(&mut client), []);
+}
+
+#[test]
+fn a_command_object_reaches_the_same_call() {
+    let mut client = in_call();
+    client.command(Command::SendVoiceSignal {
+        channel: ROOM.to_string(),
+        signal: Signal::Mic { state: OnOff::On },
+    });
+    assert_eq!(
+        sent(&mut client),
+        [r#"@obsidianirc/rtc={"type":"mic","state":"on"} TAGMSG ^General"#]
+    );
+}

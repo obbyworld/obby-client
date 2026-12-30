@@ -3,7 +3,7 @@
 // The package's types are generated from the Rust, so this file is what proves they are still
 // usable: every shape a host touches, under `tsc --strict`, with no `any` anywhere.
 
-import init, { ObbyClient, type Command, type Model, type ObbyEvent } from "../pkg/obby_wasm.js";
+import init, { ObbyClient, type Command, type Model, type ObbyEvent, type VoiceRoom } from "../pkg/obby_wasm.js";
 
 await init();
 
@@ -19,7 +19,13 @@ client.setTyping("#obby", "active");
 client.fetchHistory("#obby", null, 50);
 client.markRead("#obby", Date.now());
 client.sendVoiceSignal("^general", { type: "join", channel: "^general" });
+client.requestCallOffer("^general");
 client.watchNicks(["alice", "bob"]);
+
+const call: VoiceRoom | null = client.call();
+for (const person of Object.values(call?.participants ?? {})) {
+  console.log(person?.nick, person?.role, person?.mic, person?.speaking);
+}
 
 // and the generic form stays, for a command a host builds itself
 const join: Command = { type: "join", channel: "#obby", key: null };
@@ -35,6 +41,9 @@ for (const event of events) {
       if (event.change.type === "message_added") {
         console.log(event.change.target, event.change.key.seq);
       }
+      break;
+    case "call_ended":
+      console.log(event.channel, event.reason.type === "kicked" ? event.reason.by : null);
       break;
     case "server_reply":
       console.log(event.severity, event.code, event.text);

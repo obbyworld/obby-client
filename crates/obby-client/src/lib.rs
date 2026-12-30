@@ -24,6 +24,8 @@
 extern crate alloc;
 
 mod batch;
+#[cfg(feature = "voice")]
+mod call;
 mod caps;
 mod client;
 mod command;
@@ -36,13 +38,21 @@ mod json;
 mod label;
 mod model;
 mod monitor;
+#[cfg(feature = "voice")]
+mod room;
 mod sasl;
 mod scram;
+#[cfg(feature = "voice")]
+mod sdp;
 mod session;
 mod timer;
 #[cfg(feature = "voice")]
+mod turn;
+#[cfg(feature = "voice")]
 mod voice;
 
+#[cfg(feature = "voice")]
+pub use call::CallEnd;
 pub use caps::{Capabilities, Capability, WANTED_CAPS};
 pub use client::{Client, Config, Event, Phase, Severity};
 pub use command::{Command, Typing};
@@ -62,15 +72,15 @@ pub use model::{
     MessageKind, MessageLog, Model, Person, Whois,
 };
 pub use monitor::WatchList;
+#[cfg(feature = "voice")]
+pub use room::{Participant, Room};
 pub use sasl::{Credentials, SaslFailure};
 pub use scram::{Scram, ScramError};
 pub use session::Change;
 pub use timer::Now;
 #[cfg(feature = "voice")]
 pub use voice::{
-    ChunkMeta, DEFAULT_CHUNK_BUDGET, DEFAULT_MAX_CHUNKS_PER_REASSEMBLY,
-    DEFAULT_MAX_CONCURRENT_REASSEMBLIES, OnOff, Participant, PresenceState, Role, Room, RoomKind,
-    SdpChunk, SdpReassembler, Signal, ToggleKind, TrackHint, TurnCredentials, split_sdp,
+    OnOff, PresenceState, Role, RoomKind, Signal, ToggleKind, TrackHint, TurnCredentials,
 };
 
 pub use obby_proto as proto;

@@ -43,6 +43,7 @@ class ObbyAsyncClient {
     SaslCredentialsInput? sasl,
     int? retention,
     List<String>? altNicks,
+    String? serverHost,
     String? libraryPath,
   }) : this.withClient(
          ObbyClient(
@@ -53,6 +54,7 @@ class ObbyAsyncClient {
            sasl: sasl,
            retention: retention,
            altNicks: altNicks,
+           serverHost: serverHost,
            libraryPath: libraryPath,
          ),
          incoming,

@@ -109,7 +109,8 @@ impl Client {
     /// Build an engine from a whole config at once, for a host that already holds one as a dict or
     /// as JSON text, rather than as separate arguments.
     ///
-    /// `config` has the same shape as `obby_client::Config`. Only `nick` is required.
+    /// `config` has the same shape as `obby_client::Config`. Only `nick` is required. This is also
+    /// where `server_host` goes, which a call needs to use a relay on the local network.
     #[classmethod]
     #[pyo3(text_signature = "(config)")]
     fn from_config(_cls: &Bound<'_, PyType>, config: &Bound<'_, PyAny>) -> PyResult<Self> {
@@ -347,14 +348,27 @@ impl Client {
         self.inner.command(Command::UnwatchNicks { nicks });
     }
 
-    /// Send a voice signalling frame to a room. The frame is the host's to build: everything in
-    /// it comes from the media stack the core deliberately knows nothing about.
+    /// Send a voice signalling frame. A `join` starts a call and a `leave` ends it. The frame is
+    /// the host's to build: everything in it comes from the media stack the core deliberately knows
+    /// nothing about.
     fn send_voice_signal(&mut self, channel: String, signal: &Bound<'_, PyAny>) -> PyResult<()> {
         let signal = convert::signal_from_json(&python_to_json(signal)?)
             .map_err(|err| PyValueError::new_err(format!("invalid voice signal: {err}")))?;
         self.inner
             .command(Command::SendVoiceSignal { channel, signal });
         Ok(())
+    }
+
+    /// Ask for a new offer once the call can take one, because our tracks changed.
+    fn request_call_offer(&mut self, channel: String) {
+        self.inner.command(Command::RequestCallOffer { channel });
+    }
+
+    /// The call we are in and everyone in it, or `None` when we are in none.
+    fn call(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let json = serde_json::to_string(&self.inner.call())
+            .map_err(|err| PyValueError::new_err(format!("could not encode the call: {err}")))?;
+        json_to_python(py, &json)
     }
 
     /// Leave the network.

@@ -115,6 +115,13 @@ void main() {
     addTearDown(client.close);
     while (client.pollTransmit() != null) {}
 
+    void feed(String line) => client.handleBytes(Uint8List.fromList(utf8.encode('$line\r\n')));
+    feed(':s 001 me :Welcome');
+    feed(':s CAP me ACK :obsidianirc/voice');
+    feed(':me!u@h JOIN ^general');
+    while (client.pollTransmit() != null) {}
+
+    expect(client.call(), isNull);
     client.send(
       const CommandSendVoiceSignal(
         channel: '^general',
@@ -122,6 +129,17 @@ void main() {
       ),
     );
     expect(utf8.decode(client.pollTransmit()!), contains('TAGMSG ^general'));
+
+    feed('@obsidianirc/rtc={"type":"joined","members":["alice"]} :s TAGMSG me');
+    expect(client.call()!.participants['me']!.mic, OnOff.off);
+    expect(client.call()!.participants['alice']!.mic, isNull);
+    client.send(const CommandRequestCallOffer(channel: '^general'));
+
+    client.pollEvents();
+    feed(':op!u@h KICK ^general me :bye');
+    final ended = client.pollEvents().whereType<ObbyEventCallEnded>().single;
+    expect((ended.reason as CallEndKicked).by, 'op');
+    expect(client.call(), isNull);
   });
 
   test('quit sends a QUIT', () {

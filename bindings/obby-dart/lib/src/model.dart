@@ -101,6 +101,212 @@ class BotRegistry {
   final Map<String, Bot> known;
 }
 
+/// Why a call ended, or never started.
+sealed class CallEnd {
+  const CallEnd();
+
+  Map<String, dynamic> toJson();
+
+  factory CallEnd.fromJson(Map<String, dynamic> json) {
+    final tag = json['type'] as String;
+    return switch (tag) {
+      'left' => CallEndLeft.fromJson(json),
+      'parted' => CallEndParted.fromJson(json),
+      'kicked' => CallEndKicked.fromJson(json),
+      'quit' => CallEndQuit.fromJson(json),
+      'killed' => CallEndKilled.fromJson(json),
+      'disconnected' => CallEndDisconnected.fromJson(json),
+      'channel_renamed' => CallEndChannelRenamed.fromJson(json),
+      'nick_changed' => CallEndNickChanged.fromJson(json),
+      'refused' => CallEndRefused.fromJson(json),
+      'removed' => CallEndRemoved.fromJson(json),
+      'unanswered' => CallEndUnanswered.fromJson(json),
+      'not_in_channel' => CallEndNotInChannel.fromJson(json),
+      'unsupported' => CallEndUnsupported.fromJson(json),
+      'taken_over' => CallEndTakenOver.fromJson(json),
+      _ => throw ArgumentError.value(tag, 'type', 'unknown CallEnd variant'),
+    };
+  }
+}
+
+class CallEndLeft extends CallEnd {
+  const CallEndLeft();
+
+  factory CallEndLeft.fromJson(Map<String, dynamic> json) => const CallEndLeft();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'left'};
+}
+
+class CallEndParted extends CallEnd {
+  const CallEndParted();
+
+  factory CallEndParted.fromJson(Map<String, dynamic> json) => const CallEndParted();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'parted'};
+}
+
+class CallEndKicked extends CallEnd {
+  const CallEndKicked({
+    this.by,
+    this.reason,
+  });
+
+  factory CallEndKicked.fromJson(Map<String, dynamic> json) => CallEndKicked(
+    by: json['by'] == null ? null : json['by'] as String,
+    reason: json['reason'] == null ? null : json['reason'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'kicked',
+    'by': by,
+    'reason': reason,
+  };
+
+  /// Who did.
+  final String? by;
+
+  /// What they gave as the reason.
+  final String? reason;
+}
+
+class CallEndQuit extends CallEnd {
+  const CallEndQuit();
+
+  factory CallEndQuit.fromJson(Map<String, dynamic> json) => const CallEndQuit();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'quit'};
+}
+
+class CallEndKilled extends CallEnd {
+  const CallEndKilled({
+    this.by,
+    this.reason,
+  });
+
+  factory CallEndKilled.fromJson(Map<String, dynamic> json) => CallEndKilled(
+    by: json['by'] == null ? null : json['by'] as String,
+    reason: json['reason'] == null ? null : json['reason'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'killed',
+    'by': by,
+    'reason': reason,
+  };
+
+  /// Who did.
+  final String? by;
+
+  /// What they gave as the reason.
+  final String? reason;
+}
+
+class CallEndDisconnected extends CallEnd {
+  const CallEndDisconnected();
+
+  factory CallEndDisconnected.fromJson(Map<String, dynamic> json) => const CallEndDisconnected();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'disconnected'};
+}
+
+class CallEndChannelRenamed extends CallEnd {
+  const CallEndChannelRenamed({
+    required this.to,
+  });
+
+  factory CallEndChannelRenamed.fromJson(Map<String, dynamic> json) => CallEndChannelRenamed(
+    to: json['to'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'channel_renamed',
+    'to': to,
+  };
+
+  /// The new name, to join the call again under.
+  final String to;
+}
+
+class CallEndNickChanged extends CallEnd {
+  const CallEndNickChanged();
+
+  factory CallEndNickChanged.fromJson(Map<String, dynamic> json) => const CallEndNickChanged();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'nick_changed'};
+}
+
+class CallEndRefused extends CallEnd {
+  const CallEndRefused({
+    this.error,
+  });
+
+  factory CallEndRefused.fromJson(Map<String, dynamic> json) => CallEndRefused(
+    error: json['error'] == null ? null : json['error'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'refused',
+    'error': error,
+  };
+
+  /// What the server said.
+  final String? error;
+}
+
+class CallEndRemoved extends CallEnd {
+  const CallEndRemoved();
+
+  factory CallEndRemoved.fromJson(Map<String, dynamic> json) => const CallEndRemoved();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'removed'};
+}
+
+class CallEndUnanswered extends CallEnd {
+  const CallEndUnanswered();
+
+  factory CallEndUnanswered.fromJson(Map<String, dynamic> json) => const CallEndUnanswered();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'unanswered'};
+}
+
+class CallEndNotInChannel extends CallEnd {
+  const CallEndNotInChannel();
+
+  factory CallEndNotInChannel.fromJson(Map<String, dynamic> json) => const CallEndNotInChannel();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'not_in_channel'};
+}
+
+class CallEndUnsupported extends CallEnd {
+  const CallEndUnsupported();
+
+  factory CallEndUnsupported.fromJson(Map<String, dynamic> json) => const CallEndUnsupported();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'unsupported'};
+}
+
+class CallEndTakenOver extends CallEnd {
+  const CallEndTakenOver();
+
+  factory CallEndTakenOver.fromJson(Map<String, dynamic> json) => const CallEndTakenOver();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'taken_over'};
+}
+
 /// What the server offers and what we hold.
 class Capabilities {
   const Capabilities({
@@ -337,36 +543,6 @@ class ChatMessage {
   final bool redacted;
 }
 
-/// The chunk-correlation fields riding alongside a split `sdp` value.
-class ChunkMeta {
-  const ChunkMeta({
-    required this.id,
-    required this.seq,
-    required this.total,
-  });
-
-  factory ChunkMeta.fromJson(Map<String, dynamic> json) => ChunkMeta(
-    id: json['id'] as String,
-    seq: json['seq'] as int,
-    total: json['total'] as int,
-  );
-
-  Map<String, dynamic> toJson() => {
-    'id': id,
-    'seq': seq,
-    'total': total,
-  };
-
-  /// The id every chunk of one split frame shares.
-  final String id;
-
-  /// This chunk's 0-based position.
-  final int seq;
-
-  /// How many chunks the split frame was cut into.
-  final int total;
-}
-
 /// Something to do on this connection.
 sealed class Command {
   const Command();
@@ -402,6 +578,7 @@ sealed class Command {
       'watch_nicks' => CommandWatchNicks.fromJson(json),
       'unwatch_nicks' => CommandUnwatchNicks.fromJson(json),
       'send_voice_signal' => CommandSendVoiceSignal.fromJson(json),
+      'request_call_offer' => CommandRequestCallOffer.fromJson(json),
       'quit' => CommandQuit.fromJson(json),
       'send_raw_line' => CommandSendRawLine.fromJson(json),
       _ => throw ArgumentError.value(tag, 'type', 'unknown Command variant'),
@@ -1016,8 +1193,28 @@ class CommandSendVoiceSignal extends Command {
   /// The channel to signal in.
   final String channel;
 
-  /// The frame. The engine encodes it as the JSON that travels in the tag.
+  /// The frame. The engine encodes it as the JSON that travels in the tag, in as many lines
+  /// as it takes.
   final VoiceSignal signal;
+}
+
+class CommandRequestCallOffer extends Command {
+  const CommandRequestCallOffer({
+    required this.channel,
+  });
+
+  factory CommandRequestCallOffer.fromJson(Map<String, dynamic> json) => CommandRequestCallOffer(
+    channel: json['channel'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'request_call_offer',
+    'channel': channel,
+  };
+
+  /// The channel the call is in.
+  final String channel;
 }
 
 class CommandQuit extends Command {
@@ -1070,6 +1267,7 @@ class Config {
     this.sasl,
     this.retention,
     this.altNicks,
+    this.serverHost,
   });
 
   factory Config.fromJson(Map<String, dynamic> json) => Config(
@@ -1080,6 +1278,7 @@ class Config {
     sasl: json['sasl'] == null ? null : SaslCredentials.fromJson(json['sasl'] as Map<String, dynamic>),
     retention: json['retention'] == null ? null : json['retention'] as int,
     altNicks: json['alt_nicks'] == null ? null : (json['alt_nicks'] as List).map((e) => e as String).toList(),
+    serverHost: json['server_host'] == null ? null : json['server_host'] as String,
   );
 
   Map<String, dynamic> toJson() => {
@@ -1090,6 +1289,7 @@ class Config {
     'sasl': sasl?.toJson(),
     'retention': retention,
     'alt_nicks': altNicks?.map((e) => e).toList(),
+    'server_host': serverHost,
   };
 
   /// The nick to register with.
@@ -1114,6 +1314,11 @@ class Config {
   /// Registration stalls forever if nobody answers a 433, so the engine walks this list and then
   /// starts appending underscores rather than leaving the connection hung.
   final List<String>? altNicks;
+
+  /// The host name or address the host dials.
+  /// We never connect to it. A call may only use relay addresses on the local network when this is
+  /// on it too.
+  final String? serverHost;
 }
 
 /// How far the connection has got.
@@ -1973,6 +2178,8 @@ sealed class ObbyEvent {
       'bots_changed' => ObbyEventBotsChanged.fromJson(json),
       'auth_token' => ObbyEventAuthToken.fromJson(json),
       'voice' => ObbyEventVoice.fromJson(json),
+      'call_offer_needed' => ObbyEventCallOfferNeeded.fromJson(json),
+      'call_ended' => ObbyEventCallEnded.fromJson(json),
       'typing_changed' => ObbyEventTypingChanged.fromJson(json),
       'presence_changed' => ObbyEventPresenceChanged.fromJson(json),
       'server_reply' => ObbyEventServerReply.fromJson(json),
@@ -2262,11 +2469,55 @@ class ObbyEventVoice extends ObbyEvent {
     'signal': signal.toJson(),
   };
 
-  /// The channel the room belongs to.
+  /// The channel the call is in.
   final String channel;
 
   /// The frame.
   final VoiceSignal signal;
+}
+
+class ObbyEventCallOfferNeeded extends ObbyEvent {
+  const ObbyEventCallOfferNeeded({
+    required this.channel,
+  });
+
+  factory ObbyEventCallOfferNeeded.fromJson(Map<String, dynamic> json) => ObbyEventCallOfferNeeded(
+    channel: json['channel'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'call_offer_needed',
+    'channel': channel,
+  };
+
+  /// The channel the call is in.
+  final String channel;
+}
+
+class ObbyEventCallEnded extends ObbyEvent {
+  const ObbyEventCallEnded({
+    required this.channel,
+    required this.reason,
+  });
+
+  factory ObbyEventCallEnded.fromJson(Map<String, dynamic> json) => ObbyEventCallEnded(
+    channel: json['channel'] as String,
+    reason: CallEnd.fromJson(json['reason'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'call_ended',
+    'channel': channel,
+    'reason': reason.toJson(),
+  };
+
+  /// The channel the call was in.
+  final String channel;
+
+  /// Why.
+  final CallEnd reason;
 }
 
 class ObbyEventTypingChanged extends ObbyEvent {
@@ -2666,7 +2917,8 @@ class TurnCredentials {
     'password': password,
   };
 
-  /// The TURN/STUN server URLs to try, in order.
+  /// The `turn:` and `turns:` addresses to try, in order. We leave out any on the user's own
+  /// network, unless [`crate::Config::server_host`] is on it too.
   final List<String> urls;
 
   /// The short-lived TURN username.
@@ -2691,69 +2943,66 @@ enum TypingState {
 }
 
 /// One participant's state within a [`Room`].
-/// Every toggle is [`OnOff`] rather than `bool`: this is the same distinction clippy's own
-/// `struct_excessive_bools` lint asks for (six independent flags read equally well as a state
-/// machine's cases), and reusing `OnOff` rather than inventing six near-identical two-variant
-/// enums keeps it to one type.
+/// A toggle is `None` for someone who was in the call before us, until they use it: the media
+/// server announces each change and never says how things stood when we joined.
 class VoiceParticipant {
   const VoiceParticipant({
     required this.nick,
     required this.role,
-    required this.mic,
-    required this.video,
+    this.mic,
+    this.video,
+    this.screen,
+    this.hand,
+    this.deaf,
     required this.speaking,
-    required this.deaf,
-    required this.screen,
-    required this.hand,
   });
 
   factory VoiceParticipant.fromJson(Map<String, dynamic> json) => VoiceParticipant(
     nick: json['nick'] as String,
     role: VoiceRole.fromWire(json['role'] as String),
-    mic: OnOff.fromWire(json['mic'] as String),
-    video: OnOff.fromWire(json['video'] as String),
+    mic: json['mic'] == null ? null : OnOff.fromWire(json['mic'] as String),
+    video: json['video'] == null ? null : OnOff.fromWire(json['video'] as String),
+    screen: json['screen'] == null ? null : OnOff.fromWire(json['screen'] as String),
+    hand: json['hand'] == null ? null : OnOff.fromWire(json['hand'] as String),
+    deaf: json['deaf'] == null ? null : OnOff.fromWire(json['deaf'] as String),
     speaking: OnOff.fromWire(json['speaking'] as String),
-    deaf: OnOff.fromWire(json['deaf'] as String),
-    screen: OnOff.fromWire(json['screen'] as String),
-    hand: OnOff.fromWire(json['hand'] as String),
   );
 
   Map<String, dynamic> toJson() => {
     'nick': nick,
     'role': role.wire,
-    'mic': mic.wire,
-    'video': video.wire,
+    'mic': mic?.wire,
+    'video': video?.wire,
+    'screen': screen?.wire,
+    'hand': hand?.wire,
+    'deaf': deaf?.wire,
     'speaking': speaking.wire,
-    'deaf': deaf.wire,
-    'screen': screen.wire,
-    'hand': hand.wire,
   };
 
   /// Their nick as the server spells it, since the map that holds them is keyed by a fold that
   /// throws that spelling away.
   final String nick;
 
-  /// Whether they may publish, decided by the room kind and, in a `$` room, whether the
-  /// server named them a streamer.
+  /// Whether they may publish. A viewer in a `$` channel only listens.
   final VoiceRole role;
 
   /// Microphone on.
-  final OnOff mic;
+  final OnOff? mic;
 
   /// Camera on.
-  final OnOff video;
-
-  /// The voice-activity flag the last `presence` reported.
-  final OnOff speaking;
-
-  /// Not receiving room audio.
-  final OnOff deaf;
+  final OnOff? video;
 
   /// Screen share active.
-  final OnOff screen;
+  final OnOff? screen;
 
   /// Hand raised.
-  final OnOff hand;
+  final OnOff? hand;
+
+  /// Not receiving room audio.
+  final OnOff? deaf;
+
+  /// Talking now, as their own voice detector last reported it.
+  final OnOff speaking;
 }
 
 /// The `state` a `presence` notification carries.
@@ -2768,7 +3017,8 @@ enum VoicePresence {
   speaking('speaking'),
   silent('silent'),
   deafOn('deaf_on'),
-  deafOff('deaf_off');
+  deafOff('deaf_off'),
+  unknown('unknown');
 
   const VoicePresence(this.wire);
 
@@ -2791,40 +3041,51 @@ enum VoiceRole {
   final String wire;
 }
 
-/// The state of one voice room: who is in it, their kind of channel, and every participant's
-/// mic, video, speaking, deaf, screen and hand state and role.
+/// The call we are in: its channel, everyone in it, and what the media server gave us for it.
 class VoiceRoom {
   const VoiceRoom({
     required this.channel,
     required this.kind,
+    required this.joined,
     required this.participants,
+    required this.tracks,
     this.turn,
   });
 
   factory VoiceRoom.fromJson(Map<String, dynamic> json) => VoiceRoom(
     channel: json['channel'] as String,
     kind: VoiceRoomKind.fromWire(json['kind'] as String),
+    joined: json['joined'] as bool,
     participants: (json['participants'] as Map<String, dynamic>).map((k, v) => MapEntry(k, VoiceParticipant.fromJson(v as Map<String, dynamic>))),
+    tracks: (json['tracks'] as List).map((e) => VoiceTrackHint.fromJson(e as Map<String, dynamic>)).toList(),
     turn: json['turn'] == null ? null : TurnCredentials.fromJson(json['turn'] as Map<String, dynamic>),
   );
 
   Map<String, dynamic> toJson() => {
     'channel': channel,
     'kind': kind.wire,
+    'joined': joined,
     'participants': participants.map((k, v) => MapEntry(k, v.toJson())),
+    'tracks': tracks.map((e) => e.toJson()).toList(),
     'turn': turn?.toJson(),
   };
 
-  /// The channel this room's signalling is scoped to.
+  /// The channel the call is in, as the server spells it.
   final String channel;
 
   /// Whether every member publishes, or only the streamer and whoever they promote.
   final VoiceRoomKind kind;
 
-  /// Every known participant, keyed by their folded nick.
+  /// False while we wait for the media server to let us in.
+  final bool joined;
+
+  /// Everyone in the call and ourselves, keyed by their folded nick.
   final Map<CaseFolded, VoiceParticipant> participants;
 
-  /// The TURN credentials the SFU handed us on `joined`, if it has yet.
+  /// Whose media each incoming track is, as the last offer or answer named them.
+  final List<VoiceTrackHint> tracks;
+
+  /// The TURN credentials for this call, when the server sent any we may use.
   final TurnCredentials? turn;
 }
 
@@ -2948,7 +3209,7 @@ class VoiceSignalJoined extends VoiceSignal {
     'tracks': tracks?.map((e) => e.toJson()).toList(),
   };
 
-  /// Every current member's nick.
+  /// The nick of everyone who was in the call before us.
   final List<String> members;
 
   /// The room's kind, present only for a `$` channel.
@@ -2971,13 +3232,11 @@ class VoiceSignalOffer extends VoiceSignal {
   const VoiceSignalOffer({
     required this.sdp,
     this.tracks,
-    this.chunk,
   });
 
   factory VoiceSignalOffer.fromJson(Map<String, dynamic> json) => VoiceSignalOffer(
     sdp: json['sdp'] as String,
     tracks: json['tracks'] == null ? null : (json['tracks'] as List).map((e) => VoiceTrackHint.fromJson(e as Map<String, dynamic>)).toList(),
-    chunk: json['chunk'] == null ? null : ChunkMeta.fromJson(json['chunk'] as Map<String, dynamic>),
   );
 
   @override
@@ -2985,42 +3244,38 @@ class VoiceSignalOffer extends VoiceSignal {
     'type': 'offer',
     'sdp': sdp,
     'tracks': tracks?.map((e) => e.toJson()).toList(),
-    'chunk': chunk?.toJson(),
   };
 
-  /// The offer SDP, or one slice of it when `chunk` is set.
+  /// The whole offer SDP, whatever its size.
   final String sdp;
 
-  /// Track-attribution hints, carried only on chunk 0 or an unchunked offer.
+  /// Whose media each track is. Only the server sends these.
   final List<VoiceTrackHint>? tracks;
-
-  /// Set when this frame is one of several chunks sharing an id.
-  final ChunkMeta? chunk;
 }
 
 class VoiceSignalAnswer extends VoiceSignal {
   const VoiceSignalAnswer({
     required this.sdp,
-    this.chunk,
+    this.tracks,
   });
 
   factory VoiceSignalAnswer.fromJson(Map<String, dynamic> json) => VoiceSignalAnswer(
     sdp: json['sdp'] as String,
-    chunk: json['chunk'] == null ? null : ChunkMeta.fromJson(json['chunk'] as Map<String, dynamic>),
+    tracks: json['tracks'] == null ? null : (json['tracks'] as List).map((e) => VoiceTrackHint.fromJson(e as Map<String, dynamic>)).toList(),
   );
 
   @override
   Map<String, dynamic> toJson() => {
     'type': 'answer',
     'sdp': sdp,
-    'chunk': chunk?.toJson(),
+    'tracks': tracks?.map((e) => e.toJson()).toList(),
   };
 
-  /// The answer SDP, or one slice of it when `chunk` is set.
+  /// The whole answer SDP, whatever its size.
   final String sdp;
 
-  /// Set when this frame is one of several chunks sharing an id.
-  final ChunkMeta? chunk;
+  /// Whose media each track is. Only the server sends these.
+  final List<VoiceTrackHint>? tracks;
 }
 
 class VoiceSignalIce extends VoiceSignal {
@@ -3316,7 +3571,8 @@ enum VoiceToggle {
   mic('mic'),
   video('video'),
   screen('screen'),
-  hand('hand');
+  hand('hand'),
+  deaf('deaf');
 
   const VoiceToggle(this.wire);
 
@@ -3326,31 +3582,42 @@ enum VoiceToggle {
   final String wire;
 }
 
-/// A hint from the SFU mapping one negotiated media line to the member it belongs to.
-/// The SFU sends mid-to-member hints so an inbound track can be attributed to the right member
-/// when the SDP's own `msid` is missing or unreliable. This is the minimal shape that serves that
-/// purpose; a real server may send more fields, which this simply ignores on decode.
+/// Whose media one incoming track is.
+/// The media server sends the whole list each time it changes, because the `msid` in a session
+/// description does not name the member on every platform.
 class VoiceTrackHint {
   const VoiceTrackHint({
-    required this.mid,
+    required this.trackId,
     required this.member,
+    required this.kind,
+    this.mid,
   });
 
   factory VoiceTrackHint.fromJson(Map<String, dynamic> json) => VoiceTrackHint(
-    mid: json['mid'] as String,
+    trackId: json['track_id'] as String,
     member: json['member'] as String,
+    kind: json['kind'] as String,
+    mid: json['mid'] == null ? null : json['mid'] as String,
   );
 
   Map<String, dynamic> toJson() => {
-    'mid': mid,
+    'track_id': trackId,
     'member': member,
+    'kind': kind,
+    'mid': mid,
   };
 
-  /// The SDP media line identifier this hint names.
-  final String mid;
+  /// The track's id, as the media stack reports it.
+  final String trackId;
 
-  /// The member that media line belongs to.
+  /// The member whose media it is.
   final String member;
+
+  /// `audio` or `video`. The media server calls a shared screen `video` too.
+  final String kind;
+
+  /// The media line that carries it, once the media server has given it one.
+  final String? mid;
 }
 
 /// Who we are watching, and whether each is online.

@@ -105,6 +105,7 @@ class ObbyClient {
     SaslCredentialsInput? sasl,
     int? retention,
     List<String>? altNicks,
+    String? serverHost,
     String? libraryPath,
   }) {
     return ObbyClient.fromConfig({
@@ -115,6 +116,7 @@ class ObbyClient {
       if (sasl != null) 'sasl': sasl,
       if (retention != null) 'retention': retention,
       if (altNicks != null) 'alt_nicks': altNicks,
+      if (serverHost != null) 'server_host': serverHost,
     }, libraryPath: libraryPath);
   }
 
@@ -288,6 +290,13 @@ class ObbyClient {
     } finally {
       calloc.free(json);
     }
+  }
+
+  /// The call we are in and everyone in it, or null when we are in none.
+  VoiceRoom? call() {
+    _alive();
+    final json = _takeString(_bindings.callJson(_handle));
+    return json == null ? null : VoiceRoom.fromJson(jsonDecode(json) as Map<String, dynamic>);
   }
 
   /// The engine's version.

@@ -32,9 +32,6 @@ casemapping: Ascii
       preview: Example Domain
 ^general (key ^general)  unread 0 mentions 0
 
-== voice room ^general ==
-kind Publish, 0 participants
-
 == whois alice ==
 Whois { nick: "alice", username: Some("ident"), host: Some("host.example"), realname: Some("Alice Smith"), server: Some("irc.example.org"), server_info: Some("ObbyIRCd"), operator: None, idle_secs: Some(42), signon_ms: Some(1787477054000), channels: ["~@#obby"], account: Some("alice_acct"), actual_host: None, secure: true, complete: true }
 
@@ -72,4 +69,3 @@ BotsChanged { nick: "weatherbot" }
 ModelChanged { change: WhoisReceived { nick: "alice" } }
 ModelChanged { change: ChannelRenamed { from: "#obby", to: "#obby-world" } }
 ModelChanged { change: ChannelJoined { channel: "^general" } }
-Voice { channel: "^general", signal: Join { channel: "^general" } }

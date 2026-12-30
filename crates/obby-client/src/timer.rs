@@ -59,6 +59,9 @@ pub(crate) enum Deadline {
     /// Two fields rather than one joined string: any separator we picked could appear in a nick or
     /// a channel, and two different pairs would then share one deadline.
     Typing(String, String),
+    /// The call has waited long enough for the media server.
+    #[cfg(feature = "voice")]
+    Call,
 }
 
 /// A set of named deadlines, armed and drained by monotonic time alone.

@@ -256,14 +256,15 @@ pub unsafe extern "C" fn obby_client_poll_events_json(client: *mut ObbyClient) -
     serde_json::to_string(&events).map_or(ptr::null_mut(), string_out)
 }
 
-/// Free a string returned by [`obby_client_poll_events_json`] or [`obby_client_model_json`].
+/// Free a string returned by [`obby_client_poll_events_json`], [`obby_client_model_json`] or
+/// `obby_client_call_json`.
 ///
 /// The only legal way to release one. Never pass the pointer returned by [`obby_client_version`]
 /// here: that one is static and owned by the library, not by the caller.
 ///
 /// # Safety
-/// `s` must be null, or a pointer returned by [`obby_client_poll_events_json`] or
-/// [`obby_client_model_json`] that has not already been freed.///
+/// `s` must be null, or a pointer returned by [`obby_client_poll_events_json`],
+/// [`obby_client_model_json`] or `obby_client_call_json` that has not already been freed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn obby_client_free_string(s: *mut c_char) {
     if s.is_null() {
@@ -362,6 +363,22 @@ pub unsafe extern "C" fn obby_client_model_json(client: *mut ObbyClient) -> *mut
     serde_json::to_string(client.model()).map_or(ptr::null_mut(), string_out)
 }
 
+/// Read the call we are in as JSON: its channel, everyone in it and its TURN credentials.
+///
+/// Returns null when we are in no call. Free it with [`obby_client_free_string`].
+///
+/// # Safety
+/// `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
+///
+/// The handle must not be in use on another thread while this call runs.
+#[cfg(feature = "voice")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_call_json(client: *mut ObbyClient) -> *mut c_char {
+    let room = unsafe { as_client(client) }.and_then(|client| client.call());
+    room.and_then(|room| serde_json::to_string(room).ok())
+        .map_or(ptr::null_mut(), string_out)
+}
+
 /// The crate version, as a static, NUL-terminated string.
 ///
 /// This pointer is owned by the library and lives for the process's lifetime: never pass it to
@@ -445,6 +462,11 @@ pub enum ObbyEventKind {
     AuthToken,
     /// A line we were about to send held a CR, LF or NUL, so we did not send it.
     LineRefused,
+    /// The call needs a new offer from us.
+    CallOfferNeeded,
+    /// The call is over, or could not start. [`ObbyEventField::Reason`] names why, and
+    /// [`obby_event_json`] has the details.
+    CallEnded,
 }
 
 /// One value on an [`ObbyEvent`].
@@ -521,6 +543,25 @@ impl ObbyEvent {
     }
 }
 
+/// Flatten an event about a call, naming why it ended by the `type` its JSON has.
+#[cfg(feature = "voice")]
+fn call_out(out: &mut ObbyEvent, event: &Event) {
+    let (kind, channel) = match event {
+        Event::Voice { channel, .. } => (ObbyEventKind::Voice, channel),
+        Event::CallOfferNeeded { channel } => (ObbyEventKind::CallOfferNeeded, channel),
+        Event::CallEnded { channel, reason } => {
+            let reason = serde_json::to_value(reason).unwrap_or_default();
+            if let Some(name) = reason.get("type").and_then(serde_json::Value::as_str) {
+                out.text(ObbyEventField::Reason, name);
+            }
+            (ObbyEventKind::CallEnded, channel)
+        }
+        _ => return,
+    };
+    out.kind = kind;
+    out.text(ObbyEventField::Channel, channel);
+}
+
 /// Flatten a `standard-replies` FAIL, WARN or NOTE onto the event.
 fn server_reply_out(
     out: &mut ObbyEvent,
@@ -591,9 +632,8 @@ fn event_out(event: &Event) -> ObbyEvent {
         #[cfg(feature = "obby")]
         Event::AllowedCommandsChanged => out.kind = ObbyEventKind::AllowedCommandsChanged,
         #[cfg(feature = "voice")]
-        Event::Voice { channel, .. } => {
-            out.kind = ObbyEventKind::Voice;
-            out.text(ObbyEventField::Channel, channel);
+        Event::Voice { .. } | Event::CallOfferNeeded { .. } | Event::CallEnded { .. } => {
+            call_out(&mut out, event);
         }
         Event::TypingChanged {
             target,
@@ -1214,8 +1254,9 @@ pub unsafe extern "C" fn obby_client_unwatch_nicks(
     }
 }
 
-/// Send a voice signalling frame to a room. `signal_json` is one frame in the shape
-/// [`obby_client::Signal`] serialises to, and a frame this ABI cannot read is refused.
+/// Send a voice signalling frame. A `join` starts a call and a `leave` ends it. `signal_json` is
+/// one frame in the shape [`obby_client::Signal`] serialises to, and a frame this ABI cannot read
+/// is refused.
 ///
 /// Every other binding takes the frame as a typed value; C has no type to take, so it takes the
 /// JSON.
@@ -1234,6 +1275,25 @@ pub unsafe extern "C" fn obby_client_send_voice_signal(
             Some(Command::SendVoiceSignal {
                 channel: str_from_ptr(channel)?.to_owned(),
                 signal: serde_json::from_str(str_from_ptr(signal_json)?).ok()?,
+            })
+        })
+    }
+}
+
+/// Ask for a new offer once the call can take one, because our tracks changed.
+///
+/// # Safety
+/// As [`obby_client_join`].
+#[cfg(feature = "voice")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_request_call_offer(
+    client: *mut ObbyClient,
+    channel: *const c_char,
+) -> bool {
+    unsafe {
+        submit(client, || {
+            Some(Command::RequestCallOffer {
+                channel: str_from_ptr(channel)?.to_owned(),
             })
         })
     }

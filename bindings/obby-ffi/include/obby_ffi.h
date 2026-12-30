@@ -107,6 +107,15 @@ typedef enum obby_event_kind {
      * A line we were about to send held a CR, LF or NUL, so we did not send it.
      */
     OBBY_EVENT_KIND_LINE_REFUSED,
+    /**
+     * The call needs a new offer from us.
+     */
+    OBBY_EVENT_KIND_CALL_OFFER_NEEDED,
+    /**
+     * The call is over, or could not start. [`ObbyEventField::Reason`] names why, and
+     * [`obby_event_json`] has the details.
+     */
+    OBBY_EVENT_KIND_CALL_ENDED,
 } obby_event_kind;
 
 /**
@@ -359,14 +368,15 @@ void obby_client_free_bytes(struct obby_bytes_t bytes);
 char *obby_client_poll_events_json(struct obby_client_t *client);
 
 /**
- * Free a string returned by [`obby_client_poll_events_json`] or [`obby_client_model_json`].
+ * Free a string returned by [`obby_client_poll_events_json`], [`obby_client_model_json`] or
+ * `obby_client_call_json`.
  *
  * The only legal way to release one. Never pass the pointer returned by [`obby_client_version`]
  * here: that one is static and owned by the library, not by the caller.
  *
  * # Safety
- * `s` must be null, or a pointer returned by [`obby_client_poll_events_json`] or
- * [`obby_client_model_json`] that has not already been freed.///
+ * `s` must be null, or a pointer returned by [`obby_client_poll_events_json`],
+ * [`obby_client_model_json`] or `obby_client_call_json` that has not already been freed.
  */
 void obby_client_free_string(char *s);
 
@@ -423,6 +433,18 @@ bool obby_client_command_from_json(struct obby_client_t *client, const char *com
  * The handle must not be in use on another thread while this call runs.
  */
 char *obby_client_model_json(struct obby_client_t *client);
+
+/**
+ * Read the call we are in as JSON: its channel, everyone in it and its TURN credentials.
+ *
+ * Returns null when we are in no call. Free it with [`obby_client_free_string`].
+ *
+ * # Safety
+ * `client` must be null or a valid, non-freed pointer from [`obby_client_new`].
+ *
+ * The handle must not be in use on another thread while this call runs.
+ */
+char *obby_client_call_json(struct obby_client_t *client);
 
 /**
  * The crate version, as a static, NUL-terminated string.
@@ -678,8 +700,9 @@ bool obby_client_unwatch_nicks(struct obby_client_t *client,
                                size_t count);
 
 /**
- * Send a voice signalling frame to a room. `signal_json` is one frame in the shape
- * [`obby_client::Signal`] serialises to, and a frame this ABI cannot read is refused.
+ * Send a voice signalling frame. A `join` starts a call and a `leave` ends it. `signal_json` is
+ * one frame in the shape [`obby_client::Signal`] serialises to, and a frame this ABI cannot read
+ * is refused.
  *
  * Every other binding takes the frame as a typed value; C has no type to take, so it takes the
  * JSON.
@@ -690,6 +713,14 @@ bool obby_client_unwatch_nicks(struct obby_client_t *client,
 bool obby_client_send_voice_signal(struct obby_client_t *client,
                                    const char *channel,
                                    const char *signal_json);
+
+/**
+ * Ask for a new offer once the call can take one, because our tracks changed.
+ *
+ * # Safety
+ * As [`obby_client_join`].
+ */
+bool obby_client_request_call_offer(struct obby_client_t *client, const char *channel);
 
 /**
  * Send one raw protocol line, without the trailing CRLF, for anything this ABI does not name.

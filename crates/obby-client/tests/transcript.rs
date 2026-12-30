@@ -63,18 +63,6 @@ fn render(client: &Client, sent: &[String], events: &[Event]) -> String {
 
     render_channels(client, &mut out);
 
-    for (key, _) in client.model().channels() {
-        if let Some(room) = client.voice_room(key) {
-            let _ = writeln!(
-                out,
-                "\n== voice room {} ==\nkind {:?}, {} participants",
-                room.channel,
-                room.kind,
-                room.participants.len()
-            );
-        }
-    }
-
     for (key, whois) in client.model().whois_records() {
         let _ = writeln!(out, "\n== whois {key} ==\n{whois:?}");
     }

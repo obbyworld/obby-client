@@ -17,8 +17,9 @@ use crate::timer::{
     CATCH_UP_BURST, CATCH_UP_PACE_MS, DEAD_LINK_MS, Deadline, Now, PING_KEEPALIVE_MS,
     ReconnectBackoff, TYPING_EXPIRY_MS, Timers,
 };
+
 #[cfg(feature = "voice")]
-use crate::voice::RTC_TAG;
+mod calls;
 
 /// How far the connection has got.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +70,12 @@ pub struct Config {
     /// starts appending underscores rather than leaving the connection hung.
     #[cfg_attr(feature = "ts", ts(as = "Option<Vec<String>>", optional))]
     pub alt_nicks: Vec<String>,
+    /// The host name or address the host dials.
+    ///
+    /// We never connect to it. A call may only use relay addresses on the local network when this is
+    /// on it too.
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub server_host: Option<String>,
 }
 
 impl Default for Config {
@@ -89,6 +96,7 @@ impl Config {
             sasl: None,
             retention: crate::model::DEFAULT_RETENTION,
             alt_nicks: Vec::new(),
+            server_host: None,
         }
     }
 }
@@ -180,16 +188,31 @@ pub enum Event {
         /// The token itself.
         token: String,
     },
-    /// A voice signalling frame arrived, and the room state has already been updated for it.
+    /// The server signalled the call we are in, and [`Client::call`] already shows it.
     ///
     /// The host handles the media plane: this carries the session descriptions and candidates it
     /// needs, and nothing that touches a track.
     #[cfg(feature = "voice")]
     Voice {
-        /// The channel the room belongs to.
+        /// The channel the call is in.
         channel: String,
         /// The frame.
         signal: crate::voice::Signal,
+    },
+    /// The call needs a new offer from us: create one, and send it with
+    /// [`Client::send_voice_signal`].
+    #[cfg(feature = "voice")]
+    CallOfferNeeded {
+        /// The channel the call is in.
+        channel: String,
+    },
+    /// The call is over, or could not start. Close its peer connection.
+    #[cfg(feature = "voice")]
+    CallEnded {
+        /// The channel the call was in.
+        channel: String,
+        /// Why.
+        reason: crate::call::CallEnd,
     },
     /// Someone started or stopped composing a message.
     TypingChanged {
@@ -252,7 +275,7 @@ pub struct Client {
     /// Metadata keys we subscribed to, so a reconnect can ask again.
     metadata_subscriptions: Vec<String>,
     #[cfg(feature = "voice")]
-    rooms: alloc::collections::BTreeMap<obby_proto::CaseFolded, crate::voice::Room>,
+    calls: crate::call::Calls,
     #[cfg(feature = "obby")]
     commands: crate::extensions::Commands,
     #[cfg(feature = "obby")]
@@ -315,7 +338,7 @@ impl Client {
             pending_joins: PendingJoins::default(),
             metadata_subscriptions: Vec::new(),
             #[cfg(feature = "voice")]
-            rooms: alloc::collections::BTreeMap::new(),
+            calls: crate::call::Calls::default(),
             #[cfg(feature = "obby")]
             commands: crate::extensions::Commands::new(),
             #[cfg(feature = "obby")]
@@ -378,6 +401,8 @@ impl Client {
     /// The engine decides when to try again and says so with [`Event::ReconnectAfter`]. The host owns
     /// every socket, and this is the only thing it has to report.
     pub fn handle_disconnected(&mut self) {
+        #[cfg(feature = "voice")]
+        self.end_call(crate::call::CallEnd::Disconnected);
         self.phase = Phase::Disconnected;
         self.batches.drop_all();
         self.caps = Capabilities::default();
@@ -444,6 +469,8 @@ impl Client {
                 Deadline::Reconnect => self.events.push_back(Event::ReconnectAfter { after_ms: 0 }),
                 Deadline::CatchUp => self.send_catch_up(1),
                 Deadline::Typing(target, who) => self.expire_typing(&target, &who),
+                #[cfg(feature = "voice")]
+                Deadline::Call => self.tick_call(),
             }
         }
 
@@ -690,12 +717,25 @@ impl Client {
         self.command(Command::UnwatchNicks { nicks });
     }
 
-    /// Send one voice signalling frame to a room.
+    /// Send one voice signalling frame, starting a call with `Join` and ending it with `Leave`.
+    ///
+    /// We drop a frame for a call we are not in, because the call may have ended before the host
+    /// heard about it.
     #[cfg(feature = "voice")]
     pub fn send_voice_signal(&mut self, channel: impl Into<String>, signal: crate::voice::Signal) {
         self.command(Command::SendVoiceSignal {
             channel: channel.into(),
             signal,
+        });
+    }
+
+    /// Ask for a new offer once the call can take one, because our tracks changed.
+    ///
+    /// [`Event::CallOfferNeeded`] says when to make it.
+    #[cfg(feature = "voice")]
+    pub fn request_call_offer(&mut self, channel: impl Into<String>) {
+        self.command(Command::RequestCallOffer {
+            channel: channel.into(),
         });
     }
 
@@ -788,7 +828,17 @@ impl Client {
                 let line = Self::chathistory(selector, target, before_msgid.as_deref(), limit);
                 self.send_line_labeled(&line);
             }
+            #[cfg(feature = "voice")]
+            Command::SendVoiceSignal { channel, signal } => self.say_in_call(&channel, signal),
+            #[cfg(feature = "voice")]
+            Command::RequestCallOffer { channel } => {
+                self.want_call_offer(&self.isupport.fold(&channel));
+            }
             other => {
+                #[cfg(feature = "voice")]
+                if matches!(other, Command::Quit { .. }) {
+                    self.end_call(crate::call::CallEnd::Quit);
+                }
                 if let Some(line) = Self::wire(other) {
                     self.send_line_labeled(&line);
                 }
@@ -809,6 +859,8 @@ impl Client {
             Command::Join { .. }
             | Command::SubscribeMetadata { .. }
             | Command::FetchHistory { .. } => return None,
+            #[cfg(feature = "voice")]
+            Command::SendVoiceSignal { .. } | Command::RequestCallOffer { .. } => return None,
             Command::Part { channel, reason } => match reason {
                 Some(reason) => Message::new("PART", [channel, reason]),
                 None => Message::new("PART", [channel]),
@@ -885,13 +937,6 @@ impl Client {
                 // a SET with no value is how the specification spells a delete
                 None => Message::new("METADATA", ["*".to_string(), "SET".to_string(), key]),
             },
-            #[cfg(feature = "voice")]
-            Command::SendVoiceSignal { channel, signal } => {
-                let mut line = Message::new("TAGMSG", [channel]);
-                line.tags
-                    .set(obby_proto::Tag::new(RTC_TAG, signal.to_json()));
-                line
-            }
             Command::Quit { reason } => match reason {
                 Some(reason) => Message::new("QUIT", [reason]),
                 None => Message::new("QUIT", [] as [String; 0]),
@@ -1250,13 +1295,13 @@ impl Client {
         &self.bots
     }
 
-    /// The voice room for a channel, once we have heard any signalling for it.
+    /// The call we are in, or have asked to join.
     ///
-    /// Signalling and room state only. Every track, codec and peer connection is the host's, and
+    /// Signalling and who is there only. Every track, codec and peer connection is the host's, and
     /// nothing here knows they exist.
     #[cfg(feature = "voice")]
-    pub fn voice_room(&self, channel: &obby_proto::CaseFolded) -> Option<&crate::voice::Room> {
-        self.rooms.get(channel)
+    pub fn call(&self) -> Option<&crate::room::Room> {
+        self.calls.room()
     }
 
     /// Who we are watching for coming online, and who is here.
@@ -1293,6 +1338,8 @@ impl Client {
         }
         if message.is("001") {
             self.phase = Phase::Registered;
+            #[cfg(feature = "voice")]
+            self.welcome_calls(&message);
             if let Some(nick) = message.param(0) {
                 self.nick = nick.to_string();
             }
@@ -1407,6 +1454,10 @@ impl Client {
 
     /// Fold one line into the model and surface whatever it changed.
     fn fold(&mut self, message: &Message, historical: bool) {
+        #[cfg(feature = "voice")]
+        if !historical {
+            self.watch_call(message);
+        }
         let changes = {
             let mut ctx = session::Context {
                 model: &mut self.model,
@@ -1432,16 +1483,12 @@ impl Client {
                 self.pending_joins.finish(&self.isupport.fold(channel));
                 self.request_who(channel);
             }
-            // the key and the room are keyed by the folded name the channel no longer has, and the
-            // key is what a reconnect needs to get back in
+            // the key is filed under the folded name the channel no longer has, and a reconnect needs
+            // it to get back in
             if let Change::ChannelRenamed { from, to } = change {
                 let (from, to) = (self.isupport.fold(from), self.isupport.fold(to));
                 if let Some(key) = self.channel_keys.remove(&from) {
-                    self.channel_keys.insert(to.clone(), key);
-                }
-                #[cfg(feature = "voice")]
-                if let Some(room) = self.rooms.remove(&from) {
-                    self.rooms.insert(to, room);
+                    self.channel_keys.insert(to, key);
                 }
             }
         }
@@ -1661,37 +1708,6 @@ impl Client {
             trying: trying.clone(),
         });
         self.send_line(&Message::new("NICK", [trying]));
-    }
-
-    /// Apply a voice signalling frame, if the line carries one.
-    ///
-    /// Signalling rides on a TAGMSG to the channel and is never a message, so it is consumed here
-    /// rather than falling through to the conversation.
-    #[cfg(feature = "voice")]
-    fn handle_rtc(&mut self, message: &Message) -> bool {
-        let Some(payload) = message.tag(RTC_TAG) else {
-            return false;
-        };
-        let Some(channel) = message.param(0) else {
-            return false;
-        };
-        let Some(signal) = crate::voice::Signal::from_json(payload) else {
-            // a frame we cannot read is still signalling, and filing it as a message would put an
-            // empty row in the channel
-            self.dropped_lines = self.dropped_lines.saturating_add(1);
-            return true;
-        };
-        let folded = self.isupport.fold(channel);
-        let room = self
-            .rooms
-            .entry(folded)
-            .or_insert_with(|| crate::voice::Room::new(channel));
-        room.apply(&self.nick, &signal, self.isupport.casemapping());
-        self.events.push_back(Event::Voice {
-            channel: channel.to_string(),
-            signal,
-        });
-        true
     }
 
     /// Apply a channel-bots announcement or a bot's command list, if the line carries one.
@@ -3613,87 +3629,6 @@ mod bot_tests {
         client.handle_bytes(b"@obby.world/bot-info=not-base64-$$$ :s TAGMSG me\r\n");
         assert!(client.bots().is_empty());
         assert!(client.dropped_lines() > 0);
-    }
-}
-
-#[cfg(all(test, feature = "voice"))]
-mod voice_tests {
-    use super::*;
-
-    fn joined() -> Client {
-        let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s 001 me :Welcome\r\n");
-        client.handle_bytes(b":s 005 me CHANTYPES=#^$ :are supported\r\n");
-        client.handle_bytes(b":me!u@h JOIN ^general\r\n");
-        while client.poll_event().is_some() {}
-        client
-    }
-
-    #[test]
-    fn signalling_is_never_a_message_in_the_channel() {
-        let mut client = joined();
-        client.handle_bytes(
-            br#"@obsidianirc/rtc={"type":"join","channel":"^general"} :alice!u@h TAGMSG ^general"#,
-        );
-        client.handle_bytes(b"\r\n");
-        assert_eq!(
-            client
-                .model()
-                .channel(&client.isupport().fold("^general"))
-                .map(|c| c.log.len()),
-            Some(0),
-            "a room full of signalling would otherwise fill the conversation with empty rows"
-        );
-        assert!(
-            client
-                .poll_event()
-                .is_some_and(|e| matches!(e, Event::Voice { .. }))
-        );
-    }
-
-    #[test]
-    fn a_frame_we_cannot_read_is_counted_rather_than_shown() {
-        let mut client = joined();
-        client.handle_bytes(b"@obsidianirc/rtc=not-json :alice!u@h TAGMSG ^general\r\n");
-        assert_eq!(
-            client
-                .model()
-                .channel(&client.isupport().fold("^general"))
-                .map(|c| c.log.len()),
-            Some(0)
-        );
-        assert!(client.dropped_lines() > 0);
-    }
-
-    #[test]
-    fn an_outbound_frame_rides_the_rtc_tag() {
-        let mut client = joined();
-        while client.poll_transmit().is_some() {}
-        client.command(Command::SendVoiceSignal {
-            channel: "^general".to_string(),
-            signal: crate::voice::Signal::Join {
-                channel: "^general".to_string(),
-            },
-        });
-        let mut sent = String::new();
-        while let Some(bytes) = client.poll_transmit() {
-            sent.push_str(&String::from_utf8_lossy(&bytes));
-        }
-        assert_eq!(
-            sent,
-            "@obsidianirc/rtc={\"type\":\"join\",\"channel\":\"^general\"} TAGMSG ^general\r\n"
-        );
-    }
-
-    #[test]
-    fn a_client_tag_frame_from_a_peer_is_not_signalling() {
-        let mut client = joined();
-        client.handle_bytes(
-            b"@+obsidianirc/rtc={\"type\":\"join\",\"channel\":\"^general\"} :alice!u@h TAGMSG ^general\r\n",
-        );
-        while let Some(event) = client.poll_event() {
-            assert!(!matches!(event, Event::Voice { .. }));
-        }
     }
 }
 

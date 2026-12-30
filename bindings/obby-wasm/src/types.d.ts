@@ -51,6 +51,35 @@ description: string | null, };
 export type BotRegistry = { known: { [key in string]?: Bot }, };
 
 /**
+ * Why a call ended, or never started.
+ */
+export type CallEnd = { "type": "left" } | { "type": "parted" } | { "type": "kicked", 
+/**
+ * Who did.
+ */
+by: string | null, 
+/**
+ * What they gave as the reason.
+ */
+reason: string | null, } | { "type": "quit" } | { "type": "killed", 
+/**
+ * Who did.
+ */
+by: string | null, 
+/**
+ * What they gave as the reason.
+ */
+reason: string | null, } | { "type": "disconnected" } | { "type": "channel_renamed", 
+/**
+ * The new name, to join the call again under.
+ */
+to: string, } | { "type": "nick_changed" } | { "type": "refused", 
+/**
+ * What the server said.
+ */
+error: string | null, } | { "type": "removed" } | { "type": "unanswered" } | { "type": "not_in_channel" } | { "type": "unsupported" } | { "type": "taken_over" };
+
+/**
  * What the server offers and what we hold.
  */
 export type Capabilities = { available: { [key in string]?: string | null }, acknowledged: { [key in string]?: string | null }, 
@@ -200,23 +229,6 @@ link_preview: LinkPreview | null,
  * way to show who redacted what.
  */
 redacted: boolean, };
-
-/**
- * The chunk-correlation fields riding alongside a split `sdp` value.
- */
-export type ChunkMeta = { 
-/**
- * The id every chunk of one split frame shares.
- */
-id: string, 
-/**
- * This chunk's 0-based position.
- */
-seq: number, 
-/**
- * How many chunks the split frame was cut into.
- */
-total: number, };
 
 /**
  * Something to do on this connection.
@@ -404,9 +416,14 @@ nicks: Array<string>, } | { "type": "send_voice_signal",
  */
 channel: string, 
 /**
- * The frame. The engine encodes it as the JSON that travels in the tag.
+ * The frame. The engine encodes it as the JSON that travels in the tag, in as many lines
+ * as it takes.
  */
-signal: VoiceSignal, } | { "type": "quit", 
+signal: VoiceSignal, } | { "type": "request_call_offer", 
+/**
+ * The channel the call is in.
+ */
+channel: string, } | { "type": "quit", 
 /**
  * Why.
  */
@@ -453,7 +470,14 @@ retention?: number,
  * Registration stalls forever if nobody answers a 433, so the engine walks this list and then
  * starts appending underscores rather than leaving the connection hung.
  */
-alt_nicks?: Array<string>, };
+alt_nicks?: Array<string>, 
+/**
+ * The host name or address the host dials.
+ *
+ * We never connect to it. A call may only use relay addresses on the local network when this is
+ * on it too.
+ */
+server_host?: string, };
 
 /**
  * How far the connection has got.
@@ -816,13 +840,25 @@ endpoint: string | null,
  */
 token: string, } | { "type": "voice", 
 /**
- * The channel the room belongs to.
+ * The channel the call is in.
  */
 channel: string, 
 /**
  * The frame.
  */
-signal: VoiceSignal, } | { "type": "typing_changed", 
+signal: VoiceSignal, } | { "type": "call_offer_needed", 
+/**
+ * The channel the call is in.
+ */
+channel: string, } | { "type": "call_ended", 
+/**
+ * The channel the call was in.
+ */
+channel: string, 
+/**
+ * Why.
+ */
+reason: CallEnd, } | { "type": "typing_changed", 
 /**
  * The channel or conversation they are composing in.
  */
@@ -994,7 +1030,8 @@ export type Severity = "fail" | "warn" | "note";
  */
 export type TurnCredentials = { 
 /**
- * The TURN/STUN server URLs to try, in order.
+ * The `turn:` and `turns:` addresses to try, in order. We leave out any on the user's own
+ * network, unless [`crate::Config::server_host`] is on it too.
  */
 urls: Array<string>, 
 /**
@@ -1014,10 +1051,8 @@ export type TypingState = "active" | "paused" | "done";
 /**
  * One participant's state within a [`Room`].
  *
- * Every toggle is [`OnOff`] rather than `bool`: this is the same distinction clippy's own
- * `struct_excessive_bools` lint asks for (six independent flags read equally well as a state
- * machine's cases), and reusing `OnOff` rather than inventing six near-identical two-variant
- * enums keeps it to one type.
+ * A toggle is `None` for someone who was in the call before us, until they use it: the media
+ * server announces each change and never says how things stood when we joined.
  */
 export type VoiceParticipant = { 
 /**
@@ -1026,34 +1061,33 @@ export type VoiceParticipant = {
  */
 nick: string, 
 /**
- * Whether they may publish, decided by the room kind and, in a `$` room, whether the
- * server named them a streamer.
+ * Whether they may publish. A viewer in a `$` channel only listens.
  */
 role: VoiceRole, 
 /**
  * Microphone on.
  */
-mic: OnOff, 
+mic: OnOff | null, 
 /**
  * Camera on.
  */
-video: OnOff, 
-/**
- * The voice-activity flag the last `presence` reported.
- */
-speaking: OnOff, 
-/**
- * Not receiving room audio.
- */
-deaf: OnOff, 
+video: OnOff | null, 
 /**
  * Screen share active.
  */
-screen: OnOff, 
+screen: OnOff | null, 
 /**
  * Hand raised.
  */
-hand: OnOff, };
+hand: OnOff | null, 
+/**
+ * Not receiving room audio.
+ */
+deaf: OnOff | null, 
+/**
+ * Talking now, as their own voice detector last reported it.
+ */
+speaking: OnOff, };
 
 /**
  * The `state` a `presence` notification carries.
@@ -1062,7 +1096,7 @@ hand: OnOff, };
  * (`On`/`Off`, read together with [`Signal::Presence`]'s `kind`), or an activity flag
  * (`Speaking`/`Silent`/`DeafOn`/`DeafOff`, which carries no `kind` at all).
  */
-export type VoicePresence = "joined" | "left" | "on" | "off" | "speaking" | "silent" | "deaf_on" | "deaf_off";
+export type VoicePresence = "joined" | "left" | "on" | "off" | "speaking" | "silent" | "deaf_on" | "deaf_off" | "unknown";
 
 /**
  * Whether a room participant may publish audio and video, or only receive it.
@@ -1070,12 +1104,11 @@ export type VoicePresence = "joined" | "left" | "on" | "off" | "speaking" | "sil
 export type VoiceRole = "publisher" | "viewer";
 
 /**
- * The state of one voice room: who is in it, their kind of channel, and every participant's
- * mic, video, speaking, deaf, screen and hand state and role.
+ * The call we are in: its channel, everyone in it, and what the media server gave us for it.
  */
 export type VoiceRoom = { 
 /**
- * The channel this room's signalling is scoped to.
+ * The channel the call is in, as the server spells it.
  */
 channel: string, 
 /**
@@ -1083,11 +1116,19 @@ channel: string,
  */
 kind: VoiceRoomKind, 
 /**
- * Every known participant, keyed by their folded nick.
+ * False while we wait for the media server to let us in.
+ */
+joined: boolean, 
+/**
+ * Everyone in the call and ourselves, keyed by their folded nick.
  */
 participants: { [key in CaseFolded]?: VoiceParticipant }, 
 /**
- * The TURN credentials the SFU handed us on `joined`, if it has yet.
+ * Whose media each incoming track is, as the last offer or answer named them.
+ */
+tracks: Array<VoiceTrackHint>, 
+/**
+ * The TURN credentials for this call, when the server sent any we may use.
  */
 turn: TurnCredentials | null, };
 
@@ -1116,7 +1157,7 @@ channel: string, } | { "type": "leave",
  */
 channel: string, } | { "type": "joined", 
 /**
- * Every current member's nick.
+ * The nick of everyone who was in the call before us.
  */
 members: Array<string>, 
 /**
@@ -1140,25 +1181,21 @@ turn: TurnCredentials | null,
  */
 tracks: Array<VoiceTrackHint> | null, } | { "type": "offer", 
 /**
- * The offer SDP, or one slice of it when `chunk` is set.
+ * The whole offer SDP, whatever its size.
  */
 sdp: string, 
 /**
- * Track-attribution hints, carried only on chunk 0 or an unchunked offer.
+ * Whose media each track is. Only the server sends these.
  */
-tracks: Array<VoiceTrackHint> | null, 
+tracks: Array<VoiceTrackHint> | null, } | { "type": "answer", 
 /**
- * Set when this frame is one of several chunks sharing an id.
- */
-chunk: ChunkMeta | null, } | { "type": "answer", 
-/**
- * The answer SDP, or one slice of it when `chunk` is set.
+ * The whole answer SDP, whatever its size.
  */
 sdp: string, 
 /**
- * Set when this frame is one of several chunks sharing an id.
+ * Whose media each track is. Only the server sends these.
  */
-chunk: ChunkMeta | null, } | { "type": "ice", 
+tracks: Array<VoiceTrackHint> | null, } | { "type": "ice", 
 /**
  * The candidate string.
  */
@@ -1239,24 +1276,31 @@ error: string | null, };
 /**
  * Which per-participant toggle a `presence` notification reports, for its toggle sub-shape.
  */
-export type VoiceToggle = "mic" | "video" | "screen" | "hand";
+export type VoiceToggle = "mic" | "video" | "screen" | "hand" | "deaf";
 
 /**
- * A hint from the SFU mapping one negotiated media line to the member it belongs to.
+ * Whose media one incoming track is.
  *
- * The SFU sends mid-to-member hints so an inbound track can be attributed to the right member
- * when the SDP's own `msid` is missing or unreliable. This is the minimal shape that serves that
- * purpose; a real server may send more fields, which this simply ignores on decode.
+ * The media server sends the whole list each time it changes, because the `msid` in a session
+ * description does not name the member on every platform.
  */
 export type VoiceTrackHint = { 
 /**
- * The SDP media line identifier this hint names.
+ * The track's id, as the media stack reports it.
  */
-mid: string, 
+track_id: string, 
 /**
- * The member that media line belongs to.
+ * The member whose media it is.
  */
-member: string, };
+member: string, 
+/**
+ * `audio` or `video`. The media server calls a shared screen `video` too.
+ */
+kind: string, 
+/**
+ * The media line that carries it, once the media server has given it one.
+ */
+mid: string | null, };
 
 /**
  * Who we are watching, and whether each is online.

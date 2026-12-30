@@ -1,10 +1,7 @@
-//! Voice signalling: the `obsidianirc/rtc` frame types and room state.
+//! Voice signalling: the `obsidianirc/rtc` frame types and their JSON.
 //!
-//! This is the signalling and room-state plane only: parsing and building `obsidianirc/rtc`
-//! frames, splitting and
-//! reassembling an oversized `offer`/`answer`, and tracking who is in a room and what they are
-//! doing. `RTCPeerConnection`, codecs and `getUserMedia` never appear here; an `sdp` value is an
-//! opaque string this module chunks and reassembles, never parses.
+//! `RTCPeerConnection`, codecs and `getUserMedia` never appear here; an `sdp` value is an opaque
+//! string we never parse. `call.rs` decides what a frame means for the call we are in.
 //!
 //! The published <https://github.com/obbyworld/extensions/blob/main/voice.md> documents 9 of the
 //! 19 frame types actually on the
@@ -18,12 +15,9 @@
 //! non-wire convenience every other module in this crate offers; it does not attempt to match
 //! the wire shape.
 
-use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt::Write as _;
-
-use obby_proto::{CaseFolded, Casemapping};
 
 use crate::json::{Json, field_string};
 
@@ -81,7 +75,7 @@ fn write_json_object(fields: &[(String, Json)], out: &mut String) {
     out.push('}');
 }
 
-fn write_json_string(s: &str, out: &mut String) {
+pub(crate) fn write_json_string(s: &str, out: &mut String) {
     out.push('"');
     for c in s.chars() {
         match c {
@@ -118,13 +112,16 @@ fn strings_json(items: &[String]) -> Json {
     Json::Array(items.iter().map(|s| Json::Str(s.clone())).collect())
 }
 
-/// Every string in an array, or nothing when any element is not one.
+/// Every string in an array, skipping anything else in it.
 fn strings(value: &Json) -> Option<Vec<String>> {
-    value
-        .as_array()?
-        .iter()
-        .map(|item| item.as_str().map(str::to_string))
-        .collect()
+    let items = value.as_array()?;
+    Some(
+        items
+            .iter()
+            .filter_map(Json::as_str)
+            .map(str::to_string)
+            .collect(),
+    )
 }
 
 fn field_string_opt(value: &Json, key: &str) -> Option<String> {
@@ -228,7 +225,7 @@ impl RoomKind {
     }
 
     /// The kind a channel's own name implies: `$` streams, everything else publishes.
-    fn for_channel(channel: &str) -> Self {
+    pub(crate) fn for_channel(channel: &str) -> Self {
         if channel.starts_with('$') {
             RoomKind::Stream
         } else {
@@ -252,6 +249,8 @@ pub enum ToggleKind {
     Screen,
     /// Raised hand.
     Hand,
+    /// Not receiving room audio.
+    Deaf,
 }
 
 impl ToggleKind {
@@ -261,6 +260,7 @@ impl ToggleKind {
             ToggleKind::Video => "video",
             ToggleKind::Screen => "screen",
             ToggleKind::Hand => "hand",
+            ToggleKind::Deaf => "deaf",
         }
     }
 
@@ -270,16 +270,8 @@ impl ToggleKind {
             "video" => Some(ToggleKind::Video),
             "screen" => Some(ToggleKind::Screen),
             "hand" => Some(ToggleKind::Hand),
+            "deaf" => Some(ToggleKind::Deaf),
             _ => None,
-        }
-    }
-
-    fn apply(self, participant: &mut Participant, state: OnOff) {
-        match self {
-            ToggleKind::Mic => participant.mic = state,
-            ToggleKind::Video => participant.video = state,
-            ToggleKind::Screen => participant.screen = state,
-            ToggleKind::Hand => participant.hand = state,
         }
     }
 }
@@ -311,6 +303,8 @@ pub enum PresenceState {
     DeafOn,
     /// `member` un-deafened themself.
     DeafOff,
+    /// A state newer than this engine. `member` is in the call all the same.
+    Unknown,
 }
 
 impl PresenceState {
@@ -324,11 +318,12 @@ impl PresenceState {
             PresenceState::Silent => "silent",
             PresenceState::DeafOn => "deaf-on",
             PresenceState::DeafOff => "deaf-off",
+            PresenceState::Unknown => "unknown",
         }
     }
 
-    fn parse(text: &str) -> Option<Self> {
-        Some(match text {
+    fn parse(text: &str) -> Self {
+        match text {
             "joined" => PresenceState::Joined,
             "left" => PresenceState::Left,
             "on" => PresenceState::On,
@@ -337,8 +332,8 @@ impl PresenceState {
             "silent" => PresenceState::Silent,
             "deaf-on" => PresenceState::DeafOn,
             "deaf-off" => PresenceState::DeafOff,
-            _ => return None,
-        })
+            _ => PresenceState::Unknown,
+        }
     }
 }
 
@@ -346,34 +341,42 @@ impl PresenceState {
 // Supporting frame payloads.
 // ---------------------------------------------------------------------------------------------
 
-/// A hint from the SFU mapping one negotiated media line to the member it belongs to.
+/// Whose media one incoming track is.
 ///
-/// The SFU sends mid-to-member hints so an inbound track can be attributed to the right member
-/// when the SDP's own `msid` is missing or unreliable. This is the minimal shape that serves that
-/// purpose; a real server may send more fields, which this simply ignores on decode.
+/// The media server sends the whole list each time it changes, because the `msid` in a session
+/// description does not name the member on every platform.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "ts", ts(rename = "VoiceTrackHint"))]
 pub struct TrackHint {
-    /// The SDP media line identifier this hint names.
-    pub mid: String,
-    /// The member that media line belongs to.
+    /// The track's id, as the media stack reports it.
+    pub track_id: String,
+    /// The member whose media it is.
     pub member: String,
+    /// `audio` or `video`. The media server calls a shared screen `video` too.
+    pub kind: String,
+    /// The media line that carries it, once the media server has given it one.
+    pub mid: Option<String>,
 }
 
 impl TrackHint {
     fn to_json(&self) -> Json {
-        obj(alloc::vec![
-            ("mid", Json::Str(self.mid.clone())),
-            ("member", Json::Str(self.member.clone())),
-        ])
+        let mut fields = alloc::vec![
+            ("track_id".to_string(), Json::Str(self.track_id.clone())),
+            ("member".to_string(), Json::Str(self.member.clone())),
+            ("kind".to_string(), Json::Str(self.kind.clone())),
+        ];
+        opt_field(&mut fields, "mid", self.mid.clone().map(Json::Str));
+        Json::Object(fields)
     }
 
     fn from_json(value: &Json) -> Option<Self> {
         Some(Self {
-            mid: field_string(value, "mid")?,
+            track_id: field_string(value, "track_id")?,
             member: field_string(value, "member")?,
+            kind: field_string(value, "kind")?,
+            mid: field_string_opt(value, "mid"),
         })
     }
 }
@@ -385,16 +388,29 @@ impl TrackHint {
 /// with no warning;
 /// whoever integrates this signalling plane needs to leave and rejoin (or otherwise trigger a
 /// fresh `joined`) before that happens, since nothing here does it automatically.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 pub struct TurnCredentials {
-    /// The TURN/STUN server URLs to try, in order.
+    /// The `turn:` and `turns:` addresses to try, in order. We leave out any on the user's own
+    /// network, unless [`crate::Config::server_host`] is on it too.
     pub urls: Vec<String>,
     /// The short-lived TURN username.
     pub username: String,
     /// The short-lived TURN password.
     pub password: String,
+}
+
+impl core::fmt::Debug for TurnCredentials {
+    /// Hand-written because a derived one would print the password into whatever log a host writes
+    /// its events to.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("TurnCredentials")
+            .field("urls", &self.urls)
+            .field("username", &self.username)
+            .field("password", &"<redacted>")
+            .finish()
+    }
 }
 
 impl TurnCredentials {
@@ -421,32 +437,43 @@ impl TurnCredentials {
 }
 
 /// The chunk-correlation fields riding alongside a split `sdp` value.
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct ChunkMeta {
+pub(crate) struct ChunkMeta {
     /// The id every chunk of one split frame shares.
-    pub id: String,
+    pub(crate) id: String,
     /// This chunk's 0-based position.
-    pub seq: u32,
+    pub(crate) seq: u32,
     /// How many chunks the split frame was cut into.
-    pub total: u32,
+    pub(crate) total: u32,
 }
 
-fn decode_chunk(value: &Json) -> Option<ChunkMeta> {
-    Some(ChunkMeta {
-        id: field_string_opt(value, "id")?,
-        seq: field_u32(value, "seq")?,
-        total: field_u32(value, "total")?,
-    })
+/// One frame off the wire, with the parts of the envelope no signal carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Frame {
+    pub(crate) signal: Signal,
+    /// The channel the frame says it is about. The ones sent to our nick mostly say nothing.
+    pub(crate) channel: Option<String>,
+    /// Set when the frame is one part of a larger session description.
+    pub(crate) chunk: Option<ChunkMeta>,
 }
 
-fn chunk_meta_fields(chunk: &ChunkMeta) -> Vec<(String, Json)> {
-    alloc::vec![
-        ("id".to_string(), Json::Str(chunk.id.clone())),
-        ("seq".to_string(), Json::Num(i64::from(chunk.seq))),
-        ("total".to_string(), Json::Num(i64::from(chunk.total))),
-    ]
+impl Frame {
+    pub(crate) fn from_json(text: &str) -> Option<Self> {
+        let value = Json::parse(text)?;
+        let chunk = match value.field("id") {
+            Some(id) => Some(ChunkMeta {
+                id: id.as_str()?.to_string(),
+                seq: field_u32(&value, "seq")?,
+                total: field_u32(&value, "total")?,
+            }),
+            None => None,
+        };
+        Some(Self {
+            signal: Signal::from_value(&value)?,
+            channel: field_string_opt(&value, "channel"),
+            chunk,
+        })
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -484,7 +511,7 @@ pub enum Signal {
     },
     /// The server admitted us to the room. Server to client.
     Joined {
-        /// Every current member's nick.
+        /// The nick of everyone who was in the call before us.
         members: Vec<String>,
         /// The room's kind, present only for a `$` channel.
         mode: Option<RoomKind>,
@@ -499,19 +526,17 @@ pub enum Signal {
     },
     /// An SDP offer, from either side: ours to the SFU, or the SFU renegotiating with us.
     Offer {
-        /// The offer SDP, or one slice of it when `chunk` is set.
+        /// The whole offer SDP, whatever its size.
         sdp: String,
-        /// Track-attribution hints, carried only on chunk 0 or an unchunked offer.
+        /// Whose media each track is. Only the server sends these.
         tracks: Option<Vec<TrackHint>>,
-        /// Set when this frame is one of several chunks sharing an id.
-        chunk: Option<ChunkMeta>,
     },
     /// An SDP answer, from either side.
     Answer {
-        /// The answer SDP, or one slice of it when `chunk` is set.
+        /// The whole answer SDP, whatever its size.
         sdp: String,
-        /// Set when this frame is one of several chunks sharing an id.
-        chunk: Option<ChunkMeta>,
+        /// Whose media each track is. Only the server sends these.
+        tracks: Option<Vec<TrackHint>>,
     },
     /// One ICE candidate, from either side.
     Ice {
@@ -618,6 +643,38 @@ impl Signal {
         Self::from_value(&Json::parse(text)?)
     }
 
+    /// The session description an offer or an answer carries.
+    pub(crate) fn sdp(&self) -> Option<&str> {
+        match self {
+            Signal::Offer { sdp, .. } | Signal::Answer { sdp, .. } => Some(sdp),
+            _ => None,
+        }
+    }
+
+    /// The same offer or answer with another session description in it.
+    pub(crate) fn with_sdp(self, sdp: String) -> Option<Self> {
+        match self {
+            Signal::Offer { tracks, .. } => Some(Signal::Offer { sdp, tracks }),
+            Signal::Answer { tracks, .. } => Some(Signal::Answer { sdp, tracks }),
+            _ => None,
+        }
+    }
+
+    /// The JSON of one part of a session description too large for one line.
+    pub(crate) fn part_json(&self, sdp: &str, chunk: &ChunkMeta) -> String {
+        let (kind, _) = self.wire_fields();
+        let mut out = String::new();
+        obj(alloc::vec![
+            ("type", Json::Str(kind.to_string())),
+            ("sdp", Json::Str(sdp.to_string())),
+            ("id", Json::Str(chunk.id.clone())),
+            ("seq", Json::Num(i64::from(chunk.seq))),
+            ("total", Json::Num(i64::from(chunk.total))),
+        ])
+        .write(&mut out);
+        out
+    }
+
     fn to_json_value(&self) -> Json {
         let (kind, mut fields) = self.wire_fields();
         fields.insert(0, ("type".to_string(), Json::Str(kind.to_string())));
@@ -646,11 +703,8 @@ impl Signal {
                     tracks.as_deref(),
                 ),
             ),
-            Signal::Offer { sdp, tracks, chunk } => (
-                "offer",
-                offer_fields(sdp, tracks.as_deref(), chunk.as_ref()),
-            ),
-            Signal::Answer { sdp, chunk } => ("answer", answer_fields(sdp, chunk.as_ref())),
+            Signal::Offer { sdp, tracks } => ("offer", sdp_fields(sdp, tracks.as_deref())),
+            Signal::Answer { sdp, tracks } => ("answer", sdp_fields(sdp, tracks.as_deref())),
             Signal::Ice {
                 cand,
                 mid,
@@ -686,9 +740,15 @@ impl Signal {
             "leave" => Some(Signal::Leave {
                 channel: field_string(value, "channel")?,
             }),
-            "joined" => decode_joined(value),
-            "offer" => decode_offer(value),
-            "answer" => decode_answer(value),
+            "joined" => Some(decode_joined(value)),
+            "offer" => Some(Signal::Offer {
+                sdp: field_string(value, "sdp")?,
+                tracks: value.field("tracks").and_then(decode_tracks),
+            }),
+            "answer" => Some(Signal::Answer {
+                sdp: field_string(value, "sdp")?,
+                tracks: value.field("tracks").and_then(decode_tracks),
+            }),
             "ice" => decode_ice(value),
             "presence" => decode_presence(value),
             "mic" => Some(Signal::Mic {
@@ -790,28 +850,13 @@ fn presence_fields(
     fields
 }
 
-fn offer_fields(
-    sdp: &str,
-    tracks: Option<&[TrackHint]>,
-    chunk: Option<&ChunkMeta>,
-) -> Vec<(String, Json)> {
+fn sdp_fields(sdp: &str, tracks: Option<&[TrackHint]>) -> Vec<(String, Json)> {
     let mut fields = alloc::vec![("sdp".to_string(), Json::Str(sdp.to_string()))];
     opt_field(
         &mut fields,
         "tracks",
         tracks.map(|t| Json::Array(t.iter().map(TrackHint::to_json).collect())),
     );
-    if let Some(chunk) = chunk {
-        fields.extend(chunk_meta_fields(chunk));
-    }
-    fields
-}
-
-fn answer_fields(sdp: &str, chunk: Option<&ChunkMeta>) -> Vec<(String, Json)> {
-    let mut fields = alloc::vec![("sdp".to_string(), Json::Str(sdp.to_string()))];
-    if let Some(chunk) = chunk {
-        fields.extend(chunk_meta_fields(chunk));
-    }
     fields
 }
 
@@ -858,40 +903,28 @@ fn decode_on_off(value: &Json) -> Option<OnOff> {
     OnOff::parse(&field_string(value, "state")?)
 }
 
-fn decode_joined(value: &Json) -> Option<Signal> {
-    let members = strings(value.field("members")?)?;
+fn decode_joined(value: &Json) -> Signal {
+    // the server leaves an empty list out, so the first person in a call gets no `members` at all
+    let members = value.field("members").and_then(strings).unwrap_or_default();
     let mode = field_string_opt(value, "mode").and_then(|s| RoomKind::parse(&s));
     let role = field_string_opt(value, "role").and_then(|s| Role::parse(&s));
     let streamers = value.field("streamers").and_then(strings);
     let turn = value.field("turn").and_then(TurnCredentials::from_json);
     let tracks = value.field("tracks").and_then(decode_tracks);
-    Some(Signal::Joined {
+    Signal::Joined {
         members,
         mode,
         role,
         streamers,
         turn,
         tracks,
-    })
+    }
 }
 
+/// Every hint we can read, skipping the ones we cannot.
 fn decode_tracks(value: &Json) -> Option<Vec<TrackHint>> {
-    value.as_array()?.iter().map(TrackHint::from_json).collect()
-}
-
-fn decode_offer(value: &Json) -> Option<Signal> {
-    Some(Signal::Offer {
-        sdp: field_string(value, "sdp")?,
-        tracks: value.field("tracks").and_then(decode_tracks),
-        chunk: decode_chunk(value),
-    })
-}
-
-fn decode_answer(value: &Json) -> Option<Signal> {
-    Some(Signal::Answer {
-        sdp: field_string(value, "sdp")?,
-        chunk: decode_chunk(value),
-    })
+    let hints = value.as_array()?;
+    Some(hints.iter().filter_map(TrackHint::from_json).collect())
 }
 
 fn decode_ice(value: &Json) -> Option<Signal> {
@@ -905,7 +938,7 @@ fn decode_ice(value: &Json) -> Option<Signal> {
 fn decode_presence(value: &Json) -> Option<Signal> {
     Some(Signal::Presence {
         member: field_string(value, "member")?,
-        state: PresenceState::parse(&field_string(value, "state")?)?,
+        state: PresenceState::parse(&field_string(value, "state")?),
         kind: field_string_opt(value, "kind").and_then(|s| ToggleKind::parse(&s)),
         role: field_string_opt(value, "role").and_then(|s| Role::parse(&s)),
     })
@@ -923,386 +956,6 @@ fn decode_role(value: &Json) -> Option<Signal> {
         member: field_string(value, "member")?,
         role: Role::parse(&field_string(value, "role")?)?,
     })
-}
-
-// ---------------------------------------------------------------------------------------------
-// SDP chunking: splitting an oversized offer/answer, and reassembling one from its chunks.
-// ---------------------------------------------------------------------------------------------
-
-/// Default per-chunk SDP budget, in bytes.
-///
-/// IRCv3 specifies a 4094-byte client tag-value ceiling, and ObbyIRCd raises the limit its relay
-/// actually carries to 8191. A host on a different
-/// ircd, or one that wants headroom for the JSON and tag-value escaping this module does not
-/// itself perform, should measure its own server's real budget and pass that instead of trusting
-/// either number blindly.
-pub const DEFAULT_CHUNK_BUDGET: usize = 8191;
-
-/// One numbered slice of a split `offer`/`answer` frame.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct SdpChunk {
-    /// This slice's correlation fields.
-    pub chunk: ChunkMeta,
-    /// The slice of the sdp this chunk carries.
-    pub sdp: String,
-}
-
-/// Split `sdp` into chunks of at most `budget` bytes each, sharing `id`.
-///
-/// Returns `None` when `sdp` already fits within `budget`, so the caller sends it as a plain
-/// unchunked `offer`/`answer` rather than a chunk of one.
-pub fn split_sdp(sdp: &str, id: &str, budget: usize) -> Option<Vec<SdpChunk>> {
-    if budget == 0 || sdp.len() <= budget {
-        return None;
-    }
-    let slices = char_chunks(sdp, budget)?;
-    let total = u32::try_from(slices.len()).unwrap_or(u32::MAX);
-    Some(
-        slices
-            .into_iter()
-            .enumerate()
-            .map(|(seq, slice)| SdpChunk {
-                chunk: ChunkMeta {
-                    id: id.to_string(),
-                    seq: u32::try_from(seq).unwrap_or(u32::MAX),
-                    total,
-                },
-                sdp: slice.to_string(),
-            })
-            .collect(),
-    )
-}
-
-/// Cut `s` into pieces of at most `budget` bytes each, never splitting a UTF-8 character.
-///
-/// A character wider than `budget` still gets a whole chunk to itself: rounding `end` down to
-/// the nearest boundary can walk it all the way back to `start`, and a chunk cannot be empty
-/// without stalling `start` forever, so that case rounds `end` up to the next boundary instead.
-fn char_chunks(s: &str, budget: usize) -> Option<Vec<&str>> {
-    let mut chunks = Vec::new();
-    let mut start = 0;
-    while start < s.len() {
-        let mut end = (start + budget).min(s.len());
-        while end > start && !s.is_char_boundary(end) {
-            end -= 1;
-        }
-        if end == start {
-            end = start + 1;
-            while end < s.len() && !s.is_char_boundary(end) {
-                end += 1;
-            }
-        }
-        chunks.push(s.get(start..end)?);
-        start = end;
-    }
-    Some(chunks)
-}
-
-/// How many chunks one in-flight reassembly may claim before it is refused outright.
-///
-/// A peer naming an implausibly large `total` would otherwise have this buffer chunks forever
-/// waiting for pieces that may never arrive.
-pub const DEFAULT_MAX_CHUNKS_PER_REASSEMBLY: usize = 64;
-
-/// How many distinct chunked signals may be reassembling at once.
-///
-/// A peer opening an unbounded number of `id`s, each fed only a fraction of its chunks, would
-/// otherwise grow this connection's memory without limit.
-pub const DEFAULT_MAX_CONCURRENT_REASSEMBLIES: usize = 16;
-
-#[derive(Debug, Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-struct PartialSdp {
-    total: u32,
-    parts: BTreeMap<u32, String>,
-}
-
-/// A bounded buffer that reassembles `offer`/`answer` frames split across chunks.
-#[derive(Debug, Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct SdpReassembler {
-    partials: BTreeMap<String, PartialSdp>,
-    max_chunks: usize,
-    max_concurrent: usize,
-}
-
-impl SdpReassembler {
-    /// A reassembler using the default bounds.
-    pub fn new() -> Self {
-        Self::with_bounds(
-            DEFAULT_MAX_CHUNKS_PER_REASSEMBLY,
-            DEFAULT_MAX_CONCURRENT_REASSEMBLIES,
-        )
-    }
-
-    /// A reassembler bounded to `max_chunks` per id, and `max_concurrent` ids in flight at once.
-    pub fn with_bounds(max_chunks: usize, max_concurrent: usize) -> Self {
-        Self {
-            partials: BTreeMap::new(),
-            max_chunks,
-            max_concurrent,
-        }
-    }
-
-    /// Feed one chunk, returning the joined sdp once every piece named by `chunk.total` has
-    /// arrived, in `seq` order regardless of the order they arrived in.
-    pub fn push(&mut self, chunk: &ChunkMeta, sdp: &str) -> Option<String> {
-        let total = usize::try_from(chunk.total).unwrap_or(usize::MAX);
-        if chunk.total == 0 || total > self.max_chunks || chunk.seq >= chunk.total {
-            return None;
-        }
-        if !self.partials.contains_key(&chunk.id) && self.partials.len() >= self.max_concurrent {
-            return None;
-        }
-        let partial = self
-            .partials
-            .entry(chunk.id.clone())
-            .or_insert_with(|| PartialSdp {
-                total: chunk.total,
-                parts: BTreeMap::new(),
-            });
-        if partial.total != chunk.total {
-            return None;
-        }
-        partial.parts.insert(chunk.seq, sdp.to_string());
-        if partial.parts.len() != total {
-            return None;
-        }
-        let complete = self.partials.remove(&chunk.id)?;
-        let mut joined = String::new();
-        for seq in 0..complete.total {
-            joined.push_str(complete.parts.get(&seq)?);
-        }
-        Some(joined)
-    }
-
-    /// How many distinct ids are currently mid-reassembly.
-    pub fn pending_len(&self) -> usize {
-        self.partials.len()
-    }
-
-    /// Discard every in-flight reassembly, for a connection that just dropped.
-    pub fn drop_all(&mut self) {
-        self.partials.clear();
-    }
-}
-
-impl Default for SdpReassembler {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
-// Room state.
-// ---------------------------------------------------------------------------------------------
-
-/// One participant's state within a [`Room`].
-///
-/// Every toggle is [`OnOff`] rather than `bool`: this is the same distinction clippy's own
-/// `struct_excessive_bools` lint asks for (six independent flags read equally well as a state
-/// machine's cases), and reusing `OnOff` rather than inventing six near-identical two-variant
-/// enums keeps it to one type.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "ts", ts(rename = "VoiceParticipant"))]
-pub struct Participant {
-    /// Their nick as the server spells it, since the map that holds them is keyed by a fold that
-    /// throws that spelling away.
-    pub nick: String,
-    /// Whether they may publish, decided by the room kind and, in a `$` room, whether the
-    /// server named them a streamer.
-    pub role: Role,
-    /// Microphone on.
-    pub mic: OnOff,
-    /// Camera on.
-    pub video: OnOff,
-    /// The voice-activity flag the last `presence` reported.
-    pub speaking: OnOff,
-    /// Not receiving room audio.
-    pub deaf: OnOff,
-    /// Screen share active.
-    pub screen: OnOff,
-    /// Hand raised.
-    pub hand: OnOff,
-}
-
-impl Participant {
-    /// Someone in a room with every toggle off, in the role a room hands out by default.
-    pub fn new(nick: impl Into<String>) -> Self {
-        Self {
-            nick: nick.into(),
-            ..Self::default()
-        }
-    }
-}
-
-impl Default for Participant {
-    fn default() -> Self {
-        Self {
-            nick: String::new(),
-            role: Role::Viewer,
-            mic: OnOff::Off,
-            video: OnOff::Off,
-            speaking: OnOff::Off,
-            deaf: OnOff::Off,
-            screen: OnOff::Off,
-            hand: OnOff::Off,
-        }
-    }
-}
-
-/// The state of one voice room: who is in it, their kind of channel, and every participant's
-/// mic, video, speaking, deaf, screen and hand state and role.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "ts", ts(rename = "VoiceRoom"))]
-pub struct Room {
-    /// The channel this room's signalling is scoped to.
-    pub channel: String,
-    /// Whether every member publishes, or only the streamer and whoever they promote.
-    pub kind: RoomKind,
-    /// Every known participant, keyed by their folded nick.
-    pub participants: BTreeMap<CaseFolded, Participant>,
-    /// The TURN credentials the SFU handed us on `joined`, if it has yet.
-    pub turn: Option<TurnCredentials>,
-}
-
-impl Room {
-    /// A room for `channel` with no participants yet, whose kind follows the `^`/`$` prefix.
-    pub fn new(channel: impl Into<String>) -> Self {
-        let channel = channel.into();
-        let kind = RoomKind::for_channel(&channel);
-        Self {
-            channel,
-            kind,
-            participants: BTreeMap::new(),
-            turn: None,
-        }
-    }
-
-    /// Apply one server signal, updating membership and per-participant state.
-    ///
-    /// `me` is our own nick, needed to resolve the local role a `joined` frame reports for us
-    /// alone. `casemap` is the server's, because two spellings of one nick are one person here
-    /// exactly as they are everywhere else. Every other frame type is ignored: they are either
-    /// outbound intents this room waits to see echoed back as `presence`, or carry nothing about
-    /// membership or state.
-    pub fn apply(&mut self, me: &str, signal: &Signal, casemap: Casemapping) {
-        match signal {
-            Signal::Joined {
-                members,
-                role,
-                streamers,
-                turn,
-                ..
-            } => self.apply_joined(
-                me,
-                members,
-                *role,
-                streamers.as_deref(),
-                turn.as_ref(),
-                casemap,
-            ),
-            Signal::Presence {
-                member,
-                state,
-                kind,
-                role,
-            } => self.apply_presence(member, *state, *kind, *role, casemap),
-            Signal::Role { member, role } => {
-                self.participant_mut(member, casemap).role = *role;
-            }
-            _ => {}
-        }
-    }
-
-    fn apply_joined(
-        &mut self,
-        me: &str,
-        members: &[String],
-        role: Option<Role>,
-        streamers: Option<&[String]>,
-        turn: Option<&TurnCredentials>,
-        casemap: Casemapping,
-    ) {
-        self.turn = turn.cloned();
-        for member in members {
-            let assigned = match (casemap.eq(member, me), role) {
-                (true, Some(role)) => role,
-                _ => self.role_for(member, streamers, casemap),
-            };
-            self.participant_mut(member, casemap).role = assigned;
-        }
-    }
-
-    /// The participant record for a nick, created in the room's default role if it is new.
-    fn participant_mut(&mut self, member: &str, casemap: Casemapping) -> &mut Participant {
-        self.participants
-            .entry(casemap.fold(member))
-            .or_insert_with(|| Participant::new(member))
-    }
-
-    fn apply_presence(
-        &mut self,
-        member: &str,
-        state: PresenceState,
-        kind: Option<ToggleKind>,
-        role: Option<Role>,
-        casemap: Casemapping,
-    ) {
-        match state {
-            PresenceState::Joined => {
-                let assigned = role.unwrap_or_else(|| self.role_for(member, None, casemap));
-                self.participant_mut(member, casemap).role = assigned;
-            }
-            PresenceState::Left => {
-                self.participants.remove(&casemap.fold(member));
-            }
-            PresenceState::On | PresenceState::Off => {
-                if let (Some(kind), Some(participant)) =
-                    (kind, self.participants.get_mut(&casemap.fold(member)))
-                {
-                    let toggled = if state == PresenceState::On {
-                        OnOff::On
-                    } else {
-                        OnOff::Off
-                    };
-                    kind.apply(participant, toggled);
-                }
-            }
-            PresenceState::Speaking => {
-                self.set_flag(member, casemap, |p| p.speaking = OnOff::On);
-            }
-            PresenceState::Silent => self.set_flag(member, casemap, |p| p.speaking = OnOff::Off),
-            PresenceState::DeafOn => self.set_flag(member, casemap, |p| p.deaf = OnOff::On),
-            PresenceState::DeafOff => self.set_flag(member, casemap, |p| p.deaf = OnOff::Off),
-        }
-    }
-
-    fn set_flag(&mut self, member: &str, casemap: Casemapping, f: impl FnOnce(&mut Participant)) {
-        if let Some(participant) = self.participants.get_mut(&casemap.fold(member)) {
-            f(participant);
-        }
-    }
-
-    fn role_for(&self, member: &str, streamers: Option<&[String]>, casemap: Casemapping) -> Role {
-        match self.kind {
-            RoomKind::Publish => Role::Publisher,
-            RoomKind::Stream => {
-                let is_streamer =
-                    streamers.is_some_and(|list| list.iter().any(|name| casemap.eq(name, member)));
-                if is_streamer {
-                    Role::Publisher
-                } else {
-                    Role::Viewer
-                }
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -1341,8 +994,10 @@ mod tests {
             streamers: Some(alloc::vec!["alice".to_string()]),
             turn: Some(turn()),
             tracks: Some(alloc::vec![TrackHint {
-                mid: "0".to_string(),
+                track_id: "t1".to_string(),
                 member: "alice".to_string(),
+                kind: "audio".to_string(),
+                mid: Some("0".to_string()),
             }]),
         };
         let json = joined.to_json();
@@ -1353,7 +1008,11 @@ mod tests {
         assert!(json.contains(
             r#""turn":{"urls":["turn:relay.obby.chat:3478"],"username":"user1","password":"pass1"}"#
         ));
-        assert!(json.contains(r#""tracks":[{"mid":"0","member":"alice"}]"#));
+        assert!(
+            json.contains(
+                r#""tracks":[{"track_id":"t1","member":"alice","kind":"audio","mid":"0"}]"#
+            )
+        );
         assert_eq!(Signal::from_json(&json), Some(joined));
     }
 
@@ -1372,39 +1031,44 @@ mod tests {
     }
 
     #[test]
-    fn offer_and_answer_round_trip_unchunked() {
+    fn offer_and_answer_round_trip() {
         let offer = Signal::Offer {
             sdp: "v=0\r\no=- 0 0 IN IP4 0.0.0.0\r\n".to_string(),
             tracks: None,
-            chunk: None,
         };
-        assert_eq!(Signal::from_json(&offer.to_json()), Some(offer.clone()));
-        assert!(!offer.to_json().contains("\"id\""));
+        assert_eq!(Signal::from_json(&offer.to_json()), Some(offer));
 
         let answer = Signal::Answer {
             sdp: "v=0\r\n".to_string(),
-            chunk: None,
+            tracks: None,
         };
         assert_eq!(Signal::from_json(&answer.to_json()), Some(answer));
     }
 
     #[test]
-    fn offer_and_answer_round_trip_with_chunk_metadata() {
-        let offer = Signal::Offer {
+    fn a_part_of_a_description_keeps_its_place_in_it() {
+        let whole = Signal::Offer {
             sdp: "partial-sdp".to_string(),
             tracks: None,
-            chunk: Some(ChunkMeta {
-                id: "abc123".to_string(),
-                seq: 1,
-                total: 3,
-            }),
         };
-        let json = offer.to_json();
+        let chunk = ChunkMeta {
+            id: "abc123".to_string(),
+            seq: 1,
+            total: 3,
+        };
+        let json = whole.part_json("partial-sdp", &chunk);
         assert_eq!(
             json,
             r#"{"type":"offer","sdp":"partial-sdp","id":"abc123","seq":1,"total":3}"#
         );
-        assert_eq!(Signal::from_json(&json), Some(offer));
+        let frame = Frame::from_json(&json).expect("a part is a frame");
+        assert_eq!(frame.signal, whole);
+        assert_eq!(frame.chunk, Some(chunk));
+        assert_eq!(
+            Frame::from_json(r#"{"type":"offer","sdp":"a","id":"abc123"}"#),
+            None,
+            "a part without a place must not pass for a whole description"
+        );
     }
 
     #[test]
@@ -1561,283 +1225,5 @@ mod tests {
         assert_eq!(Signal::from_json("not json"), None);
         assert_eq!(Signal::from_json(r#"{"type":"join""#), None);
         assert_eq!(Signal::from_json(r##"{"channel":"#general"}"##), None);
-    }
-
-    #[test]
-    fn an_sdp_within_budget_is_not_split() {
-        assert_eq!(split_sdp("short sdp", "id1", 8191), None);
-    }
-
-    #[test]
-    fn an_oversized_sdp_is_split_into_numbered_chunks_sharing_one_id() {
-        let sdp = "abcdefghij";
-        let chunks = split_sdp(sdp, "call-1", 3).expect("must split");
-        assert_eq!(chunks.len(), 4);
-        for (seq, chunk) in chunks.iter().enumerate() {
-            assert_eq!(chunk.chunk.id, "call-1");
-            assert_eq!(chunk.chunk.seq, u32::try_from(seq).unwrap_or(u32::MAX));
-            assert_eq!(chunk.chunk.total, 4);
-        }
-        let joined: String = chunks.iter().map(|c| c.sdp.as_str()).collect();
-        assert_eq!(joined, sdp);
-    }
-
-    #[test]
-    fn a_multibyte_character_is_never_split_across_a_chunk_boundary() {
-        let sdp = "a👍b";
-        let chunks = split_sdp(sdp, "id", 2).expect("must split");
-        for chunk in &chunks {
-            assert!(core::str::from_utf8(chunk.sdp.as_bytes()).is_ok());
-        }
-        let joined: String = chunks.iter().map(|c| c.sdp.as_str()).collect();
-        assert_eq!(joined, sdp);
-    }
-
-    #[test]
-    fn chunks_reassemble_regardless_of_arrival_order() {
-        let chunks = split_sdp(&"x".repeat(20), "call-1", 6).expect("must split");
-        let mut reassembler = SdpReassembler::new();
-        let mut out = None;
-        for chunk in chunks.iter().rev() {
-            out = reassembler.push(&chunk.chunk, &chunk.sdp);
-        }
-        assert_eq!(out, Some("x".repeat(20)));
-        assert_eq!(reassembler.pending_len(), 0);
-    }
-
-    #[test]
-    fn a_reassembly_missing_a_chunk_never_completes() {
-        let chunks = split_sdp(&"y".repeat(20), "call-2", 6).expect("must split");
-        let mut reassembler = SdpReassembler::new();
-        for chunk in chunks.iter().take(chunks.len() - 1) {
-            assert_eq!(reassembler.push(&chunk.chunk, &chunk.sdp), None);
-        }
-        assert_eq!(reassembler.pending_len(), 1);
-    }
-
-    #[test]
-    fn reassembly_rejects_a_total_over_the_configured_bound() {
-        let mut reassembler = SdpReassembler::with_bounds(4, 16);
-        let chunk = ChunkMeta {
-            id: "huge".to_string(),
-            seq: 0,
-            total: 5,
-        };
-        assert_eq!(reassembler.push(&chunk, "slice"), None);
-        assert_eq!(reassembler.pending_len(), 0);
-    }
-
-    #[test]
-    fn reassembly_bounds_the_number_of_concurrent_ids() {
-        let mut reassembler = SdpReassembler::with_bounds(64, 2);
-        for id in ["a", "b"] {
-            let chunk = ChunkMeta {
-                id: id.to_string(),
-                seq: 0,
-                total: 2,
-            };
-            assert_eq!(reassembler.push(&chunk, "part"), None);
-        }
-        assert_eq!(reassembler.pending_len(), 2);
-
-        let overflow = ChunkMeta {
-            id: "c".to_string(),
-            seq: 0,
-            total: 2,
-        };
-        assert_eq!(reassembler.push(&overflow, "part"), None);
-        assert_eq!(
-            reassembler.pending_len(),
-            2,
-            "a third id must not grow past the configured bound"
-        );
-    }
-
-    #[test]
-    fn dropping_all_forgets_every_partial_reassembly() {
-        let mut reassembler = SdpReassembler::new();
-        let chunk = ChunkMeta {
-            id: "call".to_string(),
-            seq: 0,
-            total: 2,
-        };
-        reassembler.push(&chunk, "part");
-        reassembler.drop_all();
-        assert_eq!(reassembler.pending_len(), 0);
-    }
-
-    #[test]
-    fn every_member_publishes_in_a_publish_room() {
-        let mut room = Room::new("^voice");
-        assert_eq!(room.kind, RoomKind::Publish);
-        room.apply(
-            "me",
-            &Signal::Joined {
-                members: alloc::vec!["me".to_string(), "bob".to_string()],
-                mode: None,
-                role: None,
-                streamers: None,
-                turn: None,
-                tracks: None,
-            },
-            Casemapping::Rfc1459,
-        );
-        for nick in ["me", "bob"] {
-            assert_eq!(
-                room.participants[&CaseFolded::from(nick)].role,
-                Role::Publisher
-            );
-        }
-    }
-
-    #[test]
-    fn only_the_streamers_publish_in_a_stream_room() {
-        let mut room = Room::new("$live");
-        assert_eq!(room.kind, RoomKind::Stream);
-        room.apply(
-            "me",
-            &Signal::Joined {
-                members: alloc::vec!["alice".to_string(), "me".to_string()],
-                mode: Some(RoomKind::Stream),
-                role: Some(Role::Viewer),
-                streamers: Some(alloc::vec!["alice".to_string()]),
-                turn: None,
-                tracks: None,
-            },
-            Casemapping::Rfc1459,
-        );
-        assert_eq!(
-            room.participants[&CaseFolded::from("alice")].role,
-            Role::Publisher
-        );
-        assert_eq!(
-            room.participants[&CaseFolded::from("me")].role,
-            Role::Viewer
-        );
-    }
-
-    #[test]
-    fn a_promote_broadcast_updates_the_targets_role() {
-        let mut room = Room::new("$live");
-        room.apply(
-            "me",
-            &Signal::Role {
-                member: "bob".to_string(),
-                role: Role::Publisher,
-            },
-            Casemapping::Rfc1459,
-        );
-        assert_eq!(
-            room.participants[&CaseFolded::from("bob")].role,
-            Role::Publisher
-        );
-    }
-
-    #[test]
-    fn presence_toggles_update_the_matching_participant_flag() {
-        let mut room = Room::new("^voice");
-        room.participants
-            .insert(CaseFolded::from("bob"), Participant::new("bob"));
-        room.apply(
-            "me",
-            &Signal::Presence {
-                member: "bob".to_string(),
-                state: PresenceState::On,
-                kind: Some(ToggleKind::Video),
-                role: None,
-            },
-            Casemapping::Rfc1459,
-        );
-        assert_eq!(room.participants[&CaseFolded::from("bob")].video, OnOff::On);
-        assert_eq!(room.participants[&CaseFolded::from("bob")].mic, OnOff::Off);
-    }
-
-    #[test]
-    fn one_participant_under_two_spellings_is_one_person() {
-        let mut room = Room::new("^voice");
-        room.apply(
-            "me",
-            &Signal::Presence {
-                member: "Bob[dev]".to_string(),
-                state: PresenceState::Joined,
-                kind: None,
-                role: None,
-            },
-            Casemapping::Rfc1459,
-        );
-        room.apply(
-            "me",
-            &Signal::Presence {
-                member: "bob{dev}".to_string(),
-                state: PresenceState::On,
-                kind: Some(ToggleKind::Mic),
-                role: None,
-            },
-            Casemapping::Rfc1459,
-        );
-        assert_eq!(room.participants.len(), 1);
-        let participant = room
-            .participants
-            .values()
-            .next()
-            .expect("the room has one participant");
-        assert_eq!(participant.nick, "Bob[dev]");
-        assert_eq!(participant.mic, OnOff::On);
-    }
-
-    #[test]
-    fn presence_joined_and_left_add_and_remove_participants() {
-        let mut room = Room::new("^voice");
-        room.apply(
-            "me",
-            &Signal::Presence {
-                member: "bob".to_string(),
-                state: PresenceState::Joined,
-                kind: None,
-                role: None,
-            },
-            Casemapping::Rfc1459,
-        );
-        assert!(room.participants.contains_key(&CaseFolded::from("bob")));
-
-        room.apply(
-            "me",
-            &Signal::Presence {
-                member: "bob".to_string(),
-                state: PresenceState::Left,
-                kind: None,
-                role: None,
-            },
-            Casemapping::Rfc1459,
-        );
-        assert!(!room.participants.contains_key(&CaseFolded::from("bob")));
-    }
-
-    #[test]
-    fn deafen_broadcasts_to_the_room_instead_of_staying_local() {
-        let mut room = Room::new("^voice");
-        room.participants
-            .insert(CaseFolded::from("bob"), Participant::new("bob"));
-        room.apply(
-            "me",
-            &Signal::Presence {
-                member: "bob".to_string(),
-                state: PresenceState::DeafOn,
-                kind: None,
-                role: None,
-            },
-            Casemapping::Rfc1459,
-        );
-        assert_eq!(
-            room.participants[&CaseFolded::from("bob")].deaf,
-            OnOff::On,
-            "the room's model must learn a peer's deafen from presence, the way it learns mic or video"
-        );
-
-        let intent = Signal::Deaf { state: OnOff::On };
-        assert!(
-            intent.to_json().contains("\"type\":\"deaf\""),
-            "deafening must produce a real outbound frame, not only flip a local field"
-        );
     }
 }

@@ -39,6 +39,10 @@ unsafe extern "C" {
     #[wasm_bindgen(typescript_type = "ObbyEvent[]")]
     pub type EventsValue;
 
+    /// The call we are in, as TypeScript sees it.
+    #[wasm_bindgen(typescript_type = "VoiceRoom | null")]
+    pub type CallValue;
+
     /// A [`obby_client::Model`], as TypeScript sees it.
     #[wasm_bindgen(typescript_type = "Model")]
     pub type ModelValue;
@@ -346,7 +350,7 @@ impl ObbyClient {
         self.apply(Command::UnwatchNicks { nicks });
     }
 
-    /// Send one voice signalling frame to a room.
+    /// Send one voice signalling frame. A `join` starts a call and a `leave` ends it.
     #[wasm_bindgen(js_name = sendVoiceSignal)]
     pub fn send_voice_signal(
         &mut self,
@@ -356,6 +360,17 @@ impl ObbyClient {
         let signal: Signal = serde_wasm_bindgen::from_value(signal.into())?;
         self.apply(Command::SendVoiceSignal { channel, signal });
         Ok(())
+    }
+
+    /// Ask for a new offer once the call can take one, because our tracks changed.
+    #[wasm_bindgen(js_name = requestCallOffer)]
+    pub fn request_call_offer(&mut self, channel: String) {
+        self.apply(Command::RequestCallOffer { channel });
+    }
+
+    /// The call we are in and everyone in it, or `null` when we are in none.
+    pub fn call(&self) -> Result<CallValue, JsValue> {
+        Ok(to_js(&self.inner.call())?.unchecked_into())
     }
 
     /// Leave the server, with a reason the others see.
