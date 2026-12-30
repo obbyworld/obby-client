@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 use obby_proto::{CaseFolded, Casemapping};
 
-use super::{Client, Phase};
+use super::{Abilities, Client, Phase};
 use crate::caps::Capability;
 use crate::model::{
     Channel, ChatMessage, Conversation, LocalUser, Member, MessageKey, Person, ReadMarker,
@@ -37,6 +37,8 @@ pub struct State {
     pub me: LocalUser,
     /// The capabilities we hold.
     pub caps: Vec<Capability>,
+    /// What we can do with messages here.
+    pub can: Abilities,
     /// What the server said about itself, by token name.
     pub isupport: BTreeMap<String, Option<String>>,
     /// The commands the server says we may use.
@@ -116,6 +118,7 @@ impl Client {
             phase: self.phase,
             me: self.model.me.clone(),
             caps: self.caps.enabled().collect(),
+            can: self.abilities(),
             isupport: self
                 .isupport
                 .tokens()

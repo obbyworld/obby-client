@@ -3,6 +3,47 @@
 // ignore_for_file: prefer_if_null_operators, prefer_null_aware_operators
 library;
 
+/// What we can do with messages on this server, so a host offers only what works.
+/// The server decides with its capabilities and `CLIENTTAGDENY`, so read it again after
+/// [`Event::CapabilitiesAcknowledged`](super::Event::CapabilitiesAcknowledged) and
+/// [`Event::IsupportToken`](super::Event::IsupportToken). Everything is false while we are
+/// disconnected. A typing notice needs no check, since the command does nothing where the server
+/// drops it. A reply, a reaction and a deletion also need the `msgid` of their message.
+class Abilities {
+  const Abilities({
+    required this.reply,
+    required this.react,
+    required this.unreact,
+    required this.delete,
+  });
+
+  factory Abilities.fromJson(Map<String, dynamic> json) => Abilities(
+    reply: json['reply'] as bool? ?? false,
+    react: json['react'] as bool? ?? false,
+    unreact: json['unreact'] as bool? ?? false,
+    delete: json['delete'] as bool? ?? false,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'reply': reply,
+    'react': react,
+    'unreact': unreact,
+    'delete': delete,
+  };
+
+  /// Say which message ours answers.
+  final bool reply;
+
+  /// React to a message.
+  final bool react;
+
+  /// Take a reaction back.
+  final bool unreact;
+
+  /// Delete a message.
+  final bool delete;
+}
+
 /// A step the server confirmed.
 sealed class AccountUpdate {
   const AccountUpdate();
@@ -846,6 +887,7 @@ class ClientState {
     required this.phase,
     required this.me,
     required this.caps,
+    required this.can,
     required this.isupport,
     required this.commands,
     required this.bots,
@@ -858,6 +900,7 @@ class ClientState {
     phase: ConnectionPhase.fromWire(json['phase'] as String),
     me: LocalUser.fromJson(json['me'] as Map<String, dynamic>),
     caps: (json['caps'] as List? ?? const []).map((e) => Capability.fromJson(e as Map<String, dynamic>)).toList(),
+    can: Abilities.fromJson(json['can'] as Map<String, dynamic>),
     isupport: (json['isupport'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
     commands: (json['commands'] as List? ?? const []).map((e) => e as String).toList(),
     bots: (json['bots'] as List? ?? const []).map((e) => Bot.fromJson(e as Map<String, dynamic>)).toList(),
@@ -870,6 +913,7 @@ class ClientState {
     'phase': phase.wire,
     'me': me.toJson(),
     'caps': caps.map((e) => e.toJson()).toList(),
+    'can': can.toJson(),
     'isupport': isupport.map((k, v) => MapEntry(k, v)),
     'commands': commands.map((e) => e).toList(),
     'bots': bots.map((e) => e.toJson()).toList(),
@@ -886,6 +930,9 @@ class ClientState {
 
   /// The capabilities we hold.
   final List<Capability> caps;
+
+  /// What we can do with messages here.
+  final Abilities can;
 
   /// What the server said about itself, by token name.
   final Map<String, String?> isupport;
@@ -5621,7 +5668,8 @@ class RefusalNotOffered extends Refusal {
     'capability': capability,
   };
 
-  /// The capability it needs.
+  /// The capability it needs, or the client tag that the server drops, such as
+  /// `+draft/unreact`.
   final String capability;
 }
 
@@ -6068,7 +6116,8 @@ class SendFailureMissingCapability extends SendFailure {
     'capability': capability,
   };
 
-  /// The capability it would need.
+  /// The capability it would need, or the client tag that the server drops, such as
+  /// `+draft/reply`.
   final String capability;
 }
 

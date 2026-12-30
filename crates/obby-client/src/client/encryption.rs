@@ -198,7 +198,7 @@ impl Client {
     fn with_chats<T>(&mut self, act: impl FnOnce(&mut Chats, &mut Env<'_>) -> T) -> T {
         let blocked = if self.phase != Phase::Registered || self.link.halted {
             Some(EncryptionProblem::SessionLost)
-        } else if !self.caps.has("message-tags") || self.is_tag_denied() {
+        } else if self.missing_for([TAG]).is_some() {
             Some(EncryptionProblem::UnsupportedServer)
         } else {
             None
@@ -212,16 +212,6 @@ impl Client {
         let result = act(&mut self.chats, &mut env);
         self.flush_encryption();
         result
-    }
-
-    /// True when the server strips our tag. `CLIENTTAGDENY` names tags without their `+`, and in
-    /// `*,-name` the second part is an exception to the first.
-    fn is_tag_denied(&self) -> bool {
-        let name = TAG.trim_start_matches('+');
-        let list = self.isupport.get("CLIENTTAGDENY").flatten().unwrap_or("");
-        let is_excepted = |entry: &str| entry.strip_prefix('-') == Some(name);
-        list.split(',').any(|entry| entry == "*" || entry == name)
-            && !list.split(',').any(is_excepted)
     }
 
     fn flush_encryption(&mut self) {

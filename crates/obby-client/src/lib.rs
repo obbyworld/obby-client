@@ -62,7 +62,7 @@ pub use caps::{Capabilities, Capability, WANTED_CAPS};
 #[cfg(feature = "obby")]
 pub use client::Services;
 pub use client::{
-    AccountUpdate, BouncerNetwork, BouncerRequest, Client, Config, Event, Invitation,
+    Abilities, AccountUpdate, BouncerNetwork, BouncerRequest, Client, Config, Event, Invitation,
     ListedChannel, ListedMask, LoginAnswer, LoginStep, NamedMode, NamedModeKind, Persistence,
     Phase, Refusal, Registration, SavedTarget, SendFailure, Severity, State, TargetSummary,
     TwoFactorKind, TwoFactorRequest, TwoFactorUpdate, Watched,

@@ -37,7 +37,8 @@ pub enum SendFailure {
     },
     /// The server cannot do this.
     MissingCapability {
-        /// The capability it would need.
+        /// The capability it would need, or the client tag that the server drops, such as
+        /// `+draft/reply`.
         capability: String,
     },
     /// Part of what we were asked to send is something no server takes.
@@ -301,9 +302,9 @@ impl Client {
             return Err(invalid("text"));
         }
         let tags = client_tags(options).ok_or_else(|| invalid("tags"))?;
-        if !tags.is_empty() && !self.caps.has("message-tags") {
+        if let Some(missing) = self.missing_for(tags.iter().map(|tag| tag.key.as_str())) {
             return Err(SendFailure::MissingCapability {
-                capability: "message-tags".to_string(),
+                capability: missing.to_string(),
             });
         }
 

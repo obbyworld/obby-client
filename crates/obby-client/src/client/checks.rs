@@ -137,9 +137,6 @@ pub(super) fn name(command: &Command) -> &'static str {
 /// The capabilities a command needs one of.
 pub(super) fn needed_capabilities(command: &Command) -> &'static [&'static str] {
     match command {
-        Command::SetTyping { .. }
-        | Command::AddReaction { .. }
-        | Command::RemoveReaction { .. } => &["message-tags"],
         Command::RedactMessage { .. } => &["draft/message-redaction"],
         Command::SetMetadata { .. } | Command::FetchMetadata { .. } => &["draft/metadata-2"],
         Command::SetNamedMode { .. } => &["draft/named-modes"],

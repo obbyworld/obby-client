@@ -3,6 +3,7 @@
 use alloc::string::{String, ToString};
 use obby_proto::{MAX_LINE_BYTES, Message};
 
+use super::abilities::needed_tags;
 use super::account::two_factor_line;
 use super::bouncer::bouncer_line;
 use super::{Client, Event, checks};
@@ -17,7 +18,8 @@ use crate::command::Command;
 pub enum Refusal {
     /// This server does not offer it, or there is no server yet.
     NotOffered {
-        /// The capability it needs.
+        /// The capability it needs, or the client tag that the server drops, such as
+        /// `+draft/unreact`.
         capability: String,
     },
     /// It carries a password, a token or a code, or asks for one, and the link is not encrypted.
@@ -55,11 +57,14 @@ impl Client {
             }
         }
         let needed = checks::needed_capabilities(command);
-        if let Some(first) = needed.first()
-            && !needed.iter().any(|name| self.caps.has(name))
-        {
+        let missing = needed
+            .first()
+            .filter(|_| !needed.iter().any(|name| self.caps.has(name)))
+            .copied()
+            .or_else(|| self.missing_for(needed_tags(command).iter().copied()));
+        if let Some(missing) = missing {
             return Some(Refusal::NotOffered {
-                capability: (*first).to_string(),
+                capability: missing.to_string(),
             });
         }
         (checks::is_secret(command) && !self.may_send_secrets()).then_some(Refusal::InsecureLink)

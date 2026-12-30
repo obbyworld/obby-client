@@ -1,5 +1,6 @@
 //! Chats, as a host drives them: lines in, lines and events out.
 
+mod abilities;
 mod channels;
 mod history;
 mod limits;

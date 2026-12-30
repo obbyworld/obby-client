@@ -4,6 +4,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use obby_proto::{CaseFolded, Message};
 
+use super::abilities::TYPING;
 use super::link::AfterLoss;
 use super::pacing::Lane;
 use super::{Client, Event, Phase, Refusal, SendFailure, checks};
@@ -106,6 +107,7 @@ impl Client {
                 self.want_call_offer(&self.isupport.fold(&channel));
             }
             Command::Part { ref channel, .. } if self.leave_unjoined(channel) => {}
+            Command::SetTyping { .. } if self.missing_for(TYPING.iter().copied()).is_some() => {}
             // the answer to a labelled line comes in one batch, and a batch holds fewer lines than
             // a large network has channels
             Command::ListChannels { filters } => {

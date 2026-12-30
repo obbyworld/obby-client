@@ -17,6 +17,7 @@ use crate::secret::Secret;
 use crate::session::{self, Change, HistoryEdit};
 use crate::timer::{DEAD_LINK_MS, Deadline, Now, Timers};
 
+mod abilities;
 mod account;
 mod bouncer;
 #[cfg(feature = "voice")]
@@ -51,6 +52,7 @@ mod services;
 #[cfg(test)]
 mod testing;
 
+pub use abilities::Abilities;
 use account::AccountRequests;
 pub use account::{AccountUpdate, Registration, TwoFactorKind, TwoFactorRequest, TwoFactorUpdate};
 pub use bouncer::{BouncerNetwork, BouncerRequest};

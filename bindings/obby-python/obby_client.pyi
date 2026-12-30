@@ -58,6 +58,13 @@ class Client:
 
 from typing import Literal, TypedDict, Union
 
+class Abilities(TypedDict):
+    reply: bool
+    react: bool
+    unreact: bool
+    delete: bool
+
+
 class AccountUpdateRegistered(TypedDict):
     type: Literal["registered"]
     account: str
@@ -236,6 +243,7 @@ class ClientState(TypedDict):
     phase: ConnectionPhase
     me: LocalUser
     caps: list[Capability]
+    can: Abilities
     isupport: dict[str, str | None]
     commands: list[str]
     bots: list[Bot]

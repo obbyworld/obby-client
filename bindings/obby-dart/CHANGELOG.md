@@ -35,6 +35,8 @@ New:
 - `TargetSummary` has the unread counts of a chat, and for a private one the `person`, whether they
   are `online`, the `encryption` and the `safetyNumber`.
 - `ClientState.services` has the addresses of the services of the server, such as its file hosts.
+- `ClientState.can` says whether replies, reactions and deletions work on this server.
+  A command the server would drop comes back as `ObbyEventCommandRefused`.
 - `restore` starts from the chats you stored, `ObbyClient.edited` applies an edit to a stored
   message, and `mayKeep` says whether you may store what the user writes to a chat.
 - `ObbyEventHistoryGap` names a stretch of a chat that is missing. `ObbyEventEventsLost` says that
