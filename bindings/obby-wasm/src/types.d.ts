@@ -470,14 +470,7 @@ retention?: number,
  * Registration stalls forever if nobody answers a 433, so the engine walks this list and then
  * starts appending underscores rather than leaving the connection hung.
  */
-alt_nicks?: Array<string>, 
-/**
- * The host name or address the host dials.
- *
- * We never connect to it. A call may only use relay addresses on the local network when this is
- * on it too.
- */
-server_host?: string, };
+alt_nicks?: Array<string>, };
 
 /**
  * How far the connection has got.
@@ -1030,8 +1023,10 @@ export type Severity = "fail" | "warn" | "note";
  */
 export type TurnCredentials = { 
 /**
- * The `turn:` and `turns:` addresses to try, in order. We leave out any on the user's own
- * network, unless [`crate::Config::server_host`] is on it too.
+ * The `turn:`, `turns:` and `stun:` addresses to try, in order.
+ *
+ * We check only that each is well formed. Whether to connect to one is the host's decision,
+ * because it learns the user's address, and may be on the user's own network.
  */
 urls: Array<string>, 
 /**

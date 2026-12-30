@@ -116,7 +116,6 @@ pub(crate) struct Surroundings<'a> {
     pub(crate) registered: bool,
     /// True when the server acknowledged the capability that calls need.
     pub(crate) has_calls: bool,
-    pub(crate) server_is_local: bool,
 }
 
 impl Surroundings<'_> {
@@ -295,7 +294,7 @@ impl Call {
     fn admit(&mut self, mut signal: Signal, around: &Surroundings<'_>, out: &mut Vec<Effect>) {
         if let Signal::Joined { turn, .. } = &mut signal {
             *turn = turn.take().and_then(|turn| {
-                let urls = usable_urls(&turn.urls, around.server_is_local);
+                let urls = usable_urls(&turn.urls);
                 (!urls.is_empty()).then_some(TurnCredentials { urls, ..turn })
             });
         }

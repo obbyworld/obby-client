@@ -1267,7 +1267,6 @@ class Config {
     this.sasl,
     this.retention,
     this.altNicks,
-    this.serverHost,
   });
 
   factory Config.fromJson(Map<String, dynamic> json) => Config(
@@ -1278,7 +1277,6 @@ class Config {
     sasl: json['sasl'] == null ? null : SaslCredentials.fromJson(json['sasl'] as Map<String, dynamic>),
     retention: json['retention'] == null ? null : json['retention'] as int,
     altNicks: json['alt_nicks'] == null ? null : (json['alt_nicks'] as List).map((e) => e as String).toList(),
-    serverHost: json['server_host'] == null ? null : json['server_host'] as String,
   );
 
   Map<String, dynamic> toJson() => {
@@ -1289,7 +1287,6 @@ class Config {
     'sasl': sasl?.toJson(),
     'retention': retention,
     'alt_nicks': altNicks?.map((e) => e).toList(),
-    'server_host': serverHost,
   };
 
   /// The nick to register with.
@@ -1314,11 +1311,6 @@ class Config {
   /// Registration stalls forever if nobody answers a 433, so the engine walks this list and then
   /// starts appending underscores rather than leaving the connection hung.
   final List<String>? altNicks;
-
-  /// The host name or address the host dials.
-  /// We never connect to it. A call may only use relay addresses on the local network when this is
-  /// on it too.
-  final String? serverHost;
 }
 
 /// How far the connection has got.
@@ -2917,8 +2909,9 @@ class TurnCredentials {
     'password': password,
   };
 
-  /// The `turn:` and `turns:` addresses to try, in order. We leave out any on the user's own
-  /// network, unless [`crate::Config::server_host`] is on it too.
+  /// The `turn:`, `turns:` and `stun:` addresses to try, in order.
+  /// We check only that each is well formed. Whether to connect to one is the host's decision,
+  /// because it learns the user's address, and may be on the user's own network.
   final List<String> urls;
 
   /// The short-lived TURN username.

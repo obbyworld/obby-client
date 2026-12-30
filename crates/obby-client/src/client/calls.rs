@@ -18,11 +18,6 @@ impl Client {
             unix_ms: self.latest_ms,
             registered: self.phase == Phase::Registered,
             has_calls: self.caps.has("obsidianirc/voice"),
-            server_is_local: self
-                .config
-                .server_host
-                .as_deref()
-                .is_some_and(crate::turn::is_local),
         };
         step(&mut self.calls, &around);
         for effect in self.calls.take_effects() {

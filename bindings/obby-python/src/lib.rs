@@ -109,8 +109,7 @@ impl Client {
     /// Build an engine from a whole config at once, for a host that already holds one as a dict or
     /// as JSON text, rather than as separate arguments.
     ///
-    /// `config` has the same shape as `obby_client::Config`. Only `nick` is required. This is also
-    /// where `server_host` goes, which a call needs to use a relay on the local network.
+    /// `config` has the same shape as `obby_client::Config`. Only `nick` is required.
     #[classmethod]
     #[pyo3(text_signature = "(config)")]
     fn from_config(_cls: &Bound<'_, PyType>, config: &Bound<'_, PyAny>) -> PyResult<Self> {

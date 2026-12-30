@@ -335,7 +335,6 @@ class Config(_ConfigRequired, total=False):
     sasl: SaslCredentials
     retention: int
     alt_nicks: list[str]
-    server_host: str
 
 
 ConnectionPhase = Literal["disconnected", "negotiating", "registering", "registered"]

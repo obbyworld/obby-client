@@ -392,8 +392,10 @@ impl TrackHint {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 pub struct TurnCredentials {
-    /// The `turn:` and `turns:` addresses to try, in order. We leave out any on the user's own
-    /// network, unless [`crate::Config::server_host`] is on it too.
+    /// The `turn:`, `turns:` and `stun:` addresses to try, in order.
+    ///
+    /// We check only that each is well formed. Whether to connect to one is the host's decision,
+    /// because it learns the user's address, and may be on the user's own network.
     pub urls: Vec<String>,
     /// The short-lived TURN username.
     pub username: String,

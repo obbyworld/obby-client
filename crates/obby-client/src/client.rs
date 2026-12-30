@@ -70,12 +70,6 @@ pub struct Config {
     /// starts appending underscores rather than leaving the connection hung.
     #[cfg_attr(feature = "ts", ts(as = "Option<Vec<String>>", optional))]
     pub alt_nicks: Vec<String>,
-    /// The host name or address the host dials.
-    ///
-    /// We never connect to it. A call may only use relay addresses on the local network when this is
-    /// on it too.
-    #[cfg_attr(feature = "ts", ts(optional))]
-    pub server_host: Option<String>,
 }
 
 impl Default for Config {
@@ -96,7 +90,6 @@ impl Config {
             sasl: None,
             retention: crate::model::DEFAULT_RETENTION,
             alt_nicks: Vec::new(),
-            server_host: None,
         }
     }
 }
@@ -719,6 +712,9 @@ impl Client {
 
     /// Send one voice signalling frame, starting a call with `Join` and ending it with `Leave`.
     ///
+    /// Wait for [`Change::ChannelJoined`] before joining the call in a channel, after a reconnect
+    /// too: the model lists the channels we had while the server still has to let us back in.
+    ///
     /// We drop a frame for a call we are not in, because the call may have ended before the host
     /// heard about it.
     ///
@@ -726,12 +722,15 @@ impl Client {
     /// owns the peer connection, and has to:
     ///
     /// - Handle the events of a call one at a time, finishing the work of each before the next.
-    /// - Build a new peer connection on `Joined`, with the TURN servers it carries.
+    /// - Build a new peer connection on `Joined`, with the TURN servers it carries. Which of them to
+    ///   trust is the host's decision, since every relay it connects to learns the user's address:
+    ///   compare each with the domain of the IRC server, and ask the person about any other.
+    /// - On [`Event::CallOfferNeeded`] and on `Offer`, first roll back a local offer that has no
+    ///   answer. An `Error` alone says nothing about the offer, since any request can cause one.
     /// - Create and send an offer when [`Event::CallOfferNeeded`] arrives, and at no other time. The
     ///   first one arrives with the call, and [`Client::request_call_offer`] asks for another.
-    /// - On `Offer`, roll back a local offer that has no answer yet, then apply the offer, answer it
-    ///   and send the answer.
-    /// - On `Error`, roll back a local offer that has no answer yet.
+    /// - On `Offer`, apply it, create an answer and send that.
+    /// - Send `Leave` when it cannot create an offer or an answer, because the call waits for one.
     /// - Close the peer connection on [`Event::CallEnded`].
     #[cfg(feature = "voice")]
     pub fn send_voice_signal(&mut self, channel: impl Into<String>, signal: crate::voice::Signal) {

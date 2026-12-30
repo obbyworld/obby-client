@@ -85,8 +85,8 @@ fn frames(client: &mut Client) -> Vec<serde_json::Value> {
 }
 
 /// A registered client sitting in the voice channel, with no call yet.
-fn in_channel_with(config: Config) -> Client {
-    let mut client = Client::new(config);
+fn in_channel() -> Client {
+    let mut client = Client::new(Config::new("me"));
     connect(&mut client);
     client
 }
@@ -101,10 +101,6 @@ fn connect(client: &mut Client) {
         feed(client, &format!(":me!u@h JOIN {channel}"));
     }
     let _ = (sent(client), heard(client));
-}
-
-fn in_channel() -> Client {
-    in_channel_with(Config::new("me"))
 }
 
 fn start(client: &mut Client, channel: &str) {
@@ -610,8 +606,8 @@ fn one_bad_track_hint_never_loses_the_rest() {
     assert_eq!(tracks[1].kind, "video");
 }
 
-fn turn_urls(config: Config, urls: &str) -> Option<Vec<String>> {
-    let mut client = in_channel_with(config);
+fn turn_urls(urls: &str) -> Option<Vec<String>> {
+    let mut client = in_channel();
     start(&mut client, ROOM);
     frame(
         &mut client,
@@ -633,28 +629,17 @@ fn turn_urls(config: Config, urls: &str) -> Option<Vec<String>> {
 }
 
 #[test]
-fn only_a_public_relay_reaches_the_host() {
+fn only_a_well_formed_relay_reaches_the_host() {
     assert_eq!(
         turn_urls(
-            Config::new("me"),
-            r#"["turn:relay.example.org:3478","stun:stun.example.org","turn:192.168.1.1:3478"]"#
+            r#"["turn:192.168.1.1:3478","stun:stun.example.org","https://example.org","turn:a b"]"#
         ),
-        Some(vec!["turn:relay.example.org:3478".to_string()])
+        Some(vec![
+            "turn:192.168.1.1:3478".to_string(),
+            "stun:stun.example.org".to_string()
+        ])
     );
-    assert_eq!(
-        turn_urls(Config::new("me"), r#"["turn:127.0.0.1:3478"]"#),
-        None
-    );
-}
-
-#[test]
-fn a_relay_on_the_local_network_is_usable_when_the_server_is_on_it_too() {
-    let mut config = Config::new("me");
-    config.server_host = Some("192.168.1.20".to_string());
-    assert_eq!(
-        turn_urls(config, r#"["turn:192.168.1.20:3478"]"#),
-        Some(vec!["turn:192.168.1.20:3478".to_string()])
-    );
+    assert_eq!(turn_urls(r#"["https://example.org"]"#), None);
 }
 
 #[test]

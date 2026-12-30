@@ -105,7 +105,6 @@ class ObbyClient {
     SaslCredentialsInput? sasl,
     int? retention,
     List<String>? altNicks,
-    String? serverHost,
     String? libraryPath,
   }) {
     return ObbyClient.fromConfig({
@@ -116,7 +115,6 @@ class ObbyClient {
       if (sasl != null) 'sasl': sasl,
       if (retention != null) 'retention': retention,
       if (altNicks != null) 'alt_nicks': altNicks,
-      if (serverHost != null) 'server_host': serverHost,
     }, libraryPath: libraryPath);
   }
 
