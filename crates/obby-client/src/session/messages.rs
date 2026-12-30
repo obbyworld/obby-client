@@ -8,6 +8,8 @@ use alloc::vec::Vec;
 use obby_proto::{CaseFolded, Casemapping, Message as Line};
 
 use super::{Change, Context, MessageEdit, read_marker_moved};
+#[cfg(feature = "obby")]
+use crate::extensions::{BotInvocation, INVOKED_BY_TAG};
 use crate::model::{Chat as ChatMut, ChatMessage, MAX_EMOJI_BYTES, MessageKind, is_server};
 
 /// How many tags one message keeps, and how many bytes they may hold together.
@@ -26,6 +28,8 @@ const MODELLED_TAGS: &[&str] = &[
     "+channel-context",
     "+draft/channel-context",
     "draft/multiline-concat",
+    #[cfg(feature = "obby")]
+    INVOKED_BY_TAG,
 ];
 
 /// Something a page of history says happened to a message that is not in the page.
@@ -172,6 +176,10 @@ pub(super) fn message(ctx: &mut Context<'_>, line: &Line, command: &str) -> Opti
     let mut message = described(ctx, line, kind);
     message.text = text;
     message.reply_to = reply_tag(line).map(ToString::to_string);
+    #[cfg(feature = "obby")]
+    {
+        message.invoked_by = line.tag(INVOKED_BY_TAG).and_then(BotInvocation::decode);
+    }
     if chat.is_whisper {
         message.context = context_tag(line).map(ToString::to_string);
     }

@@ -100,6 +100,12 @@ class BotCommand(TypedDict):
     description: str | None
 
 
+class BotInvocation(TypedDict):
+    nick: str
+    command: str
+    options: dict[str, str]
+
+
 class BotRegistry(TypedDict):
     known: dict[str, Bot]
 
@@ -220,6 +226,7 @@ class ChatMessage(TypedDict):
     own: bool
     reply_to: str | None
     reactions: dict[str, list[str]]
+    invoked_by: BotInvocation | None
     link_preview: LinkPreview | None
     encryption: MessageEncryption | None
     redacted: Redaction | None

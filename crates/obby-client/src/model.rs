@@ -210,6 +210,9 @@ pub struct ChatMessage {
     pub reply_to: Option<String>,
     /// Reactions, keyed by the emoji, holding who reacted.
     pub reactions: BTreeMap<String, Vec<String>>,
+    /// The bot command this message says it answers. Nobody verifies who invoked it.
+    #[cfg(feature = "obby")]
+    pub invoked_by: Option<crate::extensions::BotInvocation>,
     /// A preview of the first link in this message, when the server built one.
     #[cfg(feature = "obby")]
     pub link_preview: Option<crate::extensions::LinkPreview>,
@@ -252,6 +255,8 @@ impl fmt::Debug for ChatMessage {
             reply_to,
             reactions,
             #[cfg(feature = "obby")]
+            invoked_by,
+            #[cfg(feature = "obby")]
             link_preview,
             #[cfg(feature = "e2ee")]
             encryption,
@@ -280,7 +285,9 @@ impl fmt::Debug for ChatMessage {
             .field("reply_to", reply_to)
             .field("reactions", reactions);
         #[cfg(feature = "obby")]
-        printed.field("link_preview", link_preview);
+        printed
+            .field("invoked_by", invoked_by)
+            .field("link_preview", link_preview);
         #[cfg(feature = "e2ee")]
         printed.field("encryption", encryption);
         printed.field("redacted", redacted).finish()
@@ -317,6 +324,8 @@ impl ChatMessage {
             own: false,
             reply_to: None,
             reactions: BTreeMap::new(),
+            #[cfg(feature = "obby")]
+            invoked_by: None,
             #[cfg(feature = "obby")]
             link_preview: None,
             #[cfg(feature = "e2ee")]

@@ -208,6 +208,38 @@ class BotCommand {
   final String? description;
 }
 
+/// The bot command a message answers, as whoever sent the message tells it.
+/// Nobody verifies it. The server passes it on unread, so a bot can name a person who never ran
+/// the command. Say so where you show it.
+class BotInvocation {
+  const BotInvocation({
+    required this.nick,
+    required this.command,
+    required this.options,
+  });
+
+  factory BotInvocation.fromJson(Map<String, dynamic> json) => BotInvocation(
+    nick: json['nick'] as String,
+    command: json['command'] as String,
+    options: (json['options'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'nick': nick,
+    'command': command,
+    'options': options.map((k, v) => MapEntry(k, v)),
+  };
+
+  /// Who ran the command, by the word of the sender alone.
+  final String nick;
+
+  /// The command, without its leading slash.
+  final String command;
+
+  /// What they gave with it, by the name of each option. A number and a yes or no are text here.
+  final Map<String, String> options;
+}
+
 /// The bots we know about, keyed by their folded nick.
 class BotRegistry {
   const BotRegistry({
@@ -695,6 +727,7 @@ class ChatMessage {
     required this.own,
     this.replyTo,
     required this.reactions,
+    this.invokedBy,
     this.linkPreview,
     this.encryption,
     this.redacted,
@@ -716,6 +749,7 @@ class ChatMessage {
     own: json['own'] as bool? ?? false,
     replyTo: json['reply_to'] == null ? null : json['reply_to'] as String,
     reactions: (json['reactions'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, (v as List? ?? const []).map((e) => e as String).toList())),
+    invokedBy: json['invoked_by'] == null ? null : BotInvocation.fromJson(json['invoked_by'] as Map<String, dynamic>),
     linkPreview: json['link_preview'] == null ? null : LinkPreview.fromJson(json['link_preview'] as Map<String, dynamic>),
     encryption: json['encryption'] == null ? null : MessageEncryption.fromJson(json['encryption'] as Map<String, dynamic>),
     redacted: json['redacted'] == null ? null : Redaction.fromJson(json['redacted'] as Map<String, dynamic>),
@@ -737,6 +771,7 @@ class ChatMessage {
     'own': own,
     'reply_to': replyTo,
     'reactions': reactions.map((k, v) => MapEntry(k, v.map((e) => e).toList())),
+    'invoked_by': invokedBy?.toJson(),
     'link_preview': linkPreview?.toJson(),
     'encryption': encryption?.toJson(),
     'redacted': redacted?.toJson(),
@@ -790,6 +825,9 @@ class ChatMessage {
 
   /// Reactions, keyed by the emoji, holding who reacted.
   final Map<String, List<String>> reactions;
+
+  /// The bot command this message says it answers. Nobody verifies who invoked it.
+  final BotInvocation? invokedBy;
 
   /// A preview of the first link in this message, when the server built one.
   final LinkPreview? linkPreview;

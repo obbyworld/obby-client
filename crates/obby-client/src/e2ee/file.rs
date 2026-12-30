@@ -146,16 +146,13 @@ pub(super) fn parse_descriptor(text: &str) -> Option<(EncryptedFile, String)> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return None;
     }
-    let Some(Json::Num(size)) = json.field("size") else {
-        return None;
-    };
     let file = EncryptedFile {
         url,
         key: Secret::from(field_string(&json, "k")?),
         nonce: field_string(&json, "n")?,
         mime: safe_mime(field_string(&json, "mime")?),
         name: safe_name(&field_string(&json, "name")?),
-        size: u64::try_from(*size).ok()?,
+        size: json.field("size")?.as_u64()?,
     };
     Some((file, field_string(&json, "caption").unwrap_or_default()))
 }

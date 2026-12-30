@@ -14,7 +14,8 @@ const MAX_DEPTH: usize = 32;
 pub(crate) enum Json {
     Null,
     Bool(bool),
-    Num(i64),
+    /// A number as it was written, so a fraction and one of any length stay whole.
+    Num(String),
     Str(String),
     Array(Vec<Json>),
     Object(Vec<(String, Json)>),
@@ -54,10 +55,26 @@ impl Json {
         }
     }
 
-    #[cfg(feature = "e2ee")]
-    pub(crate) fn as_u32(&self) -> Option<u32> {
+    /// The whole part of a number.
+    #[cfg(any(feature = "voice", feature = "e2ee"))]
+    pub(crate) fn as_u64(&self) -> Option<u64> {
         match self {
-            Json::Num(n) => u32::try_from(*n).ok(),
+            Json::Num(n) => n.split(['.', 'e', 'E']).next()?.parse().ok(),
+            _ => None,
+        }
+    }
+
+    #[cfg(any(feature = "voice", feature = "e2ee"))]
+    pub(crate) fn as_u32(&self) -> Option<u32> {
+        u32::try_from(self.as_u64()?).ok()
+    }
+
+    /// Text, a number or a yes or no, as text.
+    #[cfg(feature = "obby")]
+    pub(crate) fn as_text(&self) -> Option<String> {
+        match self {
+            Json::Str(text) | Json::Num(text) => Some(text.clone()),
+            Json::Bool(is_set) => Some(is_set.to_string()),
             _ => None,
         }
     }
@@ -223,8 +240,11 @@ impl Parser<'_> {
         if self.peek() == Some(b'-') {
             self.pos += 1;
         }
+        let digits = self.pos;
         self.skip_digits();
-        let int_end = self.pos;
+        if self.pos == digits {
+            return None;
+        }
         if self.peek() == Some(b'.') {
             self.pos += 1;
             self.skip_digits();
@@ -236,8 +256,8 @@ impl Parser<'_> {
             }
             self.skip_digits();
         }
-        let text = core::str::from_utf8(self.bytes.get(start..int_end)?).ok()?;
-        text.parse::<i64>().ok().map(Json::Num)
+        let text = core::str::from_utf8(self.bytes.get(start..self.pos)?).ok()?;
+        Some(Json::Num(text.to_string()))
     }
 
     fn skip_digits(&mut self) {

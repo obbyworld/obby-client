@@ -521,6 +521,74 @@ mod bots {
         assert_eq!(client.bots().get("alice").unwrap().commands.len(), 1);
     }
 
+    // {"nick":"alice","name":"weather","options":
+    // {"city":"Zürich","days":3,"ratio":0.5,"metric":true,"none":null}}
+    const INVOKED: &str = "eyJuaWNrIjoiYWxpY2UiLCJuYW1lIjoid2VhdGhlciIsIm9wdGlvbnMiOnsiY2l0eSI6IlrDvHJpY2giLCJkYXlzIjozLCJyYXRpbyI6MC41LCJtZXRyaWMiOnRydWUsIm5vbmUiOm51bGx9fQ==";
+
+    #[test]
+    fn a_reply_of_a_bot_says_which_command_it_answers() {
+        let mut client = joined();
+        let reply = format!("@+draft/invoked-by={INVOKED};msgid=r1 :bot!u@h PRIVMSG #obby :sunny");
+        hear(&mut client, &[&reply]);
+        let live = said(&client, "#obby")[0].clone();
+        let invoked = live.invoked_by.as_ref().expect("the tag is whole");
+        assert_eq!(
+            (invoked.nick.as_str(), invoked.command.as_str()),
+            ("alice", "weather")
+        );
+        let options: Vec<_> = invoked
+            .options
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .collect();
+        assert_eq!(
+            options,
+            [
+                ("city", "Zürich"),
+                ("days", "3"),
+                ("metric", "true"),
+                ("ratio", "0.5")
+            ]
+        );
+        assert!(live.tags.is_empty(), "the field says it: {:?}", live.tags);
+
+        let stored = serde_json::to_string(&live).expect("a host stores it");
+        let loaded: ChatMessage = serde_json::from_str(&stored).expect("and loads it");
+        assert_eq!(loaded, live);
+    }
+
+    #[test]
+    fn a_page_of_history_says_which_command_a_reply_answers() {
+        let mut client = joined();
+        let reply = format!("@+draft/invoked-by={INVOKED};msgid=r1 :bot!u@h NOTICE #obby :sunny");
+        let events = replay(&mut client, "#obby", &[&reply]);
+        let [Event::HistoryPage { messages, .. }] = events.as_slice() else {
+            panic!("only the page: {events:?}");
+        };
+        assert_eq!(messages[0].invoked_by.as_ref().unwrap().command, "weather");
+    }
+
+    #[test]
+    fn a_reply_with_a_broken_invocation_is_an_ordinary_message() {
+        for broken in [
+            "eyJuaWNrIjoiYWxpY2UifQ==",
+            "eyJuYW1lIjoid2VhdGhlciJ9",
+            "e29vcHM=",
+            "W10=",
+            "$$$",
+        ] {
+            let mut client = joined();
+            let reply = format!("@+draft/invoked-by={broken} :bot!u@h PRIVMSG #obby :sunny");
+            hear(&mut client, &[&reply]);
+            let row = said(&client, "#obby")[0].clone();
+            assert_eq!(
+                (row.invoked_by, row.text.as_str()),
+                (None, "sunny"),
+                "{broken}"
+            );
+        }
+    }
+
     #[test]
     fn a_person_cannot_announce_a_bot() {
         let mut client = joined();

@@ -144,6 +144,42 @@ pub struct BotCommand {
     pub description: Option<String>,
 }
 
+/// The bot command a message answers, as whoever sent the message tells it.
+///
+/// Nobody verifies it. The server passes it on unread, so a bot can name a person who never ran
+/// the command. Say so where you show it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+pub struct BotInvocation {
+    /// Who ran the command, by the word of the sender alone.
+    pub nick: String,
+    /// The command, without its leading slash.
+    pub command: String,
+    /// What they gave with it, by the name of each option. A number and a yes or no are text here.
+    pub options: BTreeMap<String, String>,
+}
+
+impl BotInvocation {
+    /// Read the base64 JSON a `+draft/invoked-by` tag carries.
+    pub(crate) fn decode(payload: &str) -> Option<Self> {
+        let value = decode_tag_json(payload)?;
+        let options = match value.field("options") {
+            Some(Json::Object(options)) => options.as_slice(),
+            _ => &[],
+        };
+        Some(Self {
+            nick: field_string(&value, "nick")?,
+            command: field_string(&value, "name")?,
+            options: options
+                .iter()
+                .take(MAX_INVOCATION_OPTIONS)
+                .filter_map(|(name, value)| Some((name.clone(), value.as_text()?)))
+                .collect(),
+        })
+    }
+}
+
 /// Command names a self-registered bot must never be allowed to claim.
 ///
 /// Letting one shadow these lets it collect a password or impersonate a server service. Only a bot
@@ -158,6 +194,9 @@ const MAX_BOTS: usize = 256;
 const MAX_BOT_COMMANDS: usize = 256;
 const MAX_BOT_PAYLOAD_BYTES: usize = 32 * 1024;
 
+/// How many options of one invocation we keep.
+const MAX_INVOCATION_OPTIONS: usize = 64;
+
 /// How many allowed commands we keep.
 const MAX_ALLOWED_COMMANDS: usize = 1024;
 
@@ -169,6 +208,9 @@ pub(crate) const BOT_INFO_TAG: &str = "obby.world/bot-info";
 
 /// The tag a bot answers a command-list query with, on a bodiless `TAGMSG`.
 pub(crate) const BOT_COMMANDS_TAG: &str = "+draft/bot-cmds";
+
+/// The tag a bot puts on its reply, to say which command it answers.
+pub(crate) const INVOKED_BY_TAG: &str = "+draft/invoked-by";
 
 /// True for a service URL the server may point us at: https with no credentials in it, or http on
 /// this machine so a local stack can serve one.

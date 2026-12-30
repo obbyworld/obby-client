@@ -71,6 +71,26 @@ name: string,
 description: string | null, };
 
 /**
+ * The bot command a message answers, as whoever sent the message tells it.
+ *
+ * Nobody verifies it. The server passes it on unread, so a bot can name a person who never ran
+ * the command. Say so where you show it.
+ */
+export type BotInvocation = { 
+/**
+ * Who ran the command, by the word of the sender alone.
+ */
+nick: string, 
+/**
+ * The command, without its leading slash.
+ */
+command: string, 
+/**
+ * What they gave with it, by the name of each option. A number and a yes or no are text here.
+ */
+options: { [key in string]?: string }, };
+
+/**
  * The bots we know about, keyed by their folded nick.
  */
 export type BotRegistry = { known: { [key in string]?: Bot }, };
@@ -301,6 +321,10 @@ reply_to: string | null,
  * Reactions, keyed by the emoji, holding who reacted.
  */
 reactions: { [key in string]?: Array<string> }, 
+/**
+ * The bot command this message says it answers. Nobody verifies who invoked it.
+ */
+invoked_by: BotInvocation | null, 
 /**
  * A preview of the first link in this message, when the server built one.
  */

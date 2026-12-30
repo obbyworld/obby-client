@@ -39,10 +39,7 @@ fn field_string_opt(value: &Json, key: &str) -> Option<String> {
 }
 
 fn field_u32(value: &Json, key: &str) -> Option<u32> {
-    match value.field(key)? {
-        Json::Num(n) => u32::try_from(*n).ok(),
-        _ => None,
-    }
+    value.field(key)?.as_u32()
 }
 
 // ---------------------------------------------------------------------------------------------
