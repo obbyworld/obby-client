@@ -52,6 +52,7 @@ crates/
     src/sdp.rs         session descriptions larger than one line
     src/turn.rs        which relay addresses are well formed
     src/e2ee.rs        X3DH and the double ratchet
+  tests/chat/          sending, history, unread counts and where a message lands, through the public API
   tests/transcripts/   recorded sessions, replayed and snapshotted
   examples/echo-bot.rs a working client in one file, built by CI
 bindings/
