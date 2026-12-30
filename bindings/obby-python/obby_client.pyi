@@ -246,11 +246,13 @@ class CommandPart(TypedDict):
     channel: str
     reason: str | None
 
-class CommandSend(TypedDict):
+class _CommandSendRequired(TypedDict):
     type: Literal["send"]
     id: int
     target: str
     text: Secret
+
+class CommandSend(_CommandSendRequired, total=False):
     kind: SendKind
     reply_to: str
     context: str
@@ -641,10 +643,12 @@ class LoginAnswerPasskey(TypedDict):
     type: Literal["passkey"]
     response: str
 
-class LoginAnswerBearer(TypedDict):
+class _LoginAnswerBearerRequired(TypedDict):
     type: Literal["bearer"]
     token: Secret
     kind: TokenKind
+
+class LoginAnswerBearer(_LoginAnswerBearerRequired, total=False):
     provider: str
 
 class LoginAnswerCancel(TypedDict):
@@ -1200,10 +1204,12 @@ class SaslCredentialsScram(TypedDict):
     username: str
     password: Secret
 
-class SaslCredentialsBearer(TypedDict):
+class _SaslCredentialsBearerRequired(TypedDict):
     mechanism: Literal["bearer"]
     token: Secret
     kind: TokenKind
+
+class SaslCredentialsBearer(_SaslCredentialsBearerRequired, total=False):
     provider: str
 
 class SaslCredentialsPasskey(TypedDict):

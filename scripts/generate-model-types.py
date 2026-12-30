@@ -489,12 +489,7 @@ def py_union_decl(decl: UnionDecl) -> list[str]:
         cls = variant_class_name(decl.name, variant.tag)
         variant_names.append(cls)
         discriminant_field = NamedField(decl.discriminant, False, LiteralType(variant.tag), None)
-        all_fields = [discriminant_field, *variant.fields]
-        if _has_keyword_field(variant.fields):
-            lines.append(_functional_typeddict(cls, all_fields))
-        else:
-            lines.append(f"class {cls}(TypedDict):")
-            lines += py_field_lines(all_fields)
+        lines += py_object_decl(ObjectDecl(cls, None, [discriminant_field, *variant.fields]))
         lines.append("")
     lines.append(f"{decl.name} = Union[{', '.join(variant_names)}]")
     return lines
