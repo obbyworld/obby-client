@@ -56,7 +56,7 @@ pub(crate) fn event_out(out: &mut ObbyEvent, event: &Event) {
             out.kind = ObbyEventKind::BouncerNetworkRemoved;
             out.text(ObbyEventField::Id, id);
         }
-        Event::ServicesChanged { .. } => out.kind = ObbyEventKind::ServicesChanged,
+        Event::ServicesChanged => out.kind = ObbyEventKind::ServicesChanged,
         Event::PushRegistered { endpoint } => {
             out.kind = ObbyEventKind::PushRegistered;
             out.text(ObbyEventField::Endpoint, endpoint);

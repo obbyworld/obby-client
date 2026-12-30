@@ -327,12 +327,10 @@ pub enum Event {
         /// The token itself.
         token: Secret,
     },
-    /// The server said where one of its services is, or took that back.
+    /// The server said where one of its services is, or took that back. Read
+    /// [`State::services`](crate::State::services) for all of them.
     #[cfg(feature = "obby")]
-    ServicesChanged {
-        /// All of them, as they are now.
-        services: Services,
-    },
+    ServicesChanged,
     /// The server pushes to this address from now on.
     #[cfg(feature = "obby")]
     PushRegistered {

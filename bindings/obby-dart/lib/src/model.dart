@@ -811,6 +811,7 @@ class ClientState {
     required this.isupport,
     required this.commands,
     required this.bots,
+    required this.services,
     required this.watched,
     this.call,
   });
@@ -822,6 +823,7 @@ class ClientState {
     isupport: (json['isupport'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
     commands: (json['commands'] as List? ?? const []).map((e) => e as String).toList(),
     bots: (json['bots'] as List? ?? const []).map((e) => Bot.fromJson(e as Map<String, dynamic>)).toList(),
+    services: Services.fromJson(json['services'] as Map<String, dynamic>),
     watched: (json['watched'] as List? ?? const []).map((e) => Watched.fromJson(e as Map<String, dynamic>)).toList(),
     call: json['call'] == null ? null : VoiceRoom.fromJson(json['call'] as Map<String, dynamic>),
   );
@@ -833,6 +835,7 @@ class ClientState {
     'isupport': isupport.map((k, v) => MapEntry(k, v)),
     'commands': commands.map((e) => e).toList(),
     'bots': bots.map((e) => e.toJson()).toList(),
+    'services': services.toJson(),
     'watched': watched.map((e) => e.toJson()).toList(),
     'call': call?.toJson(),
   };
@@ -854,6 +857,9 @@ class ClientState {
 
   /// The bots the server told us about, with the commands they offer.
   final List<Bot> bots;
+
+  /// Where the services of this server are, such as the hosts that take files.
+  final Services services;
 
   /// Who we watch.
   final List<Watched> watched;
@@ -4516,22 +4522,12 @@ class ObbyEventAuthToken extends ObbyEvent {
 }
 
 class ObbyEventServicesChanged extends ObbyEvent {
-  const ObbyEventServicesChanged({
-    required this.services,
-  });
+  const ObbyEventServicesChanged();
 
-  factory ObbyEventServicesChanged.fromJson(Map<String, dynamic> json) => ObbyEventServicesChanged(
-    services: Services.fromJson(json['services'] as Map<String, dynamic>),
-  );
+  factory ObbyEventServicesChanged.fromJson(Map<String, dynamic> json) => const ObbyEventServicesChanged();
 
   @override
-  Map<String, dynamic> toJson() => {
-    'type': 'services_changed',
-    'services': services.toJson(),
-  };
-
-  /// All of them, as they are now.
-  final Services services;
+  Map<String, dynamic> toJson() => {'type': 'services_changed'};
 }
 
 class ObbyEventPushRegistered extends ObbyEvent {

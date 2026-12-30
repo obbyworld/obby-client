@@ -45,6 +45,9 @@ pub struct State {
     /// The bots the server told us about, with the commands they offer.
     #[cfg(feature = "obby")]
     pub bots: Vec<crate::extensions::Bot>,
+    /// Where the services of this server are, such as the hosts that take files.
+    #[cfg(feature = "obby")]
+    pub services: crate::Services,
     /// Who we watch.
     pub watched: Vec<Watched>,
     /// The call we are in, or have asked to join.
@@ -122,6 +125,8 @@ impl Client {
             commands: self.commands.iter().map(ToString::to_string).collect(),
             #[cfg(feature = "obby")]
             bots: self.bots.iter().map(|(_, bot)| bot.clone()).collect(),
+            #[cfg(feature = "obby")]
+            services: self.services.clone(),
             watched: self
                 .monitor
                 .watched()

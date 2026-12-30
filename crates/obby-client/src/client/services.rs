@@ -45,22 +45,14 @@ fn is_push_key(key: &str) -> bool {
 }
 
 impl Client {
-    /// Where the services of this server are. An [`Event::ServicesChanged`] says when it changed.
-    pub fn services(&self) -> &Services {
-        &self.services
-    }
-
     /// Change what we know of the services, and tell the host when that made a difference.
     fn update_services(&mut self, update: impl FnOnce(&mut Services)) {
         let before = self.services.clone();
         update(&mut self.services);
         if self.services != before {
-            // each event has every address, so a host needs only the newest
-            self.events
-                .retain(|event| !matches!(event, Event::ServicesChanged { .. }));
-            self.events.push_back(Event::ServicesChanged {
-                services: self.services.clone(),
-            });
+            // the host reads every address at once, so one event is enough
+            self.events.retain(|event| *event != Event::ServicesChanged);
+            self.events.push_back(Event::ServicesChanged);
         }
     }
 
@@ -167,7 +159,7 @@ mod tests {
     fn told(client: &mut Client) -> usize {
         events(client)
             .iter()
-            .filter(|event| matches!(event, Event::ServicesChanged { .. }))
+            .filter(|event| matches!(event, Event::ServicesChanged))
             .count()
     }
 
@@ -179,16 +171,14 @@ mod tests {
             "obby.world/FILEHOST=https://a.example draft/FILEHOST=https://b.example\\x20http://c.example\\x20https://d.example/up",
         );
         assert_eq!(
-            client.services().file_host.as_deref(),
+            client.state().services.file_host.as_deref(),
             Some("https://a.example")
         );
         assert_eq!(
-            client.services().open_file_hosts,
+            client.state().services.open_file_hosts,
             ["https://b.example", "https://d.example/up"]
         );
-        assert!(events(&mut client).contains(&Event::ServicesChanged {
-            services: client.services().clone()
-        }));
+        assert_eq!(told(&mut client), 1);
     }
 
     #[test]
@@ -204,18 +194,18 @@ mod tests {
             let mut client = client();
             supports(&mut client, "obby.world/FILEHOST=https://a.example");
             supports(&mut client, bad);
-            assert_eq!(client.services().file_host, None, "{bad}");
+            assert_eq!(client.state().services.file_host, None, "{bad}");
             assert_eq!(told(&mut client), 1, "{bad}");
         }
 
         let mut client = client();
         hears(&mut client, ":s TOKEN SERVICE emoji https://e.example :");
         assert_eq!(
-            client.services().token_services["emoji"],
+            client.state().services.token_services["emoji"],
             "https://e.example"
         );
         hears(&mut client, ":s TOKEN SERVICE emoji http://e.example :");
-        assert!(client.services().token_services.is_empty());
+        assert!(client.state().services.token_services.is_empty());
     }
 
     #[test]
@@ -223,9 +213,9 @@ mod tests {
         let mut client = client();
         let key = "B".repeat(PUSH_KEY_LEN);
         supports(&mut client, &format!("VAPID={key}"));
-        assert_eq!(client.services().push_key.as_ref(), Some(&key));
+        assert_eq!(client.state().services.push_key.as_ref(), Some(&key));
         supports(&mut client, "VAPID=short");
-        assert_eq!(client.services().push_key, None);
+        assert_eq!(client.state().services.push_key, None);
     }
 
     #[test]
@@ -234,7 +224,7 @@ mod tests {
         supports(&mut client, "obby.world/FILEHOST=https://a.example");
         events(&mut client);
         client.handle_disconnected();
-        assert_eq!(client.services(), &Services::default());
+        assert_eq!(client.state().services, Services::default());
         assert_eq!(told(&mut client), 1);
     }
 
@@ -252,7 +242,7 @@ mod tests {
                 hears(&mut client, &line);
             }
         }
-        let services = &client.services().token_services;
+        let services = &client.state().services.token_services;
         assert_eq!(services.len(), MAX_SERVICES);
         assert!(services.keys().all(|name| name.len() < 4));
         assert_eq!(told(&mut client), 1, "only the newest is of any use");

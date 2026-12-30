@@ -232,6 +232,7 @@ class ClientState(TypedDict):
     isupport: dict[str, str | None]
     commands: list[str]
     bots: list[Bot]
+    services: Services
     watched: list[Watched]
     call: VoiceRoom | None
 
@@ -958,7 +959,6 @@ class ObbyEventAuthToken(TypedDict):
 
 class ObbyEventServicesChanged(TypedDict):
     type: Literal["services_changed"]
-    services: Services
 
 class ObbyEventPushRegistered(TypedDict):
     type: Literal["push_registered"]

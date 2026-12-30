@@ -344,6 +344,10 @@ commands: Array<string>,
  */
 bots: Array<Bot>, 
 /**
+ * Where the services of this server are, such as the hosts that take files.
+ */
+services: Services, 
+/**
  * Who we watch.
  */
 watched: Array<Watched>, 
@@ -1544,11 +1548,7 @@ endpoint: string | null,
 /**
  * The token itself.
  */
-token: Secret, } | { "type": "services_changed", 
-/**
- * All of them, as they are now.
- */
-services: Services, } | { "type": "push_registered", 
+token: Secret, } | { "type": "services_changed" } | { "type": "push_registered", 
 /**
  * The address.
  */
