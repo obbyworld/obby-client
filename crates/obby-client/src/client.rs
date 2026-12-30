@@ -963,7 +963,14 @@ impl Client {
     /// assert_eq!(registered_as.as_deref(), Some("mynick"));
     /// ```
     pub fn poll_event(&mut self) -> Option<Event> {
-        self.events.pop_front()
+        let event = self.events.pop_front();
+        // each event has every key, so we make one when the host has read all the others
+        #[cfg(feature = "e2ee")]
+        let event = event.or_else(|| {
+            let saved = self.chats.take_changed_keys()?;
+            Some(Event::KeysChanged { saved })
+        });
+        event
     }
 
     /// Write a line, and say whether it left. Text for somebody whose chat is encrypted goes out

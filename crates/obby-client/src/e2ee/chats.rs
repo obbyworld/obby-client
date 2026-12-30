@@ -71,7 +71,6 @@ pub(crate) enum Output {
     Lost {
         nick: String,
     },
-    KeysChanged(SavedKeys),
     KeysRejected(KeysProblem),
 }
 
@@ -258,12 +257,14 @@ impl Chats {
                 peer.reported = now;
             }
         }
-        if core::mem::take(&mut self.unsaved)
-            && let Some(saved) = self.export()
-        {
-            outputs.push(Output::KeysChanged(saved));
-        }
         outputs
+    }
+
+    /// What the host has to store, when that changed since the last time we said it.
+    pub(crate) fn take_changed_keys(&mut self) -> Option<SavedKeys> {
+        core::mem::take(&mut self.unsaved)
+            .then(|| self.export())
+            .flatten()
     }
 
     /// What the host has to store, or nothing while that would overwrite keys we never read.

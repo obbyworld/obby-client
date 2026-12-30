@@ -104,11 +104,11 @@ impl Side {
                     self.state = state;
                     self.safety_number = safety_number;
                 }
-                Output::KeysChanged(saved) => self.saved = Some(saved),
                 Output::KeysRejected(reason) => self.rejected = Some(reason),
                 Output::Lost { .. } => self.lost += 1,
             }
         }
+        self.saved = self.chats.take_changed_keys().or(self.saved.take());
     }
 
     /// Everyone talks to `peer`, so one side's name for the other never matters.

@@ -1713,6 +1713,40 @@ fn a_person_the_loaded_keys_do_not_name_shows_no_number_any_more() {
 }
 
 #[test]
+fn the_keys_to_store_are_one_event_however_often_they_changed() {
+    let (mut alice, _) = pair(ECHO);
+    let names = |n: usize| match n {
+        0 => "bob".to_owned(),
+        n => format!("bob{n}"),
+    };
+    alice.events.clear();
+    for n in 0..500 {
+        let rename = format!(":{}!u@h NICK {}\r\n", names(n), names(n + 1));
+        alice.client.handle_bytes(rename.as_bytes(), alice.now());
+    }
+    alice.collect();
+    let is_keys = |event: &&Event| matches!(event, Event::KeysChanged { .. });
+    assert_eq!(alice.events.iter().filter(is_keys).count(), 1);
+    let saved = alice.saved.as_ref().expect("saved");
+    assert!(saved.peers.iter().any(|peer| peer.nick == "bob500"));
+}
+
+#[test]
+fn every_name_of_a_chat_we_encrypt_stays_encrypted_with_or_without_a_key() {
+    let mut keyless = Person::new("alice", 1, SavedKeys::default());
+    keyless.connect(ECHO);
+    keyless.act("bob", EncryptionAction::Start);
+    for mut alice in [pair(ECHO).0, keyless] {
+        alice.feed(":bob!u@h NICK robert");
+        alice.feed(":robert!u@h NICK rob");
+        for name in ["bob", "robert"] {
+            say_it_every_way(&mut alice, name);
+        }
+        alice.assert_never_sent(SECRET);
+    }
+}
+
+#[test]
 fn a_text_we_hold_back_makes_no_line_at_all() {
     let mut alice = Person::new("alice", 1, SavedKeys::default());
     alice.connect("message-tags");

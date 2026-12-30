@@ -232,9 +232,6 @@ impl Client {
                     let line = Message::new("PRIVMSG", [self.nick(), ""]);
                     self.show(line, source, MessageEncryption::Unreadable);
                 }
-                Output::KeysChanged(saved) => {
-                    self.events.push_back(Event::KeysChanged { saved });
-                }
                 Output::KeysRejected(reason) => {
                     self.events.push_back(Event::KeysRejected { reason });
                 }
