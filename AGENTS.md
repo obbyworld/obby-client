@@ -21,20 +21,7 @@ crates/
   tests/               the official ircdocs parser vectors
   obby-client/         the engine
     src/client.rs      the connection: registration, PING, ISUPPORT, the poll loop
-    src/client/checks.rs    what stops a command before it reaches the wire
-    src/client/bots.rs      what bots offer, and one invocation checked and sent
-    src/client/commands.rs  each host command as the lines it becomes
-    src/client/compose.rs   one text as the lines and batches a server takes
-    src/client/events.rs    what the host has not read yet, up to a limit
-    src/client/history.rs   pages of history, for the host and for what we missed while away
-    src/client/inbound.rs   where a parsed line goes: batches, the model, the host
-    src/client/listings.rs  what a server lists line by line, reported whole
-    src/client/markers.rs   how far we read each chat, asked of the server or kept here
-    src/client/named_modes.rs  channel modes by name, kept by their letter when they have one
-    src/client/reads.rs     the small reads a host uses in place of the whole model
-    src/client/pacing.rs    bursts, held back to what a server lets through
-    src/client/resume.rs    what a reconnect asks for again, and the chats a host stored
-    src/client/sending.rs   a message with a host's id, from the wire to how it ended
+    src/client/        what the connection does, one topic a file, named on its first line
     src/caps.rs        capability negotiation state
     src/sasl.rs        mechanisms, response chunking, the exchange state
     src/scram.rs       SCRAM-SHA-256, so the password never crosses the wire

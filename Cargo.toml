@@ -84,9 +84,3 @@ debug = false
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
-
-# wasm ships over the wire, so size wins over speed
-[profile.release-wasm]
-inherits = "release"
-opt-level = "z"
-panic = "abort"

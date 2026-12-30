@@ -90,7 +90,7 @@ test("a socket that is open already is used at once", () => {
 test("a command leaves at once", () => {
   const { irc, socket } = start(welcome);
   socket.sent.length = 0;
-  irc.send({ type: "join", channel: "#obby", key: null });
+  irc.send({ type: "join", channel: "#obby" });
   irc.checkLink();
   assert.deepEqual(socket.sent, ["JOIN #obby", "PING me"]);
   irc.close();
@@ -153,5 +153,5 @@ test("closing ends the events, and closing twice is safe", async () => {
   irc.close();
   assert.equal((await last).done, true);
   assert.ok(socket.isClosed);
-  assert.throws(() => irc.send({ type: "join", channel: "#obby", key: null }));
+  assert.throws(() => irc.send({ type: "join", channel: "#obby" }));
 });

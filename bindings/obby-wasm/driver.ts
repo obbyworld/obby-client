@@ -32,7 +32,7 @@ const LINE_END = new TextEncoder().encode("\r\n");
  *
  * let retry;
  * for await (const event of irc.events) {
- *   if (event.type === "registered") irc.send({ type: "join", channel: "#obby", key: null });
+ *   if (event.type === "registered") irc.send({ type: "join", channel: "#obby" });
  *   if (event.type === "reconnect_after") {
  *     clearTimeout(retry);
  *     retry = setTimeout(connect, event.after_ms);
