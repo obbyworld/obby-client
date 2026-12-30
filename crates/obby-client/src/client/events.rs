@@ -32,6 +32,7 @@ impl Events {
         })
     }
 
+    #[cfg(feature = "obby")]
     pub(super) fn back(&self) -> Option<&Event> {
         self.unread.back()
     }
