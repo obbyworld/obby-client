@@ -40,6 +40,7 @@ mod model;
 mod monitor;
 #[cfg(feature = "voice")]
 mod room;
+mod random;
 mod sasl;
 mod scram;
 #[cfg(feature = "voice")]
@@ -76,6 +77,7 @@ pub use model::{
 pub use monitor::WatchList;
 #[cfg(feature = "voice")]
 pub use room::{Participant, Room};
+pub use random::Random;
 pub use sasl::{Credentials, SaslFailure};
 pub use scram::{Scram, ScramError};
 pub use session::{Change, MessageEdit};

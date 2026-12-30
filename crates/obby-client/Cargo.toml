@@ -29,7 +29,6 @@ e2ee = [
     "dep:ed25519-dalek",
     "dep:chacha20poly1305",
     "dep:hkdf",
-    "dep:zeroize",
 ]
 
 [dependencies]
@@ -41,7 +40,7 @@ ed25519-dalek = { workspace = true, optional = true }
 chacha20poly1305 = { workspace = true, optional = true }
 hkdf = { workspace = true, optional = true }
 sha2.workspace = true
-zeroize = { workspace = true, optional = true }
+zeroize.workspace = true
 serde = { workspace = true, optional = true }
 ts-rs = { workspace = true, optional = true }
 
