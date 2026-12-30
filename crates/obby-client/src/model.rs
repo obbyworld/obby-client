@@ -247,6 +247,17 @@ impl fmt::Debug for ChatMessage {
 }
 
 impl ChatMessage {
+    /// True for a private text we opened. Its key opens once, so it is never a replay.
+    fn is_opened(&self) -> bool {
+        #[cfg(feature = "e2ee")]
+        return self
+            .encryption
+            .as_ref()
+            .is_some_and(MessageEncryption::hides_text);
+        #[cfg(not(feature = "e2ee"))]
+        false
+    }
+
     /// A message with only what every kind carries.
     pub fn new(key: MessageKey, sender: impl Into<String>, kind: MessageKind) -> Self {
         Self {
@@ -462,7 +473,8 @@ impl MessageLog {
     /// Insert a message the way [`MessageLog::insert`] does, returning the ones that had to go for
     /// it, or `None` when we already had it.
     pub(crate) fn push(&mut self, message: ChatMessage) -> Option<Vec<ChatMessage>> {
-        if (message.msgid.is_some() || message.historical) && self.held(&message).is_some() {
+        let may_be_replay = message.msgid.is_some() || message.historical && !message.is_opened();
+        if may_be_replay && self.held(&message).is_some() {
             return None;
         }
         if message.is_heard() {

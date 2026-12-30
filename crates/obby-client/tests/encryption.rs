@@ -201,6 +201,17 @@ impl Person {
             .unwrap_or_default()
     }
 
+    /// Every page of history that came, in the order it did.
+    fn pages(&self) -> Vec<&[ChatMessage]> {
+        self.events
+            .iter()
+            .filter_map(|event| match event {
+                Event::HistoryPage { messages, .. } => Some(messages.as_slice()),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn last(&self, with: &str) -> Option<&ChatMessage> {
         self.messages(with).pop()
     }
@@ -1199,4 +1210,38 @@ fn starting_over_an_offer_shows_its_number_again_and_accepts_nothing() {
         2
     );
     assert_eq!(alice.take_lines(), []);
+}
+
+#[test]
+fn the_same_word_twice_is_two_messages_on_a_server_without_ids_and_times() {
+    let (mut alice, mut bob) = pair(ECHO);
+    let anonymous = |mut line: Message| {
+        line.source = Some(Source::parse("bob!u@h"));
+        line.tags.remove("label");
+        line
+    };
+    for _ in 0..2 {
+        bob.say("alice", "yes");
+    }
+    for line in bob.take_lines() {
+        alice.feed(&anonymous(line).to_string());
+    }
+    assert_eq!(alice.messages("bob").len(), 2);
+
+    bob.wait(20_000);
+    for _ in 0..2 {
+        bob.say("alice", "yes");
+    }
+    alice.feed(":srv BATCH +1 chathistory bob");
+    for line in bob.take_lines() {
+        let mut line = anonymous(line);
+        line.tags.set(Tag::new("batch", "1"));
+        line.tags.set(Tag::new("time", "2026-12-30T10:00:00.000Z"));
+        alice.feed(&line.to_string());
+    }
+    alice.feed(":srv BATCH -1");
+    let page = alice.pages().pop().expect("a page");
+    let texts: Vec<_> = page.iter().map(|message| message.text.as_str()).collect();
+    assert_eq!(texts, ["yes", "yes"]);
+    assert_eq!(alice.messages("bob").len(), 4);
 }
