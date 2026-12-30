@@ -57,6 +57,7 @@ New:
 
 Fixed:
 
+- Your own reactions and deletions show on a server without `echo-message`.
 - Everybody leaves in a netsplit of more than 1024 people.
 
 ## 0.4.1

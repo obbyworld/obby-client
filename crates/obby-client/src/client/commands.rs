@@ -91,6 +91,13 @@ impl Client {
                 params.extend(keys);
                 self.send_line(&Message::new("METADATA", params));
             }
+            edit @ (Command::AddReaction { .. }
+            | Command::RemoveReaction { .. }
+            | Command::RedactMessage { .. }) => {
+                if let Some(line) = Self::wire(edit) {
+                    self.send_edit(line);
+                }
+            }
             Command::MarkRead { target, at_ms } => self.set_marker(&target, at_ms),
             Command::WatchNicks { nicks } => self.set_watching(&nicks, true),
             Command::UnwatchNicks { nicks } => self.set_watching(&nicks, false),

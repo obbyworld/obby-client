@@ -4,8 +4,8 @@ use super::Client;
 use crate::command::Command;
 
 const REPLY: &[&str] = &["+draft/reply"];
-const REACT: &[&str] = &["+draft/react", "+draft/reply"];
-const UNREACT: &[&str] = &["+draft/unreact", "+draft/reply"];
+pub(super) const REACT: &[&str] = &["+draft/react", "+draft/reply"];
+pub(super) const UNREACT: &[&str] = &["+draft/unreact", "+draft/reply"];
 pub(super) const TYPING: &[&str] = &["+typing"];
 
 /// What we can do with messages on this server, so a host offers only what works.

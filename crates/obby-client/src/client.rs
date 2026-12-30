@@ -1310,7 +1310,10 @@ mod tests {
     #[test]
     fn escapes_every_outgoing_tag_value() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s CAP * ACK :message-tags\r\n", client.clock());
+        client.handle_bytes(
+            b":s CAP * ACK :message-tags echo-message\r\n",
+            client.clock(),
+        );
         drain(&mut client);
         client.command(
             Command::AddReaction {

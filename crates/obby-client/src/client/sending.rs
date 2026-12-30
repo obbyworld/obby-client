@@ -13,6 +13,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use obby_proto::{CaseFolded, Isupport, MAX_CLIENT_TAG_BYTES, MAX_LINE_BYTES, Message, Tag};
 
+use super::abilities::{REACT, UNREACT};
 use super::compose::{BatchLimits, Piece, batches, cut, joined, lines_of};
 #[cfg(feature = "e2ee")]
 use super::encryption::{Gate, Private, private_parts, stays_readable};
@@ -122,10 +123,11 @@ struct Part {
     is_done: bool,
 }
 
-/// A message on its way out.
+/// A message, a reaction or a deletion on its way out.
 #[derive(Debug)]
 struct Outgoing {
-    id: u64,
+    /// The host's id for a message.
+    id: Option<u64>,
     serial: u64,
     target: CaseFolded,
     parts: Vec<Part>,
@@ -183,7 +185,7 @@ impl Sending {
     /// The host's id for the message this part is of, while the host waits for it.
     fn id_at(&self, (at, _): (usize, usize)) -> Option<u64> {
         let send = self.outgoing.get(at)?;
-        (!send.is_over).then_some(send.id)
+        send.id.filter(|_| !send.is_over)
     }
 
     fn labelled(&self, label: &str) -> Option<(usize, usize)> {
@@ -192,12 +194,15 @@ impl Sending {
 
     /// The part an unlabelled echo answers, which is the oldest one that says the same.
     ///
-    /// A server may take the formatting out of what it relays, so we compare without it.
+    /// A server may take the formatting out of what it relays, so we compare without it. A reaction
+    /// is all in its tags.
     fn echoed(&self, message: &Message, isupport: &Isupport) -> Option<(usize, usize)> {
         let said = |message: &Message| {
             let target = message.param(0).map(|name| isupport.fold(name));
             let text = obby_proto::strip_formatting(message.param(1).unwrap_or_default());
-            (target, text.trim_end().to_string())
+            let tag = |name: &&str| message.tag(name).map(ToString::to_string);
+            let reaction: Vec<_> = REACT.iter().chain(UNREACT).map(tag).collect();
+            (target, text.trim_end().to_string(), reaction)
         };
         let heard = said(message);
         self.part(|_, part| part.echo.is(&message.command) && said(&part.echo) == heard)
@@ -270,13 +275,31 @@ impl Client {
     ) {
         match self.compose(target, text, options) {
             Ok(parts) => {
-                self.queue_parts(id, target, parts);
+                self.queue_parts(Some(id), target, parts);
                 #[cfg(feature = "e2ee")]
                 self.mark_private(target, options);
                 self.release_paced();
             }
             Err(reason) => self.events.push_back(Event::SendFailed { id, reason }),
         }
+    }
+
+    /// Send a reaction or a deletion. Where the server will not repeat it to us, we fold it ourselves
+    /// once the server took it.
+    pub(super) fn send_edit(&mut self, line: Message) {
+        if self.caps.has("echo-message") {
+            self.send_line(&line);
+            return;
+        }
+        let target = line.param(0).unwrap_or_default().to_string();
+        #[cfg(feature = "e2ee")]
+        let line = self.without_reason(line);
+        self.queue_parts(
+            None,
+            &target,
+            alloc::vec![(alloc::vec![line.clone()], line)],
+        );
+        self.release_paced();
     }
 
     /// Cut a message into the lines of each part, with what each part looks like to everybody else.
@@ -392,7 +415,7 @@ impl Client {
             .max(MIN_TEXT_BYTES)
     }
 
-    fn queue_parts(&mut self, id: u64, target: &str, parts: Vec<(Vec<Message>, Message)>) {
+    fn queue_parts(&mut self, id: Option<u64>, target: &str, parts: Vec<(Vec<Message>, Message)>) {
         let serial = self.sending.next_serial;
         self.sending.next_serial += 1;
         let has_labels = self.caps.has("labeled-response");
@@ -497,8 +520,8 @@ impl Client {
         }
     }
 
-    /// Fail the message this line refuses. True when there was one, and then the host hears about
-    /// it as the end of that message.
+    /// Fail what this line refuses. True for a message, and then the host hears about it as the end
+    /// of that message. It hears the refusal of a reaction or a deletion as the server put it.
     pub(super) fn settle_refused(&mut self, message: &Message) -> bool {
         let Some((code, text)) = refusal(message) else {
             return false;
@@ -510,18 +533,22 @@ impl Client {
             let reason = SendFailure::Refused { code, text };
             self.events.push_back(Event::SendFailed { id, reason });
         }
+        let mut is_message = false;
         if let Some(send) = self.sending.outgoing.get_mut(found.0) {
             self.pacer.forget_send(send.serial, None);
             send.parts.retain(|part| part.is_sent);
             send.is_over = true;
+            is_message = send.id.is_some();
         }
         self.finish_part(found);
-        true
+        is_message
     }
 
     /// Fold a line into the model and settle the part of a message it answers.
     pub(super) fn fold_and_settle(&mut self, message: &Message) {
-        let is_echo = (message.is("PRIVMSG") || message.is("NOTICE"))
+        let is_echo = ["PRIVMSG", "NOTICE", "TAGMSG", "REDACT"]
+            .iter()
+            .any(|command| message.is(command))
             && message
                 .source
                 .as_ref()
@@ -624,8 +651,7 @@ impl Client {
     fn fail_send(&mut self, at: usize, reason: SendFailure) {
         if let Some(send) = self.sending.outgoing.remove(at) {
             self.pacer.forget_send(send.serial, Some(&send.ping()));
-            if !send.is_over {
-                let id = send.id;
+            if let Some(id) = send.id.filter(|_| !send.is_over) {
                 self.events.push_back(Event::SendFailed { id, reason });
             }
         }

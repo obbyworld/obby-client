@@ -325,6 +325,15 @@ impl Client {
         targets.split(',').any(|target| self.is_withheld(target))
     }
 
+    /// The reason for a deletion can quote what only its reader may read.
+    pub(super) fn without_reason(&self, mut line: Message) -> Message {
+        let target = line.param(0).unwrap_or_default();
+        if line.is("REDACT") && self.names_encrypted(target) {
+            line.params.truncate(2);
+        }
+        line
+    }
+
     fn seal_line(&mut self, line: &Message) -> Option<Gate> {
         let command = line.command.to_ascii_uppercase();
         let (targets, text) = match command.as_str() {
@@ -338,10 +347,10 @@ impl Client {
                     .then_some(Gate::Changed(false));
             }
             "MEMO" | "MEMOSERV" | "MS" => return self.seal_memo(line),
-            "REDACT" if line.params.len() > 2 && self.names_encrypted(line.param(0)?) => {
-                let mut without_reason = line.clone();
-                without_reason.params.truncate(2);
-                return Some(Gate::Changed(self.write_counted(&without_reason)));
+            "REDACT" => {
+                let without_reason = self.without_reason(line.clone());
+                return (without_reason != *line)
+                    .then(|| Gate::Changed(self.write_counted(&without_reason)));
             }
             _ => return None,
         };

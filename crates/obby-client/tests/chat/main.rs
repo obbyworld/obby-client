@@ -2,6 +2,7 @@
 
 mod abilities;
 mod channels;
+mod edits;
 mod history;
 mod limits;
 mod messages;
