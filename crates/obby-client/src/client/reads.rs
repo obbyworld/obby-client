@@ -263,7 +263,7 @@ impl Client {
     /// assert!(!client.may_keep("NickServ@services.example.org"));
     /// ```
     pub fn may_keep(&self, target: &str) -> bool {
-        target.split(',').all(|target| {
+        names_in(target).all(|target| {
             !target.contains(|c: char| c.is_whitespace() || c.is_control())
                 && self.person_in(target).is_none_or(|nick| {
                     #[cfg(feature = "e2ee")]
@@ -283,7 +283,10 @@ impl Client {
         #[cfg(feature = "e2ee")]
         {
             let casemapping = self.isupport.casemapping();
-            let known = nick_in(target.trim_start_matches(['@', '%'])).filter(|nick| {
+            // a server can give somebody a nick that starts with a prefix, and then the whole target
+            // names them
+            let names = [Some(target), nick_in(target.trim_start_matches(['@', '%']))];
+            let known = names.into_iter().flatten().find(|nick| {
                 casemapping.eq(nick, self.nick()) || self.chats.is_guarded(nick, casemapping)
             });
             if known.is_some() {
@@ -309,6 +312,12 @@ impl Client {
         message.apply(edit, casemapping);
         message
     }
+}
+
+/// Every name in a list of targets, and the list itself, because a server can give somebody a nick
+/// with a comma.
+pub(super) fn names_in(targets: &str) -> impl Iterator<Item = &str> {
+    targets.split(',').chain([targets])
 }
 
 fn channel_summary(channel: &Channel, me: &CaseFolded) -> TargetSummary {

@@ -7,6 +7,7 @@ use alloc::vec::Vec;
 use obby_proto::{Message, Source, Tag};
 
 use super::compose::{Piece, packed};
+use super::reads::names_in;
 use super::{Client, Event, Phase};
 use crate::command::SendOptions;
 use crate::e2ee::{
@@ -319,7 +320,12 @@ impl Client {
     }
 
     fn names_encrypted(&self, targets: &str) -> bool {
-        targets.split(',').any(|target| self.is_withheld(target))
+        self.encrypted_in(targets).is_some()
+    }
+
+    /// The first of a list of targets whose chat is encrypted.
+    fn encrypted_in<'a>(&self, targets: &'a str) -> Option<&'a str> {
+        names_in(targets).find(|target| self.is_withheld(target))
     }
 
     /// The reason for a deletion can quote what only its reader may read.
@@ -358,7 +364,7 @@ impl Client {
             }
             _ => return None,
         };
-        let target = targets.split(',').find(|target| self.is_withheld(target))?;
+        let target = self.encrypted_in(targets)?;
         let nick = self.person_in(target)?.to_string();
         let text = text.unwrap_or_default();
         let is_plain_message =
@@ -379,7 +385,7 @@ impl Client {
         if !verb.to_ascii_uppercase().ends_with("SEND") {
             return None;
         }
-        let nick = nicks.split(',').find(|nick| self.is_withheld(nick))?;
+        let nick = self.encrypted_in(nicks)?;
         Some(self.seal(nick, Body::Other, text, line, MessageEncryption::Encrypted))
     }
 

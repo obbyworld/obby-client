@@ -751,6 +751,30 @@ fn loading_keys_late_or_twice_forgets_no_encrypted_chat() {
 }
 
 #[test]
+fn a_chat_that_shows_as_encrypted_is_so_whatever_its_name_starts_with() {
+    for nick in [
+        "@carol",
+        "%carol",
+        "+carol",
+        "^carol",
+        "carol@",
+        "carol!",
+        "@",
+        "carol,dan",
+    ] {
+        let (mut alice, _) = pair(ECHO);
+        alice.feed(&format!(":bob!u@h NICK {nick}"));
+        let chats = alice.client.targets();
+        let chat = chats.iter().find(|chat| chat.name == nick);
+        assert_ne!(chat.expect(nick).encryption, EncryptionState::None);
+        alice.say(nick, SECRET);
+        alice.write(format!("NOTICE {nick} :{SECRET}"));
+        alice.assert_never_sent(SECRET);
+        assert!(!alice.client.may_keep(nick), "{nick}");
+    }
+}
+
+#[test]
 fn only_a_text_that_leaves_as_plain_text_for_a_person_or_a_channel_may_be_kept() {
     let (mut alice, _) = pair(ECHO);
     alice.feed(":srv 005 alice CHANTYPES=#^ :are supported");
