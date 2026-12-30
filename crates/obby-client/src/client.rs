@@ -1900,6 +1900,21 @@ mod batch_tests {
     }
 
     #[test]
+    fn lines_that_share_an_id_in_a_batch_all_count() {
+        let mut client = registered();
+        for line in [
+            ":s BATCH +i draft/isupport",
+            "@batch=i;msgid=1 :s 005 me NETWORK=obby :are supported",
+            "@batch=i;msgid=1 :s 005 me WHOX MONITOR=100 :are supported",
+            ":s BATCH -i",
+        ] {
+            client.handle_bytes(alloc::format!("{line}\r\n").as_bytes());
+        }
+        assert!(client.isupport().has("NETWORK") && client.isupport().has("WHOX"));
+        assert_eq!(client.isupport().number("MONITOR"), Some(100));
+    }
+
+    #[test]
     fn history_is_marked_as_replayed_and_live_traffic_is_not() {
         let mut client = registered();
         client.handle_bytes(b"@msgid=live :bob!u@h PRIVMSG #obby :now\r\n");

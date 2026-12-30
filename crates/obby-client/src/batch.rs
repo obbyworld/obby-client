@@ -62,7 +62,7 @@ pub(crate) struct ClosedBatch {
     pub(crate) tags: Tags,
     /// The reference of the batch that held this one open, when it was nested.
     pub(crate) parent: Option<String>,
-    /// The messages routed into this batch, in arrival order, deduplicated by `msgid`.
+    /// The messages routed into this batch, in arrival order. History has each `msgid` once.
     pub(crate) messages: Vec<Message>,
     /// How many lines had no room: the oldest of history, and the last of anything else.
     pub(crate) dropped: u64,
@@ -78,9 +78,10 @@ struct OpenBatch {
     /// How much the buffered messages hold, counted by their text and tag values.
     bytes: usize,
     messages: VecDeque<Message>,
-    /// Every `msgid` already buffered, so a server repeating a line within one batch (a retry, an
-    /// overlapping history page) is not stored twice. This never checks against anything outside
-    /// the batch: that comparison belongs to whoever merges the closed batch into the model.
+    /// Every `msgid` already buffered in a page of history, so a server repeating a message is not
+    /// stored twice. In any other batch a server may give all lines of one reply the same id. This
+    /// never checks against anything outside the batch: that comparison belongs to whoever merges
+    /// the closed batch into the model.
     seen: BTreeSet<String>,
     dropped: u64,
 }
@@ -94,7 +95,8 @@ impl OpenBatch {
             self.dropped += 1;
             return;
         }
-        if let Some(id) = message.tag("msgid")
+        if is_history
+            && let Some(id) = message.tag("msgid")
             && !self.seen.insert(id.to_owned())
         {
             return;
