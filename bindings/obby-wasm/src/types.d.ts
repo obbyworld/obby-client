@@ -474,17 +474,21 @@ target: string,
  * The last message read, in milliseconds since the Unix epoch. The engine writes the
  * `server-time` the wire wants.
  */
-at_ms: number, } | { "type": "fetch_history", 
+at_ms: number, } | { "type": "history", 
+/**
+ * The host's own id for this request.
+ */
+id: number, 
 /**
  * The channel or person.
  */
 target: string, 
 /**
- * Fetch messages older than the message with this id.
+ * Which messages.
  */
-before_msgid: string | null, 
+range: HistoryRange, 
 /**
- * How many to ask for.
+ * How many to ask for. A server may state a lower limit, and then we ask for that many.
  */
 limit: number, } | { "type": "set_metadata", 
 /**
@@ -714,6 +718,57 @@ read_marker: ReadMarker,
  * Who is composing a message here right now.
  */
 typing: Array<CaseFolded>, };
+
+/**
+ * Something a page of history says happened to a message that is not in the page.
+ */
+export type HistoryEdit = { 
+/**
+ * The message it happened to.
+ */
+msgid: string, 
+/**
+ * What happened.
+ */
+edit: MessageEdit, };
+
+/**
+ * A place in the history of a chat.
+ */
+export type HistoryPoint = { "type": "msgid", 
+/**
+ * The id.
+ */
+msgid: string, } | { "type": "time", 
+/**
+ * Milliseconds since the Unix epoch.
+ */
+time_ms: number, };
+
+/**
+ * Which messages of a chat to ask for.
+ */
+export type HistoryRange = { "type": "latest" } | { "type": "before", 
+/**
+ * The place.
+ */
+at: HistoryPoint, } | { "type": "after", 
+/**
+ * The place.
+ */
+at: HistoryPoint, } | { "type": "around", 
+/**
+ * The place.
+ */
+at: HistoryPoint, } | { "type": "between", 
+/**
+ * Where to start.
+ */
+from: HistoryPoint, 
+/**
+ * Where to stop.
+ */
+to: HistoryPoint, };
 
 /**
  * An invitation link to the network or to one channel.
@@ -1315,7 +1370,53 @@ id: number,
 /**
  * Why.
  */
-reason: SendFailure, } | { "type": "command_refused", 
+reason: SendFailure, } | { "type": "history_page", 
+/**
+ * The host's id for the request, or nothing for messages we missed while we were away and
+ * for those a server sends unasked.
+ */
+id: number | null, 
+/**
+ * The channel or person.
+ */
+target: string, 
+/**
+ * The messages, oldest first, with every edit the page holds for them applied.
+ */
+messages: Array<ChatMessage>, 
+/**
+ * What the page says happened to messages that are not in it.
+ */
+edits: Array<HistoryEdit>, 
+/**
+ * True when the server had nothing at all, which is the end of history on that side. A
+ * page can hold no message and still not be the end.
+ */
+is_empty: boolean, } | { "type": "history_failed", 
+/**
+ * The host's id for the request.
+ */
+id: number, 
+/**
+ * The channel or person.
+ */
+target: string, 
+/**
+ * Why.
+ */
+reason: SendFailure, } | { "type": "history_gap", 
+/**
+ * The channel or person.
+ */
+target: string, 
+/**
+ * The time of the last message before the gap, in milliseconds since the Unix epoch.
+ */
+after_ms: number, 
+/**
+ * The time of the first message after it.
+ */
+before_ms: number, } | { "type": "command_refused", 
 /**
  * The `type` of the [`Command`], such as `redact_message`, or `bouncer_network` for that
  * part of the settings.
@@ -1525,6 +1626,35 @@ username: string, } | { "mechanism": "anonymous" };
 export type SaslFailure = "rejected" | "code_rejected" | "too_long" | "aborted" | "already_authenticated" | "not_offered" | "no_shared_mechanism" | "server_not_verified" | "insecure_link" | "account_required" | "server_password_rejected" | "unfinished" | "no_randomness";
 
 /**
+ * A chat a host stored and hands back to a new client.
+ */
+export type SavedTarget = { 
+/**
+ * The channel name or the nick.
+ */
+name: string, 
+/**
+ * True for a channel, false for a private conversation.
+ */
+is_channel: boolean, 
+/**
+ * The key that lets us into the channel, when it has one.
+ */
+key: Secret | null, 
+/**
+ * The channel's topic.
+ */
+topic: string | null, 
+/**
+ * How far we read.
+ */
+read_marker: ReadMarker, 
+/**
+ * The newest messages the host holds. We keep as many as the retention allows.
+ */
+messages: Array<ChatMessage>, };
+
+/**
  * A password, a token or a one-time code.
  *
  * It travels as plain text in JSON, and prints as `<redacted>`.
@@ -1532,7 +1662,7 @@ export type SaslFailure = "rejected" | "code_rejected" | "too_long" | "aborted" 
 export type Secret = string;
 
 /**
- * Why a message did not arrive.
+ * Why a message did not arrive, or a page of history did not come.
  */
 export type SendFailure = { "type": "refused", 
 /**

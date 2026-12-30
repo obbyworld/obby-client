@@ -68,6 +68,58 @@ pub struct SendOptions {
     pub tags: BTreeMap<String, String>,
 }
 
+/// A place in the history of a chat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "ts", ts(rename = "HistoryPoint"))]
+#[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
+pub enum At {
+    /// The message with this id.
+    Msgid {
+        /// The id.
+        msgid: String,
+    },
+    /// A moment.
+    Time {
+        /// Milliseconds since the Unix epoch.
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        time_ms: u64,
+    },
+}
+
+/// Which messages of a chat to ask for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
+pub enum HistoryRange {
+    /// The newest ones.
+    Latest,
+    /// The ones right before this place.
+    Before {
+        /// The place.
+        at: At,
+    },
+    /// The ones right after this place.
+    After {
+        /// The place.
+        at: At,
+    },
+    /// The ones on both sides of this place.
+    Around {
+        /// The place.
+        at: At,
+    },
+    /// The ones between two places, starting at the first.
+    Between {
+        /// Where to start.
+        from: At,
+        /// Where to stop.
+        to: At,
+    },
+}
+
 /// Something to do on this connection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -177,15 +229,19 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "number"))]
         at_ms: u64,
     },
-    /// Ask for older messages than the ones we hold.
+    /// Ask for a page of history.
     ///
-    /// With no `before_msgid`, this asks for the most recent, which is what a fresh window wants.
-    FetchHistory {
+    /// It ends in exactly one [`Event::HistoryPage`](crate::Event::HistoryPage) or
+    /// [`Event::HistoryFailed`](crate::Event::HistoryFailed) with the id given here.
+    History {
+        /// The host's own id for this request.
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        id: u64,
         /// The channel or person.
         target: String,
-        /// Fetch messages older than the message with this id.
-        before_msgid: Option<String>,
-        /// How many to ask for.
+        /// Which messages.
+        range: HistoryRange,
+        /// How many to ask for. A server may state a lower limit, and then we ask for that many.
         limit: u16,
     },
     /// Set one of our own metadata keys, or clear it.

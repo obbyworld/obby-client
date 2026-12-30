@@ -315,15 +315,12 @@ impl Client {
         self.inner.command(Command::MarkRead { target, at_ms });
     }
 
-    /// Ask for older messages than the ones we hold. With no `before_msgid`, this asks for the
-    /// most recent, which is what a fresh window wants.
-    #[pyo3(signature = (target, before_msgid=None, limit=50))]
-    fn fetch_history(&mut self, target: String, before_msgid: Option<String>, limit: u16) {
-        self.inner.command(Command::FetchHistory {
-            target,
-            before_msgid,
-            limit,
-        });
+    /// Hand a new client the chats the host stored, before it connects.
+    fn restore(&mut self, saved: &Bound<'_, PyAny>) -> PyResult<()> {
+        let saved = convert::saved_from_json(&python_to_json(saved)?)
+            .map_err(|err| PyValueError::new_err(format!("invalid saved chats: {err}")))?;
+        self.inner.restore(saved);
+        Ok(())
     }
 
     /// Set one of our own metadata keys, or clear it.

@@ -14,13 +14,13 @@ use alloc::vec::Vec;
 use obby_proto::{CaseFolded, Isupport, MAX_CLIENT_TAG_BYTES, MAX_LINE_BYTES, Message, Tag};
 
 use super::compose::{BatchLimits, Piece, batches, cut, joined, lines_of};
-use super::pacing::{Lane, Paced};
+use super::pacing::{Lane, Paced, Ticket};
 use super::{Client, Event, checks};
 use crate::command::{SendKind, SendOptions};
 use crate::label::DEFAULT_TIMEOUT_MS;
 use crate::model::MessageKey;
 
-/// Why a message did not arrive.
+/// Why a message did not arrive, or a page of history did not come.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
@@ -34,17 +34,17 @@ pub enum SendFailure {
         /// Its explanation.
         text: String,
     },
-    /// The server cannot carry a message like this one.
+    /// The server cannot do this.
     MissingCapability {
         /// The capability it would need.
         capability: String,
     },
-    /// Part of the message is something no server takes.
+    /// Part of what we were asked to send is something no server takes.
     Invalid {
         /// Which argument.
         argument: String,
     },
-    /// The server went past the message without saying what became of it.
+    /// The server went past it without saying what became of it.
     TimedOut,
     /// The connection is down, or went down before the server answered.
     Disconnected,
@@ -176,7 +176,7 @@ impl Sending {
 }
 
 /// The code and the explanation of a line that says no.
-fn refusal(message: &Message) -> Option<(String, String)> {
+pub(super) fn refusal(message: &Message) -> Option<(String, String)> {
     let text = message.trailing().unwrap_or_default().to_string();
     if message.is("FAIL") {
         return Some((message.param(1)?.to_string(), text));
@@ -312,7 +312,7 @@ impl Client {
                 Lane::Send,
                 Paced {
                     lines,
-                    part: Some((serial, index)),
+                    ticket: Some(Ticket::Part { serial, index }),
                 },
             );
             echo.source = Some(self.our_source());
@@ -334,13 +334,7 @@ impl Client {
             deadline_ms: None,
         };
         if !send.is_answered {
-            self.pacer.queue(
-                Lane::Send,
-                Paced {
-                    lines: alloc::vec![send.ping()],
-                    part: None,
-                },
-            );
+            self.pacer.queue(Lane::Send, send.ping().into());
         }
         self.sending.outgoing.push_back(send);
         self.release_paced();
@@ -358,28 +352,31 @@ impl Client {
     pub(super) fn release_paced(&mut self) {
         while let Some(paced) = self.pacer.pop_due(self.monotonic_ms) {
             let is_out = paced.lines.iter().all(|line| self.send_line(line));
-            let Some((serial, index)) = paced.part else {
-                continue;
-            };
-            if !is_out {
-                let is_it = |send: &Outgoing| send.serial == serial;
-                if let Some(at) = self.sending.outgoing.iter().position(is_it) {
-                    let argument = "text".to_string();
-                    self.fail_send(at, SendFailure::Invalid { argument });
+            let deadline_ms = self.monotonic_ms.saturating_add(DEFAULT_TIMEOUT_MS);
+            match paced.ticket {
+                Some(Ticket::Part { serial, index }) => {
+                    self.part_went_out(serial, index, is_out, deadline_ms);
                 }
-                continue;
+                Some(Ticket::History { serial }) => self.history.went_out(serial, deadline_ms),
+                None => {}
             }
-            let deadline = self.monotonic_ms.saturating_add(DEFAULT_TIMEOUT_MS);
-            if let Some(send) = self
-                .sending
-                .outgoing
-                .iter_mut()
-                .find(|send| send.serial == serial)
-            {
-                send.deadline_ms = send.is_answered.then_some(deadline);
-                if let Some(part) = send.parts.get_mut(index) {
-                    part.is_sent = true;
-                }
+        }
+    }
+
+    fn part_went_out(&mut self, serial: u64, index: usize, is_out: bool, deadline_ms: u64) {
+        let is_it = |send: &Outgoing| send.serial == serial;
+        let Some(at) = self.sending.outgoing.iter().position(is_it) else {
+            return;
+        };
+        if !is_out {
+            let argument = "text".to_string();
+            self.fail_send(at, SendFailure::Invalid { argument });
+            return;
+        }
+        if let Some(send) = self.sending.outgoing.get_mut(at) {
+            send.deadline_ms = send.is_answered.then_some(deadline_ms);
+            if let Some(part) = send.parts.get_mut(index) {
+                part.is_sent = true;
             }
         }
     }
@@ -458,7 +455,7 @@ impl Client {
         part.is_done = true;
         let echo = part.echo.clone();
         let key = key
-            .or_else(|| self.fold(&echo, None))
+            .or_else(|| self.fold(&echo))
             .unwrap_or_else(|| self.model.next_message_key(self.latest_ms));
         let Some(send) = self.sending.outgoing.get_mut(at) else {
             return;

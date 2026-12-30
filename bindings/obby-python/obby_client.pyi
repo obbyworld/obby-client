@@ -64,9 +64,7 @@ class Client:
         self, target: str, msgid: str, reason: str | None = None
     ) -> None: ...
     def mark_read(self, target: str, at_ms: int) -> None: ...
-    def fetch_history(
-        self, target: str, before_msgid: str | None = None, limit: int = 50
-    ) -> None: ...
+    def restore(self, saved: list[SavedTarget] | str) -> None: ...
     def set_metadata(self, key: str, value: str | None = None) -> None: ...
     def subscribe_metadata(self, keys: list[str]) -> None: ...
     def whois(self, nick: str) -> None: ...
@@ -335,10 +333,11 @@ class CommandMarkRead(TypedDict):
     target: str
     at_ms: int
 
-class CommandFetchHistory(TypedDict):
-    type: Literal["fetch_history"]
+class CommandHistory(TypedDict):
+    type: Literal["history"]
+    id: int
     target: str
-    before_msgid: str | None
+    range: HistoryRange
     limit: int
 
 class CommandSetMetadata(TypedDict):
@@ -453,7 +452,7 @@ class CommandSendRawLine(TypedDict):
     type: Literal["send_raw_line"]
     line: str
 
-Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandFetchHistory, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandSendRawLine]
+Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandHistory, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandSendRawLine]
 
 
 class _ConfigRequired(TypedDict):
@@ -481,6 +480,42 @@ class Conversation(TypedDict):
     mentions: int
     read_marker: ReadMarker
     typing: list[CaseFolded]
+
+
+class HistoryEdit(TypedDict):
+    msgid: str
+    edit: MessageEdit
+
+
+class HistoryPointMsgid(TypedDict):
+    type: Literal["msgid"]
+    msgid: str
+
+class HistoryPointTime(TypedDict):
+    type: Literal["time"]
+    time_ms: int
+
+HistoryPoint = Union[HistoryPointMsgid, HistoryPointTime]
+
+
+class HistoryRangeLatest(TypedDict):
+    type: Literal["latest"]
+
+class HistoryRangeBefore(TypedDict):
+    type: Literal["before"]
+    at: HistoryPoint
+
+class HistoryRangeAfter(TypedDict):
+    type: Literal["after"]
+    at: HistoryPoint
+
+class HistoryRangeAround(TypedDict):
+    type: Literal["around"]
+    at: HistoryPoint
+
+HistoryRangeBetween = TypedDict("HistoryRangeBetween", {"type": Literal["between"], "from": HistoryPoint, "to": HistoryPoint})
+
+HistoryRange = Union[HistoryRangeLatest, HistoryRangeBefore, HistoryRangeAfter, HistoryRangeAround, HistoryRangeBetween]
 
 
 class Invitation(TypedDict):
@@ -860,6 +895,26 @@ class ObbyEventSendFailed(TypedDict):
     id: int
     reason: SendFailure
 
+class ObbyEventHistoryPage(TypedDict):
+    type: Literal["history_page"]
+    id: int | None
+    target: str
+    messages: list[ChatMessage]
+    edits: list[HistoryEdit]
+    is_empty: bool
+
+class ObbyEventHistoryFailed(TypedDict):
+    type: Literal["history_failed"]
+    id: int
+    target: str
+    reason: SendFailure
+
+class ObbyEventHistoryGap(TypedDict):
+    type: Literal["history_gap"]
+    target: str
+    after_ms: int
+    before_ms: int
+
 class ObbyEventCommandRefused(TypedDict):
     type: Literal["command_refused"]
     command: str
@@ -880,7 +935,7 @@ class ObbyEventTagMessage(TypedDict):
     tags: dict[str, str]
     historical: bool
 
-ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventPersistenceChanged, ObbyEventBouncerNetworkChanged, ObbyEventBouncerNetworkRemoved, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventServicesChanged, ObbyEventPushRegistered, ObbyEventPushUnregistered, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventCommandRefused, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
+ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventPersistenceChanged, ObbyEventBouncerNetworkChanged, ObbyEventBouncerNetworkRemoved, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventServicesChanged, ObbyEventPushRegistered, ObbyEventPushUnregistered, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventHistoryPage, ObbyEventHistoryFailed, ObbyEventHistoryGap, ObbyEventCommandRefused, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
 
 
 OnOff = Literal["on", "off"]
@@ -981,6 +1036,15 @@ SaslCredentials = Union[SaslCredentialsPassword, SaslCredentialsExternal, SaslCr
 
 
 SaslFailure = Literal["rejected", "code_rejected", "too_long", "aborted", "already_authenticated", "not_offered", "no_shared_mechanism", "server_not_verified", "insecure_link", "account_required", "server_password_rejected", "unfinished", "no_randomness"]
+
+
+class SavedTarget(TypedDict):
+    name: str
+    is_channel: bool
+    key: Secret | None
+    topic: str | None
+    read_marker: ReadMarker
+    messages: list[ChatMessage]
 
 
 Secret = str

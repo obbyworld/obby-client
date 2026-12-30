@@ -4,7 +4,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use obby_proto::{Message, Tags};
 
-use super::pacing::{Lane, Paced};
+use super::pacing::Lane;
 use super::{Client, Event, Phase, Severity};
 use crate::batch::{ClosedBatch, is_history};
 use crate::label::DEFAULT_TIMEOUT_MS;
@@ -32,6 +32,12 @@ const MAX_JOINED_BYTES: usize = 64 * 1024;
 /// The batch type that wraps one message a server split across several lines.
 const MULTILINE_BATCH: &str = "draft/multiline";
 
+/// The tag on a page of history that holds everything there was to send.
+const END_TAG: &str = "draft/chathistory-end";
+
+/// The batch type that lists the chats with something new.
+const TARGETS_BATCH: &str = "draft/chathistory-targets";
+
 /// The tag on a line that continues the previous one with no line break between them.
 const MULTILINE_CONCAT: &str = "draft/multiline-concat";
 
@@ -47,6 +53,7 @@ impl Client {
             self.drain_batch(closed);
             // an inner batch closing says nothing about the reply it is part of
             if let Some(label) = label.filter(|_| !message.tags.contains("batch")) {
+                self.settle_empty_history(&label);
                 self.settle_label(&label);
             }
         }
@@ -72,11 +79,15 @@ impl Client {
             }
             return;
         }
-        if is_history(&closed.kind) {
-            let target = closed.params.first().map_or("", String::as_str);
-            for message in &messages {
-                self.fold(message, Some(target));
-            }
+        if is_history(&closed.kind)
+            && let Some(target) = closed.params.first()
+        {
+            let is_end = closed.tags.contains(END_TAG);
+            self.finish_page(target, closed.tags.get("label"), is_end, &messages);
+            return;
+        }
+        if closed.kind.eq_ignore_ascii_case(TARGETS_BATCH) {
+            self.catch_up_people(&messages);
             return;
         }
         for message in &messages {
@@ -85,7 +96,10 @@ impl Client {
     }
 
     /// Everything the session layer reads and writes, for live traffic or for one chat's history.
-    pub(super) fn context<'a>(&'a mut self, history: Option<&'a str>) -> session::Context<'a> {
+    pub(super) fn context<'a>(
+        &'a mut self,
+        history: Option<&'a mut session::Page>,
+    ) -> session::Context<'a> {
         session::Context {
             model: &mut self.model,
             isupport: &self.isupport,
@@ -95,7 +109,11 @@ impl Client {
     }
 
     /// Tell the host about a line the model has no place for.
-    fn surface_unmodelled(&mut self, message: &Message, history: Option<&str>) {
+    pub(super) fn surface_unmodelled(
+        &mut self,
+        message: &Message,
+        history: Option<&mut session::Page>,
+    ) {
         let is_historical = history.is_some();
         if message.is("TAGMSG") {
             // these say what somebody is doing right now, so a replayed one is over
@@ -121,15 +139,13 @@ impl Client {
         });
     }
 
-    /// Fold one line into the model and surface whatever it changed. Returns where the message sits
-    /// when the line was one.
-    pub(super) fn fold(&mut self, message: &Message, history: Option<&str>) -> Option<MessageKey> {
+    /// Fold one live line into the model and surface whatever it changed. Returns where the message
+    /// sits when the line was one.
+    pub(super) fn fold(&mut self, message: &Message) -> Option<MessageKey> {
         #[cfg(feature = "voice")]
-        if history.is_none() {
-            self.watch_call(message);
-        }
-        let Some(changes) = session::apply(&mut self.context(history), message) else {
-            self.surface_unmodelled(message, history);
+        self.watch_call(message);
+        let Some(changes) = session::apply(&mut self.context(None), message) else {
+            self.surface_unmodelled(message, None);
             return None;
         };
         if self.nick != self.model.me.nick {
@@ -177,13 +193,8 @@ impl Client {
                 session::WHOX_TOKEN
             ));
         }
-        self.pacer.queue(
-            Lane::Who,
-            Paced {
-                lines: alloc::vec![Message::new("WHO", params)],
-                part: None,
-            },
-        );
+        self.pacer
+            .queue(Lane::Who, Message::new("WHO", params).into());
         self.release_paced();
     }
 

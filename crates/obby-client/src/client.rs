@@ -7,14 +7,14 @@ use obby_proto::{Casemapping, Isupport, Message};
 
 use crate::batch::Batches;
 use crate::caps::Capabilities;
-use crate::command::{Command, SendOptions};
+use crate::command::{Command, HistoryRange, SendOptions};
 use crate::label::{DEFAULT_TIMEOUT_MS, Labels};
-use crate::model::{MessageKey, Model};
+use crate::model::{ChatMessage, MessageKey, Model};
 use crate::monitor::WatchList;
 use crate::random::Random;
 use crate::sasl::{Credentials, SaslFailure};
 use crate::secret::Secret;
-use crate::session::Change;
+use crate::session::{Change, HistoryEdit};
 use crate::timer::{DEAD_LINK_MS, Deadline, Now, Timers};
 
 mod account;
@@ -24,6 +24,7 @@ mod calls;
 mod checks;
 mod commands;
 mod compose;
+mod history;
 mod inbound;
 mod link;
 mod login;
@@ -46,6 +47,7 @@ mod testing;
 use account::AccountRequests;
 pub use account::{AccountUpdate, Registration, TwoFactorKind, TwoFactorRequest, TwoFactorUpdate};
 pub use bouncer::{BouncerNetwork, BouncerRequest};
+use history::History;
 use inbound::{PendingJoins, refused_join};
 use link::Link;
 use login::Login;
@@ -55,6 +57,7 @@ use pacing::Pacer;
 pub use persistence::Persistence;
 pub use reads::{State, TargetSummary, Watched};
 pub use request::Refusal;
+pub use resume::SavedTarget;
 pub use sending::SendFailure;
 use sending::Sending;
 #[cfg(feature = "obby")]
@@ -335,7 +338,7 @@ pub enum Event {
         /// The address.
         endpoint: String,
     },
-    /// The server signalled the call we are in, and [`Client::call`] already shows it.
+    /// The server signalled the call we are in, and [`State::call`] already shows it.
     ///
     /// The host handles the media plane: this carries the session descriptions and candidates it
     /// needs, and nothing that touches a track.
@@ -406,6 +409,47 @@ pub enum Event {
         /// Why.
         reason: SendFailure,
     },
+    /// A page of history arrived, all at once.
+    ///
+    /// Only the newest page joins the messages the model holds. Any other is for the host's own
+    /// store.
+    HistoryPage {
+        /// The host's id for the request, or nothing for messages we missed while we were away and
+        /// for those a server sends unasked.
+        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        id: Option<u64>,
+        /// The channel or person.
+        target: String,
+        /// The messages, oldest first, with every edit the page holds for them applied.
+        messages: Vec<ChatMessage>,
+        /// What the page says happened to messages that are not in it.
+        edits: Vec<HistoryEdit>,
+        /// True when the server had nothing at all, which is the end of history on that side. A
+        /// page can hold no message and still not be the end.
+        is_empty: bool,
+    },
+    /// A page asked for with [`Command::History`] will not come.
+    HistoryFailed {
+        /// The host's id for the request.
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        id: u64,
+        /// The channel or person.
+        target: String,
+        /// Why.
+        reason: SendFailure,
+    },
+    /// We missed more than we could fetch, so messages are missing between these two moments. Ask
+    /// for them with [`HistoryRange::Between`].
+    HistoryGap {
+        /// The channel or person.
+        target: String,
+        /// The time of the last message before the gap, in milliseconds since the Unix epoch.
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        after_ms: u64,
+        /// The time of the first message after it.
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        before_ms: u64,
+    },
     /// We did not send a command.
     CommandRefused {
         /// The `type` of the [`Command`], such as `redact_message`, or `bouncer_network` for that
@@ -453,8 +497,7 @@ pub struct Client {
     monitor: WatchList,
     /// Channel keys, so a rejoin after a reconnect is not refused for want of one.
     channel_keys: alloc::collections::BTreeMap<obby_proto::CaseFolded, Secret>,
-    /// Channels a reconnect still has to ask for missed history, with the newest message we hold.
-    catch_up: VecDeque<(String, String)>,
+    history: History,
     pending_joins: PendingJoins,
     /// Joins the host asked for before the server let us in.
     held_joins: Vec<(String, Option<Secret>)>,
@@ -538,7 +581,7 @@ impl Client {
             batches: Batches::new(),
             monitor: WatchList::new(),
             channel_keys: alloc::collections::BTreeMap::new(),
-            catch_up: VecDeque::new(),
+            history: History::default(),
             pending_joins: PendingJoins::default(),
             metadata_subscriptions: Vec::new(),
             #[cfg(feature = "voice")]
@@ -610,7 +653,6 @@ impl Client {
                 Deadline::Login => self.login_timed_out(),
                 Deadline::SteadyLink => self.link.backoff.reset(),
                 Deadline::ReclaimNick => self.reclaim_nick(),
-                Deadline::CatchUp => self.send_catch_up(1),
                 Deadline::Typing(target, who) => self.expire_typing(&target, &who),
                 #[cfg(feature = "voice")]
                 Deadline::Call => self.tick_call(),
@@ -622,6 +664,7 @@ impl Client {
         }
         self.pending_joins.expire(now.monotonic_ms);
         self.chase_sends();
+        self.expire_history();
         self.release_paced();
     }
 
@@ -638,6 +681,7 @@ impl Client {
             self.labels.next_deadline(),
             self.pending_joins.next_deadline(),
             self.sending.next_deadline(),
+            self.history.next_deadline(),
             self.pacer.next_at(),
         ]
         .into_iter()
@@ -781,16 +825,15 @@ impl Client {
         });
     }
 
-    /// Ask for older messages in a target, before the message with this id.
-    pub fn fetch_history(
-        &mut self,
-        target: impl Into<String>,
-        before_msgid: Option<String>,
-        limit: u16,
-    ) {
-        self.command(Command::FetchHistory {
+    /// Ask for a page of history, under an id of the host's own.
+    ///
+    /// It ends in exactly one [`Event::HistoryPage`] or [`Event::HistoryFailed`] with that id,
+    /// whatever the server does and even when the connection drops.
+    pub fn history(&mut self, id: u64, target: impl Into<String>, range: HistoryRange, limit: u16) {
+        self.command(Command::History {
+            id,
             target: target.into(),
-            before_msgid,
+            range,
             limit,
         });
     }
@@ -1159,7 +1202,7 @@ impl Client {
         if let Some(channel) = refused_join(message) {
             self.pending_joins.finish(&self.isupport.fold(channel));
         }
-        if self.settle_refused(message) {
+        if self.settle_refused(message) || self.settle_refused_history(message) {
             return;
         }
         if message.is("PONG") {
@@ -1167,6 +1210,9 @@ impl Client {
             return;
         }
         if message.is("ACK") {
+            if let Some(label) = message.tag("label") {
+                self.settle_empty_history(label);
+            }
             self.settle_answered(message, None);
             return;
         }
@@ -1227,7 +1273,7 @@ impl Client {
         if self.handle_login_reply(message) {
             return;
         }
-        let key = self.fold(message, None);
+        let key = self.fold(message);
         self.settle_answered(message, key);
     }
 
@@ -1239,6 +1285,7 @@ impl Client {
             .iter()
             .skip(1)
             .take(message.params.len().saturating_sub(2));
+        let before = self.isupport.casemapping();
         for token in tokens {
             let applied = self.isupport.apply(token);
             #[cfg(feature = "obby")]
@@ -1247,6 +1294,20 @@ impl Client {
                 token: applied.name,
                 value: applied.value,
             });
+        }
+        let casemapping = self.isupport.casemapping();
+        if casemapping != before {
+            // a host can restore its chats before the server says how it folds their names
+            let keys: Vec<_> = self
+                .model
+                .channels()
+                .filter_map(|(folded, channel)| {
+                    let key = self.channel_keys.get(folded)?;
+                    Some((casemapping.fold(&channel.name), key.clone()))
+                })
+                .collect();
+            self.channel_keys.extend(keys);
+            self.model.refold(casemapping);
         }
     }
 }
@@ -2126,36 +2187,6 @@ mod command_tests {
     }
 
     #[test]
-    fn asking_for_history_pages_backwards_from_a_message() {
-        let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.command(Command::FetchHistory {
-            target: "#obby".to_string(),
-            before_msgid: None,
-            limit: 50,
-        });
-        assert!(sent(&mut client).contains("CHATHISTORY LATEST #obby * 50"));
-
-        client.command(Command::FetchHistory {
-            target: "#obby".to_string(),
-            before_msgid: Some("m1".to_string()),
-            limit: 50,
-        });
-        assert!(sent(&mut client).contains("CHATHISTORY BEFORE #obby msgid=m1 50"));
-    }
-
-    #[test]
-    fn asks_for_no_more_history_than_the_server_serves_at_once() {
-        let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.handle_bytes(b":s 005 me CHATHISTORY=20 :are supported\r\n");
-        client.fetch_history("#obby", None, 50);
-        assert!(sent(&mut client).contains("CHATHISTORY LATEST #obby * 20"));
-
-        client.handle_bytes(b":s 005 me CHATHISTORY=0 :are supported\r\n");
-        client.fetch_history("#obby", None, 50);
-        assert!(sent(&mut client).contains("CHATHISTORY LATEST #obby * 50"));
-    }
-
-    #[test]
     fn an_invitation_to_the_network_still_carries_its_description() {
         let mut client = ready(b":s CAP * NAK :echo-message\r\n");
         client.command(Command::CreateInviteLink {
@@ -2234,8 +2265,6 @@ mod command_tests {
 #[cfg(test)]
 mod resume_tests {
     use super::*;
-    use crate::timer::PING_KEEPALIVE_MS;
-    use crate::timer::{CATCH_UP_BURST, CATCH_UP_PACE_MS};
 
     fn sent(client: &mut Client) -> String {
         let mut out = String::new();
@@ -2263,7 +2292,7 @@ mod resume_tests {
     }
 
     #[test]
-    fn a_reconnect_rejoins_every_channel_and_asks_only_for_what_it_missed() {
+    fn a_reconnect_rejoins_every_channel() {
         let mut client = established();
         client.handle_disconnected();
         client.handle_connected(true);
@@ -2276,45 +2305,6 @@ mod resume_tests {
 
         assert!(replay.contains("JOIN #obby"));
         assert!(replay.contains("JOIN #other"));
-        assert!(
-            replay.contains("CHATHISTORY AFTER #obby msgid=last 100"),
-            "resuming from the newest message we hold beats refetching a window, got: {replay}"
-        );
-        assert!(
-            !replay.contains("CHATHISTORY AFTER #other"),
-            "a channel we have no message for has no point to resume from"
-        );
-    }
-
-    #[test]
-    fn a_reconnect_paces_the_history_it_missed() {
-        let mut client = established();
-        for channel in ["#a", "#b", "#c", "#d", "#e"] {
-            client.handle_bytes(format!(":me!u@h JOIN {channel}\r\n").as_bytes());
-            client.handle_bytes(
-                format!("@msgid=m{channel} :bob!u@h PRIVMSG {channel} :hi\r\n").as_bytes(),
-            );
-        }
-        client.handle_disconnected();
-        client.handle_connected(true);
-        client.handle_bytes(b":s CAP * LS :draft/chathistory\r\n");
-        client.handle_bytes(b":s CAP * ACK :draft/chathistory\r\n");
-        client.handle_bytes(b":s 001 me :Welcome back\r\n");
-        let first = sent(&mut client);
-        assert_eq!(first.matches("CHATHISTORY AFTER").count(), CATCH_UP_BURST);
-
-        client.fetch_history("#e", None, 50);
-        assert!(
-            sent(&mut client).starts_with("CHATHISTORY AFTER #e msgid=m#e 100\r\n"),
-            "the chat the host asks about is caught up first"
-        );
-
-        client.tick(Now {
-            monotonic_ms: CATCH_UP_PACE_MS,
-            unix_ms: 0,
-        });
-        assert_eq!(sent(&mut client).matches("CHATHISTORY AFTER").count(), 1);
-        assert_eq!(client.poll_timeout(), Some(PING_KEEPALIVE_MS));
     }
 
     #[test]

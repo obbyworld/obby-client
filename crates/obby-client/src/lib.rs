@@ -60,10 +60,10 @@ pub use caps::{Capabilities, Capability, WANTED_CAPS};
 pub use client::Services;
 pub use client::{
     AccountUpdate, BouncerNetwork, BouncerRequest, Client, Config, Event, LoginAnswer, LoginStep,
-    Persistence, Phase, Refusal, Registration, SendFailure, Severity, State, TargetSummary,
-    TwoFactorKind, TwoFactorRequest, TwoFactorUpdate, Watched,
+    Persistence, Phase, Refusal, Registration, SavedTarget, SendFailure, Severity, State,
+    TargetSummary, TwoFactorKind, TwoFactorRequest, TwoFactorUpdate, Watched,
 };
-pub use command::{Command, SendKind, SendOptions, Typing};
+pub use command::{At, Command, HistoryRange, SendKind, SendOptions, Typing};
 #[cfg(feature = "e2ee")]
 pub use e2ee::{
     Error as E2eeError, Fingerprint, Frag, Frame, HandshakeResponse, Identity, IdentityPublic,
@@ -85,7 +85,7 @@ pub use random::Random;
 pub use room::{Participant, Room};
 pub use sasl::{Credentials, SaslFailure, TokenKind};
 pub use secret::Secret;
-pub use session::{Change, MessageEdit};
+pub use session::{Change, HistoryEdit, MessageEdit};
 pub use timer::Now;
 #[cfg(feature = "voice")]
 pub use voice::{

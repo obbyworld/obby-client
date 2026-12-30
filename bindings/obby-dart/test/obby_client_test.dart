@@ -203,6 +203,45 @@ void main() {
     expect(client.state().call, isNull);
   });
 
+  test('chats you stored come back in a new client, and a page comes as one event', () {
+    void feed(ObbyClient client, String line) =>
+        client.handleBytes(Uint8List.fromList(utf8.encode('$line\r\n')));
+
+    final earlier = open();
+    addTearDown(earlier.close);
+    feed(earlier, ':me!u@h JOIN #obby');
+    feed(earlier, '@msgid=m1 :bob!u@h PRIVMSG #obby :hello');
+
+    final client = open();
+    addTearDown(client.close);
+    client.restore([
+      SavedTarget(
+        name: '#obby',
+        isChannel: true,
+        readMarker: const ReadMarkerNotTold(),
+        messages: earlier.messages('#obby'),
+      ),
+    ]);
+    expect(client.targets().single.name, '#obby');
+    expect(client.messages('#obby').single.text, 'hello');
+
+    feed(client, ':s CAP * ACK :batch draft/chathistory');
+    feed(client, ':s 001 me :Welcome');
+    client.send(
+      const CommandHistory(
+        id: 7,
+        target: '#obby',
+        range: HistoryRangeBefore(at: HistoryPointMsgid(msgid: 'm1')),
+        limit: 50,
+      ),
+    );
+    client.pollEvents();
+    feed(client, ':s BATCH +h chathistory #obby');
+    feed(client, ':s BATCH -h');
+    final page = client.pollEvents().whereType<ObbyEventHistoryPage>().single;
+    expect(page.isEmpty, isTrue);
+  });
+
   test('quit sends a QUIT', () {
     final client = open();
     addTearDown(client.close);

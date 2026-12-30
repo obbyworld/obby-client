@@ -7,7 +7,7 @@ use obby_proto::{CaseFolded, Message};
 
 use super::Client;
 use super::Event;
-use super::pacing::{Lane, Paced};
+use super::pacing::Lane;
 use crate::model::ReadMarker;
 use crate::session;
 
@@ -50,13 +50,8 @@ impl Client {
         if is_server || !self.server_keeps_markers() || !self.markers.asked.insert(key) {
             return;
         }
-        self.pacer.queue(
-            Lane::Marker,
-            Paced {
-                lines: alloc::vec![Message::new("MARKREAD", [nick])],
-                part: None,
-            },
-        );
+        let line = Message::new("MARKREAD", [nick]);
+        self.pacer.queue(Lane::Marker, line.into());
         self.release_paced();
     }
 

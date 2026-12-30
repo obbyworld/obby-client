@@ -36,6 +36,10 @@ unsafe extern "C" {
     #[wasm_bindgen(typescript_type = "TypingState")]
     pub type TypingStateValue;
 
+    /// Every [`obby_client::SavedTarget`], as TypeScript sees them.
+    #[wasm_bindgen(typescript_type = "SavedTarget[]")]
+    pub type SavedTargetsValue;
+
     /// A [`Signal`], as TypeScript sees it.
     #[wasm_bindgen(typescript_type = "VoiceSignal")]
     pub type VoiceSignalValue;
@@ -352,14 +356,11 @@ impl ObbyClient {
         });
     }
 
-    /// Ask for older messages in a target, before the message with this id.
-    #[wasm_bindgen(js_name = fetchHistory)]
-    pub fn fetch_history(&mut self, target: String, before_msgid: Option<String>, limit: u16) {
-        self.apply(Command::FetchHistory {
-            target,
-            before_msgid,
-            limit,
-        });
+    /// Hand a new client the chats the page stored, before it connects.
+    pub fn restore(&mut self, saved: SavedTargetsValue) -> Result<(), JsValue> {
+        self.inner
+            .restore(serde_wasm_bindgen::from_value(saved.into())?);
+        Ok(())
     }
 
     /// Set one of our own metadata keys, or clear it by passing nothing.

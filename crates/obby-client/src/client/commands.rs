@@ -68,23 +68,12 @@ impl Client {
             Command::MarkRead { target, at_ms } => self.set_marker(&target, at_ms),
             Command::WatchNicks { nicks } => self.set_watching(&nicks, true),
             Command::UnwatchNicks { nicks } => self.set_watching(&nicks, false),
-            Command::FetchHistory {
+            Command::History {
+                id,
                 target,
-                before_msgid,
+                range,
                 limit,
-            } => {
-                // a host asks for the history of the chat in front of the user, so we send its
-                // catch-up before the paced ones
-                self.send_catch_up_now(&target);
-                let limit = self.history_limit(limit);
-                let selector = if before_msgid.is_some() {
-                    "BEFORE"
-                } else {
-                    "LATEST"
-                };
-                let line = Self::chathistory(selector, target, before_msgid.as_deref(), limit);
-                self.send_line_labeled(&line);
-            }
+            } => self.fetch_page(id, target, &range, limit),
             #[cfg(feature = "voice")]
             Command::SendVoiceSignal { channel, signal } => self.say_in_call(&channel, signal),
             #[cfg(feature = "voice")]
@@ -128,6 +117,13 @@ impl Client {
                 id: *id,
                 reason: SendFailure::Invalid { argument },
             },
+            (Command::History { id, target, .. }, Refusal::Invalid { argument }) => {
+                Event::HistoryFailed {
+                    id: *id,
+                    target: target.clone(),
+                    reason: SendFailure::Invalid { argument },
+                }
+            }
             (command, reason) => Event::CommandRefused {
                 command: checks::name(command).to_string(),
                 reason,

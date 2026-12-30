@@ -16,18 +16,39 @@ const BURST_MS: u64 = 10_000;
 pub(super) enum Lane {
     /// Something the user said.
     Send,
+    /// The history of a chat the host shows.
+    History,
+    /// What we missed while we were away.
+    CatchUp,
     /// Who is in a channel.
     Who,
     /// How far we have read a private conversation.
     Marker,
 }
 
+/// Who waits to hear that these lines went out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Ticket {
+    /// One part of a message.
+    Part { serial: u64, index: usize },
+    /// A history request.
+    History { serial: u64 },
+}
+
 /// Lines that go out together or not at all.
 #[derive(Debug)]
 pub(super) struct Paced {
     pub(super) lines: Vec<Message>,
-    /// The part of a sent message these lines are, as its serial and index.
-    pub(super) part: Option<(u64, usize)>,
+    pub(super) ticket: Option<Ticket>,
+}
+
+impl From<Message> for Paced {
+    fn from(line: Message) -> Self {
+        Self {
+            lines: alloc::vec![line],
+            ticket: None,
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -70,8 +91,9 @@ impl Pacer {
 
     /// Drop what is left of a message that failed.
     pub(super) fn forget_send(&mut self, serial: u64) {
-        self.waiting
-            .retain(|_, paced| paced.part.is_none_or(|(of, _)| of != serial));
+        self.waiting.retain(|_, paced| {
+            !matches!(paced.ticket, Some(Ticket::Part { serial: of, .. }) if of == serial)
+        });
     }
 
     /// Start with a full burst, because registration is not counted against it.
@@ -91,10 +113,7 @@ mod tests {
     use super::*;
 
     fn line(text: &str) -> Paced {
-        Paced {
-            lines: alloc::vec![Message::new(text, ["x"])],
-            part: None,
-        }
+        Message::new(text, ["x"]).into()
     }
 
     fn release(pacer: &mut Pacer, now_ms: u64) -> Vec<alloc::string::String> {

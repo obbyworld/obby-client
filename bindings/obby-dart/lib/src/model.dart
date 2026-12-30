@@ -889,7 +889,7 @@ sealed class Command {
       'remove_reaction' => CommandRemoveReaction.fromJson(json),
       'redact_message' => CommandRedactMessage.fromJson(json),
       'mark_read' => CommandMarkRead.fromJson(json),
-      'fetch_history' => CommandFetchHistory.fromJson(json),
+      'history' => CommandHistory.fromJson(json),
       'set_metadata' => CommandSetMetadata.fromJson(json),
       'subscribe_metadata' => CommandSubscribeMetadata.fromJson(json),
       'whois' => CommandWhois.fromJson(json),
@@ -1233,34 +1233,40 @@ class CommandMarkRead extends Command {
   final int atMs;
 }
 
-class CommandFetchHistory extends Command {
-  const CommandFetchHistory({
+class CommandHistory extends Command {
+  const CommandHistory({
+    required this.id,
     required this.target,
-    this.beforeMsgid,
+    required this.range,
     required this.limit,
   });
 
-  factory CommandFetchHistory.fromJson(Map<String, dynamic> json) => CommandFetchHistory(
+  factory CommandHistory.fromJson(Map<String, dynamic> json) => CommandHistory(
+    id: json['id'] as int,
     target: json['target'] as String,
-    beforeMsgid: json['before_msgid'] == null ? null : json['before_msgid'] as String,
+    range: HistoryRange.fromJson(json['range'] as Map<String, dynamic>),
     limit: json['limit'] as int,
   );
 
   @override
   Map<String, dynamic> toJson() => {
-    'type': 'fetch_history',
+    'type': 'history',
+    'id': id,
     'target': target,
-    'before_msgid': beforeMsgid,
+    'range': range.toJson(),
     'limit': limit,
   };
+
+  /// The host's own id for this request.
+  final int id;
 
   /// The channel or person.
   final String target;
 
-  /// Fetch messages older than the message with this id.
-  final String? beforeMsgid;
+  /// Which messages.
+  final HistoryRange range;
 
-  /// How many to ask for.
+  /// How many to ask for. A server may state a lower limit, and then we ask for that many.
   final int limit;
 }
 
@@ -1944,6 +1950,194 @@ class Conversation {
 
   /// Who is composing a message here right now.
   final List<CaseFolded> typing;
+}
+
+/// Something a page of history says happened to a message that is not in the page.
+class HistoryEdit {
+  const HistoryEdit({
+    required this.msgid,
+    required this.edit,
+  });
+
+  factory HistoryEdit.fromJson(Map<String, dynamic> json) => HistoryEdit(
+    msgid: json['msgid'] as String,
+    edit: MessageEdit.fromJson(json['edit'] as Map<String, dynamic>),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'msgid': msgid,
+    'edit': edit.toJson(),
+  };
+
+  /// The message it happened to.
+  final String msgid;
+
+  /// What happened.
+  final MessageEdit edit;
+}
+
+/// A place in the history of a chat.
+sealed class HistoryPoint {
+  const HistoryPoint();
+
+  Map<String, dynamic> toJson();
+
+  factory HistoryPoint.fromJson(Map<String, dynamic> json) {
+    final tag = json['type'] as String;
+    return switch (tag) {
+      'msgid' => HistoryPointMsgid.fromJson(json),
+      'time' => HistoryPointTime.fromJson(json),
+      _ => throw ArgumentError.value(tag, 'type', 'unknown HistoryPoint variant'),
+    };
+  }
+}
+
+class HistoryPointMsgid extends HistoryPoint {
+  const HistoryPointMsgid({
+    required this.msgid,
+  });
+
+  factory HistoryPointMsgid.fromJson(Map<String, dynamic> json) => HistoryPointMsgid(
+    msgid: json['msgid'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'msgid',
+    'msgid': msgid,
+  };
+
+  /// The id.
+  final String msgid;
+}
+
+class HistoryPointTime extends HistoryPoint {
+  const HistoryPointTime({
+    required this.timeMs,
+  });
+
+  factory HistoryPointTime.fromJson(Map<String, dynamic> json) => HistoryPointTime(
+    timeMs: json['time_ms'] as int,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'time',
+    'time_ms': timeMs,
+  };
+
+  /// Milliseconds since the Unix epoch.
+  final int timeMs;
+}
+
+/// Which messages of a chat to ask for.
+sealed class HistoryRange {
+  const HistoryRange();
+
+  Map<String, dynamic> toJson();
+
+  factory HistoryRange.fromJson(Map<String, dynamic> json) {
+    final tag = json['type'] as String;
+    return switch (tag) {
+      'latest' => HistoryRangeLatest.fromJson(json),
+      'before' => HistoryRangeBefore.fromJson(json),
+      'after' => HistoryRangeAfter.fromJson(json),
+      'around' => HistoryRangeAround.fromJson(json),
+      'between' => HistoryRangeBetween.fromJson(json),
+      _ => throw ArgumentError.value(tag, 'type', 'unknown HistoryRange variant'),
+    };
+  }
+}
+
+class HistoryRangeLatest extends HistoryRange {
+  const HistoryRangeLatest();
+
+  factory HistoryRangeLatest.fromJson(Map<String, dynamic> json) => const HistoryRangeLatest();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'latest'};
+}
+
+class HistoryRangeBefore extends HistoryRange {
+  const HistoryRangeBefore({
+    required this.at,
+  });
+
+  factory HistoryRangeBefore.fromJson(Map<String, dynamic> json) => HistoryRangeBefore(
+    at: HistoryPoint.fromJson(json['at'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'before',
+    'at': at.toJson(),
+  };
+
+  /// The place.
+  final HistoryPoint at;
+}
+
+class HistoryRangeAfter extends HistoryRange {
+  const HistoryRangeAfter({
+    required this.at,
+  });
+
+  factory HistoryRangeAfter.fromJson(Map<String, dynamic> json) => HistoryRangeAfter(
+    at: HistoryPoint.fromJson(json['at'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'after',
+    'at': at.toJson(),
+  };
+
+  /// The place.
+  final HistoryPoint at;
+}
+
+class HistoryRangeAround extends HistoryRange {
+  const HistoryRangeAround({
+    required this.at,
+  });
+
+  factory HistoryRangeAround.fromJson(Map<String, dynamic> json) => HistoryRangeAround(
+    at: HistoryPoint.fromJson(json['at'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'around',
+    'at': at.toJson(),
+  };
+
+  /// The place.
+  final HistoryPoint at;
+}
+
+class HistoryRangeBetween extends HistoryRange {
+  const HistoryRangeBetween({
+    required this.from,
+    required this.to,
+  });
+
+  factory HistoryRangeBetween.fromJson(Map<String, dynamic> json) => HistoryRangeBetween(
+    from: HistoryPoint.fromJson(json['from'] as Map<String, dynamic>),
+    to: HistoryPoint.fromJson(json['to'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'between',
+    'from': from.toJson(),
+    'to': to.toJson(),
+  };
+
+  /// Where to start.
+  final HistoryPoint from;
+
+  /// Where to stop.
+  final HistoryPoint to;
 }
 
 /// An invitation link to the network or to one channel.
@@ -3165,6 +3359,9 @@ sealed class ObbyEvent {
       'server_reply' => ObbyEventServerReply.fromJson(json),
       'send_confirmed' => ObbyEventSendConfirmed.fromJson(json),
       'send_failed' => ObbyEventSendFailed.fromJson(json),
+      'history_page' => ObbyEventHistoryPage.fromJson(json),
+      'history_failed' => ObbyEventHistoryFailed.fromJson(json),
+      'history_gap' => ObbyEventHistoryGap.fromJson(json),
       'command_refused' => ObbyEventCommandRefused.fromJson(json),
       'line_refused' => ObbyEventLineRefused.fromJson(json),
       'raw_line' => ObbyEventRawLine.fromJson(json),
@@ -3855,6 +4052,113 @@ class ObbyEventSendFailed extends ObbyEvent {
   final SendFailure reason;
 }
 
+class ObbyEventHistoryPage extends ObbyEvent {
+  const ObbyEventHistoryPage({
+    this.id,
+    required this.target,
+    required this.messages,
+    required this.edits,
+    required this.isEmpty,
+  });
+
+  factory ObbyEventHistoryPage.fromJson(Map<String, dynamic> json) => ObbyEventHistoryPage(
+    id: json['id'] == null ? null : json['id'] as int,
+    target: json['target'] as String,
+    messages: (json['messages'] as List? ?? const []).map((e) => ChatMessage.fromJson(e as Map<String, dynamic>)).toList(),
+    edits: (json['edits'] as List? ?? const []).map((e) => HistoryEdit.fromJson(e as Map<String, dynamic>)).toList(),
+    isEmpty: json['is_empty'] as bool? ?? false,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'history_page',
+    'id': id,
+    'target': target,
+    'messages': messages.map((e) => e.toJson()).toList(),
+    'edits': edits.map((e) => e.toJson()).toList(),
+    'is_empty': isEmpty,
+  };
+
+  /// The host's id for the request, or nothing for messages we missed while we were away and
+  /// for those a server sends unasked.
+  final int? id;
+
+  /// The channel or person.
+  final String target;
+
+  /// The messages, oldest first, with every edit the page holds for them applied.
+  final List<ChatMessage> messages;
+
+  /// What the page says happened to messages that are not in it.
+  final List<HistoryEdit> edits;
+
+  /// True when the server had nothing at all, which is the end of history on that side. A
+  /// page can hold no message and still not be the end.
+  final bool isEmpty;
+}
+
+class ObbyEventHistoryFailed extends ObbyEvent {
+  const ObbyEventHistoryFailed({
+    required this.id,
+    required this.target,
+    required this.reason,
+  });
+
+  factory ObbyEventHistoryFailed.fromJson(Map<String, dynamic> json) => ObbyEventHistoryFailed(
+    id: json['id'] as int,
+    target: json['target'] as String,
+    reason: SendFailure.fromJson(json['reason'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'history_failed',
+    'id': id,
+    'target': target,
+    'reason': reason.toJson(),
+  };
+
+  /// The host's id for the request.
+  final int id;
+
+  /// The channel or person.
+  final String target;
+
+  /// Why.
+  final SendFailure reason;
+}
+
+class ObbyEventHistoryGap extends ObbyEvent {
+  const ObbyEventHistoryGap({
+    required this.target,
+    required this.afterMs,
+    required this.beforeMs,
+  });
+
+  factory ObbyEventHistoryGap.fromJson(Map<String, dynamic> json) => ObbyEventHistoryGap(
+    target: json['target'] as String,
+    afterMs: json['after_ms'] as int,
+    beforeMs: json['before_ms'] as int,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'history_gap',
+    'target': target,
+    'after_ms': afterMs,
+    'before_ms': beforeMs,
+  };
+
+  /// The channel or person.
+  final String target;
+
+  /// The time of the last message before the gap, in milliseconds since the Unix epoch.
+  final int afterMs;
+
+  /// The time of the first message after it.
+  final int beforeMs;
+}
+
 class ObbyEventCommandRefused extends ObbyEvent {
   const ObbyEventCommandRefused({
     required this.command,
@@ -4435,11 +4739,59 @@ enum SaslFailure {
   final String wire;
 }
 
+/// A chat a host stored and hands back to a new client.
+class SavedTarget {
+  const SavedTarget({
+    required this.name,
+    required this.isChannel,
+    this.key,
+    this.topic,
+    required this.readMarker,
+    required this.messages,
+  });
+
+  factory SavedTarget.fromJson(Map<String, dynamic> json) => SavedTarget(
+    name: json['name'] as String,
+    isChannel: json['is_channel'] as bool? ?? false,
+    key: json['key'] == null ? null : json['key'] as Secret,
+    topic: json['topic'] == null ? null : json['topic'] as String,
+    readMarker: ReadMarker.fromJson(json['read_marker'] as Map<String, dynamic>),
+    messages: (json['messages'] as List? ?? const []).map((e) => ChatMessage.fromJson(e as Map<String, dynamic>)).toList(),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'is_channel': isChannel,
+    'key': key,
+    'topic': topic,
+    'read_marker': readMarker.toJson(),
+    'messages': messages.map((e) => e.toJson()).toList(),
+  };
+
+  /// The channel name or the nick.
+  final String name;
+
+  /// True for a channel, false for a private conversation.
+  final bool isChannel;
+
+  /// The key that lets us into the channel, when it has one.
+  final Secret? key;
+
+  /// The channel's topic.
+  final String? topic;
+
+  /// How far we read.
+  final ReadMarker readMarker;
+
+  /// The newest messages the host holds. We keep as many as the retention allows.
+  final List<ChatMessage> messages;
+}
+
 /// A password, a token or a one-time code.
 /// It travels as plain text in JSON, and prints as `<redacted>`.
 typedef Secret = String;
 
-/// Why a message did not arrive.
+/// Why a message did not arrive, or a page of history did not come.
 sealed class SendFailure {
   const SendFailure();
 

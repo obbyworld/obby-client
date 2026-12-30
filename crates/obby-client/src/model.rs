@@ -9,6 +9,7 @@ use alloc::vec::Vec;
 use core::ops::Bound;
 use obby_proto::{CaseFolded, Casemapping, Prefix};
 
+use crate::command::At;
 use crate::session::MessageEdit;
 
 mod unread;
@@ -21,7 +22,9 @@ pub use unread::ReadMarker;
 /// The cap applies the same way to live traffic and to history backfill. The reference client trims
 /// only when merging history, so how much scrollback a channel holds depends on whether it ever ran
 /// a history request.
-pub const DEFAULT_RETENTION: usize = 5000;
+///
+/// It is a short tail, because the host's own store is where a user scrolls back to.
+pub const DEFAULT_RETENTION: usize = 500;
 
 /// How many `WHOIS` records the model holds at once.
 ///
@@ -257,6 +260,9 @@ pub struct MessageLog {
     messages: BTreeMap<MessageKey, ChatMessage>,
     by_msgid: BTreeMap<String, MessageKey>,
     retention: usize,
+    /// The last message before the link dropped, until we know what followed it.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub(crate) missed_after: Option<MessageKey>,
 }
 
 /// Carry the message log as a list rather than a map.
@@ -300,7 +306,31 @@ impl MessageLog {
             messages: BTreeMap::new(),
             by_msgid: BTreeMap::new(),
             retention: retention.max(1),
+            missed_after: None,
         }
+    }
+
+    /// Where to ask from for what we missed, remembering that we miss it.
+    ///
+    /// When an earlier drop left something missing we still start from there, because what we heard
+    /// after it does not fill the hole. A server may not know the id of a row that is no message.
+    pub(crate) fn missed_from(&mut self) -> Option<At> {
+        let said_id = |message: &ChatMessage| message.msgid.clone().filter(|_| message.is_said());
+        let is_known = |message: &&ChatMessage| said_id(message).is_some();
+        let newest = self
+            .messages
+            .values()
+            .rev()
+            .find(is_known)
+            .or(self.last())?;
+        let newest = newest.key;
+        let after = *self.missed_after.get_or_insert(newest);
+        Some(match self.messages.get(&after).and_then(said_id) {
+            Some(msgid) => At::Msgid { msgid },
+            None => At::Time {
+                time_ms: after.time_ms,
+            },
+        })
     }
 
     /// Insert a message unless we already have it, returning whether it was new.
@@ -310,11 +340,7 @@ impl MessageLog {
     /// bounded: an unbounded content scan would be the only alternative. Somebody can say the same
     /// thing twice in a moment, so a live one always counts.
     pub fn insert(&mut self, message: ChatMessage) -> bool {
-        if let Some(msgid) = &message.msgid {
-            if self.by_msgid.contains_key(msgid) {
-                return false;
-            }
-        } else if message.historical && self.has_twin(&message) {
+        if (message.msgid.is_some() || message.historical) && self.held(&message).is_some() {
             return false;
         }
         if let Some(msgid) = &message.msgid {
@@ -325,7 +351,11 @@ impl MessageLog {
         true
     }
 
-    fn has_twin(&self, candidate: &ChatMessage) -> bool {
+    /// Our copy of a message, found by its id, or by what it says when it has none.
+    pub(crate) fn held(&self, candidate: &ChatMessage) -> Option<&ChatMessage> {
+        if let Some(msgid) = &candidate.msgid {
+            return self.get(msgid);
+        }
         let same_instant = MessageKey {
             time_ms: candidate.key.time_ms,
             seq: 0,
@@ -333,7 +363,8 @@ impl MessageLog {
             time_ms: candidate.key.time_ms.saturating_add(1),
             seq: 0,
         };
-        self.messages.range(same_instant).any(|(_, held)| {
+        let mut twins = self.messages.range(same_instant).map(|(_, held)| held);
+        twins.find(|held| {
             held.sender == candidate.sender
                 && held.text == candidate.text
                 && held.kind == candidate.kind
@@ -675,6 +706,33 @@ impl Model {
         MessageKey { time_ms, seq }
     }
 
+    /// Keep new messages from getting the key of one a host stored.
+    pub(crate) fn reserve_message_key(&mut self, key: MessageKey) {
+        self.next_seq = self.next_seq.max(key.seq.wrapping_add(1));
+    }
+
+    /// When the newest message in any chat was sent.
+    pub(crate) fn newest_ms(&self) -> Option<u64> {
+        let channels = self.channels.values().map(|channel| &channel.log);
+        let people = self.conversations.values().map(|query| &query.log);
+        channels
+            .chain(people)
+            .filter_map(|log| Some(log.last()?.key.time_ms))
+            .max()
+    }
+
+    /// File every chat again under the casemapping the server just stated.
+    pub(crate) fn refold(&mut self, casemapping: Casemapping) {
+        self.channels = core::mem::take(&mut self.channels)
+            .into_values()
+            .map(|channel| (casemapping.fold(&channel.name), channel))
+            .collect();
+        self.conversations = core::mem::take(&mut self.conversations)
+            .into_values()
+            .map(|query| (casemapping.fold(&query.nick), query))
+            .collect();
+    }
+
     /// A channel by name, folded with the server's casemapping.
     pub fn channel(&self, key: &CaseFolded) -> Option<&Channel> {
         self.channels.get(key)
@@ -856,6 +914,10 @@ impl Model {
     /// Every private conversation.
     pub fn conversations(&self) -> btree_map::Iter<'_, CaseFolded, Conversation> {
         self.conversations.iter()
+    }
+
+    pub(crate) fn conversations_mut(&mut self) -> btree_map::IterMut<'_, CaseFolded, Conversation> {
+        self.conversations.iter_mut()
     }
 
     /// Rename someone everywhere they appear, which is what a NICK means.

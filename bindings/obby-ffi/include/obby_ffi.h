@@ -173,6 +173,19 @@ typedef enum obby_event_kind {
      * The server pushes nothing more to this address.
      */
     OBBY_EVENT_KIND_PUSH_UNREGISTERED,
+    /**
+     * A page of history. [`ObbyEventField::Id`] is missing when we asked for it ourselves, and the
+     * messages are in [`obby_event_json`].
+     */
+    OBBY_EVENT_KIND_HISTORY_PAGE,
+    /**
+     * A `history` command got no page.
+     */
+    OBBY_EVENT_KIND_HISTORY_FAILED,
+    /**
+     * The server has messages between two times that nobody fetched.
+     */
+    OBBY_EVENT_KIND_HISTORY_GAP,
 } obby_event_kind;
 
 /**
@@ -239,7 +252,8 @@ typedef enum obby_event_field {
      */
     OBBY_EVENT_FIELD_NAMES,
     /**
-     * How long to wait before redialling, in milliseconds. Read with [`obby_event_number`].
+     * How long to wait before redialling, or the time a gap in history starts, in milliseconds.
+     * Read with [`obby_event_number`].
      */
     OBBY_EVENT_FIELD_AFTER_MS,
     /**
@@ -263,8 +277,8 @@ typedef enum obby_event_field {
      */
     OBBY_EVENT_FIELD_BEARER_TOKEN,
     /**
-     * The id the host gave a message, read with [`obby_event_number`], or the text a bouncer knows
-     * a network by.
+     * The id the host gave a message or a request, read with [`obby_event_number`], or the text a
+     * bouncer knows a network by.
      */
     OBBY_EVENT_FIELD_ID,
     /**
@@ -291,6 +305,10 @@ typedef enum obby_event_field {
      * For how many seconds a policy holds. Read with [`obby_event_number`].
      */
     OBBY_EVENT_FIELD_DURATION_S,
+    /**
+     * The time a gap in history ends, in milliseconds. Read with [`obby_event_number`].
+     */
+    OBBY_EVENT_FIELD_BEFORE_MS,
 } obby_event_field;
 
 /**
@@ -565,6 +583,19 @@ bool obby_client_poll_timeout(struct obby_client_t *client, uint64_t *out_ms);
 bool obby_client_command_from_json(struct obby_client_t *client, const char *command_json);
 
 /**
+ * Hand a new client the chats the caller stored, before it connects.
+ *
+ * `saved_json` is an array of `SavedTarget`. Returns `false` when `client` or `saved_json` is null
+ * or the JSON does not parse, and then nothing was restored.
+ *
+ * # Safety
+ * As [`obby_client_command_from_json`].
+ *
+ * The handle must not be in use on another thread while this call runs.
+ */
+bool obby_client_restore(struct obby_client_t *client, const char *saved_json);
+
+/**
  * Read the whole model as JSON, for a host that wants the full state rather than the changes.
  *
  * Returns null only when `client` is null; a working client always produces valid JSON.
@@ -797,17 +828,6 @@ bool obby_client_redact_message(struct obby_client_t *client,
  * As [`obby_client_join`].
  */
 bool obby_client_mark_read(struct obby_client_t *client, const char *target, uint64_t at_ms);
-
-/**
- * Ask for older messages than the ones we hold. A null `before_msgid` asks for the most recent.
- *
- * # Safety
- * As [`obby_client_join`].
- */
-bool obby_client_fetch_history(struct obby_client_t *client,
-                               const char *target,
-                               const char *before_msgid,
-                               uint16_t limit);
 
 /**
  * Set one of our own metadata keys, or clear it with a null `value`.

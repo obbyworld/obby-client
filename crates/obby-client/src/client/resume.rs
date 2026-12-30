@@ -1,4 +1,4 @@
-//! Putting a connection back where it was, and asking for what it missed.
+//! Putting a connection back where it was, whether the link dropped or the host just started.
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -6,26 +6,78 @@ use obby_proto::Message;
 
 use super::Client;
 use super::commands::join_line;
+use crate::model::{Chat, ChatMessage, ReadMarker};
 use crate::monitor;
-use crate::timer::{CATCH_UP_BURST, CATCH_UP_PACE_MS, Deadline};
+use crate::secret::Secret;
+
+/// A chat a host stored and hands back to a new client.
+#[derive(Debug, Clone, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+pub struct SavedTarget {
+    /// The channel name or the nick.
+    pub name: String,
+    /// True for a channel, false for a private conversation.
+    pub is_channel: bool,
+    /// The key that lets us into the channel, when it has one.
+    pub key: Option<Secret>,
+    /// The channel's topic.
+    pub topic: Option<String>,
+    /// How far we read.
+    pub read_marker: ReadMarker,
+    /// The newest messages the host holds. We keep as many as the retention allows.
+    pub messages: Vec<ChatMessage>,
+}
 
 impl Client {
+    /// Hand a new client the chats a host stored, before it connects.
+    ///
+    /// They can be read right away, and once the client connects it joins the channels again and
+    /// asks for what it missed.
+    ///
+    /// ```
+    /// # use obby_client::{Client, Config, SavedTarget};
+    /// let mut client = Client::new(Config::new("me"));
+    /// client.restore(vec![SavedTarget {
+    ///     name: "#obby".into(),
+    ///     is_channel: true,
+    ///     ..SavedTarget::default()
+    /// }]);
+    /// assert_eq!(client.targets()[0].name, "#obby");
+    /// ```
+    pub fn restore(&mut self, saved: Vec<SavedTarget>) {
+        for target in saved {
+            let key = self.isupport.fold(&target.name);
+            let newest = target.messages.iter().map(|message| message.key).max();
+            let newest_ms = newest.map_or(0, |key| key.time_ms);
+            self.latest_ms = self.latest_ms.max(newest_ms);
+            for message in &target.messages {
+                self.model.reserve_message_key(message.key);
+            }
+            let mut chat: Chat<'_> = if target.is_channel {
+                if let Some(password) = target.key {
+                    self.channel_keys.insert(key.clone(), password);
+                }
+                let channel = self.model.channel_or_insert(key, &target.name);
+                channel.topic = target.topic;
+                channel.joined_ms = newest_ms;
+                channel.into()
+            } else {
+                self.model.conversation_or_insert(key, &target.name).into()
+            };
+            for message in target.messages {
+                chat.log.insert(message);
+            }
+            chat.move_marker(target.read_marker);
+            chat.recount();
+        }
+    }
+
     /// Put the connection back where it was.
     ///
     /// The model outlived the link, so the channels we were in are still here and we rejoin every
     /// one. On a first connection there are none and this does nothing.
     pub(super) fn resume(&mut self) {
-        let rejoining: Vec<(String, Option<String>)> = self
-            .model
-            .channels()
-            .map(|(_, channel)| {
-                (
-                    channel.name.clone(),
-                    channel.log.last().and_then(|message| message.msgid.clone()),
-                )
-            })
-            .collect();
-
         let watched: Vec<String> = self
             .monitor
             .watched()
@@ -44,80 +96,21 @@ impl Client {
             self.send_line(&Message::new("METADATA", params));
         }
 
-        for (name, newest) in rejoining {
-            // a bouncer keeps us in our channels, and joining one that another of our clients left
-            // would put them all back in it
-            if self.config.bouncer_network.is_none() {
-                let folded = self.isupport.fold(&name);
+        // a bouncer keeps us in our channels, and joining one that another of our clients left would
+        // put them all back in it
+        if self.config.bouncer_network.is_none() {
+            let rejoining: Vec<_> = self
+                .model
+                .channels()
+                .map(|(key, channel)| (key.clone(), channel.name.clone()))
+                .collect();
+            for (folded, name) in rejoining {
                 let join = join_line(&name, self.channel_keys.get(&folded));
                 self.pending_joins.start(folded, self.monotonic_ms);
                 self.send_line(&join);
             }
-            // ask only for what happened while we were gone, rather than refetching a whole window
-            // and leaning on dedup to sort it out
-            if let (true, Some(msgid)) = (self.caps.has("draft/chathistory"), newest) {
-                self.catch_up.push_back((name, msgid));
-            }
         }
-        self.send_catch_up(CATCH_UP_BURST);
+        self.catch_up();
         self.ask_markers();
-    }
-
-    /// Ask for the missed history of the next few channels, and schedule the rest.
-    pub(super) fn send_catch_up(&mut self, count: usize) {
-        for _ in 0..count {
-            let Some((name, msgid)) = self.catch_up.pop_front() else {
-                break;
-            };
-            self.send_catch_up_for(name, &msgid);
-        }
-        if self.catch_up.is_empty() {
-            self.timers.clear(&Deadline::CatchUp);
-        } else {
-            self.timers.set(
-                Deadline::CatchUp,
-                self.monotonic_ms.saturating_add(CATCH_UP_PACE_MS),
-            );
-        }
-    }
-
-    fn send_catch_up_for(&mut self, name: String, msgid: &str) {
-        let limit = self.history_limit(100);
-        self.send_line(&Self::chathistory("AFTER", name, Some(msgid), limit));
-    }
-
-    /// Ask for a target's missed history now, when a reconnect still has it waiting.
-    pub(super) fn send_catch_up_now(&mut self, target: &str) {
-        let folded = self.isupport.fold(target);
-        let waiting = self
-            .catch_up
-            .iter()
-            .position(|(name, _)| self.isupport.fold(name) == folded);
-        if let Some((name, msgid)) = waiting.and_then(|index| self.catch_up.remove(index)) {
-            self.send_catch_up_for(name, &msgid);
-        }
-    }
-
-    /// Caps a history request at the page size the server states as `CHATHISTORY=<n>`, where 0
-    /// means no limit.
-    pub(super) fn history_limit(&self, wanted: u16) -> u16 {
-        match self.isupport.number("CHATHISTORY") {
-            Some(most) if most > 0 => wanted.min(u16::try_from(most).unwrap_or(u16::MAX)),
-            _ => wanted,
-        }
-    }
-
-    /// Ask for a page of history on one side of a message we hold, or the newest page.
-    pub(super) fn chathistory(
-        selector: &str,
-        target: String,
-        msgid: Option<&str>,
-        limit: u16,
-    ) -> Message {
-        let point = msgid.map_or_else(|| "*".to_string(), |msgid| alloc::format!("msgid={msgid}"));
-        Message::new(
-            "CHATHISTORY",
-            [selector.to_string(), target, point, limit.to_string()],
-        )
     }
 }

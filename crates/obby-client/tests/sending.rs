@@ -1,7 +1,8 @@
 //! A message sent with an id ends exactly once, whatever the server supports.
 
 use obby_client::{
-    ChatMessage, Client, Command, Config, Event, Now, Refusal, SendFailure, SendKind, SendOptions,
+    At, ChatMessage, Client, Command, Config, Event, HistoryRange, Now, Refusal, SendFailure,
+    SendKind, SendOptions,
 };
 
 const EVERYTHING: &str = "message-tags batch labeled-response echo-message \
@@ -458,7 +459,11 @@ fn a_name_that_would_become_more_than_one_parameter_is_never_sent() {
     }
     client.add_reaction("#obby", "m1 x", "👍");
     client.whois("bob,alice");
-    client.fetch_history("#obby", Some("m1\u{0}".into()), 10);
+    let msgid = "m1\u{0}".into();
+    let before = HistoryRange::Before {
+        at: At::Msgid { msgid },
+    };
+    client.history(1, "#obby", before, 10);
     client.set_nick("a b");
     assert_eq!(hear(&mut client, &[]).len(), 4);
     assert_eq!(written(&mut client), [] as [String; 0]);

@@ -3,7 +3,7 @@
 use alloc::string::String;
 
 use super::{BouncerRequest, TwoFactorRequest, account, bouncer};
-use crate::command::Command;
+use crate::command::{At, Command, HistoryRange};
 #[cfg(feature = "obby")]
 use crate::extensions::is_safe_service_url;
 use crate::model::MAX_EMOJI_BYTES;
@@ -48,6 +48,20 @@ fn is_push_key(key: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b"-_=".contains(&byte))
 }
 
+fn is_range(range: &HistoryRange) -> bool {
+    let is_place = |at: &At| match at {
+        At::Msgid { msgid } => is_name(msgid),
+        At::Time { .. } => true,
+    };
+    match range {
+        HistoryRange::Latest => true,
+        HistoryRange::Before { at } | HistoryRange::After { at } | HistoryRange::Around { at } => {
+            is_place(at)
+        }
+        HistoryRange::Between { from, to } => is_place(from) && is_place(to),
+    }
+}
+
 /// The name a command goes by in every binding.
 pub(super) fn name(command: &Command) -> &'static str {
     match command {
@@ -62,7 +76,7 @@ pub(super) fn name(command: &Command) -> &'static str {
         Command::RemoveReaction { .. } => "remove_reaction",
         Command::RedactMessage { .. } => "redact_message",
         Command::MarkRead { .. } => "mark_read",
-        Command::FetchHistory { .. } => "fetch_history",
+        Command::History { .. } => "history",
         Command::SetMetadata { .. } => "set_metadata",
         Command::SubscribeMetadata { .. } => "subscribe_metadata",
         Command::Whois { .. } => "whois",
@@ -195,14 +209,9 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
         Command::RedactMessage { target, msgid, .. } => {
             &[("target", is_name(target)), ("msgid", is_name(msgid))]
         }
-        Command::FetchHistory {
-            target,
-            before_msgid,
-            ..
-        } => &[
-            ("target", is_name(target)),
-            ("before_msgid", before_msgid.as_deref().is_none_or(is_name)),
-        ],
+        Command::History { target, range, .. } => {
+            &[("target", is_name(target)), ("range", is_range(range))]
+        }
         Command::SetMetadata { key, .. } => &[("key", is_name(key))],
         Command::SubscribeMetadata { keys } => &[("keys", all_names(keys))],
         Command::SetNick { nick } | Command::Whois { nick } => &[("nick", is_name(nick))],

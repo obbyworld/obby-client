@@ -89,6 +89,18 @@ class ObbyClient {
     }
   }
 
+  /// Hand a new client the chats you stored, before it connects.
+  ///
+  /// They can be read right away, and once the client connects it joins the channels again and asks
+  /// for what it missed.
+  void restore(List<SavedTarget> saved) {
+    _alive();
+    final json = jsonEncode([for (final target in saved) target.toJson()]);
+    if (!_withString(json, (json) => _bindings.restore(_handle, json))) {
+      throw ArgumentError.value(saved, 'saved', 'the engine refused it');
+    }
+  }
+
   /// Give the engine 32 bytes from [Random.secure], before every connection. A login with SCRAM
   /// needs them.
   void seedRandom(Uint8List seed) {

@@ -143,6 +143,41 @@ const READS: [&str; 6] = [
 ];
 
 #[test]
+fn every_binding_can_restore_what_a_host_stored() {
+    let Some(root) = workspace_root() else {
+        return;
+    };
+    for (binding, file, declaration) in [
+        (
+            "the C ABI",
+            "bindings/obby-ffi/src/lib.rs",
+            "fn obby_client_restore(",
+        ),
+        (
+            "the WebAssembly binding",
+            "bindings/obby-wasm/src/lib.rs",
+            "pub fn restore(",
+        ),
+        (
+            "the Python binding",
+            "bindings/obby-python/src/lib.rs",
+            "fn restore(",
+        ),
+        (
+            "the Dart package",
+            "bindings/obby-dart/lib/obby_client.dart",
+            "void restore(",
+        ),
+    ] {
+        let source = source(&root.join(file));
+        assert!(
+            source.contains(declaration),
+            "{binding} has no way to restore"
+        );
+    }
+}
+
+#[test]
 fn every_read_is_in_every_binding() {
     let Some(root) = workspace_root() else {
         return;

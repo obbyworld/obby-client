@@ -10,13 +10,24 @@ await init();
 // only the nick is required, and every other field has a default
 const client = new ObbyClient({ nick: "typed", retention: 200 });
 
+// what the page stored last time comes back before we connect
+client.restore([
+  { name: "#obby", is_channel: true, key: null, topic: null, read_marker: { type: "not_told" }, messages: [] },
+]);
+
 client.handleConnected(true);
 
 // every command is a method, with the arguments it actually takes
 client.join("#obby");
 client.send(1, "#obby", "hello");
 client.setTyping("#obby", "active");
-client.fetchHistory("#obby", null, 50);
+client.command({
+  type: "history",
+  id: 2,
+  target: "#obby",
+  range: { type: "before", at: { type: "msgid", msgid: "m1" } },
+  limit: 50,
+});
 client.markRead("#obby", Date.now());
 client.sendVoiceSignal("^general", { type: "join" });
 client.requestCallOffer("^general");

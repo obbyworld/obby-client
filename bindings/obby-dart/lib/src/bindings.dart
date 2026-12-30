@@ -155,6 +155,9 @@ class Bindings {
       pollTimeout = library.lookupFunction<_PollTimeoutNative, _PollTimeout>(
         'obby_client_poll_timeout',
       ),
+      restore = library.lookupFunction<_CommandNative, _Command>(
+        'obby_client_restore',
+      ),
       command = library.lookupFunction<_CommandNative, _Command>(
         'obby_client_command_from_json',
       ),
@@ -195,6 +198,7 @@ class Bindings {
   final void Function(Pointer<Utf8>) freeString;
   final void Function(Pointer<ObbyClientHandle>, int, int) tick;
   final bool Function(Pointer<ObbyClientHandle>, Pointer<Uint64>) pollTimeout;
+  final bool Function(Pointer<ObbyClientHandle>, Pointer<Utf8>) restore;
   final bool Function(Pointer<ObbyClientHandle>, Pointer<Utf8>) command;
   final Pointer<Utf8> Function() version;
 }

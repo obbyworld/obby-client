@@ -8,7 +8,9 @@
 //! develop` plus a Python smoke test.
 
 use ::obby_client::proto::Casemapping;
-use ::obby_client::{Client, Command, Config, Credentials, Event, SendOptions, Signal};
+use ::obby_client::{
+    Client, Command, Config, Credentials, Event, SavedTarget, SendOptions, Signal,
+};
 
 /// Parse a config sent as JSON text, in the shape `Config`'s serde derive expects.
 pub(crate) fn config_from_json(json: &str) -> Result<Config, serde_json::Error> {
@@ -28,6 +30,11 @@ pub(crate) fn command_from_json(json: &str) -> Result<Command, serde_json::Error
 /// Parse the options of a message sent as JSON text, in the shape `SendOptions`'s serde derive
 /// expects.
 pub(crate) fn send_options_from_json(json: &str) -> Result<SendOptions, serde_json::Error> {
+    serde_json::from_str(json)
+}
+
+/// Parse the chats a host stored, in the shape `SavedTarget`'s serde derive expects.
+pub(crate) fn saved_from_json(json: &str) -> Result<Vec<SavedTarget>, serde_json::Error> {
     serde_json::from_str(json)
 }
 

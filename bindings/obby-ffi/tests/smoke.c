@@ -68,8 +68,10 @@ int main(void) {
     assert(obby_client_add_reaction(client, "#obby", "msg123", "\xf0\x9f\x91\x8d"));
     expect_sent(client, "TAGMSG #obby");
 
-    assert(obby_client_fetch_history(client, "#obby", NULL, 50));
-    expect_sent(client, "CHATHISTORY LATEST #obby * 50");
+    assert(obby_client_command_from_json(client,
+        "{\"type\":\"history\",\"id\":9,\"target\":\"#obby\",\"limit\":50,"
+        "\"range\":{\"type\":\"before\",\"at\":{\"type\":\"msgid\",\"msgid\":\"m1\"}}}"));
+    expect_sent(client, "CHATHISTORY BEFORE #obby msgid=m1 50");
 
     const char *logged_in = ":server 900 ctest ctest!u@h ctest :Logged in\r\n";
     obby_client_handle_bytes(client, (const uint8_t *)logged_in, strlen(logged_in));

@@ -45,13 +45,6 @@ pub(crate) const STEADY_LINK_MS: u64 = 60_000;
 /// forever, so the indicator expires on its own.
 pub(crate) const TYPING_EXPIRY_MS: u64 = 6_000;
 
-/// How many history catch-ups a reconnect sends at once. Servers charge lag per command, so we keep
-/// the burst small enough that the user's own messages still go out first.
-pub(crate) const CATCH_UP_BURST: usize = 4;
-
-/// How long a reconnect waits between the catch-ups that follow the first burst.
-pub(crate) const CATCH_UP_PACE_MS: u64 = 1_000;
-
 /// One named deadline a host can arm and later collect once it falls due.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -66,8 +59,6 @@ pub(crate) enum Deadline {
     SteadyLink,
     /// Time to ask for the nick we wanted again.
     ReclaimNick,
-    /// Time to ask for the next channel's missed history.
-    CatchUp,
     /// A target's typing indicator expires, keyed by whatever the host uses to identify it (for
     /// instance a channel and nick pair).
     /// Someone composing a message, keyed by where and who.
@@ -200,13 +191,13 @@ mod tests {
         let mut timers = Timers::new();
         timers.set(Deadline::DeadLink, 300);
         timers.set(Deadline::PingKeepalive, 100);
-        timers.set(Deadline::CatchUp, 200);
+        timers.set(Deadline::ReclaimNick, 200);
         let due = timers.expire(now(1_000));
         assert_eq!(
             due,
             vec![
                 Deadline::PingKeepalive,
-                Deadline::CatchUp,
+                Deadline::ReclaimNick,
                 Deadline::DeadLink
             ]
         );

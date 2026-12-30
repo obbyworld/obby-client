@@ -99,17 +99,10 @@ fn a_replayed_event_leaves_the_live_channel_alone() {
     assert_eq!(after.modes, before.modes);
     assert_eq!(client.model().me.nick, "me");
     assert_eq!(after.unread, 0);
-    assert_eq!(
-        events.len(),
-        10,
-        "one row each and nothing else: {events:?}"
-    );
-    assert!(events.iter().all(|event| matches!(
-        event,
-        Event::ModelChanged {
-            change: Change::MessageAdded { .. }
-        }
-    )));
+    let [Event::HistoryPage { messages, .. }] = events.as_slice() else {
+        panic!("only the page itself: {events:?}");
+    };
+    assert_eq!(messages.len(), 10, "one row each: {messages:?}");
 }
 
 #[test]
@@ -179,7 +172,15 @@ fn what_somebody_was_doing_back_then_is_not_happening_now() {
             "@obby.world/bot-info=eyJuaWNrIjoiYiJ9 :s TAGMSG #obby",
         ],
     );
-    assert_eq!(events, []);
+    let [
+        Event::HistoryPage {
+            messages, is_empty, ..
+        },
+    ] = events.as_slice()
+    else {
+        panic!("only the page itself: {events:?}");
+    };
+    assert_eq!((messages.len(), *is_empty), (0, false));
     assert!(channel(&client).typing.is_empty());
 }
 

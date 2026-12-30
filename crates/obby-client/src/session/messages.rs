@@ -28,6 +28,49 @@ const MODELLED_TAGS: &[&str] = &[
     "draft/multiline-concat",
 ];
 
+/// Something a page of history says happened to a message that is not in the page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+pub struct HistoryEdit {
+    /// The message it happened to.
+    pub msgid: String,
+    /// What happened.
+    pub edit: MessageEdit,
+}
+
+/// A page of one chat's history while we read it.
+pub(crate) struct Page {
+    target: String,
+    pub(crate) messages: Vec<ChatMessage>,
+    pub(crate) edits: Vec<HistoryEdit>,
+}
+
+impl Page {
+    pub(crate) fn new(target: &str) -> Self {
+        Self {
+            target: target.to_string(),
+            messages: Vec::new(),
+            edits: Vec::new(),
+        }
+    }
+
+    fn get(&self, msgid: &str) -> Option<&ChatMessage> {
+        let is_it = |message: &&ChatMessage| message.msgid.as_deref() == Some(msgid);
+        self.messages.iter().find(is_it)
+    }
+
+    /// Put an edit on its message, or beside the page when the message is not in it.
+    fn edit(&mut self, msgid: String, edit: MessageEdit, casemapping: Casemapping) {
+        let is_it = |message: &&mut ChatMessage| message.msgid.as_ref() == Some(&msgid);
+        if let Some(message) = self.messages.iter_mut().find(is_it) {
+            message.apply(&edit, casemapping);
+        } else {
+            self.edits.push(HistoryEdit { msgid, edit });
+        }
+    }
+}
+
 /// The chat a line belongs to.
 pub(crate) struct Chat {
     pub(crate) key: CaseFolded,
@@ -55,11 +98,11 @@ fn context_tag(line: &Line) -> Option<&str> {
 /// Every handler asks this one function, so a message, a reaction to it and its deletion always
 /// land in the same place.
 pub(crate) fn chat_of(ctx: &Context<'_>, line: &Line) -> Option<Chat> {
-    if let Some(target) = ctx.history.filter(|target| !target.is_empty()) {
+    if let Some(page) = &ctx.history {
         let is_whisper = context_tag(line).is_some();
         return Some(Chat {
             is_whisper,
-            ..named(ctx, target)
+            ..named(ctx, &page.target)
         });
     }
     // a message to `@#channel` is addressed to the operators of that channel and still belongs in it
@@ -234,14 +277,23 @@ fn addresses_us(ctx: &Context<'_>, chat: &Chat, message: &ChatMessage) -> bool {
         || message
             .reply_to
             .as_deref()
-            .and_then(|msgid| ctx.model.log(&chat.key)?.get(msgid))
+            .and_then(|msgid| {
+                let paged = ctx.history.as_ref().and_then(|page| page.get(msgid));
+                paged.or_else(|| ctx.model.log(&chat.key)?.get(msgid))
+            })
             .is_some_and(|answered| answered.own)
 }
 
-/// Put a message in its chat, counting it when we have not read it.
+/// Put a message in its chat, counting it when we have not read it, or in the page it came with.
 ///
 /// `None` for a channel we are not in, so a server cannot name channels into being.
 fn insert(ctx: &mut Context<'_>, chat: &Chat, message: ChatMessage) -> Option<Vec<Change>> {
+    if let Some(page) = &mut ctx.history {
+        // the host files a message by its key, so one we already hold keeps the key it has
+        let held = ctx.model.log(&chat.key).and_then(|log| log.held(&message));
+        page.messages.push(held.cloned().unwrap_or(message));
+        return Some(Vec::new());
+    }
     let mut held: ChatMut<'_> = if chat.is_channel {
         ctx.model.channel_mut(&chat.key)?.into()
     } else {
@@ -325,6 +377,10 @@ fn edit_message(
         .log_mut(&chat.key)
         .and_then(|log| log.get_mut(&msgid))
         .is_none_or(|message| message.apply(&edit, casemapping));
+    if let Some(page) = &mut ctx.history {
+        page.edit(msgid, edit, casemapping);
+        return Some(Vec::new());
+    }
     if !is_new {
         return Some(Vec::new());
     }

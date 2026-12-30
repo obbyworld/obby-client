@@ -239,8 +239,7 @@ impl Client {
         self.pacer.clear();
         self.markers = Markers::default();
         self.abandon_sends();
-        self.catch_up.clear();
-        self.timers.clear(&Deadline::CatchUp);
+        self.abandon_history();
         self.timers.clear(&Deadline::PingKeepalive);
         self.timers.clear(&Deadline::DeadLink);
         self.timers.clear(&Deadline::SteadyLink);

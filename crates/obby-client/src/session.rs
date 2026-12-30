@@ -13,7 +13,8 @@ use crate::model::{Chat, ChatMessage, Member, Model, Person, ReadMarker, Whois};
 
 mod messages;
 
-pub(crate) use messages::{chat_of, kept_tags};
+pub use messages::HistoryEdit;
+pub(crate) use messages::{Page, chat_of, kept_tags};
 
 /// Something that happened to a message after it was sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -195,8 +196,8 @@ pub(crate) struct Context<'a> {
     pub(crate) isupport: &'a Isupport,
     /// The latest timestamp seen, which stamps a line the server did not stamp itself.
     pub(crate) latest_ms: &'a mut u64,
-    /// The chat whose history is being replayed, or `None` for live traffic.
-    pub(crate) history: Option<&'a str>,
+    /// The page of history being read, or `None` for live traffic.
+    pub(crate) history: Option<&'a mut Page>,
 }
 
 impl Context<'_> {
@@ -677,7 +678,12 @@ pub(crate) fn move_marker(
     })
 }
 
-fn read_marker_moved(target: String, chat: &Chat<'_>) -> Change {
+/// The name of a chat, as the model spells it when the model holds it.
+pub(crate) fn name_of(ctx: &Context<'_>, target: &str) -> String {
+    messages::named(ctx, target).name
+}
+
+pub(crate) fn read_marker_moved(target: String, chat: &Chat<'_>) -> Change {
     let (read_marker, unread, mentions) = chat.unread();
     Change::ReadMarkerMoved {
         target,
@@ -924,7 +930,6 @@ mod tests {
         pub(super) model: Model,
         pub(super) isupport: Isupport,
         latest_ms: u64,
-        pub(super) history: Option<&'static str>,
     }
 
     impl Harness {
@@ -939,7 +944,6 @@ mod tests {
                 model,
                 isupport,
                 latest_ms: 1000,
-                history: None,
             }
         }
 
@@ -955,7 +959,7 @@ mod tests {
                 model: &mut self.model,
                 isupport: &self.isupport,
                 latest_ms: &mut self.latest_ms,
-                history: self.history,
+                history: None,
             };
             apply(&mut ctx, &line).unwrap_or_default()
         }
@@ -1432,20 +1436,12 @@ mod tests {
     }
 
     #[test]
-    fn our_own_words_and_replayed_history_are_never_unread() {
+    fn our_own_words_are_never_unread() {
         let mut h = Harness::new().joined("#obby");
         h.feed(":me!u@h PRIVMSG #obby :me talking about me");
         assert_eq!(
             (h.channel("#obby").unread, h.channel("#obby").mentions),
             (0, 0)
-        );
-
-        h.history = Some("#obby");
-        h.feed(":bob!u@h PRIVMSG #obby :me, an old message");
-        assert_eq!(
-            (h.channel("#obby").unread, h.channel("#obby").mentions),
-            (0, 0),
-            "scrolling back must not light up the unread badge"
         );
     }
 

@@ -38,7 +38,9 @@ use std::ptr;
 use std::sync::OnceLock;
 
 use obby_client::proto::Casemapping;
-use obby_client::{Client, Command, Config, Event, MessageKey, Now, SendFailure, SendOptions};
+use obby_client::{
+    Client, Command, Config, Event, MessageKey, Now, SavedTarget, SendFailure, SendOptions,
+};
 
 mod account;
 
@@ -433,6 +435,33 @@ pub unsafe extern "C" fn obby_client_command_from_json(
     true
 }
 
+/// Hand a new client the chats the caller stored, before it connects.
+///
+/// `saved_json` is an array of `SavedTarget`. Returns `false` when `client` or `saved_json` is null
+/// or the JSON does not parse, and then nothing was restored.
+///
+/// # Safety
+/// As [`obby_client_command_from_json`].
+///
+/// The handle must not be in use on another thread while this call runs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_restore(
+    client: *mut ObbyClient,
+    saved_json: *const c_char,
+) -> bool {
+    let Some(client) = (unsafe { as_client(client) }) else {
+        return false;
+    };
+    let Some(json) = (unsafe { str_from_ptr(saved_json) }) else {
+        return false;
+    };
+    let Ok(saved) = serde_json::from_str::<Vec<SavedTarget>>(json) else {
+        return false;
+    };
+    client.restore(saved);
+    true
+}
+
 /// Read the whole model as JSON, for a host that wants the full state rather than the changes.
 ///
 /// Returns null only when `client` is null; a working client always produces valid JSON.
@@ -729,6 +758,13 @@ pub enum ObbyEventKind {
     PushRegistered,
     /// The server pushes nothing more to this address.
     PushUnregistered,
+    /// A page of history. [`ObbyEventField::Id`] is missing when we asked for it ourselves, and the
+    /// messages are in [`obby_event_json`].
+    HistoryPage,
+    /// A `history` command got no page.
+    HistoryFailed,
+    /// The server has messages between two times that nobody fetched.
+    HistoryGap,
 }
 
 /// One value on an [`ObbyEvent`].
@@ -766,7 +802,8 @@ pub enum ObbyEventField {
     Severity,
     /// The capability names the server acknowledged, separated by spaces.
     Names,
-    /// How long to wait before redialling, in milliseconds. Read with [`obby_event_number`].
+    /// How long to wait before redialling, or the time a gap in history starts, in milliseconds.
+    /// Read with [`obby_event_number`].
     AfterMs,
     /// 1 when someone is composing, 0 when they stopped. Read with [`obby_event_number`].
     Active,
@@ -778,8 +815,8 @@ pub enum ObbyEventField {
     Endpoint,
     /// A bearer token. `Token` is already the name of a `005` token, which this is not.
     BearerToken,
-    /// The id the host gave a message, read with [`obby_event_number`], or the text a bouncer knows
-    /// a network by.
+    /// The id the host gave a message or a request, read with [`obby_event_number`], or the text a
+    /// bouncer knows a network by.
     Id,
     /// The capability something needs.
     Capability,
@@ -793,6 +830,8 @@ pub enum ObbyEventField {
     Port,
     /// For how many seconds a policy holds. Read with [`obby_event_number`].
     DurationS,
+    /// The time a gap in history ends, in milliseconds. Read with [`obby_event_number`].
+    BeforeMs,
 }
 
 /// One event, owned by the caller until [`obby_event_free`].
@@ -876,6 +915,29 @@ fn outcome_out(out: &mut ObbyEvent, event: &Event) {
             out.kind = ObbyEventKind::SendFailed;
             out.number(ObbyEventField::Id, *id);
             send_failure_out(out, reason);
+        }
+        Event::HistoryPage { id, target, .. } => {
+            out.kind = ObbyEventKind::HistoryPage;
+            if let Some(id) = id {
+                out.number(ObbyEventField::Id, *id);
+            }
+            out.text(ObbyEventField::Target, target);
+        }
+        Event::HistoryFailed { id, target, reason } => {
+            out.kind = ObbyEventKind::HistoryFailed;
+            out.number(ObbyEventField::Id, *id);
+            out.text(ObbyEventField::Target, target);
+            send_failure_out(out, reason);
+        }
+        Event::HistoryGap {
+            target,
+            after_ms,
+            before_ms,
+        } => {
+            out.kind = ObbyEventKind::HistoryGap;
+            out.text(ObbyEventField::Target, target);
+            out.number(ObbyEventField::AfterMs, *after_ms);
+            out.number(ObbyEventField::BeforeMs, *before_ms);
         }
         Event::CommandRefused { command, reason } => {
             out.kind = ObbyEventKind::CommandRefused;
@@ -1340,28 +1402,6 @@ pub unsafe extern "C" fn obby_client_mark_read(
             Some(Command::MarkRead {
                 target: str_from_ptr(target)?.to_owned(),
                 at_ms,
-            })
-        })
-    }
-}
-
-/// Ask for older messages than the ones we hold. A null `before_msgid` asks for the most recent.
-///
-/// # Safety
-/// As [`obby_client_join`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_client_fetch_history(
-    client: *mut ObbyClient,
-    target: *const c_char,
-    before_msgid: *const c_char,
-    limit: u16,
-) -> bool {
-    unsafe {
-        submit(client, || {
-            Some(Command::FetchHistory {
-                target: str_from_ptr(target)?.to_owned(),
-                before_msgid: str_from_ptr(before_msgid).map(ToOwned::to_owned),
-                limit,
             })
         })
     }

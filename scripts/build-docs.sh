@@ -241,9 +241,9 @@ client.<span class="k">pollEvents</span>();
 client.<span class="k">pollTimeout</span>();</pre>
 <pre><span class="c">// every command is a method</span>
 client.<span class="k">join</span>(<span class="c">"#obby"</span>);
-client.<span class="k">sendMessage</span>(<span class="c">"#obby"</span>, <span class="c">"hello"</span>);
+client.<span class="k">send</span>(1, <span class="c">"#obby"</span>, <span class="c">"hello"</span>);
 client.<span class="k">setTyping</span>(<span class="c">"#obby"</span>, <span class="c">"active"</span>);
-client.<span class="k">fetchHistory</span>(<span class="c">"#obby"</span>, <span class="k">null</span>, 50);
+client.<span class="k">command</span>({ type: <span class="c">"history"</span>, id: 2, target: <span class="c">"#obby"</span>, range: { type: <span class="c">"latest"</span> }, limit: 50 });
 
 <span class="c">// and the model is always readable</span>
 client.<span class="k">model</span>().channels;</pre>
