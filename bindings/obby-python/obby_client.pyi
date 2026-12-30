@@ -239,6 +239,10 @@ class ClientState(TypedDict):
     commands: list[str]
     bots: list[Bot]
     services: Services
+    login_step: LoginStep | None
+    persistence: PersistenceStatus | None
+    bouncer_networks: list[BouncerNetwork]
+    offered_modes: list[NamedMode]
     watched: list[Watched]
     call: VoiceRoom | None
 
@@ -890,8 +894,7 @@ class ObbyEventTwoFactor(TypedDict):
 
 class ObbyEventPersistenceChanged(TypedDict):
     type: Literal["persistence_changed"]
-    setting: Persistence
-    active: bool
+    status: PersistenceStatus
 
 class ObbyEventBouncerNetworkChanged(TypedDict):
     type: Literal["bouncer_network_changed"]
@@ -1101,6 +1104,11 @@ Parted = Union[PartedLeft, PartedKicked, PartedRefused]
 
 
 Persistence = Literal["on", "off", "server_default"]
+
+
+class PersistenceStatus(TypedDict):
+    setting: Persistence
+    active: bool
 
 
 class Person(TypedDict):

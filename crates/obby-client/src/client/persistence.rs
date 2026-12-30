@@ -18,6 +18,17 @@ pub enum Persistence {
     ServerDefault,
 }
 
+/// Whether the server keeps us online while no client is connected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+pub struct PersistenceStatus {
+    /// What the account asks for.
+    pub setting: Persistence,
+    /// True when the server does keep us online.
+    pub active: bool,
+}
+
 impl Persistence {
     const ALL: [Self; 3] = [Self::On, Self::Off, Self::ServerDefault];
 
@@ -45,10 +56,12 @@ impl Client {
         else {
             return false;
         };
-        self.events.push_back(Event::PersistenceChanged {
+        let status = PersistenceStatus {
             setting,
             active: is(2, "ON"),
-        });
+        };
+        self.persistence = Some(status);
+        self.events.push_back(Event::PersistenceChanged { status });
         true
     }
 }
@@ -75,8 +88,10 @@ mod tests {
         assert_eq!(
             events(&mut client),
             [Event::PersistenceChanged {
-                setting: Persistence::ServerDefault,
-                active: true
+                status: PersistenceStatus {
+                    setting: Persistence::ServerDefault,
+                    active: true
+                }
             }]
         );
     }

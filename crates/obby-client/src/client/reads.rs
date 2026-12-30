@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 use obby_proto::{CaseFolded, Casemapping};
 
-use super::{Abilities, Client, Phase};
+use super::{Abilities, BouncerNetwork, Client, LoginStep, NamedMode, PersistenceStatus, Phase};
 use crate::caps::Capability;
 use crate::model::{
     Channel, ChatMessage, Conversation, LocalUser, Member, MessageKey, Person, ReadMarker,
@@ -51,6 +51,15 @@ pub struct State {
     /// Where the services of this server are, such as the hosts that take files.
     #[cfg(feature = "obby")]
     pub services: crate::Services,
+    /// What the login waits for you to answer with
+    /// [`Command::AnswerLogin`](crate::Command::AnswerLogin).
+    pub login_step: Option<LoginStep>,
+    /// Whether the server keeps us online while no client is connected, once it said so.
+    pub persistence: Option<PersistenceStatus>,
+    /// The networks the bouncer connects to.
+    pub bouncer_networks: Vec<BouncerNetwork>,
+    /// The channel modes this server has by name.
+    pub offered_modes: Vec<NamedMode>,
     /// Who we watch.
     pub watched: Vec<Watched>,
     /// The call we are in, or have asked to join.
@@ -134,6 +143,17 @@ impl Client {
             bots: self.bots.by_rank().into_iter().cloned().collect(),
             #[cfg(feature = "obby")]
             services: self.services.clone(),
+            login_step: self.login.waits_for(),
+            persistence: self.persistence,
+            bouncer_networks: self
+                .bouncer_networks
+                .iter()
+                .map(|(id, attributes)| BouncerNetwork {
+                    id: id.clone(),
+                    attributes: attributes.clone(),
+                })
+                .collect(),
+            offered_modes: self.named_modes.offered.clone(),
             watched: self
                 .monitor
                 .watched()
@@ -367,6 +387,34 @@ mod tests {
         assert_eq!(
             state.isupport.get("NETWORK"),
             Some(&Some("Test".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_host_that_comes_late_reads_what_the_events_said() {
+        let mut client = connected();
+        client.handle_bytes(
+            b":s PERSISTENCE STATUS DEFAULT ON\r\n\
+              :s BOUNCER NETWORK 42 name=libera;state=connected\r\n\
+              :s 964 me 4:obsidianirc/nocolor 4:moderated=m\r\n",
+            client.clock(),
+        );
+        let state = client.state();
+        assert!(state.persistence.is_some_and(|status| status.active));
+        assert_eq!(state.bouncer_networks[0].attributes["name"], "libera");
+        let modes: Vec<&str> = state
+            .offered_modes
+            .iter()
+            .map(|m| m.name.as_str())
+            .collect();
+        assert_eq!(modes, ["obsidianirc/nocolor", "moderated"]);
+
+        client.handle_disconnected();
+        let state = client.state();
+        assert_eq!(state.persistence, None);
+        assert_eq!(
+            (state.bouncer_networks, state.offered_modes),
+            (Vec::new(), Vec::new())
         );
     }
 

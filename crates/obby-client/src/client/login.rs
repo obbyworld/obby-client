@@ -101,9 +101,17 @@ pub(super) struct Login {
     /// The pieces of a challenge that came across several lines.
     challenge: String,
     second_factor: Option<LoginAnswer>,
+    /// What we asked the host for last.
+    asked: Option<LoginStep>,
 }
 
 impl Login {
+    /// What the login waits for the host to give.
+    pub(super) fn waits_for(&self) -> Option<LoginStep> {
+        let is_asked = matches!(self.stage, Stage::AskedPasskey | Stage::AskedSecondFactor);
+        self.asked.clone().filter(|_| is_asked)
+    }
+
     fn in_flight(&self) -> bool {
         !self.registers() && !matches!(self.stage, Stage::Idle | Stage::Settled)
     }
@@ -284,6 +292,7 @@ impl Client {
         }
         self.login.stage = stage;
         self.timers.clear(&Deadline::Login);
+        self.login.asked = Some(step.clone());
         self.events.push_back(Event::LoginStep { step });
     }
 
@@ -1118,6 +1127,7 @@ mod tests {
         let mut client = invited(with(password()), "sasl=PLAIN");
         sent(&mut client);
         hears(&mut client, ":s AUTHENTICATE 2FA-REQUIRED");
+        assert_eq!(client.state().login_step, Some(LoginStep::Totp));
         client.command(
             Command::AnswerLogin {
                 answer: LoginAnswer::Bearer {
@@ -1128,6 +1138,7 @@ mod tests {
             },
             client.clock(),
         );
+        assert_eq!(client.state().login_step, None);
         assert_eq!(sent(&mut client), "AUTHENTICATE IRCV3BEARER\r\n");
         hears(&mut client, ":s AUTHENTICATE +");
         assert_eq!(answered(&mut client), "github\0opaque\0tok");

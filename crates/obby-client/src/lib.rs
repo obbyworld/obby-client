@@ -64,8 +64,8 @@ pub use client::Services;
 pub use client::{
     Abilities, AccountUpdate, BouncerNetwork, BouncerRequest, Client, Config, Event, Invitation,
     ListedChannel, ListedMask, LoginAnswer, LoginStep, NamedMode, NamedModeKind, Persistence,
-    Phase, Refusal, Registration, SavedTarget, SendFailure, Severity, State, TargetSummary,
-    TwoFactorKind, TwoFactorRequest, TwoFactorUpdate, Watched,
+    PersistenceStatus, Phase, Refusal, Registration, SavedTarget, SendFailure, Severity, State,
+    TargetSummary, TwoFactorKind, TwoFactorRequest, TwoFactorUpdate, Watched,
 };
 pub use command::{At, Command, HistoryRange, SendKind, SendOptions, Typing};
 #[cfg(feature = "e2ee")]

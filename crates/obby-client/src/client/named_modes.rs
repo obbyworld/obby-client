@@ -3,7 +3,6 @@
 //! A server names a mode that has a letter too, so we keep and change it by its letter, and a host
 //! finds each mode in one place whatever the server speaks.
 
-use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use obby_proto::Message;
@@ -69,7 +68,14 @@ impl NamedMode {
 pub(super) struct NamedModes {
     /// The part of the list that arrived so far.
     arriving: Vec<NamedMode>,
-    letters: BTreeMap<String, char>,
+    /// The whole list.
+    pub(super) offered: Vec<NamedMode>,
+}
+
+impl NamedModes {
+    fn letter(&self, name: &str) -> Option<char> {
+        self.offered.iter().find(|mode| mode.name == name)?.letter
+    }
 }
 
 impl Client {
@@ -86,10 +92,7 @@ impl Client {
         arriving.extend(modes.take(MAX_MODES.saturating_sub(arriving.len())));
         if message.param(1) != Some("*") {
             let modes = core::mem::take(arriving);
-            self.named_modes.letters = modes
-                .iter()
-                .filter_map(|mode| Some((mode.name.clone(), mode.letter?)))
-                .collect();
+            self.named_modes.offered.clone_from(&modes);
             self.events.push_back(Event::NamedModesOffered { modes });
         }
         true
@@ -110,12 +113,12 @@ impl Client {
                 .split_once('=')
                 .map_or((entry, None), |(change, value)| (change, Some(value)));
             let name = change.trim_start_matches(['+', '-']);
-            if let Some(letter) = self.named_modes.letters.get(name) {
+            if let Some(letter) = self.named_modes.letter(name) {
                 let sign = if change.starts_with('-') { '-' } else { '+' };
                 if last_sign.replace(sign) != Some(sign) {
                     letters.push(sign);
                 }
-                letters.push(*letter);
+                letters.push(letter);
                 args.extend(value.map(ToString::to_string));
             } else {
                 named.push(entry.to_string());
@@ -151,7 +154,7 @@ impl Client {
         value: Option<String>,
     ) -> Message {
         let sign = if set { '+' } else { '-' };
-        if let Some(letter) = self.named_modes.letters.get(name) {
+        if let Some(letter) = self.named_modes.letter(name) {
             let params = [channel, alloc::format!("{sign}{letter}")];
             return Message::new("MODE", params.into_iter().chain(value));
         }

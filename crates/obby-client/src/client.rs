@@ -70,7 +70,7 @@ use markers::Markers;
 use named_modes::NamedModes;
 pub use named_modes::{NamedMode, NamedModeKind};
 use pacing::Pacer;
-pub use persistence::Persistence;
+pub use persistence::{Persistence, PersistenceStatus};
 pub use reads::{State, TargetSummary, Watched};
 pub use request::Refusal;
 pub use resume::SavedTarget;
@@ -284,10 +284,8 @@ pub enum Event {
     },
     /// The server said whether it keeps us online while no client is connected.
     PersistenceChanged {
-        /// What the account asks for.
-        setting: Persistence,
-        /// True when the server does keep us online.
-        active: bool,
+        /// What it said.
+        status: PersistenceStatus,
     },
     /// The bouncer told us about one of its networks. The list starts empty on each connection.
     BouncerNetworkChanged {
@@ -652,6 +650,7 @@ pub struct Client {
     account: AccountRequests,
     /// The attributes of each network of the bouncer, by its id.
     bouncer_networks: BTreeMap<String, BTreeMap<String, String>>,
+    persistence: Option<PersistenceStatus>,
     #[cfg(feature = "obby")]
     services: Services,
     /// The services whose token we asked for and did not get yet, oldest first.
@@ -735,6 +734,7 @@ impl Client {
             login: Login::default(),
             account: AccountRequests::default(),
             bouncer_networks: BTreeMap::new(),
+            persistence: None,
             #[cfg(feature = "obby")]
             services: Services::default(),
             #[cfg(feature = "obby")]

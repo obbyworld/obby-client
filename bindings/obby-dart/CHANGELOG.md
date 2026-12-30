@@ -38,6 +38,8 @@ New:
   are `online`, the `encryption` and the `safetyNumber`. `channelMetadata` is what the server holds
   about a channel, and `person` has the metadata of a person.
 - `ClientState.services` has the addresses of the services of the server, such as its file hosts.
+- `ClientState` has the `loginStep` that waits for an answer, the `bouncerNetworks`, the
+  `offeredModes` and the `persistence`, for a listener who comes after their events.
 - `ClientState.can` says whether replies, reactions and deletions work on this server.
   A command the server would drop comes back as `ObbyEventCommandRefused`.
 - `CommandRunBotCommand` runs a command of a bot, in public or in private, and checks its options

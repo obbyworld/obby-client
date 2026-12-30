@@ -844,6 +844,10 @@ class ClientState {
     required this.commands,
     required this.bots,
     required this.services,
+    this.loginStep,
+    this.persistence,
+    required this.bouncerNetworks,
+    required this.offeredModes,
     required this.watched,
     this.call,
   });
@@ -857,6 +861,10 @@ class ClientState {
     commands: (json['commands'] as List? ?? const []).map((e) => e as String).toList(),
     bots: (json['bots'] as List? ?? const []).map((e) => Bot.fromJson(e as Map<String, dynamic>)).toList(),
     services: Services.fromJson(json['services'] as Map<String, dynamic>),
+    loginStep: json['login_step'] == null ? null : LoginStep.fromJson(json['login_step'] as Map<String, dynamic>),
+    persistence: json['persistence'] == null ? null : PersistenceStatus.fromJson(json['persistence'] as Map<String, dynamic>),
+    bouncerNetworks: (json['bouncer_networks'] as List? ?? const []).map((e) => BouncerNetwork.fromJson(e as Map<String, dynamic>)).toList(),
+    offeredModes: (json['offered_modes'] as List? ?? const []).map((e) => NamedMode.fromJson(e as Map<String, dynamic>)).toList(),
     watched: (json['watched'] as List? ?? const []).map((e) => Watched.fromJson(e as Map<String, dynamic>)).toList(),
     call: json['call'] == null ? null : VoiceRoom.fromJson(json['call'] as Map<String, dynamic>),
   );
@@ -870,6 +878,10 @@ class ClientState {
     'commands': commands.map((e) => e).toList(),
     'bots': bots.map((e) => e.toJson()).toList(),
     'services': services.toJson(),
+    'login_step': loginStep?.toJson(),
+    'persistence': persistence?.toJson(),
+    'bouncer_networks': bouncerNetworks.map((e) => e.toJson()).toList(),
+    'offered_modes': offeredModes.map((e) => e.toJson()).toList(),
     'watched': watched.map((e) => e.toJson()).toList(),
     'call': call?.toJson(),
   };
@@ -898,6 +910,19 @@ class ClientState {
 
   /// Where the services of this server are, such as the hosts that take files.
   final Services services;
+
+  /// What the login waits for you to answer with
+  /// [`Command::AnswerLogin`](crate::Command::AnswerLogin).
+  final LoginStep? loginStep;
+
+  /// Whether the server keeps us online while no client is connected, once it said so.
+  final PersistenceStatus? persistence;
+
+  /// The networks the bouncer connects to.
+  final List<BouncerNetwork> bouncerNetworks;
+
+  /// The channel modes this server has by name.
+  final List<NamedMode> offeredModes;
 
   /// Who we watch.
   final List<Watched> watched;
@@ -4249,27 +4274,21 @@ class ObbyEventTwoFactor extends ObbyEvent {
 
 class ObbyEventPersistenceChanged extends ObbyEvent {
   const ObbyEventPersistenceChanged({
-    required this.setting,
-    required this.active,
+    required this.status,
   });
 
   factory ObbyEventPersistenceChanged.fromJson(Map<String, dynamic> json) => ObbyEventPersistenceChanged(
-    setting: Persistence.fromWire(json['setting'] as String),
-    active: json['active'] as bool? ?? false,
+    status: PersistenceStatus.fromJson(json['status'] as Map<String, dynamic>),
   );
 
   @override
   Map<String, dynamic> toJson() => {
     'type': 'persistence_changed',
-    'setting': setting.wire,
-    'active': active,
+    'status': status.toJson(),
   };
 
-  /// What the account asks for.
-  final Persistence setting;
-
-  /// True when the server does keep us online.
-  final bool active;
+  /// What it said.
+  final PersistenceStatus status;
 }
 
 class ObbyEventBouncerNetworkChanged extends ObbyEvent {
@@ -5286,6 +5305,30 @@ enum Persistence {
       values.firstWhere((value) => value.wire == wire);
 
   final String wire;
+}
+
+/// Whether the server keeps us online while no client is connected.
+class PersistenceStatus {
+  const PersistenceStatus({
+    required this.setting,
+    required this.active,
+  });
+
+  factory PersistenceStatus.fromJson(Map<String, dynamic> json) => PersistenceStatus(
+    setting: Persistence.fromWire(json['setting'] as String),
+    active: json['active'] as bool? ?? false,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'setting': setting.wire,
+    'active': active,
+  };
+
+  /// What the account asks for.
+  final Persistence setting;
+
+  /// True when the server does keep us online.
+  final bool active;
 }
 
 /// Someone we know about, held once however many channels we share.

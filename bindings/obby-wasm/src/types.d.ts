@@ -374,6 +374,23 @@ bots: Array<Bot>,
  */
 services: Services, 
 /**
+ * What the login waits for you to answer with
+ * [`Command::AnswerLogin`](crate::Command::AnswerLogin).
+ */
+login_step: LoginStep | null, 
+/**
+ * Whether the server keeps us online while no client is connected, once it said so.
+ */
+persistence: PersistenceStatus | null, 
+/**
+ * The networks the bouncer connects to.
+ */
+bouncer_networks: Array<BouncerNetwork>, 
+/**
+ * The channel modes this server has by name.
+ */
+offered_modes: Array<NamedMode>, 
+/**
  * Who we watch.
  */
 watched: Array<Watched>, 
@@ -1489,13 +1506,9 @@ update: AccountUpdate, } | { "type": "two_factor",
  */
 update: TwoFactorUpdate, } | { "type": "persistence_changed", 
 /**
- * What the account asks for.
+ * What it said.
  */
-setting: Persistence, 
-/**
- * True when the server does keep us online.
- */
-active: boolean, } | { "type": "bouncer_network_changed", 
+status: PersistenceStatus, } | { "type": "bouncer_network_changed", 
 /**
  * All we know of it by now.
  */
@@ -1816,6 +1829,19 @@ text: string, };
  * What the account asks of the server for the time nobody is connected.
  */
 export type Persistence = "on" | "off" | "server_default";
+
+/**
+ * Whether the server keeps us online while no client is connected.
+ */
+export type PersistenceStatus = { 
+/**
+ * What the account asks for.
+ */
+setting: Persistence, 
+/**
+ * True when the server does keep us online.
+ */
+active: boolean, };
 
 /**
  * Someone we know about, held once however many channels we share.

@@ -42,7 +42,9 @@ pub(crate) fn event_out(out: &mut ObbyEvent, event: &Event) {
             let update = serde_json::to_value(update).unwrap_or_default();
             out.member(ObbyEventField::Step, &update, "type");
         }
-        Event::PersistenceChanged { setting, active } => {
+        Event::PersistenceChanged {
+            status: obby_client::PersistenceStatus { setting, active },
+        } => {
             out.kind = ObbyEventKind::PersistenceChanged;
             let setting = serde_json::to_value(setting).unwrap_or_default();
             out.text(ObbyEventField::Value, setting.as_str().unwrap_or_default());
