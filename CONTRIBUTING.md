@@ -68,12 +68,9 @@ published by hand. Fill in the pending publisher form at
 
 ### pub.dev
 
-```sh
-cd bindings/obby-dart && dart pub publish
-```
-
-Then at <https://pub.dev/packages/obby_client/admin>, enable automated publishing from GitHub
-Actions with repository `obbyworld/obby-client` and tag pattern `v{{version}}`.
+At <https://pub.dev/packages/obby_client/admin>, enable automated publishing from GitHub Actions
+with repository `obbyworld/obby-client` and tag pattern `v{{version}}`. Only the release workflow
+publishes this package, because it builds the native libraries that go inside.
 
 ## Releasing
 
@@ -82,8 +79,8 @@ make release-patch   # or release-minor, release-major
 ```
 
 Bumps the version everywhere it is written, runs `make ci`, then commits, tags and pushes. The tag
-push publishes the crates to crates.io, the wasm package to npm, wheels to PyPI, the Dart package to
-pub.dev, and a C library archive per target to a GitHub release. Each registry publishes on its own,
+push publishes the crates to crates.io, the wasm package to npm, wheels to PyPI, the Dart package
+with its native libraries to pub.dev, and a C library archive per target to a GitHub release. Each registry publishes on its own,
 so one being down does not hold up the rest.
 
 Renaming `release.yml` breaks publishing until every registry's trusted-publisher entry is updated,

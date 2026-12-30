@@ -7,8 +7,8 @@ on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
 
-# Each publish job depends only on verify-tag, never on another publish job. GitHub only blocks a
-# job on what it lists in `needs`, so one registry being down cannot stop the other three.
+# A publish job never depends on another publish job. GitHub only blocks a job on what it lists in
+# `needs`, so one registry being down cannot stop the other three.
 permissions:
   contents: read
 
@@ -151,59 +151,30 @@ jobs:
         with:
           packages-dir: dist
 
-  publish-pub-dev:
+  libraries:
     needs: verify-tag
-    permissions:
-      id-token: write
-    # pub.dev requires its own reusable workflow rather than an inline `dart pub publish`, and only
-    # fires on a tag matching the pattern configured on the package's admin page
-    uses: dart-lang/setup-dart/.github/workflows/publish.yml@v1
-    with:
-      working-directory: bindings/obby-dart
+    uses: ./.github/workflows/libraries.yml
 
-  build-c-library:
-    needs: verify-tag
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-          - os: macos-latest
-            target: aarch64-apple-darwin
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-    runs-on: ${{ matrix.os }}
+  publish-pub-dev:
+    needs: libraries
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      # this also gives `dart pub` the OIDC token, and pub.dev only takes one from a run of a tag
+      # that matches the pattern on the package's admin page
+      - uses: dart-lang/setup-dart@v1
+      - uses: actions/download-artifact@v4
         with:
-          targets: ${{ matrix.target }}
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cbindgen
-      - run: make header
-      - run: cargo build -p obby-ffi --release --target ${{ matrix.target }}
-      - name: package
-        shell: bash
-        run: |
-          set -euo pipefail
-          staging="obby-ffi-${{ needs.verify-tag.outputs.version }}-${{ matrix.target }}"
-          mkdir -p "$staging/include" "$staging/lib"
-          cp bindings/obby-ffi/include/obby_ffi.h "$staging/include/"
-          cp LICENSE README.md "$staging/"
-          find "target/${{ matrix.target }}/release" -maxdepth 1 \
-            \( -name 'libobby_ffi.*' -o -name 'obby_ffi.dll' -o -name 'obby_ffi.lib' \) \
-            -exec cp {} "$staging/lib/" \;
-          tar czf "${staging}.tar.gz" "$staging"
-          echo "ARCHIVE=${staging}.tar.gz" >>"$GITHUB_ENV"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: c-library-${{ matrix.target }}
-          path: ${{ env.ARCHIVE }}
+          name: dart-libraries
+          path: bindings/obby-dart/prebuilt
+      - run: dart pub publish --force
+        working-directory: bindings/obby-dart
 
   github-release:
-    needs: [verify-tag, build-c-library]
+    needs: [verify-tag, libraries]
     if: ${{ !cancelled() && needs.verify-tag.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:

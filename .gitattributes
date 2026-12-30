@@ -1,0 +1,2 @@
+# bash reads a script only with these line endings, and Windows checks files out with others
+*.sh text eol=lf

@@ -1,0 +1,81 @@
+name: Libraries
+
+# The C library for every target, and the Dart package with those libraries inside. The release
+# workflow calls this one, so a pull request checks the same files a release publishes.
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: &paths
+      - "bindings/obby-ffi/**"
+      - "bindings/obby-dart/**"
+      # a release commit changes only these two, and its tag builds everything anyway
+      - "!bindings/obby-dart/CHANGELOG.md"
+      - "!bindings/obby-dart/pubspec.yaml"
+      - "scripts/*-libraries.sh"
+      - ".github/workflows/libraries.yml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: libraries-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # the library runs on every glibc from the one of this runner on, so we take the oldest
+          - os: ubuntu-22.04
+            targets: >-
+              aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+              x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+          - os: macos-latest
+            targets: >-
+              aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+              aarch64-apple-darwin x86_64-apple-darwin
+          - os: windows-latest
+            targets: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu
+      - run: scripts/build-libraries.sh ${{ matrix.targets }}
+        shell: bash
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: c-library-${{ matrix.os }}
+          path: target/libraries
+
+  dart-package:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dart-lang/setup-dart@v1
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: c-library-*
+          merge-multiple: true
+          path: target/libraries
+      - run: scripts/stage-dart-libraries.sh
+      - run: make dart
+      - run: dart pub publish --dry-run
+        working-directory: bindings/obby-dart
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dart-libraries
+          path: bindings/obby-dart/prebuilt
