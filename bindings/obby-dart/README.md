@@ -12,8 +12,8 @@ dart pub add obby_client
 ```
 
 The package includes the native engine for Android, iOS, macOS, Linux and Windows, and Dart puts the
-right one into your app when you build or run it. There is nothing else to install. For a command
-line app, use `dart build cli`, because `dart compile exe` leaves the engine out.
+right one into your app when you build or run it. There is nothing else to install. Build a command
+line app with `dart build cli`, because `dart compile` refuses packages with a native library.
 
 ```dart
 import 'package:obby_client/obby_client.dart';
