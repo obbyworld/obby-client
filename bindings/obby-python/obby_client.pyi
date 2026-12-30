@@ -179,7 +179,8 @@ class Channel(TypedDict):
     unread: int
     mentions: int
     metadata: dict[str, str]
-    read_marker: str | None
+    read_marker: ReadMarker
+    joined_ms: int
     typing: list[CaseFolded]
     named_modes: dict[str, str | None]
 
@@ -385,7 +386,8 @@ class Conversation(TypedDict):
     nick: str
     log: MessageLog
     unread: int
-    read_marker: str | None
+    mentions: int
+    read_marker: ReadMarker
     typing: list[CaseFolded]
 
 
@@ -522,6 +524,8 @@ class ModelChangeMessageAdded(TypedDict):
     target: str
     key: MessageKey
     message: ChatMessage
+    unread: int
+    mentions: int
 
 class ModelChangeMessageEdited(TypedDict):
     type: Literal["message_edited"]
@@ -572,6 +576,7 @@ class ModelChangeChannelModesChanged(TypedDict):
 class ModelChangeReadMarkerMoved(TypedDict):
     type: Literal["read_marker_moved"]
     target: str
+    read_marker: ReadMarker
     unread: int
     mentions: int
 
@@ -741,6 +746,19 @@ class RawMessage(TypedDict):
     params: list[str]
 
 
+class ReadMarkerNotTold(TypedDict):
+    type: Literal["not_told"]
+
+class ReadMarkerNeverRead(TypedDict):
+    type: Literal["never_read"]
+
+class ReadMarkerAt(TypedDict):
+    type: Literal["at"]
+    time_ms: int
+
+ReadMarker = Union[ReadMarkerNotTold, ReadMarkerNeverRead, ReadMarkerAt]
+
+
 class Redaction(TypedDict):
     by: str
     reason: str | None
@@ -815,7 +833,7 @@ class TargetSummary(TypedDict):
     member_count: int
     unread: int
     mentions: int
-    read_marker: str | None
+    read_marker: ReadMarker
     typing: list[str]
     newest: MessageKey | None
 

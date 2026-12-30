@@ -59,6 +59,7 @@ impl Client {
             }
         }
         self.send_catch_up(CATCH_UP_BURST);
+        self.ask_markers();
     }
 
     /// Ask for the missed history of the next few channels, and schedule the rest.

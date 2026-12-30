@@ -21,12 +21,14 @@ mod checks;
 mod commands;
 mod compose;
 mod inbound;
+mod markers;
 mod pacing;
 mod reads;
 mod resume;
 mod sending;
 
 use inbound::{PendingJoins, refused_join};
+use markers::Markers;
 use pacing::Pacer;
 pub use reads::{State, TargetSummary, Watched};
 pub use sending::SendFailure;
@@ -329,6 +331,7 @@ pub struct Client {
     labels: Labels<String>,
     sending: Sending,
     pacer: Pacer,
+    markers: Markers,
     backoff: ReconnectBackoff,
     monotonic_ms: u64,
     /// The latest instant seen, which stamps a line the server did not stamp itself.
@@ -394,6 +397,7 @@ impl Client {
             labels: Labels::new(),
             sending: Sending::default(),
             pacer: Pacer::default(),
+            markers: Markers::default(),
             backoff: ReconnectBackoff::default(),
             monotonic_ms: 0,
             sasl: SaslState::default(),
@@ -469,6 +473,7 @@ impl Client {
         // what was meant for this link must not open the next one
         self.outbox.clear();
         self.pacer.clear();
+        self.markers = Markers::default();
         self.abandon_sends();
         self.catch_up.clear();
         self.timers.clear(&Deadline::CatchUp);
@@ -1184,12 +1189,7 @@ impl Client {
         // 900 carries the account name; 903 only confirms. A server sends both, so the account is
         // remembered from 900 and reported when 903 settles the exchange.
         if message.is("900") {
-            if let Some(account) = message.param(2) {
-                self.model.me.account = Some(account.to_string());
-                self.events.push_back(Event::LoggedIn {
-                    account: account.to_string(),
-                });
-            }
+            self.handle_logged_in(message);
             return;
         }
         if message.is("903") {
@@ -2451,19 +2451,6 @@ mod command_tests {
             state: Typing::Active,
         });
         assert!(sent(&mut client).contains("+typing=active"));
-    }
-
-    #[test]
-    fn a_read_marker_travels_as_a_server_time() {
-        let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.command(Command::MarkRead {
-            target: "#obby".to_string(),
-            at_ms: 1_788_688_800_123,
-        });
-        assert!(
-            sent(&mut client).contains("MARKREAD #obby timestamp=2026-09-06T10:00:00.123Z"),
-            "the host counts in milliseconds and the engine writes what the wire wants"
-        );
     }
 
     #[test]

@@ -353,7 +353,8 @@ class Channel {
     required this.unread,
     required this.mentions,
     required this.metadata,
-    this.readMarker,
+    required this.readMarker,
+    required this.joinedMs,
     required this.typing,
     required this.namedModes,
   });
@@ -368,7 +369,8 @@ class Channel {
     unread: json['unread'] as int,
     mentions: json['mentions'] as int,
     metadata: (json['metadata'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
-    readMarker: json['read_marker'] == null ? null : json['read_marker'] as String,
+    readMarker: ReadMarker.fromJson(json['read_marker'] as Map<String, dynamic>),
+    joinedMs: json['joined_ms'] as int,
     typing: (json['typing'] as List? ?? const []).map((e) => e as CaseFolded).toList(),
     namedModes: (json['named_modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
   );
@@ -383,7 +385,8 @@ class Channel {
     'unread': unread,
     'mentions': mentions,
     'metadata': metadata.map((k, v) => MapEntry(k, v)),
-    'read_marker': readMarker,
+    'read_marker': readMarker.toJson(),
+    'joined_ms': joinedMs,
     'typing': typing.map((e) => e).toList(),
     'named_modes': namedModes.map((k, v) => MapEntry(k, v)),
   };
@@ -406,7 +409,7 @@ class Channel {
   /// What was said.
   final MessageLog log;
 
-  /// Messages since the last read marker.
+  /// Messages from others after the read marker.
   final int unread;
 
   /// Unread messages that mention us.
@@ -417,8 +420,11 @@ class Channel {
   /// adds being namespaced.
   final Map<String, String> metadata;
 
-  /// The read marker timestamp the server last confirmed.
-  final String? readMarker;
+  /// How far we have read.
+  final ReadMarker readMarker;
+
+  /// When we first joined it on this client, or 0 when we cannot tell.
+  final int joinedMs;
 
   /// Who is composing a message here right now.
   final List<CaseFolded> typing;
@@ -1469,7 +1475,8 @@ class Conversation {
     required this.nick,
     required this.log,
     required this.unread,
-    this.readMarker,
+    required this.mentions,
+    required this.readMarker,
     required this.typing,
   });
 
@@ -1477,7 +1484,8 @@ class Conversation {
     nick: json['nick'] as String,
     log: MessageLog.fromJson(json['log'] as Map<String, dynamic>),
     unread: json['unread'] as int,
-    readMarker: json['read_marker'] == null ? null : json['read_marker'] as String,
+    mentions: json['mentions'] as int,
+    readMarker: ReadMarker.fromJson(json['read_marker'] as Map<String, dynamic>),
     typing: (json['typing'] as List? ?? const []).map((e) => e as CaseFolded).toList(),
   );
 
@@ -1485,7 +1493,8 @@ class Conversation {
     'nick': nick,
     'log': log.toJson(),
     'unread': unread,
-    'read_marker': readMarker,
+    'mentions': mentions,
+    'read_marker': readMarker.toJson(),
     'typing': typing.map((e) => e).toList(),
   };
 
@@ -1495,11 +1504,14 @@ class Conversation {
   /// What was said.
   final MessageLog log;
 
-  /// Messages since the last read marker.
+  /// Messages from them after the read marker.
   final int unread;
 
-  /// The read marker timestamp the server last confirmed.
-  final String? readMarker;
+  /// Unread messages that mention us.
+  final int mentions;
+
+  /// How far we have read.
+  final ReadMarker readMarker;
 
   /// Who is composing a message here right now.
   final List<CaseFolded> typing;
@@ -2140,12 +2152,16 @@ class ModelChangeMessageAdded extends ModelChange {
     required this.target,
     required this.key,
     required this.message,
+    required this.unread,
+    required this.mentions,
   });
 
   factory ModelChangeMessageAdded.fromJson(Map<String, dynamic> json) => ModelChangeMessageAdded(
     target: json['target'] as String,
     key: MessageKey.fromJson(json['key'] as Map<String, dynamic>),
     message: ChatMessage.fromJson(json['message'] as Map<String, dynamic>),
+    unread: json['unread'] as int,
+    mentions: json['mentions'] as int,
   );
 
   @override
@@ -2154,6 +2170,8 @@ class ModelChangeMessageAdded extends ModelChange {
     'target': target,
     'key': key.toJson(),
     'message': message.toJson(),
+    'unread': unread,
+    'mentions': mentions,
   };
 
   /// The channel or nick it belongs to, as the server spells it.
@@ -2164,6 +2182,12 @@ class ModelChangeMessageAdded extends ModelChange {
 
   /// The message.
   final ChatMessage message;
+
+  /// How many messages there are unread now.
+  final int unread;
+
+  /// How many of those mention us.
+  final int mentions;
 }
 
 class ModelChangeMessageEdited extends ModelChange {
@@ -2413,12 +2437,14 @@ class ModelChangeChannelModesChanged extends ModelChange {
 class ModelChangeReadMarkerMoved extends ModelChange {
   const ModelChangeReadMarkerMoved({
     required this.target,
+    required this.readMarker,
     required this.unread,
     required this.mentions,
   });
 
   factory ModelChangeReadMarkerMoved.fromJson(Map<String, dynamic> json) => ModelChangeReadMarkerMoved(
     target: json['target'] as String,
+    readMarker: ReadMarker.fromJson(json['read_marker'] as Map<String, dynamic>),
     unread: json['unread'] as int,
     mentions: json['mentions'] as int,
   );
@@ -2427,12 +2453,16 @@ class ModelChangeReadMarkerMoved extends ModelChange {
   Map<String, dynamic> toJson() => {
     'type': 'read_marker_moved',
     'target': target,
+    'read_marker': readMarker.toJson(),
     'unread': unread,
     'mentions': mentions,
   };
 
   /// The channel or person.
   final String target;
+
+  /// How far we have read now.
+  final ReadMarker readMarker;
 
   /// Messages after the marker.
   final int unread;
@@ -3291,6 +3321,60 @@ class RawMessage {
   final List<String> params;
 }
 
+/// How far we have read a chat.
+sealed class ReadMarker {
+  const ReadMarker();
+
+  Map<String, dynamic> toJson();
+
+  factory ReadMarker.fromJson(Map<String, dynamic> json) {
+    final tag = json['type'] as String;
+    return switch (tag) {
+      'not_told' => ReadMarkerNotTold.fromJson(json),
+      'never_read' => ReadMarkerNeverRead.fromJson(json),
+      'at' => ReadMarkerAt.fromJson(json),
+      _ => throw ArgumentError.value(tag, 'type', 'unknown ReadMarker variant'),
+    };
+  }
+}
+
+class ReadMarkerNotTold extends ReadMarker {
+  const ReadMarkerNotTold();
+
+  factory ReadMarkerNotTold.fromJson(Map<String, dynamic> json) => const ReadMarkerNotTold();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'not_told'};
+}
+
+class ReadMarkerNeverRead extends ReadMarker {
+  const ReadMarkerNeverRead();
+
+  factory ReadMarkerNeverRead.fromJson(Map<String, dynamic> json) => const ReadMarkerNeverRead();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'never_read'};
+}
+
+class ReadMarkerAt extends ReadMarker {
+  const ReadMarkerAt({
+    required this.timeMs,
+  });
+
+  factory ReadMarkerAt.fromJson(Map<String, dynamic> json) => ReadMarkerAt(
+    timeMs: json['time_ms'] as int,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'at',
+    'time_ms': timeMs,
+  };
+
+  /// Milliseconds since the Unix epoch.
+  final int timeMs;
+}
+
 /// A message that was deleted.
 class Redaction {
   const Redaction({
@@ -3592,7 +3676,7 @@ class TargetSummary {
     required this.memberCount,
     required this.unread,
     required this.mentions,
-    this.readMarker,
+    required this.readMarker,
     required this.typing,
     this.newest,
   });
@@ -3608,7 +3692,7 @@ class TargetSummary {
     memberCount: json['member_count'] as int,
     unread: json['unread'] as int,
     mentions: json['mentions'] as int,
-    readMarker: json['read_marker'] == null ? null : json['read_marker'] as String,
+    readMarker: ReadMarker.fromJson(json['read_marker'] as Map<String, dynamic>),
     typing: (json['typing'] as List? ?? const []).map((e) => e as String).toList(),
     newest: json['newest'] == null ? null : MessageKey.fromJson(json['newest'] as Map<String, dynamic>),
   );
@@ -3624,7 +3708,7 @@ class TargetSummary {
     'member_count': memberCount,
     'unread': unread,
     'mentions': mentions,
-    'read_marker': readMarker,
+    'read_marker': readMarker.toJson(),
     'typing': typing.map((e) => e).toList(),
     'newest': newest?.toJson(),
   };
@@ -3653,14 +3737,14 @@ class TargetSummary {
   /// How many people are in the channel.
   final int memberCount;
 
-  /// Messages since the last read marker.
+  /// Messages from others after the read marker.
   final int unread;
 
   /// Unread messages that mention us.
   final int mentions;
 
-  /// The read marker timestamp the server last confirmed.
-  final String? readMarker;
+  /// How far we have read.
+  final ReadMarker readMarker;
 
   /// Who is composing a message here right now.
   final List<String> typing;

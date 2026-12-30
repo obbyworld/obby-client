@@ -134,7 +134,7 @@ members: { [key in CaseFolded]?: Membership },
  */
 log: MessageLog, 
 /**
- * Messages since the last read marker.
+ * Messages from others after the read marker.
  */
 unread: number, 
 /**
@@ -149,9 +149,13 @@ mentions: number,
  */
 metadata: { [key in string]?: string }, 
 /**
- * The read marker timestamp the server last confirmed.
+ * How far we have read.
  */
-read_marker: string | null, 
+read_marker: ReadMarker, 
+/**
+ * When we first joined it on this client, or 0 when we cannot tell.
+ */
+joined_ms: number, 
 /**
  * Who is composing a message here right now.
  */
@@ -579,13 +583,17 @@ nick: string,
  */
 log: MessageLog, 
 /**
- * Messages since the last read marker.
+ * Messages from them after the read marker.
  */
 unread: number, 
 /**
- * The read marker timestamp the server last confirmed.
+ * Unread messages that mention us.
  */
-read_marker: string | null, 
+mentions: number, 
+/**
+ * How far we have read.
+ */
+read_marker: ReadMarker, 
 /**
  * Who is composing a message here right now.
  */
@@ -835,7 +843,15 @@ key: MessageKey,
 /**
  * The message.
  */
-message: ChatMessage, } | { "type": "message_edited", 
+message: ChatMessage, 
+/**
+ * How many messages there are unread now.
+ */
+unread: number, 
+/**
+ * How many of those mention us.
+ */
+mentions: number, } | { "type": "message_edited", 
 /**
  * Where the message is.
  */
@@ -916,6 +932,10 @@ named_modes: { [key in string]?: string | null }, } | { "type": "read_marker_mov
  * The channel or person.
  */
 target: string, 
+/**
+ * How far we have read now.
+ */
+read_marker: ReadMarker, 
 /**
  * Messages after the marker.
  */
@@ -1215,6 +1235,15 @@ command: string,
 params: Array<string>, };
 
 /**
+ * How far we have read a chat.
+ */
+export type ReadMarker = { "type": "not_told" } | { "type": "never_read" } | { "type": "at", 
+/**
+ * Milliseconds since the Unix epoch.
+ */
+time_ms: number, };
+
+/**
  * A message that was deleted.
  */
 export type Redaction = { 
@@ -1347,7 +1376,7 @@ metadata: { [key in string]?: string },
  */
 member_count: number, 
 /**
- * Messages since the last read marker.
+ * Messages from others after the read marker.
  */
 unread: number, 
 /**
@@ -1355,9 +1384,9 @@ unread: number,
  */
 mentions: number, 
 /**
- * The read marker timestamp the server last confirmed.
+ * How far we have read.
  */
-read_marker: string | null, 
+read_marker: ReadMarker, 
 /**
  * Who is composing a message here right now.
  */

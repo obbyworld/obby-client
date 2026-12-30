@@ -68,6 +68,8 @@ int main(void) {
     assert(obby_client_fetch_history(client, "#obby", NULL, 50));
     expect_sent(client, "CHATHISTORY LATEST #obby * 50");
 
+    const char *logged_in = ":server 900 ctest ctest!u@h ctest :Logged in\r\n";
+    obby_client_handle_bytes(client, (const uint8_t *)logged_in, strlen(logged_in));
     assert(obby_client_mark_read(client, "#obby", 1788688800123));
     expect_sent(client, "MARKREAD #obby timestamp=2026-09-06T10:00:00.123Z");
 

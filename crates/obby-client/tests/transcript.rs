@@ -13,7 +13,7 @@
 
 use std::fmt::Write as _;
 
-use obby_client::{Client, Config, Event};
+use obby_client::{Client, Config, Event, ReadMarker};
 
 /// Replay one transcript, returning the snapshot body.
 fn replay(source: &str) -> String {
@@ -105,8 +105,8 @@ fn render_channels(client: &Client, out: &mut String) {
             "{} (key {})  unread {} mentions {}",
             channel.name, key, channel.unread, channel.mentions
         );
-        if let Some(marker) = &channel.read_marker {
-            let _ = writeln!(out, "  read to: {marker}");
+        if channel.read_marker != ReadMarker::NotTold {
+            let _ = writeln!(out, "  read to: {:?}", channel.read_marker);
         }
         if let Some(topic) = &channel.topic {
             let _ = writeln!(out, "  topic: {topic}");

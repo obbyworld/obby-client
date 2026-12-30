@@ -69,6 +69,7 @@ impl Client {
                 params.extend(keys);
                 self.send_line_labeled(&Message::new("METADATA", params));
             }
+            Command::MarkRead { target, at_ms } => self.set_marker(&target, at_ms),
             Command::WatchNicks { nicks } => self.set_watching(&nicks, true),
             Command::UnwatchNicks { nicks } => self.set_watching(&nicks, false),
             Command::FetchHistory {
@@ -166,6 +167,7 @@ impl Client {
             | Command::UnwatchNicks { .. } => return None,
             Command::Join { .. }
             | Command::SubscribeMetadata { .. }
+            | Command::MarkRead { .. }
             | Command::FetchHistory { .. } => return None,
             #[cfg(feature = "voice")]
             Command::SendVoiceSignal { .. } | Command::RequestCallOffer { .. } => return None,
@@ -210,13 +212,6 @@ impl Client {
                 Some(reason) => Message::new("REDACT", [target, msgid, reason]),
                 None => Message::new("REDACT", [target, msgid]),
             },
-            Command::MarkRead { target, at_ms } => Message::new(
-                "MARKREAD",
-                [
-                    target,
-                    alloc::format!("timestamp={}", obby_proto::format_server_time(at_ms)),
-                ],
-            ),
             Command::Whois { nick } => Message::new("WHOIS", [nick]),
             Command::RenameChannel {
                 channel,

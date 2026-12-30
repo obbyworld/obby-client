@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use obby_proto::{Message, Tags};
 
 use super::pacing::{Lane, Paced};
-use super::{Client, Event, Severity};
+use super::{Client, Event, Phase, Severity};
 use crate::batch::{ClosedBatch, is_history};
 use crate::label::DEFAULT_TIMEOUT_MS;
 use crate::model::MessageKey;
@@ -133,8 +133,11 @@ impl Client {
         };
         let mut added = None;
         for change in &changes {
-            if let Change::MessageAdded { key, .. } = change {
+            if let Change::MessageAdded { key, target, .. } = change {
                 added = Some(*key);
+                if !self.isupport.is_channel(target) {
+                    self.ask_marker(target);
+                }
             }
             // NAMES gives us nicks and prefixes and nothing else, so joining is when we go and ask
             // who these people actually are
@@ -356,6 +359,20 @@ impl Client {
         }
     }
 
+    pub(super) fn handle_logged_in(&mut self, message: &Message) {
+        let Some(account) = message.param(2) else {
+            return;
+        };
+        self.model.me.account = Some(account.to_string());
+        self.events.push_back(Event::LoggedIn {
+            account: account.to_string(),
+        });
+        // during registration this waits for the welcome, which asks for the same markers
+        if self.phase == Phase::Registered {
+            self.ask_markers();
+        }
+    }
+
     /// Surface a `FAIL`, `WARN` or `NOTE`.
     ///
     /// The shape is `<command> <code> [context...] :<description>`, where the description is always
@@ -366,6 +383,9 @@ impl Client {
         let Some(code) = message.param(1).map(ToString::to_string) else {
             return false;
         };
+        if message.is("FAIL") && command == "MARKREAD" {
+            self.refuse_markers();
+        }
         let text = message.trailing().unwrap_or_default().to_string();
         let context: Vec<String> = message
             .params

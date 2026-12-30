@@ -11,6 +11,11 @@ use obby_proto::{CaseFolded, Casemapping, Prefix};
 
 use crate::session::MessageEdit;
 
+mod unread;
+
+pub(crate) use unread::Chat;
+pub use unread::ReadMarker;
+
 /// How many messages one channel or conversation keeps before the oldest are dropped.
 ///
 /// The cap applies the same way to live traffic and to history backfill. The reference client trims
@@ -549,7 +554,7 @@ pub struct Channel {
     pub members: BTreeMap<CaseFolded, Membership>,
     /// What was said.
     pub log: MessageLog,
-    /// Messages since the last read marker.
+    /// Messages from others after the read marker.
     pub unread: u32,
     /// Unread messages that mention us.
     pub mentions: u32,
@@ -558,8 +563,11 @@ pub struct Channel {
     /// These are plain `draft/metadata-2` keys with no vendor prefix, despite everything else Obby
     /// adds being namespaced.
     pub metadata: BTreeMap<String, String>,
-    /// The read marker timestamp the server last confirmed.
-    pub read_marker: Option<String>,
+    /// How far we have read.
+    pub read_marker: ReadMarker,
+    /// When we first joined it on this client, or 0 when we cannot tell.
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub joined_ms: u64,
     /// Who is composing a message here right now.
     pub typing: alloc::collections::BTreeSet<CaseFolded>,
     /// Modes by their name rather than their letter, from `draft/named-modes`.
@@ -580,10 +588,12 @@ pub struct Conversation {
     pub nick: String,
     /// What was said.
     pub log: MessageLog,
-    /// Messages since the last read marker.
+    /// Messages from them after the read marker.
     pub unread: u32,
-    /// The read marker timestamp the server last confirmed.
-    pub read_marker: Option<String>,
+    /// Unread messages that mention us.
+    pub mentions: u32,
+    /// How far we have read.
+    pub read_marker: ReadMarker,
     /// Who is composing a message here right now.
     pub typing: alloc::collections::BTreeSet<CaseFolded>,
 }

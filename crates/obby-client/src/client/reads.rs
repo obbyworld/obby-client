@@ -8,7 +8,9 @@ use obby_proto::Casemapping;
 
 use super::{Client, Phase};
 use crate::caps::Capability;
-use crate::model::{Channel, ChatMessage, Conversation, LocalUser, Member, MessageKey, Person};
+use crate::model::{
+    Channel, ChatMessage, Conversation, LocalUser, Member, MessageKey, Person, ReadMarker,
+};
 use crate::session::MessageEdit;
 
 /// Someone we watch, and whether they are here.
@@ -72,12 +74,12 @@ pub struct TargetSummary {
     pub metadata: BTreeMap<String, String>,
     /// How many people are in the channel.
     pub member_count: usize,
-    /// Messages since the last read marker.
+    /// Messages from others after the read marker.
     pub unread: u32,
     /// Unread messages that mention us.
     pub mentions: u32,
-    /// The read marker timestamp the server last confirmed.
-    pub read_marker: Option<String>,
+    /// How far we have read.
+    pub read_marker: ReadMarker,
     /// Who is composing a message here right now.
     pub typing: Vec<String>,
     /// Where the newest message we hold sits.
@@ -192,7 +194,7 @@ fn channel_summary(channel: &Channel) -> TargetSummary {
         member_count: channel.members.len(),
         unread: channel.unread,
         mentions: channel.mentions,
-        read_marker: channel.read_marker.clone(),
+        read_marker: channel.read_marker,
         typing: names(&channel.typing),
         newest: channel.log.last().map(|message| message.key),
     }
@@ -203,7 +205,8 @@ fn conversation_summary(query: &Conversation, metadata: BTreeMap<String, String>
         name: query.nick.clone(),
         metadata,
         unread: query.unread,
-        read_marker: query.read_marker.clone(),
+        mentions: query.mentions,
+        read_marker: query.read_marker,
         typing: names(&query.typing),
         newest: query.log.last().map(|message| message.key),
         ..TargetSummary::default()
@@ -300,7 +303,7 @@ mod tests {
                     message: mut stored,
                     ..
                 },
-        }) = feed("@msgid=m1 :bob!u@h PRIVMSG #obby :hi")
+        }) = feed("@msgid=m1 :me!u@h PRIVMSG #obby :hi")
         else {
             panic!("the message was not added");
         };

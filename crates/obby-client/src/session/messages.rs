@@ -7,8 +7,8 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use obby_proto::{CaseFolded, Casemapping, Message as Line};
 
-use super::{Change, Context, MessageEdit};
-use crate::model::{ChatMessage, MAX_EMOJI_BYTES, MessageKind};
+use super::{Change, Context, MessageEdit, read_marker_moved};
+use crate::model::{Chat as ChatMut, ChatMessage, MAX_EMOJI_BYTES, MessageKind};
 
 /// How many tags one message keeps, and how many bytes they may hold together.
 const MAX_KEPT_TAGS: usize = 32;
@@ -80,7 +80,7 @@ pub(crate) fn chat_of(ctx: &Context<'_>, line: &Line) -> Option<Chat> {
     (!partner.is_empty()).then(|| named(ctx, partner))
 }
 
-fn named(ctx: &Context<'_>, name: &str) -> Chat {
+pub(super) fn named(ctx: &Context<'_>, name: &str) -> Chat {
     let key = ctx.fold(name);
     let held = ctx
         .model
@@ -238,42 +238,28 @@ fn addresses_us(ctx: &Context<'_>, chat: &Chat, message: &ChatMessage) -> bool {
             .is_some_and(|answered| answered.own)
 }
 
-/// Put a message in its chat, counting it when it is news.
+/// Put a message in its chat, counting it when we have not read it.
 ///
 /// `None` for a channel we are not in, so a server cannot name channels into being.
 fn insert(ctx: &mut Context<'_>, chat: &Chat, message: ChatMessage) -> Option<Vec<Change>> {
-    let added = Change::MessageAdded {
+    let mut held: ChatMut<'_> = if chat.is_channel {
+        ctx.model.channel_mut(&chat.key)?.into()
+    } else {
+        ctx.model
+            .conversation_or_insert(chat.key.clone(), &chat.name)
+            .into()
+    };
+    if !held.insert(message.clone()) {
+        return Some(Vec::new());
+    }
+    let (_, unread, mentions) = held.unread();
+    Some(alloc::vec![Change::MessageAdded {
         target: chat.name.clone(),
         key: message.key,
-        message: Box::new(message.clone()),
-    };
-    // history and our own words are never unread
-    let counts = message.is_said() && !message.own && !message.historical;
-    let unread = u32::from(counts);
-    let mentions = u32::from(counts && message.mentions_me);
-    let is_new = if chat.is_channel {
-        let channel = ctx.model.channel_mut(&chat.key)?;
-        let is_new = channel.log.insert(message);
-        if is_new {
-            channel.unread = channel.unread.saturating_add(unread);
-            channel.mentions = channel.mentions.saturating_add(mentions);
-        }
-        is_new
-    } else {
-        let query = ctx
-            .model
-            .conversation_or_insert(chat.key.clone(), &chat.name);
-        let is_new = query.log.insert(message);
-        if is_new {
-            query.unread = query.unread.saturating_add(unread);
-        }
-        is_new
-    };
-    Some(if is_new {
-        alloc::vec![added]
-    } else {
-        Vec::new()
-    })
+        message: Box::new(message),
+        unread,
+        mentions,
+    }])
 }
 
 /// Fold a `TAGMSG`, which carries no text and is about another message.
@@ -339,15 +325,22 @@ fn edit_message(
         .log_mut(&chat.key)
         .and_then(|log| log.get_mut(&msgid))
         .is_none_or(|message| message.apply(&edit, casemapping));
-    Some(if is_new {
-        alloc::vec![Change::MessageEdited {
-            target: chat.name,
-            msgid,
-            edit
-        }]
-    } else {
-        Vec::new()
-    })
+    if !is_new {
+        return Some(Vec::new());
+    }
+    let is_deleted = matches!(edit, MessageEdit::Redact { .. });
+    let mut changes = alloc::vec![Change::MessageEdited {
+        target: chat.name.clone(),
+        msgid,
+        edit
+    }];
+    if is_deleted
+        && let Some(mut held) = ctx.model.chat_mut(&chat.key)
+        && held.recount()
+    {
+        changes.push(read_marker_moved(chat.name, &held));
+    }
+    Some(changes)
 }
 
 /// The chat holding the message an edit is about.

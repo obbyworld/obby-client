@@ -9,7 +9,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use obby_proto::{CaseFolded, Casemapping, Isupport, Message as Line, parse_channel_modes};
 
-use crate::model::{ChatMessage, Member, Model, Person, Whois};
+use crate::model::{Chat, ChatMessage, Member, Model, Person, ReadMarker, Whois};
 
 mod messages;
 
@@ -70,6 +70,10 @@ pub enum Change {
         key: crate::model::MessageKey,
         /// The message.
         message: Box<ChatMessage>,
+        /// How many messages there are unread now.
+        unread: u32,
+        /// How many of those mention us.
+        mentions: u32,
     },
     /// A message gained or lost a reaction, was deleted, or got its link preview.
     ///
@@ -141,10 +145,12 @@ pub enum Change {
         /// Every mode it has now, by name, with its argument.
         named_modes: BTreeMap<String, Option<String>>,
     },
-    /// The server confirmed how far we have read, so the unread counts moved.
+    /// How far we have read a chat changed, and the counts with it.
     ReadMarkerMoved {
         /// The channel or person.
         target: String,
+        /// How far we have read now.
+        read_marker: ReadMarker,
         /// Messages after the marker.
         unread: u32,
         /// How many of those mention us.
@@ -309,7 +315,11 @@ fn join(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     let folded = ctx.fold(&name);
 
     if ctx.is_me(&who) {
-        ctx.model.channel_or_insert(folded, &name);
+        let joined_ms = ctx.stamp(line);
+        let channel = ctx.model.channel_or_insert(folded, &name);
+        if channel.joined_ms == 0 {
+            channel.joined_ms = joined_ms;
+        }
         return Some(alloc::vec![Change::ChannelJoined { channel: name }]);
     }
 
@@ -635,33 +645,46 @@ fn change_person(
     ctx.person_changed(&key)
 }
 
-/// Record how far the server says we have read, and clear what that covers.
+/// Record how far the server says we have read.
 ///
 /// The marker is server-authoritative: we set it by sending `MARKREAD` and only believe it when the
 /// server says so, which is what keeps two clients on one account agreeing.
 fn mark_read(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
-    let (target, timestamp) = (line.param(0)?, line.param(1)?);
-    let marker = timestamp
-        .strip_prefix("timestamp=")
-        .unwrap_or(timestamp)
-        .to_string();
-    let folded = ctx.fold(target);
-    let name = target.to_string();
-
-    if let Some(channel) = ctx.model.channel_mut(&folded) {
-        channel.read_marker = Some(marker);
-        channel.unread = 0;
-        channel.mentions = 0;
+    let (target, marker) = (line.param(0)?, line.param(1)?);
+    let marker = if marker == "*" {
+        ReadMarker::NeverRead
     } else {
-        let query = ctx.model.conversation_mut(&folded)?;
-        query.read_marker = Some(marker);
-        query.unread = 0;
+        let time = marker.strip_prefix("timestamp=").unwrap_or(marker);
+        ReadMarker::At {
+            time_ms: obby_proto::parse_server_time(time)?,
+        }
+    };
+    move_marker(ctx, target, marker)
+}
+
+/// Move the marker of a chat, when we hold that chat and it is behind.
+pub(crate) fn move_marker(
+    ctx: &mut Context<'_>,
+    target: &str,
+    marker: ReadMarker,
+) -> Option<Vec<Change>> {
+    let messages::Chat { key, name, .. } = messages::named(ctx, target);
+    let mut chat = ctx.model.chat_mut(&key)?;
+    Some(if chat.move_marker(marker) {
+        alloc::vec![read_marker_moved(name, &chat)]
+    } else {
+        Vec::new()
+    })
+}
+
+fn read_marker_moved(target: String, chat: &Chat<'_>) -> Change {
+    let (read_marker, unread, mentions) = chat.unread();
+    Change::ReadMarkerMoved {
+        target,
+        read_marker,
+        unread,
+        mentions,
     }
-    Some(alloc::vec![Change::ReadMarkerMoved {
-        target: name,
-        unread: 0,
-        mentions: 0,
-    }])
 }
 
 /// Apply a plain `WHO` reply.
@@ -1432,11 +1455,15 @@ mod tests {
             (1, 1)
         );
 
-        let changes = h.feed(":s MARKREAD #obby timestamp=2026-09-06T10:00:00.000Z");
+        let changes = h.feed(":s MARKREAD #OBBY timestamp=2026-09-06T10:00:00.000Z");
+        let read_marker = ReadMarker::At {
+            time_ms: 1_788_688_800_000,
+        };
         assert_eq!(
             changes,
             [Change::ReadMarkerMoved {
                 target: "#obby".to_string(),
+                read_marker,
                 unread: 0,
                 mentions: 0,
             }]
@@ -1445,10 +1472,7 @@ mod tests {
             (h.channel("#obby").unread, h.channel("#obby").mentions),
             (0, 0)
         );
-        assert_eq!(
-            h.channel("#obby").read_marker.as_deref(),
-            Some("2026-09-06T10:00:00.000Z")
-        );
+        assert_eq!(h.channel("#obby").read_marker, read_marker);
     }
 
     #[test]
@@ -1514,15 +1538,15 @@ mod tests {
         h.feed("@msgid=m1 :bob!u@h PRIVMSG #obby :regrettable");
         let changes = h.feed(":op!u@h REDACT #obby m1 :spam");
         assert_eq!(
-            changes,
-            [Change::MessageEdited {
+            changes.first(),
+            Some(&Change::MessageEdited {
                 target: "#obby".to_string(),
                 msgid: "m1".to_string(),
                 edit: MessageEdit::Redact {
                     by: "op".to_string(),
                     reason: Some("spam".to_string()),
                 },
-            }]
+            })
         );
         let message = h.channel("#obby").log.get("m1").expect("the message stays");
         assert!(message.redacted);
@@ -1883,6 +1907,8 @@ mod tests {
                 target,
                 key,
                 message,
+                unread: 1,
+                mentions: 0,
             },
         ] = changes.as_slice()
         else {

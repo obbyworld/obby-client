@@ -18,6 +18,8 @@ pub(super) enum Lane {
     Send,
     /// Who is in a channel.
     Who,
+    /// How far we have read a private conversation.
+    Marker,
 }
 
 /// Lines that go out together or not at all.

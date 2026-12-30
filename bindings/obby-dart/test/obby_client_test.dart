@@ -150,6 +150,7 @@ void main() {
   test('a read marker counts in milliseconds and the engine writes the server-time', () {
     final client = granted('draft/read-marker');
     addTearDown(client.close);
+    client.handleBytes(Uint8List.fromList(utf8.encode(':s 900 me me!u@h me :Logged in\r\n')));
 
     client.send(
       const CommandMarkRead(target: '#obby', atMs: 1788688800123),
