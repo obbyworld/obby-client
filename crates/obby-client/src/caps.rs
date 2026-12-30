@@ -21,6 +21,9 @@ pub const WANTED_CAPS: &[&str] = &[
     "draft/multiline",
     "multi-prefix",
     "userhost-in-names",
+    // the `WHO` we send for each channel we join says all of it, and more
+    "no-implicit-names",
+    "draft/no-implicit-names",
     "extended-join",
     "account-notify",
     "account-tag",

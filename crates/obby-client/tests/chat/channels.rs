@@ -49,6 +49,40 @@ fn summary(client: &Client, name: &str) -> TargetSummary {
 }
 
 #[test]
+fn the_member_list_is_whole_with_and_without_the_names_a_join_implies() {
+    let who = [
+        ":s 352 me #obby u h s me H :0 me",
+        ":s 352 me #obby u h s bob H@ :0 Bob",
+        ":s 315 me #obby :End of /WHO list",
+    ];
+    for (caps, names) in [
+        ("no-implicit-names", &[][..]),
+        ("", &[":s 353 me = #obby :me @bob", ":s 366 me #obby :End"]),
+    ] {
+        let mut client = Client::new(obby_client::Config::new("me"));
+        client.handle_connected(true);
+        written(&mut client);
+        hear(&mut client, &[&format!(":s CAP * LS :batch {caps}")]);
+        let requested = written(&mut client).concat();
+        assert_eq!(requested.contains("no-implicit-names"), !caps.is_empty());
+
+        let mut client = registered(caps);
+        hear(&mut client, &[":me!u@h JOIN #obby"]);
+        assert_eq!(written(&mut client), ["WHO #obby"]);
+        hear(&mut client, names);
+        hear(&mut client, &who);
+        let channel = client.isupport().fold("#obby");
+        let members: Vec<(String, String)> = client
+            .model()
+            .members(&channel)
+            .map(|member| (member.person.nick, member.prefixes))
+            .collect();
+        let expected = [("bob", "@"), ("me", "")];
+        assert_eq!(members, expected.map(|(nick, is)| (nick.into(), is.into())));
+    }
+}
+
+#[test]
 fn a_refused_join_says_why() {
     let mut client = registered("");
     client.join("#staff", None);
