@@ -2,6 +2,7 @@
 
 # a Rust staticlib carries no dependencies of its own, so the platform's libraries come last
 FFI_SYSTEM_LIBS := $(if $(filter Darwin,$(shell uname -s)),-framework CoreFoundation -framework Security,-lpthread -ldl -lm)
+SMOKE = -Wall -Wextra -Werror -D_GNU_SOURCE -Ibindings/obby-ffi/include bindings/obby-ffi/tests/smoke.c
 # a fresh environment for each command, holding the wheel we just built and nothing else
 WITH_WHEEL = uv run --quiet --no-project --isolated --with target/python/*.whl
 .PHONY: help install fix precommit check test live snap snap-accept doc lint fmt-check features wasm-check header msrv deny dupes machete \
@@ -116,12 +117,12 @@ wasm: ## browser and bun package
 	  echo "wasm-opt is not installed, shipping the unoptimised module"; \
 	fi
 
-c-smoke: ## compile and run the C program that drives the whole ABI
-	cargo build -p obby-ffi --release
-	cc -std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE -Ibindings/obby-ffi/include \
-	  bindings/obby-ffi/tests/smoke.c target/release/libobby_ffi.a \
-	  $(FFI_SYSTEM_LIBS) -o target/obby-c-smoke
-	./target/obby-c-smoke
+c-smoke: ## drive the whole ABI from C with the static library and from C++ with the shared one
+	cargo build -p obby-ffi
+	cc -std=c11 $(SMOKE) target/debug/libobby_ffi.a $(FFI_SYSTEM_LIBS) -o target/obby-smoke
+	./target/obby-smoke
+	c++ -std=c++17 -x c++ $(SMOKE) -Ltarget/debug -lobby_ffi -Wl,-rpath,target/debug -o target/obby-smoke
+	./target/obby-smoke
 
 ts-check: ## typecheck a consumer and the driver, then run each against the built module
 	npx --yes -p typescript@5 tsc --strict --noEmit --target es2022 --lib esnext,dom \

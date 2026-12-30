@@ -3,12 +3,9 @@
 use std::ffi::c_char;
 use std::ptr;
 
-use obby_client::{Event, SavedKeys};
+use obby_client::SavedKeys;
 
-use crate::{
-    ObbyBytes, ObbyClient, ObbyEvent, ObbyEventField, ObbyEventKind, as_client, bytes_out,
-    str_from_ptr, string_out,
-};
+use crate::{ObbyBytes, ObbyClient, as_client, bytes_out, str_from_ptr, string_out};
 
 /// Read a buffer the caller owns. Null is an empty buffer when `len` says so, and absent otherwise.
 ///
@@ -23,45 +20,11 @@ unsafe fn slice_from_ptr<'a>(ptr: *const u8, len: usize) -> Option<&'a [u8]> {
     }
 }
 
-/// Flatten what encryption reported onto the event.
-pub(crate) fn event_out(out: &mut ObbyEvent, event: &Event) {
-    match event {
-        Event::EncryptionChanged {
-            nick,
-            state,
-            safety_number,
-        } => {
-            out.kind = ObbyEventKind::EncryptionChanged;
-            out.text(ObbyEventField::Nick, nick);
-            let state = serde_json::to_value(state).unwrap_or_default();
-            out.member(ObbyEventField::State, &state, "type");
-            out.member(ObbyEventField::Reason, &state, "reason");
-            if let Some(safety_number) = safety_number {
-                out.text(ObbyEventField::SafetyNumber, safety_number);
-            }
-        }
-        Event::KeysChanged { .. } => out.kind = ObbyEventKind::KeysChanged,
-        Event::KeysRejected { reason } => {
-            out.kind = ObbyEventKind::KeysRejected;
-            let reason = serde_json::to_value(reason).unwrap_or_default();
-            out.text(ObbyEventField::Reason, reason.as_str().unwrap_or_default());
-        }
-        Event::MessageWithheld { nick, text, reason } => {
-            out.kind = ObbyEventKind::MessageWithheld;
-            out.text(ObbyEventField::Nick, nick);
-            out.text(ObbyEventField::Text, text.expose());
-            let reason = serde_json::to_value(reason).unwrap_or_default();
-            out.text(ObbyEventField::Reason, reason.as_str().unwrap_or_default());
-        }
-        _ => {}
-    }
-}
-
 /// Load the encryption keys the last run stored, before connecting.
 ///
-/// `saved_json` is the `saved` value of the last [`ObbyEventKind::KeysChanged`] event, or
+/// `saved_json` is the `saved` value of the last `keys_changed` event, or
 /// `{"version":1,"peers":[]}` on a first run. Anything unreadable, null included, is reported as
-/// [`ObbyEventKind::KeysRejected`], and nothing private is sent until the user decides.
+/// `keys_rejected`, and nothing private is sent until the user decides.
 ///
 /// Returns whether `saved_json` could be read.
 ///
@@ -86,7 +49,7 @@ pub unsafe extern "C" fn obby_client_load_keys(
 }
 
 /// The number others compare to be sure they encrypt with us, or null before the first encrypted
-/// chat. Free it with [`obby_client_free_string`](crate::obby_client_free_string).
+/// chat. Free it with [`obby_client_free_string`].
 ///
 /// # Safety
 /// `client` must be null or valid.
@@ -103,9 +66,9 @@ pub unsafe extern "C" fn obby_client_safety_number(client: *mut ObbyClient) -> *
 ///
 /// On success this writes the bytes to upload to `*out_upload` and what opens them to
 /// `*out_opener_json`, as `{"key":…,"nonce":…}`. Free them with
-/// [`obby_client_free_bytes`](crate::obby_client_free_bytes) and
-/// [`obby_client_free_string`](crate::obby_client_free_string). It fails for a file over 25 MiB, or
-/// before [`obby_client_seed_random`](crate::obby_client_seed_random), and then writes the empty
+/// [`obby_client_free_bytes`] and
+/// [`obby_client_free_string`]. It fails for a file over 25 MiB, or
+/// before [`obby_client_seed_random`], and then writes the empty
 /// buffer and null.
 ///
 /// # Safety
@@ -144,14 +107,14 @@ pub unsafe extern "C" fn obby_client_encrypt_file(
 /// message carried.
 ///
 /// Returns false, and writes the empty buffer, when the key is wrong or a single byte changed.
-/// Free the buffer with [`obby_client_free_bytes`](crate::obby_client_free_bytes).
+/// Free the buffer with [`obby_client_free_bytes`].
 ///
 /// # Safety
 /// `data` must be null or point to at least `len` readable bytes. `key` and `nonce` must each be
 /// null or a NUL-terminated, valid UTF-8 C string. `out` must be null or writable. All must stay
 /// valid for the duration of this call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn obby_decrypt_file(
+pub unsafe extern "C" fn obby_client_decrypt_file(
     data: *const u8,
     len: usize,
     key: *const c_char,

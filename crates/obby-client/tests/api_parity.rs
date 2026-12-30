@@ -89,7 +89,7 @@ fn every_binding_can_send_every_command() {
         (
             "the C ABI",
             "bindings/obby-ffi/src/lib.rs",
-            "fn obby_client_command_from_json(",
+            "fn obby_client_send(",
         ),
         (
             "the WebAssembly binding",
@@ -295,7 +295,7 @@ fn python_methods(root: &Path) -> BTreeSet<String> {
         .lines()
         .filter_map(|line| {
             let name = line.trim().strip_prefix("fn ")?;
-            let name = name.split('(').next()?;
+            let name = name.split(['(', '<']).next()?;
             Some(if name == "new" {
                 "__init__".to_owned()
             } else {

@@ -7,6 +7,7 @@ header = """
 autogen_warning = "/* Regenerate with: cbindgen --config bindings/obby-ffi/cbindgen.toml --crate obby-ffi --output bindings/obby-ffi/include/obby_ffi.h */"
 include_guard = "OBBY_FFI_H"
 include_version = true
+cpp_compat = true
 tab_width = 4
 line_length = 100
 documentation = true
@@ -19,15 +20,7 @@ parse_deps = false
 [export.rename]
 ObbyClient = "obby_client_t"
 ObbyBytes = "obby_bytes_t"
-ObbyConfig = "obby_config_t"
 ObbyMessageKey = "obby_message_key_t"
-ObbyEvent = "obby_event_t"
-ObbyEventKind = "obby_event_kind"
-ObbyEventField = "obby_event_field"
-
-[enum]
-prefix_with_name = true
-rename_variants = "ScreamingSnakeCase"
 
 [fn]
 sort_by = "None"
