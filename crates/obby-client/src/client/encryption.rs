@@ -438,15 +438,23 @@ impl Client {
         });
     }
 
-    /// Remember an encrypted message until its echo, or show it now when none is coming.
+    /// Remember an encrypted message until its echo, or until it leaves when none is coming.
     fn keep(&mut self, sent: Sealed) {
-        if self.caps.has("echo-message") {
-            if self.awaited.len() >= MAX_AWAITED {
-                self.give_up_on_oldest();
-            }
-            self.awaited.push_back(sent);
+        if self.awaited.len() >= MAX_AWAITED {
+            self.give_up_on_oldest();
+        }
+        self.awaited.push_back(sent);
+    }
+
+    /// Show the message this line carries, when the server will not echo it.
+    pub(super) fn show_unechoed(&mut self, line: &[u8]) {
+        let is_it = |sent: &Sealed| String::from_utf8_lossy(line).contains(&sent.value);
+        if self.caps.has("echo-message") || !self.awaited.front().is_some_and(is_it) {
             return;
         }
+        let Some(sent) = self.awaited.pop_front() else {
+            return;
+        };
         let mut line = Message::new("PRIVMSG", [sent.nick.as_str(), sent.text.expose()]);
         for tag in sent.tags {
             line.tags.set(tag);

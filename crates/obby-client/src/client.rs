@@ -633,7 +633,8 @@ pub struct Client {
     events: VecDeque<Event>,
     #[cfg(feature = "e2ee")]
     chats: crate::e2ee::Chats,
-    /// The raw lines we encrypted that the server has not echoed yet.
+    /// The raw lines we encrypted that the server has not echoed yet, or without `echo-message` the
+    /// ones the host has not written yet.
     #[cfg(feature = "e2ee")]
     awaited: VecDeque<encryption::Sealed>,
     /// What encryption had to do with the line being folded.
@@ -1183,7 +1184,12 @@ impl Client {
     /// assert!(socket.starts_with(b"CAP LS 302\r\n"));
     /// ```
     pub fn poll_transmit(&mut self) -> Option<Vec<u8>> {
-        self.outbox.pop_front()
+        let bytes = self.outbox.pop_front();
+        #[cfg(feature = "e2ee")]
+        if let Some(line) = &bytes {
+            self.show_unechoed(line);
+        }
+        bytes
     }
 
     /// The next thing that happened, or `None` when the host is caught up.

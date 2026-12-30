@@ -1271,3 +1271,47 @@ fn a_memo_is_a_text_to_a_person() {
     alice.write("MEMO LIST");
     assert_eq!(alice.take_lines().len(), 2);
 }
+
+#[test]
+fn no_text_outlives_the_connection_it_was_written_for() {
+    let (mut alice, _) = pair(NO_ECHO);
+    alice.write(format!("PRIVMSG bob :{SECRET}"));
+    alice.say("bob", SECRET);
+    alice.client.handle_disconnected();
+    alice.collect();
+    let lost = ("bob", SECRET, WithheldReason::Unconfirmed);
+    assert_eq!(alice.handed_back(), [lost]);
+    assert_eq!(alice.endings().len(), 1);
+    assert_eq!(alice.last("bob"), None, "nothing shows as sent");
+
+    let mut alice = Person::new("alice", 1, SavedKeys::default());
+    alice.connect(ECHO);
+    alice.client.handle_disconnected();
+    alice.write(format!("PRIVMSG bob :{SECRET}"));
+    alice.act("bob", EncryptionAction::Start);
+    alice.client.handle_connected(true);
+    let lines = alice.take_lines();
+    assert!(lines.first().is_some_and(|line| line.is("CAP")));
+    alice.assert_never_sent(SECRET);
+}
+
+#[test]
+fn our_own_text_stays_in_its_chat_after_our_own_nick_change() {
+    for caps in [ECHO, NO_ECHO] {
+        let (mut alice, mut bob) = pair(caps);
+        for person in [&mut alice, &mut bob] {
+            person.feed(":alice!u@h NICK bobby");
+        }
+        alice.nick = "bobby".to_owned();
+        relay(&mut alice, &mut bob, caps);
+        alice.say("bob", SECRET);
+        relay(&mut alice, &mut bob, caps);
+        let own = alice.last("bob").expect("shown");
+        assert_eq!(
+            (own.own, own.sender.as_str(), own.text.as_str()),
+            (true, "bobby", SECRET)
+        );
+        assert_eq!(alice.messages("alice").len(), 0);
+        assert_eq!(bob.last_text("bobby"), Some(SECRET));
+    }
+}
