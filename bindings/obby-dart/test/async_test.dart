@@ -10,9 +10,14 @@ import 'package:test/test.dart';
 class FakeLink {
   final _incoming = StreamController<List<int>>();
   final sent = StringBuffer();
+  bool isClosed = false;
 
-  void attachTo(ObbyAsyncClient driver) =>
-      driver.attach(_incoming.stream, (data) => sent.write(utf8.decode(data)), secure: true);
+  void attachTo(ObbyAsyncClient driver) => driver.attach(
+    _incoming.stream,
+    (data) => sent.write(utf8.decode(data)),
+    () => isClosed = true,
+    secure: true,
+  );
 
   Future<void> says(String line) async {
     _incoming.add(utf8.encode('$line\r\n'));
@@ -103,6 +108,8 @@ void main() {
     expect(events.whereType<ObbyEventRegistered>(), isEmpty);
     await next.says(':server 001 me :Welcome');
     expect(events.whereType<ObbyEventRegistered>(), hasLength(1));
+    expect(link.isClosed, isTrue);
+    expect(events.whereType<ObbyEventReconnectAfter>(), isEmpty, reason: 'we have a connection');
   });
 
   test('what is sent without a transport is reported and never written later', () async {
@@ -124,12 +131,14 @@ void main() {
     expect('${link.sent}', contains('PING'));
   });
 
-  test('a link that answers nothing ends when its time is over', () async {
+  test('a link that answers nothing is closed, and asks for a new one', () async {
     await link.says(':server 001 me :Welcome');
     driver.checkLink();
-    while (!events.any((event) => event is ObbyEventLinkDead)) {
+    while (!events.any((event) => event is ObbyEventReconnectAfter)) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
+    expect(events.whereType<ObbyEventLinkDead>(), hasLength(1));
+    expect(link.isClosed, isTrue);
   });
 
   test('closing twice, or while bytes are waiting, is safe', () async {

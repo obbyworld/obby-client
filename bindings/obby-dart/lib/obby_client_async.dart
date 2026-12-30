@@ -1,7 +1,4 @@
 /// An async driver for [ObbyClient], which owns the clock and the poll loop.
-///
-/// A separate library from `obby_client.dart` on purpose: the sans-io engine and its manual loop
-/// are untouched and keep working.
 library;
 
 import 'dart:async';
@@ -13,25 +10,30 @@ import 'obby_client.dart';
 /// Drives one [ObbyClient] over one transport after another, so its chats and settings outlive a
 /// lost connection.
 ///
-/// Call [attach] with every transport you open. The engine says when to open the next one with
-/// [ObbyEventReconnectAfter]. A `Socket`, a `SecureSocket` and a `WebSocket` all fit.
+/// Call [attach] with every `Socket` or `SecureSocket` you open. When one closes, and when you report
+/// with [connectFailed] that one did not open, [ObbyEventReconnectAfter] says when to open the next.
+/// A later one replaces the wait before it.
 ///
 /// ```dart
-/// final driver = ObbyAsyncClient(const Config(nick: 'mynick'));
+/// final irc = ObbyAsyncClient(const Config(nick: 'mynick'));
 ///
 /// Future<void> connect() async {
 ///   try {
-///     final socket = await SecureSocket.connect('irc.libera.chat', 6697);
-///     driver.attach(socket, socket.add, secure: true);
+///     final socket = await SecureSocket.connect('irc.example.org', 6697);
+///     irc.attach(socket, socket.add, socket.destroy, secure: true);
 ///   } on IOException {
-///     driver.connectFailed();
+///     irc.connectFailed();
 ///   }
 /// }
 ///
-/// driver.events.listen((events) {
+/// Timer? retry;
+/// irc.events.listen((events) {
 ///   for (final event in events) {
-///     if (event is ObbyEventRegistered) driver.send(const CommandJoin(channel: '#obby'));
-///     if (event is ObbyEventReconnectAfter) Timer(Duration(milliseconds: event.afterMs), connect);
+///     if (event is ObbyEventRegistered) irc.send(const CommandJoin(channel: '#obby'));
+///     if (event is ObbyEventReconnectAfter) {
+///       retry?.cancel();
+///       retry = Timer(Duration(milliseconds: event.afterMs), connect);
+///     }
 ///   }
 /// });
 /// await connect();
@@ -47,23 +49,26 @@ class ObbyAsyncClient {
   final _events = StreamController<List<ObbyEvent>>();
   StreamSubscription<List<int>>? _incoming;
   void Function(List<int> data)? _write;
+  void Function()? _close;
   Timer? _timer;
   bool _isClosed = false;
 
   /// What happened, together for each input. Never an empty list.
   Stream<List<ObbyEvent>> get events => _events.stream;
 
-  /// Starts a new connection over a transport that is open: bytes in through [incoming], bytes out
-  /// through [write]. [secure] says that it is encrypted to a server whose certificate was checked.
-  ///
-  /// It replaces the transport before it, which you close yourself.
+  /// Starts a new connection over a transport that is open, in place of the one before it: bytes in
+  /// through [incoming], bytes out through [write]. The driver calls [close] once, when it is done
+  /// with the transport. [secure] says that it is encrypted to a server whose certificate was checked.
   void attach(
     Stream<List<int>> incoming,
-    void Function(List<int> data) write, {
+    void Function(List<int> data) write,
+    void Function() close, {
     required bool secure,
   }) {
-    detach();
+    _dropTransport();
+    if (_isClosed) return close();
     _write = write;
+    _close = close;
     client.seedRandom(Uint8List.fromList(List.generate(32, (_) => _random.nextInt(256))));
     client.handleConnected(secure: secure, _monotonicMs, _unixMs);
     pump();
@@ -84,12 +89,10 @@ class ObbyAsyncClient {
     );
   }
 
-  /// Ends the connection, for a transport that died without saying so. Does nothing without one.
+  /// Closes the connection, for one that died without saying so. Does nothing without one.
   void detach() {
     if (_write == null) return;
-    _write = null;
-    unawaited(_incoming?.cancel());
-    _incoming = null;
+    _dropTransport();
     client.handleDisconnected();
     pump();
   }
@@ -130,6 +133,14 @@ class ObbyAsyncClient {
     if (client.pollTimeout() case final due?) {
       _timer = Timer(Duration(milliseconds: max(0, due - _monotonicMs)), _tick);
     }
+    if (events.any((event) => event is ObbyEventLinkDead)) detach();
+  }
+
+  void _dropTransport() {
+    unawaited(_incoming?.cancel());
+    final close = _close;
+    _incoming = _write = _close = null;
+    close?.call();
   }
 
   void _tick() {
@@ -141,12 +152,12 @@ class ObbyAsyncClient {
 
   int get _unixMs => DateTime.now().millisecondsSinceEpoch;
 
-  /// Ends the connection and [events], and frees the engine.
+  /// Closes the connection, ends [events] and frees the engine.
   void close() {
     if (_isClosed) return;
     _isClosed = true;
     _timer?.cancel();
-    unawaited(_incoming?.cancel());
+    _dropTransport();
     unawaited(_events.close());
     client.close();
   }
