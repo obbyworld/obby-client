@@ -61,6 +61,7 @@ crates/
     src/random.rs      the generator the host seeds
   tests/chat/          sending, history, unread counts and where a message lands, through the public API
   tests/encryption_model/  random people on a hostile server, where `SEEDS=20000` runs more of them
+  tests/hostile/       everything at once on servers that say anything, where `SEEDS=20000` runs more
   tests/model/         random conversations over bad links, where `PROPTEST_CASES=20000` runs more
   tests/transcripts/   recorded sessions, replayed and snapshotted
   examples/echo-bot.rs a working client in one file, built by CI

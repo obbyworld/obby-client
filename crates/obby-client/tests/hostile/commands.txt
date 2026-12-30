@@ -1,0 +1,87 @@
+{"type":"send","id":<id>,"target":"<to>","text":"<text>"}
+{"type":"send","id":<id>,"target":"<to>","text":"<text>"}
+{"type":"send","id":<id>,"target":"<to>","text":"<text>"}
+{"type":"send","id":<id>,"target":"<to>","text":"<text>","kind":"notice","reply_to":"<m>"}
+{"type":"send","id":<id>,"target":"<to>","text":"<text>","kind":"action","context":"<c>"}
+{"type":"send","id":<id>,"target":"<to>!u@h","text":"<text>","tags":{"+x":"<text>"}}
+{"type":"send","id":<id>,"target":"<c>","text":"<t>"}
+{"type":"send_raw_line","line":"PRIVMSG <to> :<text>"}
+{"type":"send_raw_line","line":"@+x=1 privmsg #a,<to> :<text>"}
+{"type":"send_raw_line","line":"NOTICE <to> :<text>"}
+{"type":"send_raw_line","line":"CPRIVMSG <to> #a :<text>"}
+{"type":"send_raw_line","line":"MEMO SEND eve,<to> :<text>"}
+{"type":"send_raw_line","line":"redact <to> <m> :<text>"}
+{"type":"send_raw_line","line":"PASS HUSH"}
+{"type":"send_raw_line","line":"PASS:HUSH\r\nQUIT"}
+{"type":"send_raw_line","line":"<t>"}
+{"type":"encryption","nick":"<to>","action":{"type":"start"}}
+{"type":"encryption","nick":"<to>","action":{"type":"start"}}
+{"type":"encryption","nick":"<to>","action":{"type":"accept","safety_number":"<number>"}}
+{"type":"encryption","nick":"<to>","action":{"type":"accept","safety_number":"<number>"}}
+{"type":"encryption","nick":"<to>","action":{"type":"mark_verified","safety_number":"<number>"}}
+{"type":"encryption","nick":"<to>","action":{"type":"trust_new_key","safety_number":"<number>"}}
+{"type":"join","channel":"<c>"}
+{"type":"join","channel":"<c>"}
+{"type":"join","channel":"<c>","key":"HUSH"}
+{"type":"join","channel":"#a"}
+{"type":"join","channel":"^v"}
+{"type":"join","channel":"^v"}
+{"type":"part","channel":"<c>","reason":"<t>"}
+{"type":"set_nick","nick":"<n>"}
+{"type":"set_topic","channel":"<c>","topic":"<t>"}
+{"type":"set_away","message":"<t>"}
+{"type":"set_away"}
+{"type":"set_typing","target":"<to>","state":"active"}
+{"type":"set_typing","target":"<c>","state":"done"}
+{"type":"add_reaction","target":"<to>","msgid":"<m>","emoji":"👍"}
+{"type":"add_reaction","target":"<c>","msgid":"<m>","emoji":"<t>"}
+{"type":"remove_reaction","target":"<c>","msgid":"<m>","emoji":"👍"}
+{"type":"redact_message","target":"<to>","msgid":"<m>","reason":"<text>"}
+{"type":"redact_message","target":"<c>","msgid":"<m>"}
+{"type":"mark_read","target":"<to>","at_ms":<now>}
+{"type":"mark_read","target":"<c>","at_ms":<now>}
+{"type":"history","id":<id>,"target":"<to>","range":{"type":"latest"},"limit":50}
+{"type":"history","id":<id>,"target":"<c>","range":{"type":"latest"},"limit":0}
+{"type":"history","id":<id>,"target":"<c>","range":{"type":"before","at":{"msgid":"<m>","time_ms":<now>}},"limit":200}
+{"type":"history","id":<id>,"target":"<c>","range":{"type":"around","at":{"time_ms":<now>}},"limit":1}
+{"type":"history","id":<id>,"target":"<c>","range":{"type":"between","from":{"time_ms":<now>},"to":{"time_ms":0}},"limit":9}
+{"type":"kick","channel":"<c>","nick":"<n>","reason":"<t>"}
+{"type":"set_mode","target":"<c>","modes":"<mode>","args":["<n>"]}
+{"type":"set_named_mode","channel":"<c>","name":"op","set":true,"value":"<n>"}
+{"type":"request_modes","channel":"<c>"}
+{"type":"list_masks","channel":"<c>","mode":"b"}
+{"type":"list_channels","filters":["<t>"]}
+{"type":"invite","nick":"<n>","channel":"<c>"}
+{"type":"set_realname","realname":"<t>"}
+{"type":"fetch_metadata","targets":["<n>","<c>"]}
+{"type":"set_metadata","key":"<k>","value":"<t>"}
+{"type":"subscribe_metadata","keys":["<k>","avatar"]}
+{"type":"whois","nick":"<n>"}
+{"type":"rename_channel","channel":"<c>","new_name":"<c>","reason":"<t>"}
+{"type":"create_invite_link","channel":"<c>","description":"<t>"}
+{"type":"list_invite_links"}
+{"type":"run_bot_command","target":"<c>","bot":"bob","name":"weather","options":{"city":"<t>"},"private":false}
+{"type":"run_bot_command","target":"<to>","name":"weather","options":{"days":"3","pass":"<text>"},"private":true}
+{"type":"run_bot_command","target":"bob","name":"weather","options":{"city":"<t>","days":"3"},"private":true}
+{"type":"run_bot_command","target":"#a","bot":"bob","name":"weather","options":{},"private":false}
+{"type":"generate_token","service":"filehost"}
+{"type":"register_push","endpoint":"https://push.example/a","p256dh":"k","auth":"HUSH"}
+{"type":"watch_nicks","nicks":["<n>","<n>"]}
+{"type":"unwatch_nicks","nicks":["<n>"]}
+{"type":"send_voice_signal","channel":"^v","signal":{"type":"join"}}
+{"type":"send_voice_signal","channel":"^v","signal":{"type":"offer","sdp":"v=0"}}
+{"type":"send_voice_signal","channel":"^v","signal":{"type":"leave"}}
+{"type":"request_call_offer","channel":"^v"}
+{"type":"answer_login","answer":{"type":"code","code":"HUSH"}}
+{"type":"answer_login","answer":{"type":"bearer","token":"HUSH","kind":"jwt"}}
+{"type":"answer_login","answer":{"type":"cancel"}}
+{"type":"register","registration":{"password":"HUSH"}}
+{"type":"verify","account":"<a>","code":"HUSH"}
+{"type":"request_recovery","account":"<a>"}
+{"type":"confirm_recovery","account":"<a>","code":"HUSH"}
+{"type":"set_password","password":"HUSH"}
+{"type":"manage_two_factor","request":{"type":"enrol_totp"}}
+{"type":"manage_two_factor","request":{"type":"confirm_totp","name":"n","code":"HUSH"}}
+{"type":"set_persistence","setting":"on"}
+{"type":"manage_bouncer","request":{"type":"add","attributes":{"pass":"HUSH"}}}
+{"type":"quit"}

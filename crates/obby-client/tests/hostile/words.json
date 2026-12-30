@@ -1,0 +1,52 @@
+{
+  "n": [
+    "me", "ME", "me2", "bob[~", "BOB{^", "bob{^", "bob", "bob[", "bob{", "eve", "amy~", "amy^",
+    "*", "NickServ", "srv.example", "ünï", "", "#bob", "@bob", "a,b"
+  ],
+  "c": ["#a", "#a", "#A", "#a[", "#a{", "#b", "^v", "$s", "&x", "+y", "@#a", "#"],
+  "t": [
+    "hi", "me: hello", "", " ", "\u0001ACTION waves\u0001", "\u0001VERSION\u0001", "\u0001",
+    "é漢字🦀", "\u000304red\u000f", ":x", "a b c"
+  ],
+  "time": [
+    "2026-09-06T10:00:00.000Z", "2026-09-06T10:00:00.001Z", "2026-09-07T10:00:00.000Z",
+    "2020-01-01T00:00:00Z", "9999-12-31T23:59:59.999Z", "1970-01-01T00:00:00.000Z", "bad", ""
+  ],
+  "x": ["0", "1", "5", "50", "4294967295", "18446744073709551615", "-1", "x"],
+  "m": ["m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "m10", "m11", "m12", "m13"],
+  "a": ["acc", "ACC", "acc2", "*", "0"],
+  "b": ["b1", "b2", "b3"],
+  "k": ["avatar", "display-name", "bot", "", "é", "*"],
+  "cm": ["ascii", "rfc1459", "rfc1459-strict", "rfc7613"],
+  "mode": ["+o", "-o", "+ov", "+b", "+k", "-k", "+imnpst", "-qaohv", "+", "o", "+é"],
+  "code": [
+    "INVALID_TARGET", "MESSAGE_ERROR", "NEED_REGISTRATION", "ACCOUNT_REQUIRED",
+    "MULTILINE_MAX_BYTES", ""
+  ],
+  "cmd": [
+    "PRIVMSG", "BATCH", "JOIN", "CHATHISTORY", "REGISTER", "VERIFY", "RECOVER", "SETPASS", "2FA",
+    "METADATA", "MARKREAD", "REDACT", "TOKEN", "TAGMSG", "BOUNCER", "AUTHENTICATE", "WEBPUSH",
+    "INVITELINK", "NICK", "ENABLE", "*"
+  ],
+  "bt": [
+    "chathistory", "draft/chathistory-targets", "draft/multiline", "netsplit", "labeled-response",
+    "metadata", "draft/bot-cmds", "x"
+  ],
+  "challenge": ["r=x,s=AAAA,i=4096", "e=no", "{\"challenge\":\"x\"}"],
+  "rtc": [
+    "{\"type\":\"joined\",\"channel\":\"^v\",\"members\":[\"me\",\"bob\"],\"mode\":\"voice\",\"role\":\"streamer\"}",
+    "{\"type\":\"joined\",\"channel\":\"^v\",\"members\":[\"me\",\"bob\"],\"mode\":\"voice\",\"role\":\"streamer\"}",
+    "{\"type\":\"offer\",\"channel\":\"^v\",\"sdp\":\"v=0\"}",
+    "{\"type\":\"offer\",\"channel\":\"^v\",\"sdp\":\"v=\",\"chunk\":{\"id\":\"1\",\"seq\":0,\"total\":2}}",
+    "{\"type\":\"presence\",\"channel\":\"^v\",\"member\":\"bob\",\"state\":\"joined\"}",
+    "{\"type\":\"presence\",\"channel\":\"^v\",\"member\":\"bob\",\"state\":\"left\"}",
+    "{\"type\":\"error\",\"channel\":\"^v\",\"error\":\"x\"}"
+  ],
+  "offer": [
+    "{\"commands\":[{\"name\":\"weather\",\"contexts\":[\"public\",\"private\",\"pm\"],\"options\":[{\"name\":\"city\"},{\"name\":\"days\",\"type\":\"int\"},{\"name\":\"pass\",\"type\":\"password\"}]}]}",
+    "{\"nick\":\"bob\",\"bot_id\":\"1\",\"scope\":\"server\",\"commands\":[{\"name\":\"weather\"}]}",
+    "{\"nick\":\"eve\",\"name\":\"weather\",\"options\":{\"city\":\"x\"}}",
+    "{\"type\":\"\\ud83d\"}",
+    "[[[[[[[["
+  ]
+}

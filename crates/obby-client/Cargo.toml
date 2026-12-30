@@ -62,6 +62,10 @@ name = "encryption_model"
 required-features = ["serde", "e2ee"]
 
 [[test]]
+name = "hostile"
+required-features = ["serde", "voice", "e2ee"]
+
+[[test]]
 name = "transcript"
 required-features = ["voice", "e2ee"]
 

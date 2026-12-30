@@ -1,0 +1,169 @@
+:<u> PRIVMSG <c> :<t>
+:<u> PRIVMSG <n> :<t>
+:<u> PRIVMSG <me> :<t>
+:<u> NOTICE <me> :<t>
+:<u> TAGMSG <c>
+:<u> TAGMSG <me>
+:<me>!u@h PRIVMSG <c> :<t>
+:<me>!u@h PRIVMSG <n> :<t>
+:<me>!u@h JOIN <c>
+:<me>!u@h PART <c> :<t>
+:<u> JOIN <c> <n> :<t>
+:<u> JOIN <c>
+:<u> PART <c> :<t>
+:<u> QUIT :<t>
+:<u> QUIT :a.b c.d
+:<u> NICK <n>
+:<me>!u@h NICK <n>
+:<u> KICK <c> <n> :<t>
+:<u> KICK <c> <me> :<t>
+:<u> MODE <c> <mode> <n> <n>
+:<u> MODE <me> <mode>
+:<u> TOPIC <c> :<t>
+:<u> REDACT <c> <m> :<t>
+:<u> REDACT <me> <m> :<t>
+:s RENAME <c> <c> :<t>
+:<u> AWAY :<t>
+:<u> ACCOUNT <n>
+:<u> CHGHOST u h2
+:<u> SETNAME :<t>
+:<u> INVITE <n> <c>
+:s 001 <n> :hi
+:s 005 <me> CASEMAPPING=<cm> :x
+:s 005 <me> PREFIX=(qaohv)~&@%+ CHANTYPES=#^$ STATUSMSG=~&@%+ MONITOR=5 WHOX NETWORK=n :x
+:s 005 <me> CHATHISTORY=<x> LINELEN=<x> NICKLEN=<x> MONITOR=<x> USERLEN=<x> HOSTLEN=<x> :x
+:s 005 <me> -PREFIX -CHANTYPES -MONITOR :x
+:s 005 <me> CHANTYPES=#b_ STATUSMSG=ab# PREFIX=(ov)b# CHANMODES=o,v,, :x
+:s 005 <me> TARGMAX=PRIVMSG:<x> VAPID=<t> obby.world/FILEHOST=http://localhost/ :x
+:s 353 <me> = <c> :@<n> +<n> ~&<n>!u@h <n>
+:s 366 <me> <c> :end
+:s 332 <me> <c> :<t>
+:s 333 <me> <c> <n> <x>
+:s 324 <me> <c> <mode> <x>
+:s 352 <me> <c> u h s <n> H@ :0 <t>
+:s 354 <me> 743 <c> u h <n> G@B <n> :<t>
+:s 354 <me> <x> <c> u h <n> <n> <n> :<t>
+:s 315 <me> <c> :end
+:s 301 <me> <n> :<t>
+:s 305 <me> :x
+:s 306 <me> :x
+:s 311 <me> <n> u h * :<t>
+:s 319 <me> <n> :<c> <c>
+:s 330 <me> <n> <n> :x
+:s 338 <me> <n> h 1.2.3.4 :x
+:s 378 <me> <n> :<t>
+:s 317 <me> <n> <x> <x> :x
+:s 318 <me> <n> :end
+:s 671 <me> <n> :<t>
+:s 730 <me> :<n>!u@h,<n>
+:s 731 <me> :<n>
+:s 367 <me> <c> <n>!*@* <n> <x>
+:s 368 <me> <c> :end
+:s 321 <me>
+:s 322 <me> <c> <x> :<t>
+:s 323 <me> :end
+:s 964 <me> * :1:ban=b 5:op=o
+:s 964 <me> :4:secret=s 2:key=k
+:s 961 <me> <c> :topiclock secret key=<t>
+:<u> PROP <c> +op=<n> -secret +x=y
+:s 401 <me> <n> :<t>
+:s 403 <me> <c> :<t>
+:s 404 <me> <c> :<t>
+:s 411 <me> :<t>
+:s 417 <me> :<t>
+:s 421 <me> <cmd> :<t>
+:s 432 <me> <n> :<t>
+:s 433 <me> <n> :<t>
+:s 437 <me> <c> :<t>
+:s 471 <me> <c> :<t>
+:s 473 <me> <c> :<t>
+:s 475 <me> <c> :<t>
+:s 480 <me> <c> :<t>
+:s 482 <me> <c> :<t>
+:s 439 <me> <n> :<t>
+:s 716 <me> <n> :<t>
+:s 900 <me> <u> <a> :in
+:s 901 <me> <u> :out
+:s 902 <me> :x
+:s 903 <me> :x
+:s 904 <me> :x
+:s 905 <me> :x
+:s 906 <me> :x
+:s 907 <me> :x
+:s 908 <me> PLAIN,EXTERNAL :x
+:s 464 <me> :x
+AUTHENTICATE +
+AUTHENTICATE <b64>
+AUTHENTICATE
+:s CAP <me> LS * :<caps>
+:s CAP <me> LS :<caps>
+:s CAP <me> ACK :<caps>
+:s CAP <me> ACK * :<caps>
+:s CAP <me> NAK :<caps>
+:s CAP <me> NEW :<caps>
+:s CAP <me> DEL :<caps>
+:s CAP <me> LIST :<caps>
+:s CAP
+:s REGISTER SUCCESS <a> :x
+:s REGISTER VERIFICATION_REQUIRED <a> :x
+:s VERIFY SUCCESS <a> :x
+:s RECOVER SUCCESS <a> :x
+:s 2FA <cmd> <t>
+:s 2FA ENABLE SUCCESS :x
+:s 2FA ADD totp CHALLENGE :<t>
+:s FAIL <cmd> <code> <n> :<t>
+:s FAIL <cmd> <code> <c> <m> :<t>
+:s FAIL <cmd> <code> :<t>
+:s WARN <cmd> <code> <c> :<t>
+:s NOTE <cmd> <code> :<t>
+:s NOTE INVITELINK LIST_END
+:s INVITELINK ENTRY x <c> <time> <x> http://x :<t>
+:s MARKREAD <c> timestamp=<time>
+:s MARKREAD <n> timestamp=<time>
+:s MARKREAD <c> *
+:s METADATA <n> <k> * :<t>
+:s METADATA <c> <k> * :<t>
+:s 761 <me> <n> <k> * :<t>
+:s 766 <me> <n> <k> :x
+:s 770 <me> <k>
+:s 774 <me> <n> <x>
+:s CMDSLIST +<cmd> -<cmd>
+:s TOKEN GENERATE filehost https://x :tok
+:s TOKEN SERVICE <k> https://x
+:s BATCH +<b> <bt> <c>
+:s BATCH +<b> <bt> <n>
+:s BATCH +<b> <bt>
+@batch=<b> :s BATCH +<b> <bt> <c>
+:s BATCH -<b>
+:s CHATHISTORY TARGETS <n> <time>
+:s ACK
+:s PONG s :obby-sent-<x>
+:s PONG s <me>
+PING :<t>
+PING
+:s ERROR :<t>
+ERROR :bye
+:s BOUNCER NETWORK <x> name=<t>;state=connected
+:s BOUNCER NETWORK <x> *
+:s WEBPUSH REGISTER x
+:s PERSISTENCE STATUS ON ON
+:s NOTE
+@obsidianirc/rtc=<rtc> :<u> TAGMSG ^v
+@obsidianirc/rtc=<rtc> :s TAGMSG ^v
+@obsidianirc/rtc=<rtc> :s TAGMSG <me>
+@+draft/bot-cmds=<offer> :<u> TAGMSG <c>
+@+draft/bot-cmds=<offer> :<u> TAGMSG <me>
+@+draft/bot-cmds=<offer> :bob!u@h TAGMSG <me>
+@+draft/bot-cmds=<offer> :bob!u@h TAGMSG <c>
+@obby.world/bot-info=<offer> :s TAGMSG <c>
+@+draft/bot-cmds-changed :<u> TAGMSG <c>
+@+draft/bot-cmds-query=x :<u> TAGMSG <me>
+@+draft/invoked-by=<offer> :<u> PRIVMSG <c> :<t>
+:s BATCH +<b> draft/bot-cmds <me>
+:<u> PRIVMSG <n> :<offer>
+:s MODE <c> +mo <me>
+:s MODE <c> -o <me>
+:s PROP <c> +moderated -op=<me>
+:s 005 <me> CLIENTTAGDENY=*,-draft/reply,-typing :x
+:s 005 <me> CLIENTTAGDENY=<k> BOT=B :x
+:s 005 <me> -CLIENTTAGDENY :x
