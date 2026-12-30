@@ -300,10 +300,13 @@ impl Chats {
             .filter(|(_, peer)| casemapping.eq(&peer.nick, nick));
         let first = same.next()?;
         // keys saved under one casemapping can name two people another one takes for the same, and
-        // then the encrypted chat is the one that has to win
+        // then an encrypted chat has to win, and of two the one spelled the same
         core::iter::once(first)
             .chain(same)
-            .max_by_key(|(index, peer)| (peer.protected, core::cmp::Reverse(*index)))
+            .max_by_key(|(index, peer)| {
+                let is_exact = peer.nick == nick;
+                (peer.protected, is_exact, core::cmp::Reverse(*index))
+            })
             .map(|(index, _)| index)
     }
 

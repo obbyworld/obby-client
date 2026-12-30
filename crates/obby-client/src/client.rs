@@ -1354,6 +1354,10 @@ impl Client {
             self.handle_isupport(message);
             return;
         }
+        // the message of the day, or its absence, ends what a server says about itself
+        if matches!(message.command.as_str(), "376" | "422") {
+            self.link.casemapping_is_settled = true;
+        }
         if message.is("TAGMSG") && self.handle_typing(message) {
             return;
         }
@@ -1416,6 +1420,13 @@ impl Client {
             .take(message.params.len().saturating_sub(2));
         let before = self.isupport.casemapping();
         for token in tokens {
+            let name = token.trim_start_matches('-').split(['=', '+']).next();
+            if name == Some("CASEMAPPING")
+                && self.phase == Phase::Registered
+                && core::mem::replace(&mut self.link.casemapping_is_settled, true)
+            {
+                continue;
+            }
             let applied = self.isupport.apply(token);
             #[cfg(feature = "obby")]
             self.note_service_token(&applied.name, applied.value.as_deref());

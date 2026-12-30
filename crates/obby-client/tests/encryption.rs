@@ -1071,3 +1071,83 @@ fn encrypting_with_what_is_no_person_is_refused() {
         assert_eq!(alice.events[before..], [refused], "{target}");
     }
 }
+
+/// Alice, encrypting with two people whose nicks are one name under `rfc1459`.
+fn alice_and_two_who_fold_together() -> (Person, Person, Person) {
+    let [mut alice, mut bob, mut eve] =
+        [("alice", 1), ("[bob]", 2), ("{bob}", 3)].map(|(nick, seed)| {
+            let mut person = Person::new(nick, seed, SavedKeys::default());
+            person.connect(ECHO);
+            person
+        });
+    for other in [&mut eve, &mut bob] {
+        let nick = other.nick.clone();
+        alice.act(&nick, EncryptionAction::Start);
+        relay(&mut alice, other, ECHO);
+        other.accept("alice");
+        relay(&mut alice, other, ECHO);
+    }
+    (alice, bob, eve)
+}
+
+#[test]
+fn a_server_cannot_make_one_person_of_two() {
+    let (mut alice, mut bob, mut eve) = alice_and_two_who_fold_together();
+    alice.feed(":srv 005 alice CASEMAPPING=rfc1459 :are supported");
+    alice.say("[bob]", SECRET);
+    relay(&mut alice, &mut bob, ECHO);
+    assert_eq!(bob.last_text("alice"), Some(SECRET));
+
+    alice.client.handle_disconnected();
+    alice.connect_with(ECHO, "rfc1459");
+    let mut msgid = 900;
+    let mut deliver_all = |alice: &mut Person| {
+        for _ in 0..30 {
+            alice.wait(1_000);
+            for line in alice.take_lines() {
+                let is_for_bob = line.param(0) == Some(&bob.nick);
+                let to = if is_for_bob { &mut bob } else { &mut eve };
+                msgid += 1;
+                deliver(alice, to, line, msgid, ECHO);
+            }
+            for from in [&mut bob, &mut eve] {
+                for line in from.take_lines() {
+                    msgid += 1;
+                    deliver(from, alice, line, msgid, ECHO);
+                }
+            }
+        }
+    };
+    deliver_all(&mut alice);
+    for _ in 0..2 {
+        alice.say("{bob}", "for eve");
+    }
+    for _ in 0..2 {
+        alice.say("[bob]", "for bob");
+    }
+    deliver_all(&mut alice);
+    let heard = |person: &Person| -> Vec<String> {
+        let texts = person.messages("alice").into_iter();
+        texts.map(|message| message.text.clone()).collect()
+    };
+    assert_eq!(heard(&eve), ["for eve", "for eve"]);
+    assert_eq!(heard(&bob), [SECRET, "for bob", "for bob"]);
+}
+
+#[test]
+fn a_server_cannot_loosen_who_a_name_stands_for() {
+    for is_stated in [true, false] {
+        let mut alice = Person::new("alice", 1, SavedKeys::default());
+        alice.connect_with(ECHO, "rfc1459");
+        if !is_stated {
+            alice = Person::new("alice", 1, SavedKeys::default());
+            alice.client.handle_connected(true);
+            alice.feed(":srv 001 alice :hi");
+            alice.feed(":srv 376 alice :End of message of the day.");
+        }
+        alice.act("{bob}", EncryptionAction::Start);
+        alice.feed(":srv 005 alice CASEMAPPING=ascii :are supported");
+        say_it_every_way(&mut alice, "[bob]");
+        alice.assert_never_sent(SECRET);
+    }
+}

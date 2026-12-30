@@ -320,10 +320,12 @@ mod tests {
     #[test]
     fn a_stored_message_takes_an_edit_the_way_the_held_one_does() {
         let mut client = connected();
+        client.handle_connected(true);
         let mut feed = |line: &str| {
             client.handle_bytes(alloc::format!("{line}\r\n").as_bytes());
             core::iter::from_fn(|| client.poll_event()).last()
         };
+        feed(":s 001 me :Welcome");
         feed(":s 005 me CASEMAPPING=rfc1459 :are supported by this server");
         let Some(Event::ModelChanged {
             change:

@@ -45,6 +45,9 @@ pub(super) struct Link {
     pub(super) introduced: bool,
     /// True once we gave up on this connection, after which nothing is sent or read on it.
     pub(super) halted: bool,
+    /// True once this connection settled how it folds names. Everything we know about people goes by
+    /// that, so a server that changes it later could pass one person off as another.
+    pub(super) casemapping_is_settled: bool,
     pub(super) backoff: ReconnectBackoff,
     /// Settings that arrived while a connection was running on the old ones.
     next_config: Option<Config>,
@@ -233,6 +236,7 @@ impl Client {
         self.link.listed = false;
         self.link.introduced = false;
         self.link.halted = false;
+        self.link.casemapping_is_settled = false;
         self.adopt_next_config();
         self.model.me.account = None;
         self.model.me.away = None;
