@@ -49,6 +49,23 @@ fn summary(client: &Client, name: &str) -> TargetSummary {
 }
 
 #[test]
+fn a_moderated_channel_takes_messages_only_from_those_with_a_rank() {
+    let mut client = in_channel();
+    let may_write = |client: &mut Client, lines: &[&str]| {
+        hear(client, lines);
+        summary(client, "#obby").may_write
+    };
+    assert!(may_write(&mut client, &[":s 353 me = #obby :me @bob"]));
+    assert!(!may_write(&mut client, &[":bob!u@h MODE #obby +m"]));
+    assert!(may_write(&mut client, &[":bob!u@h MODE #obby +v me"]));
+    assert!(!may_write(&mut client, &[":bob!u@h MODE #obby -v me"]));
+    assert!(may_write(&mut client, &[":bob!u@h MODE #obby -m"]));
+
+    hear(&mut client, &[":bob!u@h PRIVMSG me :hi"]);
+    assert!(summary(&client, "bob").may_write);
+}
+
+#[test]
 fn the_member_list_is_whole_with_and_without_the_names_a_join_implies() {
     let who = [
         ":s 352 me #obby u h s me H :0 me",

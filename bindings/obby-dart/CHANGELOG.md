@@ -41,6 +41,7 @@ New:
 - `CommandRunBotCommand` runs a command of a bot, in public or in private, and checks its options
   first. `BotCommand` has those `options` and says where it runs. The engine asks the bots for their
   commands itself, and no bot gets a name that belongs to operators or services.
+- `TargetSummary.mayWrite` is false in a moderated channel where we have no rank.
 - `restore` starts from the chats you stored, `ObbyClient.edited` applies an edit to a stored
   message, and `mayKeep` says whether you may store what the user writes to a chat.
 - `ObbyEventHistoryGap` names a stretch of a chat that is missing. `ObbyEventEventsLost` says that

@@ -84,6 +84,9 @@ pub struct TargetSummary {
     pub modes: BTreeMap<char, Option<String>>,
     /// Channel modes currently set, by name, with their arguments.
     pub named_modes: BTreeMap<String, Option<String>>,
+    /// Whether we may write here, as far as we know: in a channel with the mode `moderated` only
+    /// somebody with a rank may. A server can still refuse a message, for example because of a ban.
+    pub may_write: bool,
     /// Metadata the server holds about the channel. What it holds about a person is in `person`.
     pub channel_metadata: BTreeMap<String, String>,
     /// Who a private chat is with, with their metadata, as far as we know them.
@@ -152,7 +155,7 @@ impl Client {
         let channels = self
             .model
             .channels()
-            .map(|(_, channel)| channel_summary(channel));
+            .map(|(_, channel)| channel_summary(channel, &self.our_key()));
         let mut people: BTreeMap<CaseFolded, TargetSummary> = self
             .model
             .conversations()
@@ -170,6 +173,7 @@ impl Client {
         let state_of = self.chats.states(self.isupport.casemapping());
         let hears_presence = self.phase == Phase::Registered && self.isupport.has("MONITOR");
         for (key, summary) in &mut people {
+            summary.may_write = true;
             summary.person = self.model.person(key).cloned();
             if hears_presence && self.monitor.is_watching(key) {
                 summary.online = Some(self.monitor.is_online(key));
@@ -287,7 +291,10 @@ impl Client {
     }
 }
 
-fn channel_summary(channel: &Channel) -> TargetSummary {
+fn channel_summary(channel: &Channel, me: &CaseFolded) -> TargetSummary {
+    let is_moderated =
+        channel.modes.contains_key(&'m') || channel.named_modes.contains_key("moderated");
+    let have_rank = (channel.members.get(me)).is_some_and(|member| !member.prefixes.is_empty());
     TargetSummary {
         name: channel.name.clone(),
         is_channel: true,
@@ -298,6 +305,7 @@ fn channel_summary(channel: &Channel) -> TargetSummary {
         topic_at_ms: channel.topic_at_ms,
         modes: channel.modes.clone(),
         named_modes: channel.named_modes.clone(),
+        may_write: !is_moderated || have_rank,
         channel_metadata: channel.metadata.clone(),
         person: None,
         online: None,

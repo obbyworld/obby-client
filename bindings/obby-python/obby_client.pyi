@@ -1355,6 +1355,7 @@ class TargetSummary(TypedDict):
     topic_at_ms: int | None
     modes: dict[str, str | None]
     named_modes: dict[str, str | None]
+    may_write: bool
     channel_metadata: dict[str, str]
     person: Person | None
     online: bool | None

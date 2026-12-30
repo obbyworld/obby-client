@@ -2325,6 +2325,11 @@ modes: { [key in string]?: string | null },
  */
 named_modes: { [key in string]?: string | null }, 
 /**
+ * Whether we may write here, as far as we know: in a channel with the mode `moderated` only
+ * somebody with a rank may. A server can still refuse a message, for example because of a ban.
+ */
+may_write: boolean, 
+/**
  * Metadata the server holds about the channel. What it holds about a person is in `person`.
  */
 channel_metadata: { [key in string]?: string }, 

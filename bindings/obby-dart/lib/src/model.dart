@@ -6448,6 +6448,7 @@ class TargetSummary {
     this.topicAtMs,
     required this.modes,
     required this.namedModes,
+    required this.mayWrite,
     required this.channelMetadata,
     this.person,
     this.online,
@@ -6470,6 +6471,7 @@ class TargetSummary {
     topicAtMs: json['topic_at_ms'] == null ? null : json['topic_at_ms'] as int,
     modes: (json['modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
     namedModes: (json['named_modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
+    mayWrite: json['may_write'] as bool? ?? false,
     channelMetadata: (json['channel_metadata'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
     person: json['person'] == null ? null : Person.fromJson(json['person'] as Map<String, dynamic>),
     online: json['online'] == null ? null : json['online'] as bool? ?? false,
@@ -6492,6 +6494,7 @@ class TargetSummary {
     'topic_at_ms': topicAtMs,
     'modes': modes.map((k, v) => MapEntry(k, v)),
     'named_modes': namedModes.map((k, v) => MapEntry(k, v)),
+    'may_write': mayWrite,
     'channel_metadata': channelMetadata.map((k, v) => MapEntry(k, v)),
     'person': person?.toJson(),
     'online': online,
@@ -6528,6 +6531,10 @@ class TargetSummary {
 
   /// Channel modes currently set, by name, with their arguments.
   final Map<String, String?> namedModes;
+
+  /// Whether we may write here, as far as we know: in a channel with the mode `moderated` only
+  /// somebody with a rank may. A server can still refuse a message, for example because of a ban.
+  final bool mayWrite;
 
   /// Metadata the server holds about the channel. What it holds about a person is in `person`.
   final Map<String, String> channelMetadata;
