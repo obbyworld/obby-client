@@ -367,6 +367,92 @@ fn a_whisper_stays_in_the_channel_it_was_sent_in() {
 }
 
 #[test]
+fn a_replayed_whisper_stays_in_its_channel_too() {
+    let mut client = joined();
+    let whisper = "@msgid=w;+draft/channel-context=#obby :alice!u@h PRIVMSG me :psst";
+    hear(&mut client, &[whisper]);
+    let other = "@msgid=x;+draft/channel-context=#obby :alice!u@h PRIVMSG me :missed";
+    let plain = "@msgid=p :alice!u@h PRIVMSG me :hello";
+    let react = "@+reply=w;+draft/react=👍;+draft/channel-context=#obby :alice!u@h TAGMSG me";
+    let events = replay(&mut client, "alice", &[whisper, other, plain, react]);
+
+    let text = |rows: Vec<&ChatMessage>| -> Vec<String> {
+        rows.iter().map(|row| row.text.clone()).collect()
+    };
+    assert_eq!(text(said(&client, "#obby")), ["psst", "missed"]);
+    assert_eq!(text(said(&client, "alice")), ["hello"]);
+    assert_eq!(edited(&events).len(), 1);
+    let pages = events.iter().filter_map(|event| match event {
+        Event::HistoryPage {
+            messages, edits, ..
+        } => Some((messages.len(), edits.len())),
+        _ => None,
+    });
+    assert_eq!(pages.collect::<Vec<_>>(), [(1, 0)]);
+}
+
+#[test]
+fn a_message_for_some_of_a_channel_says_who_it_was_for() {
+    let mut client = joined();
+    hear(
+        &mut client,
+        &[
+            ":s 005 me STATUSMSG=@+ :are supported",
+            ":alice!u@h PRIVMSG @#obby :operators only",
+            ":alice!u@h PRIVMSG #OBBY :everybody",
+        ],
+    );
+    let recipients: Vec<Option<&str>> = said(&client, "#obby")
+        .iter()
+        .map(|row| row.recipient.as_deref())
+        .collect();
+    assert_eq!(recipients, [Some("@#obby"), None]);
+}
+
+#[test]
+fn a_reaction_only_reaches_a_message_in_the_chat_it_came_from() {
+    let mut client = joined();
+    hear(&mut client, &["@msgid=a :alice!u@h PRIVMSG me :between us"]);
+    let react = "@+reply=a;+draft/react=👍 :mallory!u@h TAGMSG";
+    hear(
+        &mut client,
+        &[&format!("{react} me"), &format!("{react} #obby")],
+    );
+    assert!(said(&client, "alice")[0].reactions.is_empty());
+}
+
+#[test]
+fn what_we_drop_for_its_size_is_counted() {
+    let mut client = joined();
+    let text = "x".repeat(400);
+    let line = format!("@batch=m :alice!u@h PRIVMSG #obby :{text}");
+    hear(&mut client, &[":alice!u@h BATCH +m draft/multiline #obby"]);
+    for _ in 0..200 {
+        hear(&mut client, &[&line]);
+    }
+    hear(&mut client, &[":alice!u@h BATCH -m"]);
+    let kept = said(&client, "#obby")[0].text.lines().count() as u64;
+    assert_eq!(kept + client.dropped_lines(), 200);
+
+    let dropped = client.dropped_lines();
+    let many = vec![":alice!u@h PRIVMSG #obby :hi"; 1100];
+    replay(&mut client, "#obby", &many);
+    assert_eq!(client.dropped_lines() - dropped, 1100 - 1024);
+}
+
+#[test]
+fn a_line_too_long_to_hold_costs_the_next_link_nothing() {
+    let mut client = joined();
+    client.handle_bytes(&vec![b'x'; 200_000]);
+    client.handle_disconnected();
+    client.handle_connected(true);
+    let events = hear(&mut client, &[":s 001 again :Welcome"]);
+    assert!(events.contains(&Event::Registered {
+        nick: "again".into()
+    }));
+}
+
+#[test]
 fn a_stranger_cannot_place_a_message_in_a_channel() {
     let mut client = joined();
     hear(

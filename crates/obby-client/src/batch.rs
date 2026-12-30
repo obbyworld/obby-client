@@ -64,9 +64,8 @@ pub(crate) struct ClosedBatch {
     pub(crate) parent: Option<String>,
     /// The messages routed into this batch, in arrival order, deduplicated by `msgid`.
     pub(crate) messages: Vec<Message>,
-    /// True once this batch's buffer hit [`DEFAULT_MAX_BUFFERED`] (or the configured bound), so
-    /// `messages` is a prefix of what the server actually sent rather than the whole batch.
-    pub(crate) overflowed: bool,
+    /// How many lines came after this batch's buffer was full. `messages` holds the ones before.
+    pub(crate) dropped: u64,
 }
 
 /// A batch still open, tracked from its `BATCH +ref type` line onward.
@@ -83,12 +82,13 @@ struct OpenBatch {
     /// overlapping history page) is not stored twice. This never checks against anything outside
     /// the batch: that comparison belongs to whoever merges the closed batch into the model.
     seen: BTreeSet<String>,
-    overflowed: bool,
+    dropped: u64,
 }
 
 impl OpenBatch {
     fn push(&mut self, message: Message, max_buffered: usize) {
-        if self.overflowed {
+        if self.dropped > 0 {
+            self.dropped += 1;
             return;
         }
         let msgid = message.tag("msgid").map(ToOwned::to_owned);
@@ -99,7 +99,7 @@ impl OpenBatch {
         }
         self.bytes = self.bytes.saturating_add(weight(&message));
         if self.messages.len() >= max_buffered || self.bytes > MAX_BUFFERED_BYTES {
-            self.overflowed = true;
+            self.dropped = 1;
             return;
         }
         if let Some(id) = msgid {
@@ -115,7 +115,7 @@ impl OpenBatch {
             tags: self.tags,
             parent: self.parent,
             messages: self.messages,
-            overflowed: self.overflowed,
+            dropped: self.dropped,
         }
     }
 }
@@ -187,7 +187,7 @@ impl Batches {
                 bytes: 0,
                 messages: Vec::new(),
                 seen: BTreeSet::new(),
-                overflowed: false,
+                dropped: 0,
             },
         );
     }
@@ -393,7 +393,7 @@ mod tests {
             batches.route(tagged(privmsg("#chan", &long), "batch", "a"));
         }
         let closed = batches.close(&close_line("a")).expect("batch was open");
-        assert!(closed.overflowed);
+        assert_eq!(closed.messages.len() as u64 + closed.dropped, 200);
         assert!(closed.messages.len() * 8000 <= MAX_BUFFERED_BYTES);
     }
 
@@ -440,7 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn enforces_the_buffer_bound_and_flags_the_overflow() {
+    fn enforces_the_buffer_bound_and_counts_the_rest() {
         let mut batches = Batches::with_max_buffered(2);
         batches.open(&open_line("a", "chathistory", &[]));
         for id in ["m1", "m2", "m3"] {
@@ -453,7 +453,7 @@ mod tests {
 
         let closed = batches.close(&close_line("a")).expect("batch was open");
         assert_eq!(closed.messages.len(), 2);
-        assert!(closed.overflowed);
+        assert_eq!(closed.dropped, 1);
     }
 
     #[test]

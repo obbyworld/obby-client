@@ -121,7 +121,8 @@ pub struct ChatMessage {
     /// The channel a private message was sent in, when it is a whisper there rather than part of a
     /// conversation.
     pub context: Option<String>,
-    /// Who a whisper was sent to, so a host can show both sides of it.
+    /// Who saw it, when that is not everybody in the chat: the nick a whisper was sent to, or
+    /// `@#channel` for the operators of a channel.
     pub recipient: Option<String>,
     /// True when it names us or replies to something we said. Never true of our own messages.
     #[cfg_attr(feature = "serde", serde(default))]
@@ -189,6 +190,9 @@ impl ChatMessage {
 
     /// True for something a person said, which is what an unread count counts.
     pub fn is_said(&self) -> bool {
+        if is_server(&self.sender) {
+            return false;
+        }
         match &self.kind {
             MessageKind::Privmsg | MessageKind::Notice => true,
             MessageKind::Ctcp { command } => command == "ACTION",
@@ -244,6 +248,11 @@ impl ChatMessage {
             }
         }
     }
+}
+
+/// True for the name of a server. It has a dot in it, and a nick never does.
+pub(crate) fn is_server(name: &str) -> bool {
+    name.contains('.')
 }
 
 /// The messages of one channel or conversation, ordered and bounded.
@@ -337,15 +346,44 @@ impl MessageLog {
     /// bounded: an unbounded content scan would be the only alternative. Somebody can say the same
     /// thing twice in a moment, so a live one always counts.
     pub fn insert(&mut self, message: ChatMessage) -> bool {
+        self.push(message).is_some()
+    }
+
+    /// Insert a message the way [`MessageLog::insert`] does, returning the ones that had to go for
+    /// it, or `None` when we already had it.
+    pub(crate) fn push(&mut self, message: ChatMessage) -> Option<Vec<ChatMessage>> {
         if (message.msgid.is_some() || message.historical) && self.held(&message).is_some() {
-            return false;
+            return None;
         }
         if let Some(msgid) = &message.msgid {
             self.by_msgid.insert(msgid.clone(), message.key);
         }
         self.messages.insert(message.key, message);
-        self.trim();
-        true
+        Some(self.trim())
+    }
+
+    /// Drop the oldest messages past the retention limit, returning them.
+    fn trim(&mut self) -> Vec<ChatMessage> {
+        let mut dropped = Vec::new();
+        while self.messages.len() > self.retention {
+            let Some((_, oldest)) = self.messages.pop_first() else {
+                break;
+            };
+            if let Some(msgid) = &oldest.msgid {
+                self.by_msgid.remove(msgid);
+            }
+            dropped.push(oldest);
+        }
+        dropped
+    }
+
+    /// Take in every message of another log.
+    pub(crate) fn absorb(&mut self, other: Self) {
+        for message in other.messages.into_values() {
+            self.push(message);
+        }
+        let missed = [self.missed_after, other.missed_after];
+        self.missed_after = missed.into_iter().flatten().min();
     }
 
     /// Our copy of a message, found by its id, or by what it says when it has none.
@@ -366,17 +404,6 @@ impl MessageLog {
                 && held.text == candidate.text
                 && held.kind == candidate.kind
         })
-    }
-
-    fn trim(&mut self) {
-        while self.messages.len() > self.retention {
-            let Some((_, dropped)) = self.messages.pop_first() else {
-                return;
-            };
-            if let Some(msgid) = dropped.msgid {
-                self.by_msgid.remove(&msgid);
-            }
-        }
     }
 
     /// True when a message with this id is already held.
@@ -685,14 +712,12 @@ impl Model {
     /// Change how many messages every target keeps, dropping the oldest where one holds more.
     pub(crate) fn set_retention(&mut self, retention: usize) {
         self.retention = retention.max(1);
-        let logs = self
-            .channels
-            .values_mut()
-            .map(|channel| &mut channel.log)
-            .chain(self.conversations.values_mut().map(|with| &mut with.log));
-        for log in logs {
-            log.retention = self.retention;
-            log.trim();
+        let channels = self.channels.values_mut().map(unread::Chat::from);
+        let conversations = self.conversations.values_mut().map(unread::Chat::from);
+        for mut chat in channels.chain(conversations) {
+            chat.log.retention = self.retention;
+            chat.log.trim();
+            chat.recount();
         }
     }
 
@@ -720,14 +745,14 @@ impl Model {
 
     /// File every chat again under the casemapping the server just stated.
     pub(crate) fn refold(&mut self, casemapping: Casemapping) {
-        self.channels = core::mem::take(&mut self.channels)
-            .into_values()
-            .map(|channel| (casemapping.fold(&channel.name), channel))
-            .collect();
-        self.conversations = core::mem::take(&mut self.conversations)
-            .into_values()
-            .map(|query| (casemapping.fold(&query.nick), query))
-            .collect();
+        for channel in core::mem::take(&mut self.channels).into_values() {
+            let key = casemapping.fold(&channel.name);
+            unread::file(&mut self.channels, key, channel);
+        }
+        for query in core::mem::take(&mut self.conversations).into_values() {
+            let key = casemapping.fold(&query.nick);
+            unread::file(&mut self.conversations, key, query);
+        }
     }
 
     /// A channel by name, folded with the server's casemapping.
@@ -931,7 +956,7 @@ impl Model {
         }
         if let Some(mut query) = self.conversations.remove(&old) {
             query.nick = to.to_string();
-            self.conversations.insert(new.clone(), query);
+            unread::file(&mut self.conversations, new.clone(), query);
         }
         if let Some(mut person) = self.people.remove(&old) {
             person.nick = to.to_string();
@@ -951,7 +976,7 @@ impl Model {
             return false;
         };
         channel.name = to.to_string();
-        self.channels.insert(casemapping.fold(to), channel);
+        unread::file(&mut self.channels, casemapping.fold(to), channel);
         true
     }
 

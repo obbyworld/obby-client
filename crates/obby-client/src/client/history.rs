@@ -253,13 +253,17 @@ impl Client {
                 .as_ref()
                 .is_some_and(|request| lines.len() >= usize::from(request.limit));
 
-        let mut page = Page::new(target);
+        let key = self.isupport.fold(target);
+        let mut page = Page::new(target, key.clone());
         for line in lines {
-            if session::apply(&mut self.context(Some(&mut page)), line).is_none() {
+            let Some(changes) = session::apply(&mut self.context(Some(&mut page)), line) else {
                 self.surface_unmodelled(line, Some(&mut page));
+                continue;
+            };
+            for change in changes {
+                self.events.push_back(Event::ModelChanged { change });
             }
         }
-        let key = self.isupport.fold(target);
         if is_latest && !page.messages.is_empty() && !self.isupport.is_channel(target) {
             self.model.conversation_or_insert(key.clone(), target);
             self.ask_marker(target);

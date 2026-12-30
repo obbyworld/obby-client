@@ -1,5 +1,7 @@
 //! How far we have read a chat, and what that leaves unread.
 
+use alloc::collections::BTreeMap;
+
 use obby_proto::CaseFolded;
 
 use super::{Channel, ChatMessage, Conversation, MessageLog, Model};
@@ -62,14 +64,30 @@ impl Chat<'_> {
     pub(crate) fn insert(&mut self, message: ChatMessage) -> bool {
         let is_unread = self.is_unread(&message);
         let mentions_us = message.mentions_me;
-        if !self.log.insert(message) {
+        let Some(dropped) = self.log.push(message) else {
             return false;
-        }
+        };
         if is_unread {
             *self.unread = self.unread.saturating_add(1);
             *self.mentions = self.mentions.saturating_add(u32::from(mentions_us));
         }
+        for old in dropped {
+            if self.is_unread(&old) {
+                *self.unread = self.unread.saturating_sub(1);
+                *self.mentions = self.mentions.saturating_sub(u32::from(old.mentions_me));
+            }
+        }
         true
+    }
+
+    /// Take in another chat that turned out to be this one.
+    fn absorb(&mut self, log: MessageLog, marker: ReadMarker) {
+        self.log.absorb(log);
+        // the server keeps one marker, under the name both have now
+        if marker != ReadMarker::NotTold {
+            *self.marker = marker;
+        }
+        self.recount();
     }
 
     fn is_unread(&self, message: &ChatMessage) -> bool {
@@ -120,6 +138,18 @@ impl Chat<'_> {
     pub(crate) fn unread(&self) -> (ReadMarker, u32, u32) {
         (*self.marker, *self.unread, *self.mentions)
     }
+}
+
+/// File a chat under a name, together with the one that already has that name.
+pub(super) fn file<C>(chats: &mut BTreeMap<CaseFolded, C>, key: CaseFolded, mut chat: C)
+where
+    for<'a> Chat<'a>: From<&'a mut C>,
+{
+    if let Some(mut held) = chats.remove(&key) {
+        let Chat { log, marker, .. } = Chat::from(&mut held);
+        Chat::from(&mut chat).absorb(core::mem::take(log), *marker);
+    }
+    chats.insert(key, chat);
 }
 
 impl Model {

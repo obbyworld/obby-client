@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use obby_proto::{CaseFolded, Casemapping, Message as Line};
 
 use super::{Change, Context, MessageEdit, read_marker_moved};
-use crate::model::{Chat as ChatMut, ChatMessage, MAX_EMOJI_BYTES, MessageKind};
+use crate::model::{Chat as ChatMut, ChatMessage, MAX_EMOJI_BYTES, MessageKind, is_server};
 
 /// How many tags one message keeps, and how many bytes they may hold together.
 const MAX_KEPT_TAGS: usize = 32;
@@ -42,14 +42,16 @@ pub struct HistoryEdit {
 /// A page of one chat's history while we read it.
 pub(crate) struct Page {
     target: String,
+    key: CaseFolded,
     pub(crate) messages: Vec<ChatMessage>,
     pub(crate) edits: Vec<HistoryEdit>,
 }
 
 impl Page {
-    pub(crate) fn new(target: &str) -> Self {
+    pub(crate) fn new(target: &str, key: CaseFolded) -> Self {
         Self {
             target: target.to_string(),
+            key,
             messages: Vec::new(),
             edits: Vec::new(),
         }
@@ -98,26 +100,24 @@ fn context_tag(line: &Line) -> Option<&str> {
 /// Every handler asks this one function, so a message, a reaction to it and its deletion always
 /// land in the same place.
 pub(crate) fn chat_of(ctx: &Context<'_>, line: &Line) -> Option<Chat> {
-    if let Some(page) = &ctx.history {
-        let is_whisper = context_tag(line).is_some();
-        return Some(Chat {
-            is_whisper,
-            ..named(ctx, &page.target)
-        });
-    }
     // a message to `@#channel` is addressed to the operators of that channel and still belongs in it
     let target = line
-        .param(0)?
+        .param(0)
+        .unwrap_or_default()
         .trim_start_matches(|c| ctx.isupport.is_statusmsg(c));
-    if ctx.isupport.is_channel(target) {
-        return Some(named(ctx, target));
-    }
+    let is_channel = ctx.isupport.is_channel(target);
     let sender = Context::sender(line);
-    if let Some(channel) = whispered_in(ctx, line, &sender) {
+    if !is_channel && let Some(channel) = whispered_in(ctx, line, &sender) {
         return Some(Chat {
             is_whisper: true,
             ..named(ctx, channel)
         });
+    }
+    if let Some(page) = &ctx.history {
+        return Some(named(ctx, &page.target));
+    }
+    if is_channel || target.is_empty() {
+        return is_channel.then(|| named(ctx, target));
     }
     let partner = if ctx.is_me(&sender) { target } else { &sender };
     (!partner.is_empty()).then(|| named(ctx, partner))
@@ -150,6 +150,10 @@ fn whispered_in<'a>(ctx: &Context<'_>, line: &'a Line, sender: &str) -> Option<&
 /// Fold a `PRIVMSG` or `NOTICE` into the chat it belongs to.
 pub(super) fn message(ctx: &mut Context<'_>, line: &Line, command: &str) -> Option<Vec<Change>> {
     let chat = chat_of(ctx, line)?;
+    // what a server tells us alone is no conversation
+    if !chat.is_channel && is_server(&Context::sender(line)) {
+        return None;
+    }
     let body = line.param(1).unwrap_or_default().to_string();
     let (kind, text) = if command == "NOTICE" {
         (MessageKind::Notice, body)
@@ -170,8 +174,11 @@ pub(super) fn message(ctx: &mut Context<'_>, line: &Line, command: &str) -> Opti
     message.reply_to = reply_tag(line).map(ToString::to_string);
     if chat.is_whisper {
         message.context = context_tag(line).map(ToString::to_string);
-        message.recipient = line.param(0).map(ToString::to_string);
     }
+    message.recipient = line
+        .param(0)
+        .filter(|to| chat.is_whisper || to.starts_with(|c| ctx.isupport.is_statusmsg(c)))
+        .map(ToString::to_string);
     message.mentions_me = !message.own && addresses_us(ctx, &chat, &message);
     insert(ctx, &chat, message)
 }
@@ -284,11 +291,17 @@ fn addresses_us(ctx: &Context<'_>, chat: &Chat, message: &ChatMessage) -> bool {
             .is_some_and(|answered| answered.own)
 }
 
+/// The page being read, when it is of this chat. The page of a conversation also holds the whispers
+/// between the two of us, and each of those belongs to its channel.
+fn page_of<'a>(history: &'a mut Option<&mut Page>, chat: &Chat) -> Option<&'a mut Page> {
+    history.as_deref_mut().filter(|page| page.key == chat.key)
+}
+
 /// Put a message in its chat, counting it when we have not read it, or in the page it came with.
 ///
 /// `None` for a channel we are not in, so a server cannot name channels into being.
 fn insert(ctx: &mut Context<'_>, chat: &Chat, message: ChatMessage) -> Option<Vec<Change>> {
-    if let Some(page) = &mut ctx.history {
+    if let Some(page) = page_of(&mut ctx.history, chat) {
         // the host files a message by its key, so one we already hold keeps the key it has
         let held = ctx.model.log(&chat.key).and_then(|log| log.held(&message));
         page.messages.push(held.cloned().unwrap_or(message));
@@ -371,14 +384,18 @@ fn edit_message(
     msgid: String,
     edit: MessageEdit,
 ) -> Option<Vec<Change>> {
-    let chat = edited_chat(ctx, line, &msgid)?;
+    let chat = match edit {
+        // people react to what they can see, which is in the chat they react in
+        MessageEdit::React { .. } | MessageEdit::Unreact { .. } => chat_of(ctx, line)?,
+        _ => edited_chat(ctx, line, &msgid)?,
+    };
     let casemapping = ctx.casemapping();
     let is_new = ctx
         .model
         .log_mut(&chat.key)
         .and_then(|log| log.get_mut(&msgid))
         .is_none_or(|message| message.apply(&edit, casemapping));
-    if let Some(page) = &mut ctx.history {
+    if let Some(page) = page_of(&mut ctx.history, &chat) {
         page.edit(msgid, edit, casemapping);
         return Some(Vec::new());
     }

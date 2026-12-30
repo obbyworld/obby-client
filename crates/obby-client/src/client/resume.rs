@@ -33,7 +33,8 @@ impl Client {
     /// Hand a new client the chats a host stored, before it connects.
     ///
     /// They can be read right away, and once the client connects it joins the channels again and
-    /// asks for what it missed.
+    /// asks for what it missed. We count what is unread from the messages and the marker given
+    /// here, so a host stores no count of its own.
     ///
     /// ```
     /// # use obby_client::{Client, Config, SavedTarget};
@@ -111,6 +112,6 @@ impl Client {
             }
         }
         self.catch_up();
-        self.ask_markers();
+        self.sync_markers();
     }
 }

@@ -1,7 +1,7 @@
 //! What is unread follows from how far we read, whichever of the two arrives last.
 
 use super::{hear, register, registered, written};
-use obby_client::{Change, Client, Event, Now, ReadMarker, TargetSummary};
+use obby_client::{Change, Client, Config, Event, Now, ReadMarker, SavedTarget, TargetSummary};
 
 const CAPS: &str = "server-time batch draft/chathistory draft/read-marker";
 
@@ -82,6 +82,126 @@ fn only_what_came_after_the_marker_is_unread() {
         &[":s MARKREAD #obby timestamp=2026-01-01T12:02:00.000Z"],
     );
     assert_eq!(counts(&client, "#obby"), (1, 0));
+}
+
+#[test]
+fn a_chat_past_its_retention_counts_what_we_still_hold() {
+    let mut client = Client::new(Config {
+        retention: 3,
+        ..Config::new("me")
+    });
+    register(&mut client, CAPS);
+    hear(&mut client, &[":me!u@h JOIN #obby"]);
+    let lines: Vec<String> = (1..=5)
+        .map(|n| format!("@time=2026-01-01T12:0{n}:00.000Z :bob!u@h PRIVMSG #obby :me {n}"))
+        .collect();
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    hear(&mut client, &lines);
+    assert_eq!(counts(&client, "#obby"), (3, 3));
+
+    let marker = ":s MARKREAD #obby timestamp=2026-01-01T12:04:00.000Z";
+    let next = "@time=2026-01-01T12:06:00.000Z :bob!u@h PRIVMSG #obby :6";
+    hear(&mut client, &[marker, next]);
+    assert_eq!(
+        counts(&client, "#obby"),
+        (2, 1),
+        "what we read never comes off"
+    );
+
+    let old = "@time=2026-01-01T11:00:00.000Z :bob!u@h PRIVMSG #obby :late";
+    hear(&mut client, &[old]);
+    assert_eq!(counts(&client, "#obby"), (2, 1));
+
+    client.handle_disconnected();
+    client.update_config(Config {
+        retention: 1,
+        ..Config::new("me")
+    });
+    assert_eq!(counts(&client, "#obby"), (1, 0));
+}
+
+#[test]
+fn a_notice_from_a_server_is_nothing_to_read() {
+    let mut client = connected(CAPS, Some("me"));
+    let to_us = ":irc.example.org NOTICE me :we keep logs, me";
+    let events = hear(&mut client, &[to_us]);
+    assert!(matches!(events.as_slice(), [Event::RawLine { .. }]));
+    hear(
+        &mut client,
+        &[":irc.example.org NOTICE #obby :restarting, me"],
+    );
+    assert_eq!(client.targets().len(), 1, "a server is nobody to talk to");
+    assert_eq!(counts(&client, "#obby"), (0, 0));
+    assert_eq!(client.messages("#obby", None, 10).len(), 1);
+}
+
+#[test]
+fn two_chats_that_become_one_keep_every_message() {
+    let mut client = connected(CAPS, Some("me"));
+    hear(
+        &mut client,
+        &[
+            "@time=2026-01-01T12:01:00.000Z;msgid=a :bob!u@h PRIVMSG me :one",
+            "@time=2026-01-01T12:02:00.000Z;msgid=b :bob_!u@h PRIVMSG me :two",
+            "@time=2026-01-01T12:03:00.000Z;msgid=c :bob!u@h PRIVMSG me :three",
+            ":s MARKREAD bob timestamp=2026-01-01T12:01:00.000Z",
+        ],
+    );
+    let events = hear(&mut client, &[":bob_!u@h NICK bob"]);
+    let text = |client: &Client, target: &str| -> Vec<String> {
+        let held = client.messages(target, None, 10);
+        held.iter().map(|message| message.text.clone()).collect()
+    };
+    assert_eq!(text(&client, "bob"), ["one", "two", "three"]);
+    assert_eq!(counts(&client, "bob"), (2, 0));
+    assert_eq!(moved(&events), [(2, 0)]);
+
+    hear(
+        &mut client,
+        &[
+            ":me!u@h JOIN #new",
+            "@time=2026-01-01T12:01:00.000Z :amy!u@h PRIVMSG #new :new",
+            "@time=2026-01-01T12:02:00.000Z :amy!u@h PRIVMSG #obby :old",
+            ":s RENAME #obby #new",
+        ],
+    );
+    assert_eq!(text(&client, "#new"), ["new", "old"]);
+    assert_eq!(counts(&client, "#new"), (2, 0));
+}
+
+#[test]
+fn what_we_read_while_offline_reaches_the_server_on_the_next_link() {
+    let mut client = connected(CAPS, Some("me"));
+    client.handle_disconnected();
+    client.mark_read("#obby", noon_and(5));
+    client.handle_disconnected();
+    register(&mut client, CAPS);
+    log_in(&mut client, "me");
+    let sent = "MARKREAD #obby timestamp=2026-01-01T12:05:00.000Z";
+    let lines = written(&mut client);
+    assert_eq!(lines.iter().filter(|line| **line == sent).count(), 1);
+    client.handle_disconnected();
+    register(&mut client, CAPS);
+    log_in(&mut client, "me");
+    assert!(!written(&mut client).contains(&sent.to_string()));
+}
+
+#[test]
+fn what_we_read_as_one_identity_is_never_told_for_another() {
+    let mut client = Client::new(Config {
+        bouncer_network: Some("7".into()),
+        ..Config::new("me")
+    });
+    client.restore(vec![SavedTarget {
+        name: "#obby".into(),
+        is_channel: true,
+        ..SavedTarget::default()
+    }]);
+    client.mark_read("#obby", noon_and(5));
+    client.update_config(Config::new("me"));
+    register(&mut client, CAPS);
+    log_in(&mut client, "other");
+    assert_eq!(written(&mut client), [] as [String; 0]);
 }
 
 #[test]
@@ -170,11 +290,7 @@ fn we_ask_once_per_connection_how_far_we_read_a_conversation() {
     let mut client = connected(CAPS, Some("me"));
     hear(
         &mut client,
-        &[
-            ":bob!u@h PRIVMSG me :one",
-            ":bob!u@h PRIVMSG me :two",
-            ":irc.example.org NOTICE me :we keep no marker for a server",
-        ],
+        &[":bob!u@h PRIVMSG me :one", ":bob!u@h PRIVMSG me :two"],
     );
     assert_eq!(written(&mut client), ["MARKREAD bob"]);
 

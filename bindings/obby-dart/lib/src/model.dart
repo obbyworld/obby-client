@@ -767,7 +767,8 @@ class ChatMessage {
   /// conversation.
   final String? context;
 
-  /// Who a whisper was sent to, so a host can show both sides of it.
+  /// Who saw it, when that is not everybody in the chat: the nick a whisper was sent to, or
+  /// `@#channel` for the operators of a channel.
   final String? recipient;
 
   /// True when it names us or replies to something we said. Never true of our own messages.
@@ -5057,7 +5058,8 @@ class TargetSummary {
   /// How many people are in the channel.
   final int memberCount;
 
-  /// Messages from others after the read marker.
+  /// Messages from others after the read marker, among the ones we hold. It stops at
+  /// [`Config::retention`](crate::Config::retention).
   final int unread;
 
   /// Unread messages that mention us.

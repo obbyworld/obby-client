@@ -270,7 +270,8 @@ host: string | null,
  */
 context: string | null, 
 /**
- * Who a whisper was sent to, so a host can show both sides of it.
+ * Who saw it, when that is not everybody in the chat: the nick a whisper was sent to, or
+ * `@#channel` for the operators of a channel.
  */
 recipient: string | null, 
 /**
@@ -1774,7 +1775,8 @@ metadata: { [key in string]?: string },
  */
 member_count: number, 
 /**
- * Messages from others after the read marker.
+ * Messages from others after the read marker, among the ones we hold. It stops at
+ * [`Config::retention`](crate::Config::retention).
  */
 unread: number, 
 /**

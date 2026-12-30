@@ -102,6 +102,7 @@ impl Client {
     fn forget_identity(&mut self) {
         self.account = AccountRequests::default();
         self.channel_keys.clear();
+        self.markers = Markers::default();
         let channels: Vec<_> = self.model.channels().map(|(key, _)| key.clone()).collect();
         for channel in channels {
             if let Some(left) = self.model.remove_channel(&channel) {
@@ -122,8 +123,10 @@ impl Client {
     pub(super) fn abandon(&mut self, after_loss: AfterLoss) {
         self.link.after_loss = after_loss;
         self.link.halted = true;
+        self.phase = Phase::Disconnected;
         self.forget_login();
         self.held_joins.clear();
+        self.abandon_requests();
         self.timers.clear(&Deadline::PingKeepalive);
         self.timers.clear(&Deadline::DeadLink);
         self.events.push_back(Event::LinkDead);
@@ -236,13 +239,18 @@ impl Client {
             channel.members.clear();
         }
         self.pending_joins.clear();
-        self.pacer.clear();
-        self.markers = Markers::default();
-        self.abandon_sends();
-        self.abandon_history();
+        self.markers.reset();
+        self.abandon_requests();
         self.timers.clear(&Deadline::PingKeepalive);
         self.timers.clear(&Deadline::DeadLink);
         self.timers.clear(&Deadline::SteadyLink);
+    }
+
+    /// End every message and history request, because nothing can answer them any more.
+    fn abandon_requests(&mut self) {
+        self.pacer.clear();
+        self.abandon_sends();
+        self.abandon_history();
     }
 }
 

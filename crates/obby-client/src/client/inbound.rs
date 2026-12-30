@@ -59,8 +59,11 @@ impl Client {
     }
 
     fn drain_batch(&mut self, closed: ClosedBatch) {
+        self.dropped_lines = self.dropped_lines.saturating_add(closed.dropped);
         let messages = if closed.kind.eq_ignore_ascii_case(MULTILINE_BATCH) {
-            join_multiline(closed.messages, &closed.tags)
+            let (joined, dropped) = join_multiline(closed.messages, &closed.tags);
+            self.dropped_lines = self.dropped_lines.saturating_add(dropped);
+            joined
         } else {
             closed.messages
         };
@@ -359,7 +362,7 @@ impl Client {
         });
         // during registration this waits for the welcome, which asks for the same markers
         if self.phase == Phase::Registered {
-            self.ask_markers();
+            self.sync_markers();
         }
     }
 
@@ -409,9 +412,13 @@ impl Client {
 /// `draft/multiline-concat` continues the one before it with nothing between them; every other
 /// line starts a new line of the same message. The tags of the message itself, such as its id and
 /// what it replies to, are on the line that opened the batch.
-fn join_multiline(lines: Vec<Message>, opening: &Tags) -> Vec<Message> {
+///
+/// Returns how many lines were left out for the size of the message too.
+fn join_multiline(lines: Vec<Message>, opening: &Tags) -> (Vec<Message>, u64) {
     let mut joined: Vec<Message> = Vec::new();
-    for message in lines {
+    let mut dropped = 0;
+    let mut lines = lines.into_iter();
+    while let Some(message) = lines.next() {
         // the tag carries no value, so its presence is the whole signal
         let continues = message.tags.contains(MULTILINE_CONCAT);
         let is_text = message.is("PRIVMSG") || message.is("NOTICE");
@@ -428,6 +435,7 @@ fn join_multiline(lines: Vec<Message>, opening: &Tags) -> Vec<Message> {
         let addition = alloc::string::String::from(message.param(1).unwrap_or_default());
         if let Some(text) = previous.params.get_mut(1) {
             if text.len() + separator.len() + addition.len() > MAX_JOINED_BYTES {
+                dropped = 1 + lines.len() as u64;
                 break;
             }
             text.push_str(separator);
@@ -439,7 +447,7 @@ fn join_multiline(lines: Vec<Message>, opening: &Tags) -> Vec<Message> {
             first.tags.set(tag.clone());
         }
     }
-    joined
+    (joined, dropped)
 }
 
 /// JOINs we sent and have not heard the outcome of, each held until a deadline so a JOIN the

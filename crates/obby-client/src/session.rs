@@ -137,7 +137,8 @@ pub enum Change {
         /// Who set it, when the server said.
         by: Option<String>,
     },
-    /// Someone changed nick, possibly us.
+    /// Someone changed nick, possibly us. When we hold a conversation under both nicks, they are
+    /// one from now on.
     NickChanged {
         /// What they were called.
         from: String,
@@ -414,11 +415,15 @@ fn kick(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
 fn nick(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     let to = line.param(0)?;
     let from = Context::sender(line);
+    let is_merge = is_merge(ctx, &from, to);
     ctx.model.rename(ctx.isupport.casemapping(), &from, to);
     let mut changes = alloc::vec![Change::NickChanged {
         from,
         to: to.to_string()
     }];
+    if is_merge {
+        changes.extend(counts(ctx, to));
+    }
     let renamed = ctx.fold(to);
     let shared: Vec<CaseFolded> = ctx
         .model
@@ -435,14 +440,30 @@ fn nick(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
 /// Apply `RENAME <old> <new> [:<reason>]`, from `draft/channel-rename`.
 fn rename_channel(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     let (from, to) = (line.param(0)?, line.param(1)?);
-    ctx.model
-        .rename_channel(ctx.casemapping(), from, to)
-        .then(|| {
-            alloc::vec![Change::ChannelRenamed {
-                from: from.to_string(),
-                to: to.to_string(),
-            }]
-        })
+    let is_merge = is_merge(ctx, from, to);
+    if !ctx.model.rename_channel(ctx.casemapping(), from, to) {
+        return None;
+    }
+    let mut changes = alloc::vec![Change::ChannelRenamed {
+        from: from.to_string(),
+        to: to.to_string(),
+    }];
+    if is_merge {
+        changes.extend(counts(ctx, to));
+    }
+    Some(changes)
+}
+
+/// True when we hold a chat under both names, so a rename makes them one.
+fn is_merge(ctx: &Context<'_>, from: &str, to: &str) -> bool {
+    let (from, to) = (ctx.fold(from), ctx.fold(to));
+    from != to && ctx.model.log(&from).is_some() && ctx.model.log(&to).is_some()
+}
+
+/// What is unread in a chat now.
+fn counts(ctx: &mut Context<'_>, name: &str) -> Option<Change> {
+    let chat = ctx.model.chat_mut(&ctx.isupport.fold(name))?;
+    Some(read_marker_moved(name.to_string(), &chat))
 }
 
 /// Collect one numeric of a `WHOIS` reply, reporting the record only once `318` closes it.

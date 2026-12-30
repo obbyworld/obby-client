@@ -78,7 +78,8 @@ pub struct TargetSummary {
     pub metadata: BTreeMap<String, String>,
     /// How many people are in the channel.
     pub member_count: usize,
-    /// Messages from others after the read marker.
+    /// Messages from others after the read marker, among the ones we hold. It stops at
+    /// [`Config::retention`](crate::Config::retention).
     pub unread: u32,
     /// Unread messages that mention us.
     pub mentions: u32,

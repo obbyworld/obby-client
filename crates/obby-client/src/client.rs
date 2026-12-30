@@ -1025,37 +1025,32 @@ impl Client {
         if !data.is_empty() {
             self.arm_keepalive();
         }
-        self.partial.extend_from_slice(data);
-        loop {
-            // we end a line at any CR or LF, so no parameter we parse carries one into a line we send
-            let Some(end) = self.partial.iter().position(|b| matches!(b, b'\r' | b'\n')) else {
-                if self.partial.len() > MAX_INBOUND_LINE {
-                    self.partial.clear();
-                    self.discarding = true;
-                    self.dropped_lines = self.dropped_lines.saturating_add(1);
-                }
-                return;
-            };
-            let line: Vec<u8> = self.partial.drain(..=end).collect();
-            if self.discarding {
-                self.discarding = false;
-                continue;
-            }
-            let is_empty_line = line.len() == 1;
-            if is_empty_line {
+        let mut received = core::mem::take(&mut self.partial);
+        received.extend_from_slice(data);
+        // we end a line at any CR or LF, so no parameter we parse carries one into a line we send
+        let mut lines = received.split(|byte| matches!(byte, b'\r' | b'\n'));
+        let unfinished = lines.next_back().unwrap_or_default();
+        for line in lines {
+            if core::mem::take(&mut self.discarding) || line.is_empty() {
                 continue;
             }
             // servers are not reliably UTF-8, and one bad byte must not cost us the line
-            let text = String::from_utf8_lossy(&line);
+            let text = String::from_utf8_lossy(line);
             if let Ok(message) = Message::parse(&text) {
                 self.handle_message(message);
             } else {
                 self.dropped_lines = self.dropped_lines.saturating_add(1);
             }
         }
+        if unfinished.len() > MAX_INBOUND_LINE {
+            self.discarding = true;
+            self.dropped_lines = self.dropped_lines.saturating_add(1);
+        } else {
+            self.partial = unfinished.to_vec();
+        }
     }
 
-    /// How many inbound lines were dropped, either unparseable or longer than we will hold.
+    /// How many inbound lines were dropped, either unparseable or more than we will hold.
     ///
     /// Nothing is returned to the host when a line is dropped, because there is nothing it could do
     /// about it. The count is here so a host can see that it is happening at all.

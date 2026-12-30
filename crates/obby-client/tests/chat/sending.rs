@@ -424,6 +424,23 @@ fn a_dropped_connection_ends_every_message_and_the_next_link_starts_clean() {
 }
 
 #[test]
+fn a_link_we_gave_up_on_ends_every_message_and_takes_no_more() {
+    let mut client = connected(EVERYTHING);
+    for id in 1..30 {
+        client.send(id, "#obby", "hello", SendOptions::default());
+    }
+    client.reconnect_now();
+    client.send(30, "#obby", "too late", SendOptions::default());
+    let ended = ends(&hear(&mut client, &[]));
+    assert_eq!(ended.len(), 30);
+    assert_eq!(ended[0], (1, Some(SendFailure::Unanswered)));
+    assert_eq!(ended[28], (29, Some(SendFailure::Disconnected)));
+    assert_eq!(ended[29], (30, Some(SendFailure::Disconnected)));
+    client.tick(at(60_000));
+    assert_eq!(ends(&hear(&mut client, &[])), []);
+}
+
+#[test]
 fn several_lines_travel_as_one_message_and_confirm_once() {
     let mut client = connected(EVERYTHING);
     let options = SendOptions {
