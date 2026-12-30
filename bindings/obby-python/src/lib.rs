@@ -20,7 +20,7 @@
 //! produces, which is far less code than a hand-written `serde_json::Value` to `PyObject` walker
 //! and just as correct.
 
-use ::obby_client::{Client as CoreClient, Command, Config, MessageKey, Now, Typing};
+use ::obby_client::{Client as CoreClient, Command, Config, MessageKey, Now, SendOptions, Typing};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyType;
@@ -191,6 +191,32 @@ impl Client {
     /// ```
     fn send_message(&mut self, target: String, text: String) {
         self.inner.command(Command::SendMessage { target, text });
+    }
+
+    /// Say something under an id of the host's own, and hear how it ended.
+    ///
+    /// It ends in exactly one `send_confirmed` or `send_failed` event with that id, whatever the
+    /// server supports and even when the connection drops. `options` holds any of `kind`,
+    /// `reply_to`, `context` and `tags`.
+    ///
+    /// ```python
+    /// client.send(1, "#obby", "agreed", {"reply_to": message["msgid"]})
+    /// ```
+    #[pyo3(signature = (id, target, text, options=None))]
+    fn send(
+        &mut self,
+        id: u64,
+        target: String,
+        text: String,
+        options: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<()> {
+        let options = match options {
+            Some(options) => convert::send_options_from_json(&python_to_json(options)?)
+                .map_err(|err| PyValueError::new_err(format!("invalid options: {err}")))?,
+            None => SendOptions::default(),
+        };
+        self.inner.send(id, target, text, options);
+        Ok(())
     }
 
     /// Send a notice, which by convention must never be auto-replied to.

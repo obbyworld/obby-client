@@ -628,6 +628,7 @@ sealed class Command {
       'send_message' => CommandSendMessage.fromJson(json),
       'send_notice' => CommandSendNotice.fromJson(json),
       'send_action' => CommandSendAction.fromJson(json),
+      'send' => CommandSend.fromJson(json),
       'set_nick' => CommandSetNick.fromJson(json),
       'set_topic' => CommandSetTopic.fromJson(json),
       'set_away' => CommandSetAway.fromJson(json),
@@ -780,6 +781,61 @@ class CommandSendAction extends Command {
 
   /// What we are doing.
   final String text;
+}
+
+class CommandSend extends Command {
+  const CommandSend({
+    required this.id,
+    required this.target,
+    required this.text,
+    this.kind,
+    this.replyTo,
+    this.context,
+    this.tags,
+  });
+
+  factory CommandSend.fromJson(Map<String, dynamic> json) => CommandSend(
+    id: json['id'] as int,
+    target: json['target'] as String,
+    text: json['text'] as String,
+    kind: json['kind'] == null ? null : SendKind.fromWire(json['kind'] as String),
+    replyTo: json['reply_to'] == null ? null : json['reply_to'] as String,
+    context: json['context'] == null ? null : json['context'] as String,
+    tags: json['tags'] == null ? null : (json['tags'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v as String)),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'send',
+    'id': id,
+    'target': target,
+    'text': text,
+    if (kind != null) 'kind': kind?.wire,
+    if (replyTo != null) 'reply_to': replyTo,
+    if (context != null) 'context': context,
+    if (tags != null) 'tags': tags?.map((k, v) => MapEntry(k, v)),
+  };
+
+  /// The host's own id for this message.
+  final int id;
+
+  /// The channel or person to say it to.
+  final String target;
+
+  /// What to say.
+  final String text;
+
+  /// How it reads.
+  final SendKind? kind;
+
+  /// The id of the message it answers.
+  final String? replyTo;
+
+  /// The channel a private message belongs to, which makes it a whisper there.
+  final String? context;
+
+  /// Client tags to send with it. Every name starts with `+`.
+  final Map<String, String>? tags;
 }
 
 class CommandSetNick extends Command {
@@ -1352,12 +1408,12 @@ class Config {
 
   Map<String, dynamic> toJson() => {
     'nick': nick,
-    'username': username,
-    'realname': realname,
-    'password': password,
-    'sasl': sasl?.toJson(),
-    'retention': retention,
-    'alt_nicks': altNicks?.map((e) => e).toList(),
+    if (username != null) 'username': username,
+    if (realname != null) 'realname': realname,
+    if (password != null) 'password': password,
+    if (sasl != null) 'sasl': sasl?.toJson(),
+    if (retention != null) 'retention': retention,
+    if (altNicks != null) 'alt_nicks': altNicks?.map((e) => e).toList(),
   };
 
   /// The nick to register with.
@@ -2480,6 +2536,10 @@ sealed class ObbyEvent {
       'typing_changed' => ObbyEventTypingChanged.fromJson(json),
       'presence_changed' => ObbyEventPresenceChanged.fromJson(json),
       'server_reply' => ObbyEventServerReply.fromJson(json),
+      'send_confirmed' => ObbyEventSendConfirmed.fromJson(json),
+      'send_failed' => ObbyEventSendFailed.fromJson(json),
+      'command_refused' => ObbyEventCommandRefused.fromJson(json),
+      'command_invalid' => ObbyEventCommandInvalid.fromJson(json),
       'line_refused' => ObbyEventLineRefused.fromJson(json),
       'raw_line' => ObbyEventRawLine.fromJson(json),
       'tag_message' => ObbyEventTagMessage.fromJson(json),
@@ -2917,6 +2977,106 @@ class ObbyEventServerReply extends ObbyEvent {
   final String text;
 }
 
+class ObbyEventSendConfirmed extends ObbyEvent {
+  const ObbyEventSendConfirmed({
+    required this.id,
+    required this.key,
+  });
+
+  factory ObbyEventSendConfirmed.fromJson(Map<String, dynamic> json) => ObbyEventSendConfirmed(
+    id: json['id'] as int,
+    key: MessageKey.fromJson(json['key'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'send_confirmed',
+    'id': id,
+    'key': key.toJson(),
+  };
+
+  /// The host's id for it.
+  final int id;
+
+  /// Where it sits in its chat. A message the server took in several parts goes by its first.
+  final MessageKey key;
+}
+
+class ObbyEventSendFailed extends ObbyEvent {
+  const ObbyEventSendFailed({
+    required this.id,
+    required this.reason,
+  });
+
+  factory ObbyEventSendFailed.fromJson(Map<String, dynamic> json) => ObbyEventSendFailed(
+    id: json['id'] as int,
+    reason: SendFailure.fromJson(json['reason'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'send_failed',
+    'id': id,
+    'reason': reason.toJson(),
+  };
+
+  /// The host's id for it.
+  final int id;
+
+  /// Why.
+  final SendFailure reason;
+}
+
+class ObbyEventCommandRefused extends ObbyEvent {
+  const ObbyEventCommandRefused({
+    required this.command,
+    required this.capability,
+  });
+
+  factory ObbyEventCommandRefused.fromJson(Map<String, dynamic> json) => ObbyEventCommandRefused(
+    command: json['command'] as String,
+    capability: json['capability'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'command_refused',
+    'command': command,
+    'capability': capability,
+  };
+
+  /// The command, by its name in the bindings.
+  final String command;
+
+  /// The capability it needs.
+  final String capability;
+}
+
+class ObbyEventCommandInvalid extends ObbyEvent {
+  const ObbyEventCommandInvalid({
+    required this.command,
+    required this.argument,
+  });
+
+  factory ObbyEventCommandInvalid.fromJson(Map<String, dynamic> json) => ObbyEventCommandInvalid(
+    command: json['command'] as String,
+    argument: json['argument'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'command_invalid',
+    'command': command,
+    'argument': argument,
+  };
+
+  /// The command, by its name in the bindings.
+  final String command;
+
+  /// Which argument.
+  final String argument;
+}
+
 class ObbyEventLineRefused extends ObbyEvent {
   const ObbyEventLineRefused({
     required this.line,
@@ -3235,6 +3395,156 @@ enum SaslFailure {
       values.firstWhere((value) => value.wire == wire);
 
   final String wire;
+}
+
+/// Why a message did not arrive.
+sealed class SendFailure {
+  const SendFailure();
+
+  Map<String, dynamic> toJson();
+
+  factory SendFailure.fromJson(Map<String, dynamic> json) {
+    final tag = json['type'] as String;
+    return switch (tag) {
+      'refused' => SendFailureRefused.fromJson(json),
+      'missing_capability' => SendFailureMissingCapability.fromJson(json),
+      'invalid' => SendFailureInvalid.fromJson(json),
+      'timed_out' => SendFailureTimedOut.fromJson(json),
+      'disconnected' => SendFailureDisconnected.fromJson(json),
+      _ => throw ArgumentError.value(tag, 'type', 'unknown SendFailure variant'),
+    };
+  }
+}
+
+class SendFailureRefused extends SendFailure {
+  const SendFailureRefused({
+    required this.code,
+    required this.text,
+  });
+
+  factory SendFailureRefused.fromJson(Map<String, dynamic> json) => SendFailureRefused(
+    code: json['code'] as String,
+    text: json['text'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'refused',
+    'code': code,
+    'text': text,
+  };
+
+  /// Its code, a numeric such as `404` or a word such as `MULTILINE_MAX_LINES`.
+  final String code;
+
+  /// Its explanation.
+  final String text;
+}
+
+class SendFailureMissingCapability extends SendFailure {
+  const SendFailureMissingCapability({
+    required this.capability,
+  });
+
+  factory SendFailureMissingCapability.fromJson(Map<String, dynamic> json) => SendFailureMissingCapability(
+    capability: json['capability'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'missing_capability',
+    'capability': capability,
+  };
+
+  /// The capability it would need.
+  final String capability;
+}
+
+class SendFailureInvalid extends SendFailure {
+  const SendFailureInvalid({
+    required this.argument,
+  });
+
+  factory SendFailureInvalid.fromJson(Map<String, dynamic> json) => SendFailureInvalid(
+    argument: json['argument'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'invalid',
+    'argument': argument,
+  };
+
+  /// Which argument.
+  final String argument;
+}
+
+class SendFailureTimedOut extends SendFailure {
+  const SendFailureTimedOut();
+
+  factory SendFailureTimedOut.fromJson(Map<String, dynamic> json) => const SendFailureTimedOut();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'timed_out'};
+}
+
+class SendFailureDisconnected extends SendFailure {
+  const SendFailureDisconnected();
+
+  factory SendFailureDisconnected.fromJson(Map<String, dynamic> json) => const SendFailureDisconnected();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'disconnected'};
+}
+
+/// How a message reads to the people who get it.
+enum SendKind {
+  message('message'),
+  notice('notice'),
+  action('action');
+
+  const SendKind(this.wire);
+
+  static SendKind fromWire(String wire) =>
+      values.firstWhere((value) => value.wire == wire);
+
+  final String wire;
+}
+
+/// Everything about a message besides where it goes and what it says.
+class SendOptions {
+  const SendOptions({
+    this.kind,
+    this.replyTo,
+    this.context,
+    this.tags,
+  });
+
+  factory SendOptions.fromJson(Map<String, dynamic> json) => SendOptions(
+    kind: json['kind'] == null ? null : SendKind.fromWire(json['kind'] as String),
+    replyTo: json['reply_to'] == null ? null : json['reply_to'] as String,
+    context: json['context'] == null ? null : json['context'] as String,
+    tags: json['tags'] == null ? null : (json['tags'] as Map<String, dynamic>).map((k, v) => MapEntry(k, v as String)),
+  );
+
+  Map<String, dynamic> toJson() => {
+    if (kind != null) 'kind': kind?.wire,
+    if (replyTo != null) 'reply_to': replyTo,
+    if (context != null) 'context': context,
+    if (tags != null) 'tags': tags?.map((k, v) => MapEntry(k, v)),
+  };
+
+  /// How it reads.
+  final SendKind? kind;
+
+  /// The id of the message it answers.
+  final String? replyTo;
+
+  /// The channel a private message belongs to, which makes it a whisper there.
+  final String? context;
+
+  /// Client tags to send with it. Every name starts with `+`.
+  final Map<String, String>? tags;
 }
 
 /// How serious a `standard-replies` message is.

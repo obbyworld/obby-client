@@ -327,7 +327,35 @@ target: string,
 /**
  * What we are doing.
  */
-text: string, } | { "type": "set_nick", 
+text: string, } | { "type": "send", 
+/**
+ * The host's own id for this message.
+ */
+id: number, 
+/**
+ * The channel or person to say it to.
+ */
+target: string, 
+/**
+ * What to say.
+ */
+text: string, 
+/**
+ * How it reads.
+ */
+kind?: SendKind, 
+/**
+ * The id of the message it answers.
+ */
+reply_to?: string, 
+/**
+ * The channel a private message belongs to, which makes it a whisper there.
+ */
+context?: string, 
+/**
+ * Client tags to send with it. Every name starts with `+`.
+ */
+tags?: { [key in string]?: string }, } | { "type": "set_nick", 
 /**
  * The nick to take.
  */
@@ -1046,7 +1074,39 @@ context: Array<string>,
 /**
  * The human-readable description.
  */
-text: string, } | { "type": "line_refused", 
+text: string, } | { "type": "send_confirmed", 
+/**
+ * The host's id for it.
+ */
+id: number, 
+/**
+ * Where it sits in its chat. A message the server took in several parts goes by its first.
+ */
+key: MessageKey, } | { "type": "send_failed", 
+/**
+ * The host's id for it.
+ */
+id: number, 
+/**
+ * Why.
+ */
+reason: SendFailure, } | { "type": "command_refused", 
+/**
+ * The command, by its name in the bindings.
+ */
+command: string, 
+/**
+ * The capability it needs.
+ */
+capability: string, } | { "type": "command_invalid", 
+/**
+ * The command, by its name in the bindings.
+ */
+command: string, 
+/**
+ * Which argument.
+ */
+argument: string, } | { "type": "line_refused", 
 /**
  * The line as it would have gone out.
  */
@@ -1190,6 +1250,53 @@ nonce: string, };
  * Why authentication ended without succeeding.
  */
 export type SaslFailure = "rejected" | "too_long" | "aborted" | "already_authenticated" | "no_shared_mechanism" | "server_not_verified";
+
+/**
+ * Why a message did not arrive.
+ */
+export type SendFailure = { "type": "refused", 
+/**
+ * Its code, a numeric such as `404` or a word such as `MULTILINE_MAX_LINES`.
+ */
+code: string, 
+/**
+ * Its explanation.
+ */
+text: string, } | { "type": "missing_capability", 
+/**
+ * The capability it would need.
+ */
+capability: string, } | { "type": "invalid", 
+/**
+ * Which argument.
+ */
+argument: string, } | { "type": "timed_out" } | { "type": "disconnected" };
+
+/**
+ * How a message reads to the people who get it.
+ */
+export type SendKind = "message" | "notice" | "action";
+
+/**
+ * Everything about a message besides where it goes and what it says.
+ */
+export type SendOptions = { 
+/**
+ * How it reads.
+ */
+kind?: SendKind, 
+/**
+ * The id of the message it answers.
+ */
+reply_to?: string, 
+/**
+ * The channel a private message belongs to, which makes it a whisper there.
+ */
+context?: string, 
+/**
+ * Client tags to send with it. Every name starts with `+`.
+ */
+tags?: { [key in string]?: string }, };
 
 /**
  * How serious a `standard-replies` message is.

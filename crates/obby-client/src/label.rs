@@ -118,6 +118,16 @@ impl<T> Labels<T> {
     }
 }
 
+impl<T> Labels<T> {
+    /// When the oldest unanswered label gives up.
+    pub(crate) fn next_deadline(&self) -> Option<u64> {
+        self.pending
+            .values()
+            .map(|pending| pending.deadline_ms)
+            .min()
+    }
+}
+
 impl<T> Default for Labels<T> {
     fn default() -> Self {
         Self::new()

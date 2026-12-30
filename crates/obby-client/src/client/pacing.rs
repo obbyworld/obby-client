@@ -1,0 +1,144 @@
+//! Holding back what would arrive faster than a server takes it.
+//!
+//! A server lets a client send a burst and then about one command a second, and it disconnects one
+//! that keeps going. Everything that can come in bulk waits here, the most urgent first.
+
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
+use obby_proto::Message;
+
+/// What one line costs, and how much we may spend ahead of the clock.
+const LINE_MS: u64 = 1_000;
+const BURST_MS: u64 = 10_000;
+
+/// Which queue a line waits in. The first one here goes out first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Lane {
+    /// Something the user said.
+    Send,
+    /// Who is in a channel.
+    Who,
+}
+
+/// Lines that go out together or not at all.
+#[derive(Debug)]
+pub(super) struct Paced {
+    pub(super) lines: Vec<Message>,
+    /// The part of a sent message these lines are, as its serial and index.
+    pub(super) part: Option<(u64, usize)>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Pacer {
+    waiting: BTreeMap<(Lane, u64), Paced>,
+    next: u64,
+    /// When the server will have caught up with everything we sent, by our own estimate.
+    caught_up_at_ms: u64,
+}
+
+impl Pacer {
+    pub(super) fn queue(&mut self, lane: Lane, paced: Paced) {
+        self.waiting.insert((lane, self.next), paced);
+        self.next += 1;
+    }
+
+    /// Count lines that went out. What we send directly is bounded, so it can only delay the rest
+    /// for a while.
+    pub(super) fn spend(&mut self, lines: usize, now_ms: u64) {
+        let cost = LINE_MS.saturating_mul(lines as u64);
+        self.caught_up_at_ms = self
+            .caught_up_at_ms
+            .max(now_ms)
+            .saturating_add(cost)
+            .min(now_ms.saturating_add(2 * BURST_MS));
+    }
+
+    /// The next lines the server has room for.
+    pub(super) fn pop_due(&mut self, now_ms: u64) -> Option<Paced> {
+        if self.caught_up_at_ms.saturating_sub(now_ms) >= BURST_MS {
+            return None;
+        }
+        self.waiting.pop_first().map(|(_, paced)| paced)
+    }
+
+    /// When the next waiting lines may go out.
+    pub(super) fn next_at(&self) -> Option<u64> {
+        (!self.waiting.is_empty()).then(|| self.caught_up_at_ms.saturating_sub(BURST_MS - 1))
+    }
+
+    /// How long everything waiting now takes to go out, at most.
+    pub(super) fn wait_ms(&self, now_ms: u64) -> u64 {
+        let lines: usize = self.waiting.values().map(|paced| paced.lines.len()).sum();
+        self.caught_up_at_ms
+            .saturating_sub(now_ms)
+            .saturating_add(LINE_MS.saturating_mul(lines as u64))
+    }
+
+    /// Drop what is left of a message that failed.
+    pub(super) fn forget_send(&mut self, serial: u64) {
+        self.waiting
+            .retain(|_, paced| paced.part.is_none_or(|(of, _)| of != serial));
+    }
+
+    /// Start with a full burst, because registration is not counted against it.
+    pub(super) fn refill(&mut self) {
+        self.caught_up_at_ms = 0;
+    }
+
+    /// Forget everything, because the link it was meant for is gone.
+    pub(super) fn clear(&mut self) {
+        self.waiting.clear();
+        self.refill();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(text: &str) -> Paced {
+        Paced {
+            lines: alloc::vec![Message::new(text, ["x"])],
+            part: None,
+        }
+    }
+
+    fn release(pacer: &mut Pacer, now_ms: u64) -> Vec<alloc::string::String> {
+        let mut out = Vec::new();
+        while let Some(paced) = pacer.pop_due(now_ms) {
+            pacer.spend(paced.lines.len(), now_ms);
+            out.extend(paced.lines.into_iter().map(|line| line.command));
+        }
+        out
+    }
+
+    #[test]
+    fn a_burst_goes_out_at_once_and_the_rest_one_a_second() {
+        let mut pacer = Pacer::default();
+        for _ in 0..13 {
+            pacer.queue(Lane::Send, line("PRIVMSG"));
+        }
+        assert_eq!(release(&mut pacer, 5_000).len(), 10);
+        let next = pacer.next_at().expect("three are waiting");
+        assert_eq!(release(&mut pacer, next - 1).len(), 0);
+        assert_eq!(release(&mut pacer, next).len(), 1);
+        assert_eq!(release(&mut pacer, next + 60_000).len(), 2);
+        assert_eq!(pacer.next_at(), None);
+    }
+
+    #[test]
+    fn what_the_user_said_goes_before_a_member_list() {
+        let mut pacer = Pacer::default();
+        pacer.queue(Lane::Who, line("WHO"));
+        pacer.queue(Lane::Send, line("PRIVMSG"));
+        assert_eq!(release(&mut pacer, 0), ["PRIVMSG", "WHO"]);
+    }
+
+    #[test]
+    fn lines_sent_directly_never_hold_the_queue_back_for_long() {
+        let mut pacer = Pacer::default();
+        pacer.spend(10_000, 0);
+        pacer.queue(Lane::Send, line("PRIVMSG"));
+        assert!(pacer.next_at().is_some_and(|at| at <= BURST_MS + 1));
+    }
+}

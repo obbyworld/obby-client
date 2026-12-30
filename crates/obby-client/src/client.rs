@@ -7,9 +7,9 @@ use obby_proto::{Casemapping, Isupport, Message};
 
 use crate::batch::Batches;
 use crate::caps::Capabilities;
-use crate::command::Command;
+use crate::command::{Command, SendOptions};
 use crate::label::{DEFAULT_TIMEOUT_MS, Labels};
-use crate::model::Model;
+use crate::model::{MessageKey, Model};
 use crate::monitor::WatchList;
 use crate::sasl::{self, Credentials, SaslFailure, SaslState};
 use crate::session::Change;
@@ -17,13 +17,20 @@ use crate::timer::{DEAD_LINK_MS, Deadline, Now, PING_KEEPALIVE_MS, ReconnectBack
 
 #[cfg(feature = "voice")]
 mod calls;
+mod checks;
 mod commands;
+mod compose;
 mod inbound;
+mod pacing;
 mod reads;
 mod resume;
+mod sending;
 
 use inbound::{PendingJoins, refused_join};
+use pacing::Pacer;
 pub use reads::{State, TargetSummary, Watched};
+pub use sending::SendFailure;
+use sending::Sending;
 
 /// How far the connection has got.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -240,6 +247,36 @@ pub enum Event {
         /// The human-readable description.
         text: String,
     },
+    /// A message sent with [`Command::Send`] arrived, and it is in the model.
+    SendConfirmed {
+        /// The host's id for it.
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        id: u64,
+        /// Where it sits in its chat. A message the server took in several parts goes by its first.
+        key: MessageKey,
+    },
+    /// A message sent with [`Command::Send`] did not arrive, or not all of it.
+    SendFailed {
+        /// The host's id for it.
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        id: u64,
+        /// Why.
+        reason: SendFailure,
+    },
+    /// The server cannot do this, so we did not ask it to.
+    CommandRefused {
+        /// The command, by its name in the bindings.
+        command: String,
+        /// The capability it needs.
+        capability: String,
+    },
+    /// An argument of a command holds something no server takes, so we did not send it.
+    CommandInvalid {
+        /// The command, by its name in the bindings.
+        command: String,
+        /// Which argument.
+        argument: String,
+    },
     /// A line we were about to send held a CR, LF or NUL, so we did not send it.
     LineRefused {
         /// The line as it would have gone out.
@@ -290,6 +327,8 @@ pub struct Client {
     bots: crate::extensions::Bots,
     timers: Timers,
     labels: Labels<String>,
+    sending: Sending,
+    pacer: Pacer,
     backoff: ReconnectBackoff,
     monotonic_ms: u64,
     /// The latest instant seen, which stamps a line the server did not stamp itself.
@@ -353,6 +392,8 @@ impl Client {
             bots: crate::extensions::Bots::new(),
             timers: Timers::new(),
             labels: Labels::new(),
+            sending: Sending::default(),
+            pacer: Pacer::default(),
             backoff: ReconnectBackoff::default(),
             monotonic_ms: 0,
             sasl: SaslState::default(),
@@ -425,6 +466,10 @@ impl Client {
             channel.members.clear();
         }
         self.pending_joins.clear();
+        // what was meant for this link must not open the next one
+        self.outbox.clear();
+        self.pacer.clear();
+        self.abandon_sends();
         self.catch_up.clear();
         self.timers.clear(&Deadline::CatchUp);
         self.timers.clear(&Deadline::PingKeepalive);
@@ -486,13 +531,24 @@ impl Client {
             self.events.push_back(Event::CommandTimedOut { command });
         }
         self.pending_joins.expire(now.monotonic_ms);
+        self.expire_sends();
+        self.release_paced();
     }
 
     /// When [`Client::tick`] next has something to do, as a monotonic instant.
     ///
     /// A host can sleep until exactly then rather than waking on a fixed interval.
     pub fn poll_timeout(&self) -> Option<u64> {
-        self.timers.next()
+        [
+            self.timers.next(),
+            self.labels.next_deadline(),
+            self.pending_joins.next_deadline(),
+            self.sending.next_deadline(),
+            self.pacer.next_at(),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     /// Join a channel, with its key when it has one.
@@ -553,6 +609,28 @@ impl Client {
         self.command(Command::SendAction {
             target: target.into(),
             text: text.into(),
+        });
+    }
+
+    /// Say something under an id of the host's own, and hear how it ended.
+    ///
+    /// It ends in exactly one [`Event::SendConfirmed`] or [`Event::SendFailed`] with that id,
+    /// whatever the server supports and even when the connection drops.
+    pub fn send(
+        &mut self,
+        id: u64,
+        target: impl Into<String>,
+        text: impl Into<String>,
+        options: SendOptions,
+    ) {
+        self.command(Command::Send {
+            id,
+            target: target.into(),
+            text: text.into(),
+            kind: options.kind,
+            reply_to: options.reply_to,
+            context: options.context,
+            tags: options.tags,
         });
     }
 
@@ -922,6 +1000,11 @@ impl Client {
     /// A line holding a CR, LF or NUL is refused with [`Event::LineRefused`] and returns false,
     /// because the server would read whatever follows the break as a command of its own.
     pub fn send_line(&mut self, message: &Message) -> bool {
+        self.pacer.spend(1, self.monotonic_ms);
+        self.write_line(message)
+    }
+
+    fn write_line(&mut self, message: &Message) -> bool {
         let line = alloc::format!("{message}");
         if line.contains(['\r', '\n', '\0']) {
             self.events.push_back(Event::LineRefused { line });
@@ -1005,17 +1088,40 @@ impl Client {
         }
     }
 
+    fn handle_welcome(&mut self, message: &Message) {
+        self.phase = Phase::Registered;
+        #[cfg(feature = "voice")]
+        self.welcome_calls(message);
+        if let Some(nick) = message.param(0) {
+            self.nick = nick.to_string();
+        }
+        self.model.me.nick.clone_from(&self.nick);
+        self.events.push_back(Event::Registered {
+            nick: self.nick.clone(),
+        });
+        self.pacer.refill();
+        self.resume();
+    }
+
     /// Act on one line that is happening now.
     fn dispatch(&mut self, message: &Message) {
         if let Some(channel) = refused_join(message) {
             self.pending_joins.finish(&self.isupport.fold(channel));
         }
+        if self.settle_refused(message) {
+            return;
+        }
         if message.is("PONG") {
+            self.settle_pong(message.trailing().unwrap_or_default());
+            return;
+        }
+        if message.is("ACK") {
+            self.settle_answered(message, None);
             return;
         }
         if message.is("PING") {
             let token = message.trailing().unwrap_or_default().to_string();
-            self.send_line(&Message::new("PONG", [token]));
+            self.write_line(&Message::new("PONG", [token]));
             return;
         }
         if message.is("CAP") {
@@ -1023,17 +1129,7 @@ impl Client {
             return;
         }
         if message.is("001") {
-            self.phase = Phase::Registered;
-            #[cfg(feature = "voice")]
-            self.welcome_calls(message);
-            if let Some(nick) = message.param(0) {
-                self.nick = nick.to_string();
-            }
-            self.model.me.nick.clone_from(&self.nick);
-            self.events.push_back(Event::Registered {
-                nick: self.nick.clone(),
-            });
-            self.resume();
+            self.handle_welcome(message);
             return;
         }
         if message.is("005") {
@@ -1100,7 +1196,8 @@ impl Client {
             self.finish_sasl(None);
             return;
         }
-        self.fold(message, None);
+        let key = self.fold(message, None);
+        self.settle_answered(message, key);
     }
 
     fn handle_cap(&mut self, message: &Message) {
@@ -1458,6 +1555,8 @@ mod tests {
     #[test]
     fn escapes_every_outgoing_tag_value() {
         let mut client = Client::new(Config::new("me"));
+        client.handle_bytes(b":s CAP * ACK :message-tags\r\n");
+        drain(&mut client);
         client.add_reaction("#c", "m1", "a b;c\\d\r\n");
         assert_eq!(
             drain(&mut client),
@@ -2207,6 +2306,7 @@ mod command_tests {
         client.handle_connected();
         client.handle_bytes(b":s CAP * LS :echo-message labeled-response\r\n");
         client.handle_bytes(caps);
+        client.handle_bytes(b":s CAP * ACK :message-tags draft/message-redaction draft/metadata-2 draft/channel-rename obby.world/invitation draft/authtoken draft/chathistory draft/read-marker\r\n");
         client.handle_bytes(b":s 001 me :Welcome\r\n");
         client.handle_bytes(b":s 005 me CHANTYPES=# :are supported\r\n");
         client.handle_bytes(b":me!u@h JOIN #obby\r\n");

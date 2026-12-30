@@ -3,6 +3,7 @@
 //! One enum rather than a method per action, because this is the half of the API that crosses into
 //! C, WASM, Python and Dart, and a single tagged value binds far more cheaply than a wide surface.
 
+use alloc::collections::BTreeMap;
 use alloc::string::String;
 
 /// Whether we are still composing a message.
@@ -28,6 +29,41 @@ impl Typing {
             Self::Done => "done",
         }
     }
+}
+
+/// How a message reads to the people who get it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+pub enum SendKind {
+    /// Something said.
+    #[default]
+    Message,
+    /// A notice, which by convention must never be auto-replied to.
+    Notice,
+    /// The third-person form, `CTCP ACTION`.
+    Action,
+}
+
+/// Everything about a message besides where it goes and what it says.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "serde", serde(default))]
+pub struct SendOptions {
+    /// How it reads.
+    #[cfg_attr(feature = "ts", ts(as = "Option<SendKind>", optional))]
+    pub kind: SendKind,
+    /// The id of the message it answers.
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub reply_to: Option<String>,
+    /// The channel a private message belongs to, which makes it a whisper there.
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub context: Option<String>,
+    /// Client tags to send with it. Every name starts with `+`.
+    #[cfg_attr(feature = "ts", ts(as = "Option<BTreeMap<String, String>>", optional))]
+    pub tags: BTreeMap<String, String>,
 }
 
 /// Something to do on this connection.
@@ -71,6 +107,34 @@ pub enum Command {
         target: String,
         /// What we are doing.
         text: String,
+    },
+    /// Say something, and hear how it ended under the id given here.
+    ///
+    /// It ends in exactly one [`Event::SendConfirmed`](crate::Event::SendConfirmed) or
+    /// [`Event::SendFailed`](crate::Event::SendFailed). Text of any length and any number of lines
+    /// goes out as one message where the server allows that, and as several where it does not.
+    Send {
+        /// The host's own id for this message.
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        id: u64,
+        /// The channel or person to say it to.
+        target: String,
+        /// What to say.
+        text: String,
+        /// How it reads.
+        #[cfg_attr(feature = "serde", serde(default))]
+        #[cfg_attr(feature = "ts", ts(as = "Option<SendKind>", optional))]
+        kind: SendKind,
+        /// The id of the message it answers.
+        #[cfg_attr(feature = "ts", ts(optional))]
+        reply_to: Option<String>,
+        /// The channel a private message belongs to, which makes it a whisper there.
+        #[cfg_attr(feature = "ts", ts(optional))]
+        context: Option<String>,
+        /// Client tags to send with it. Every name starts with `+`.
+        #[cfg_attr(feature = "serde", serde(default))]
+        #[cfg_attr(feature = "ts", ts(as = "Option<BTreeMap<String, String>>", optional))]
+        tags: BTreeMap<String, String>,
     },
     /// Change our nick.
     SetNick {

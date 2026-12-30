@@ -7,7 +7,7 @@
 //! CPython, lives in `lib.rs` instead, exercised only through a real interpreter via `maturin
 //! develop` plus a Python smoke test.
 
-use ::obby_client::{Client, Command, Config, Credentials, Event, Signal};
+use ::obby_client::{Client, Command, Config, Credentials, Event, SendOptions, Signal};
 
 /// Parse a config sent as JSON text, in the shape `Config`'s serde derive expects.
 pub(crate) fn config_from_json(json: &str) -> Result<Config, serde_json::Error> {
@@ -21,6 +21,12 @@ pub(crate) fn credentials_from_json(json: &str) -> Result<Credentials, serde_jso
 
 /// Parse a command sent as JSON text, in the shape `Command`'s serde derive expects.
 pub(crate) fn command_from_json(json: &str) -> Result<Command, serde_json::Error> {
+    serde_json::from_str(json)
+}
+
+/// Parse the options of a message sent as JSON text, in the shape `SendOptions`'s serde derive
+/// expects.
+pub(crate) fn send_options_from_json(json: &str) -> Result<SendOptions, serde_json::Error> {
     serde_json::from_str(json)
 }
 

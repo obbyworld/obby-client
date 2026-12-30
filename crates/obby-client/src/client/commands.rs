@@ -4,8 +4,10 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use obby_proto::Message;
 
-use super::Client;
-use crate::command::Command;
+use super::pacing::{Lane, Paced};
+use super::{Client, Event, SendFailure, checks};
+use crate::command::{Command, SendOptions};
+use crate::label::DEFAULT_TIMEOUT_MS;
 use crate::monitor;
 
 impl Client {
@@ -15,8 +17,29 @@ impl Client {
     /// lands twice. Without `echo-message` there is no echo coming, so we record it ourselves from
     /// the same line we sent, through the same path that would have handled the echo.
     pub fn command(&mut self, command: Command) {
-        // the three that land in a conversation need the model, the rest are pure translation
+        if let Some(why) = self.objection(&command) {
+            self.events.push_back(why);
+            return;
+        }
+        // the ones that land in a conversation need the model, the rest are pure translation
         match command {
+            Command::Send {
+                id,
+                target,
+                text,
+                kind,
+                reply_to,
+                context,
+                tags,
+            } => {
+                let options = SendOptions {
+                    kind,
+                    reply_to,
+                    context,
+                    tags,
+                };
+                self.send_message_with_id(id, &target, &text, &options);
+            }
             Command::SendMessage { target, text } => {
                 for line in lines_of(&text) {
                     self.say(&Message::new("PRIVMSG", [target.as_str(), line]));
@@ -35,30 +58,7 @@ impl Client {
             }
             // both are remembered, because a reconnect has to reproduce them and the server will
             // not tell us what we asked for last time
-            Command::Join { channel, key } => {
-                let folded = self.isupport.fold(&channel);
-                // a host that rejoins its saved channels on connect asks for the ones the reconnect
-                // already rejoined, and the server counts every JOIN against its flood limit
-                let same_key = key
-                    .as_ref()
-                    .is_none_or(|key| self.channel_keys.get(&folded) == Some(key));
-                // a server answers a JOIN for a channel we are already in with nothing at all
-                if !self.is_member(&folded) {
-                    if same_key && self.pending_joins.is_pending(&folded) {
-                        return;
-                    }
-                    self.pending_joins.start(folded.clone(), self.monotonic_ms);
-                }
-                match &key {
-                    Some(key) => self.channel_keys.insert(folded, key.clone()),
-                    None => self.channel_keys.remove(&folded),
-                };
-                let line = match key {
-                    Some(key) => Message::new("JOIN", [channel, key]),
-                    None => Message::new("JOIN", [channel]),
-                };
-                self.send_line_labeled(&line);
-            }
+            Command::Join { channel, key } => self.send_join(channel, key),
             Command::SubscribeMetadata { keys } => {
                 for key in &keys {
                     if !self.metadata_subscriptions.contains(key) {
@@ -106,12 +106,60 @@ impl Client {
         }
     }
 
+    fn send_join(&mut self, channel: String, key: Option<String>) {
+        let folded = self.isupport.fold(&channel);
+        // a host that rejoins its saved channels on connect asks for the ones the reconnect
+        // already rejoined, and the server counts every JOIN against its flood limit
+        let same_key = key
+            .as_ref()
+            .is_none_or(|key| self.channel_keys.get(&folded) == Some(key));
+        // a server answers a JOIN for a channel we are already in with nothing at all
+        if !self.is_member(&folded) {
+            if same_key && self.pending_joins.is_pending(&folded) {
+                return;
+            }
+            self.pending_joins.start(folded.clone(), self.monotonic_ms);
+        }
+        match &key {
+            Some(key) => self.channel_keys.insert(folded, key.clone()),
+            None => self.channel_keys.remove(&folded),
+        };
+        let line = match key {
+            Some(key) => Message::new("JOIN", [channel, key]),
+            None => Message::new("JOIN", [channel]),
+        };
+        self.send_line_labeled(&line);
+    }
+
+    /// What stops us from sending a command at all, as the event that says so.
+    fn objection(&self, command: &Command) -> Option<Event> {
+        if let Some(argument) = checks::bad_argument(command) {
+            let argument = argument.to_string();
+            return Some(match command {
+                Command::Send { id, .. } => Event::SendFailed {
+                    id: *id,
+                    reason: SendFailure::Invalid { argument },
+                },
+                command => Event::CommandInvalid {
+                    command: checks::name(command).to_string(),
+                    argument,
+                },
+            });
+        }
+        let capability = checks::needed_capability(command)?;
+        (!self.caps.has(capability)).then(|| Event::CommandRefused {
+            command: checks::name(command).to_string(),
+            capability: capability.to_string(),
+        })
+    }
+
     /// Turn a command into the line that carries it.
     ///
     /// `None` for a raw line that will not parse, which must not reach the wire half-formed.
     fn wire(command: Command) -> Option<Message> {
         Some(match command {
-            Command::SendMessage { .. }
+            Command::Send { .. }
+            | Command::SendMessage { .. }
             | Command::SendNotice { .. }
             | Command::SendAction { .. }
             | Command::WatchNicks { .. }
@@ -245,16 +293,36 @@ impl Client {
 
     /// Send something that lands in a conversation, recording it ourselves if no echo is coming.
     fn say(&mut self, line: &Message) {
-        if self.send_labeled(line).is_err() || self.caps.has("echo-message") {
+        let mut line = line.clone();
+        if alloc::format!("{line}").contains('\0') {
+            self.write_line(&line);
             return;
         }
-        let mut echo = line.clone();
-        echo.source = Some(obby_proto::Source {
-            name: self.nick.clone(),
-            user: None,
-            host: None,
-        });
-        self.fold(&echo, None);
+        if !self.caps.has("echo-message") {
+            let mut echo = line.clone();
+            echo.source = Some(self.our_source());
+            self.fold(&echo, None);
+        }
+        if self.caps.has("labeled-response") {
+            let label = self.labels.generate();
+            line.tags.set(obby_proto::Tag::new("label", label.clone()));
+            let goes_out_at = self
+                .monotonic_ms
+                .saturating_add(self.pacer.wait_ms(self.monotonic_ms));
+            self.labels.register(
+                label,
+                goes_out_at.saturating_add(DEFAULT_TIMEOUT_MS),
+                line.command.clone(),
+            );
+        }
+        self.pacer.queue(
+            Lane::Send,
+            Paced {
+                lines: alloc::vec![line],
+                part: None,
+            },
+        );
+        self.release_paced();
     }
 }
 

@@ -31,10 +31,17 @@ int main(void) {
     obby_client_handle_connected(client);
     expect_sent(client, "CAP LS 302");
 
-    const char *welcome = ":server 001 ctest :Welcome\r\n";
+    const char *welcome = ":server CAP * LS :message-tags draft/chathistory draft/read-marker\r\n"
+                          ":server CAP * ACK :message-tags draft/chathistory draft/read-marker\r\n"
+                          ":server 001 ctest :Welcome\r\n";
     obby_client_handle_bytes(client, (const uint8_t *)welcome, strlen(welcome));
 
     obby_event_t *event = obby_client_poll_event(client);
+    assert(event != NULL);
+    assert(obby_event_get_kind(event) == OBBY_EVENT_KIND_CAPABILITIES_ACKNOWLEDGED);
+    obby_event_free(event);
+
+    event = obby_client_poll_event(client);
     assert(event != NULL);
     assert(obby_event_get_kind(event) == OBBY_EVENT_KIND_REGISTERED);
     assert(strcmp(obby_event_text(event, OBBY_EVENT_FIELD_NICK), "ctest") == 0);
@@ -47,6 +54,10 @@ int main(void) {
 
     assert(obby_client_send_message(client, "#obby", "hello from C"));
     expect_sent(client, "PRIVMSG #obby :hello from C");
+
+    assert(obby_client_send(client, 7, "#obby", "agreed", "{\"reply_to\":\"msg123\"}"));
+    expect_sent(client, "@+draft/reply=msg123 PRIVMSG #obby agreed");
+    assert(!obby_client_send(client, 8, "#obby", "agreed", "not options"));
 
     assert(obby_client_set_typing(client, "#obby", "active"));
     expect_sent(client, "+typing=active");

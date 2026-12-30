@@ -5,7 +5,7 @@
 //! in as a JS value, every pending [`Event`] comes out at once as a JS array, and bytes come out
 //! separately from events, matching `poll_transmit` versus `poll_event` in the wrapped API.
 
-use obby_client::{Client, Command, Config, Event, MessageKey, Now, Signal, Typing};
+use obby_client::{Client, Command, Config, Event, MessageKey, Now, SendOptions, Signal, Typing};
 use wasm_bindgen::JsCast as _;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -26,6 +26,10 @@ unsafe extern "C" {
     /// A [`Command`], as TypeScript sees it.
     #[wasm_bindgen(typescript_type = "Command")]
     pub type CommandValue;
+
+    /// [`SendOptions`], as TypeScript sees them.
+    #[wasm_bindgen(typescript_type = "SendOptions")]
+    pub type SendOptionsValue;
 
     /// A [`Typing`] state, as TypeScript sees it.
     #[wasm_bindgen(typescript_type = "TypingState")]
@@ -82,12 +86,12 @@ fn to_js<T: serde::Serialize + ?Sized>(value: &T) -> Result<JsValue, serde_wasm_
     value.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
 }
 
-/// A JavaScript number of milliseconds, as the engine's `u64`.
+/// A JavaScript number of milliseconds, or an id, as the engine's `u64`.
 ///
 /// JavaScript has one number type, and `wasm-bindgen` would otherwise put a `BigInt` in every
-/// signature that carries a millisecond, which a host would have to convert at every call. A
+/// signature that carries one, which a host would have to convert at every call. A
 /// millisecond count is exact in an `f64` for the next quarter of a million years.
-fn as_millis(value: f64) -> u64 {
+fn as_u64(value: f64) -> u64 {
     // a host that hands us a NaN, an infinity or a negative gets the epoch, which is wrong but
     // bounded; a panic in the middle of someone's render loop is not
     if value.is_finite() && value >= 0.0 {
@@ -174,8 +178,8 @@ impl ObbyClient {
     /// server did not stamp itself with `server-time`.
     pub fn tick(&mut self, monotonic_ms: f64, unix_ms: f64) {
         self.inner.tick(Now {
-            monotonic_ms: as_millis(monotonic_ms),
-            unix_ms: as_millis(unix_ms),
+            monotonic_ms: as_u64(monotonic_ms),
+            unix_ms: as_u64(unix_ms),
         });
     }
 
@@ -213,6 +217,30 @@ impl ObbyClient {
     #[wasm_bindgen(js_name = sendMessage)]
     pub fn send_message(&mut self, target: String, text: String) {
         self.apply(Command::SendMessage { target, text });
+    }
+
+    /// Say something under an id of the host's own, and hear how it ended.
+    ///
+    /// It ends in exactly one `send_confirmed` or `send_failed` event with that id, whatever the
+    /// server supports and even when the connection drops.
+    ///
+    /// @example
+    /// ```ts
+    /// client.send(1, "#obby", "agreed", { reply_to: message.msgid });
+    /// ```
+    pub fn send(
+        &mut self,
+        id: f64,
+        target: String,
+        text: String,
+        options: Option<SendOptionsValue>,
+    ) -> Result<(), JsValue> {
+        let options: SendOptions = match options {
+            Some(options) => serde_wasm_bindgen::from_value(options.into())?,
+            None => SendOptions::default(),
+        };
+        self.inner.send(as_u64(id), target, text, options);
+        Ok(())
     }
 
     /// Send a notice, which by convention must never be auto-replied to.
@@ -288,7 +316,7 @@ impl ObbyClient {
     pub fn mark_read(&mut self, target: String, at_ms: f64) {
         self.apply(Command::MarkRead {
             target,
-            at_ms: as_millis(at_ms),
+            at_ms: as_u64(at_ms),
         });
     }
 

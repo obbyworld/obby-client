@@ -37,7 +37,7 @@ use std::ffi::{CStr, CString, c_char};
 use std::ptr;
 use std::sync::OnceLock;
 
-use obby_client::{Client, Command, Config, Event, MessageKey, Now};
+use obby_client::{Client, Command, Config, Event, MessageKey, Now, SendFailure, SendOptions};
 
 /// One connection's engine state.
 ///
@@ -580,6 +580,16 @@ pub enum ObbyEventKind {
     /// The call is over, or could not start. [`ObbyEventField::Reason`] names why, and
     /// [`obby_event_json`] has the details.
     CallEnded,
+    /// Someone sent a bodiless message with tags of its own. They are in [`obby_event_json`].
+    TagMessage,
+    /// A message sent with [`obby_client_send`] arrived.
+    SendConfirmed,
+    /// A message sent with [`obby_client_send`] did not arrive.
+    SendFailed,
+    /// The server lacks the capability a command needs, so we did not send it.
+    CommandRefused,
+    /// An argument of a command holds something no server takes, so we did not send it.
+    CommandInvalid,
 }
 
 /// One value on an [`ObbyEvent`].
@@ -631,6 +641,12 @@ pub enum ObbyEventField {
     BearerToken,
     /// A protocol line, as it would have gone out.
     Line,
+    /// The id the host gave a message. Read with [`obby_event_number`].
+    Id,
+    /// The capability something needs.
+    Capability,
+    /// The name of an argument.
+    Argument,
 }
 
 /// One event, owned by the caller until [`obby_event_free`].
@@ -691,6 +707,76 @@ fn server_reply_out(
     out.text(ObbyEventField::Command, command);
     out.text(ObbyEventField::Code, code);
     out.text(ObbyEventField::Text, text);
+}
+
+/// Flatten the outcome of something the host asked for, leaving any other event unknown.
+///
+/// `Event` is non-exhaustive, so a version of the engine newer than this ABI reaches a C caller as
+/// an unknown kind with its JSON intact rather than as a build failure.
+fn outcome_out(out: &mut ObbyEvent, event: &Event) {
+    match event {
+        Event::SendConfirmed { id, .. } => {
+            out.kind = ObbyEventKind::SendConfirmed;
+            out.number(ObbyEventField::Id, *id);
+        }
+        Event::SendFailed { id, reason } => {
+            out.kind = ObbyEventKind::SendFailed;
+            out.number(ObbyEventField::Id, *id);
+            send_failure_out(out, reason);
+        }
+        Event::CommandRefused {
+            command,
+            capability,
+        } => {
+            out.kind = ObbyEventKind::CommandRefused;
+            out.text(ObbyEventField::Command, command);
+            out.text(ObbyEventField::Capability, capability);
+        }
+        Event::CommandInvalid { command, argument } => {
+            out.kind = ObbyEventKind::CommandInvalid;
+            out.text(ObbyEventField::Command, command);
+            out.text(ObbyEventField::Argument, argument);
+        }
+        Event::LineRefused { line } => {
+            out.kind = ObbyEventKind::LineRefused;
+            out.text(ObbyEventField::Line, line);
+        }
+        Event::AuthToken {
+            service,
+            endpoint,
+            token,
+        } => {
+            out.kind = ObbyEventKind::AuthToken;
+            out.text(ObbyEventField::Service, service);
+            if let Some(endpoint) = endpoint {
+                out.text(ObbyEventField::Endpoint, endpoint);
+            }
+            out.text(ObbyEventField::BearerToken, token);
+        }
+        _ => {}
+    }
+}
+
+fn send_failure_out(out: &mut ObbyEvent, reason: &SendFailure) {
+    let word = match reason {
+        SendFailure::Refused { code, text } => {
+            out.text(ObbyEventField::Code, code);
+            out.text(ObbyEventField::Text, text);
+            "refused"
+        }
+        SendFailure::MissingCapability { capability } => {
+            out.text(ObbyEventField::Capability, capability);
+            "missing_capability"
+        }
+        SendFailure::Invalid { argument } => {
+            out.text(ObbyEventField::Argument, argument);
+            "invalid"
+        }
+        SendFailure::TimedOut => "timed_out",
+        SendFailure::Disconnected => "disconnected",
+        _ => "unknown",
+    };
+    out.text(ObbyEventField::Reason, word);
 }
 
 /// Flatten an event into the C view of it, keeping the whole thing as JSON alongside.
@@ -774,26 +860,13 @@ fn event_out(event: &Event) -> ObbyEvent {
             out.kind = ObbyEventKind::BotsChanged;
             out.text(ObbyEventField::Nick, nick);
         }
-        Event::AuthToken {
-            service,
-            endpoint,
-            token,
-        } => {
-            out.kind = ObbyEventKind::AuthToken;
-            out.text(ObbyEventField::Service, service);
-            if let Some(endpoint) = endpoint {
-                out.text(ObbyEventField::Endpoint, endpoint);
-            }
-            out.text(ObbyEventField::BearerToken, token);
-        }
         Event::RawLine { .. } => out.kind = ObbyEventKind::RawLine,
-        Event::LineRefused { line } => {
-            out.kind = ObbyEventKind::LineRefused;
-            out.text(ObbyEventField::Line, line);
+        Event::TagMessage { target, sender, .. } => {
+            out.kind = ObbyEventKind::TagMessage;
+            out.text(ObbyEventField::Target, target);
+            out.text(ObbyEventField::Nick, sender);
         }
-        // Event is non-exhaustive, so a version of the engine newer than this ABI reaches a C
-        // caller as an unknown kind with its JSON intact rather than as a build failure
-        _ => {}
+        other => outcome_out(&mut out, other),
     }
     out
 }
@@ -921,6 +994,41 @@ pub unsafe extern "C" fn obby_client_send_message(
             })
         })
     }
+}
+
+/// Say something under an id of the caller's own, and hear how it ended.
+///
+/// It ends in exactly one [`ObbyEventKind::SendConfirmed`] or [`ObbyEventKind::SendFailed`] event
+/// with that id. `options_json` is null, or an object with any of `kind` (`"message"`, `"notice"`
+/// or `"action"`), `reply_to`, `context` and `tags`. Returns false when it is not one.
+///
+/// # Safety
+/// As [`obby_client_join`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_send(
+    client: *mut ObbyClient,
+    id: u64,
+    target: *const c_char,
+    text: *const c_char,
+    options_json: *const c_char,
+) -> bool {
+    let command = || {
+        let options: SendOptions = if options_json.is_null() {
+            SendOptions::default()
+        } else {
+            serde_json::from_str(unsafe { str_from_ptr(options_json) }?).ok()?
+        };
+        Some(Command::Send {
+            id,
+            target: unsafe { str_from_ptr(target) }?.to_owned(),
+            text: unsafe { str_from_ptr(text) }?.to_owned(),
+            kind: options.kind,
+            reply_to: options.reply_to,
+            context: options.context,
+            tags: options.tags,
+        })
+    };
+    unsafe { submit(client, command) }
 }
 
 /// Send a notice, which by convention must never be auto-replied to.

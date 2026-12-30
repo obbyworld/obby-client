@@ -35,6 +35,13 @@ class Client:
     def join(self, channel: str, key: str | None = None) -> None: ...
     def part(self, channel: str, reason: str | None = None) -> None: ...
     def send_message(self, target: str, text: str) -> None: ...
+    def send(
+        self,
+        id: int,
+        target: str,
+        text: str,
+        options: SendOptions | str | None = None,
+    ) -> None: ...
     def send_notice(self, target: str, text: str) -> None: ...
     def send_action(self, target: str, text: str) -> None: ...
     def set_nick(self, nick: str) -> None: ...
@@ -230,6 +237,16 @@ class CommandSendAction(TypedDict):
     target: str
     text: str
 
+class CommandSend(TypedDict):
+    type: Literal["send"]
+    id: int
+    target: str
+    text: str
+    kind: SendKind
+    reply_to: str
+    context: str
+    tags: dict[str, str]
+
 class CommandSetNick(TypedDict):
     type: Literal["set_nick"]
     nick: str
@@ -341,7 +358,7 @@ class CommandSendRawLine(TypedDict):
     type: Literal["send_raw_line"]
     line: str
 
-Command = Union[CommandJoin, CommandPart, CommandSendMessage, CommandSendNotice, CommandSendAction, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandFetchHistory, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandQuit, CommandSendRawLine]
+Command = Union[CommandJoin, CommandPart, CommandSendMessage, CommandSendNotice, CommandSendAction, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandFetchHistory, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandQuit, CommandSendRawLine]
 
 
 class _ConfigRequired(TypedDict):
@@ -656,6 +673,26 @@ class ObbyEventServerReply(TypedDict):
     context: list[str]
     text: str
 
+class ObbyEventSendConfirmed(TypedDict):
+    type: Literal["send_confirmed"]
+    id: int
+    key: MessageKey
+
+class ObbyEventSendFailed(TypedDict):
+    type: Literal["send_failed"]
+    id: int
+    reason: SendFailure
+
+class ObbyEventCommandRefused(TypedDict):
+    type: Literal["command_refused"]
+    command: str
+    capability: str
+
+class ObbyEventCommandInvalid(TypedDict):
+    type: Literal["command_invalid"]
+    command: str
+    argument: str
+
 class ObbyEventLineRefused(TypedDict):
     type: Literal["line_refused"]
     line: str
@@ -671,7 +708,7 @@ class ObbyEventTagMessage(TypedDict):
     tags: dict[str, str]
     historical: bool
 
-ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventSaslFailed, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventReconnectAbandoned, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
+ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventSaslFailed, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventReconnectAbandoned, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventCommandRefused, ObbyEventCommandInvalid, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
 
 
 OnOff = Literal["on", "off"]
@@ -719,6 +756,41 @@ SaslCredentials = Union[SaslCredentialsPlain, SaslCredentialsExternal, SaslCrede
 
 
 SaslFailure = Literal["rejected", "too_long", "aborted", "already_authenticated", "no_shared_mechanism", "server_not_verified"]
+
+
+class SendFailureRefused(TypedDict):
+    type: Literal["refused"]
+    code: str
+    text: str
+
+class SendFailureMissingCapability(TypedDict):
+    type: Literal["missing_capability"]
+    capability: str
+
+class SendFailureInvalid(TypedDict):
+    type: Literal["invalid"]
+    argument: str
+
+class SendFailureTimedOut(TypedDict):
+    type: Literal["timed_out"]
+
+class SendFailureDisconnected(TypedDict):
+    type: Literal["disconnected"]
+
+SendFailure = Union[SendFailureRefused, SendFailureMissingCapability, SendFailureInvalid, SendFailureTimedOut, SendFailureDisconnected]
+
+
+SendKind = Literal["message", "notice", "action"]
+
+
+class _SendOptionsRequired(TypedDict):
+    pass
+
+class SendOptions(_SendOptionsRequired, total=False):
+    kind: SendKind
+    reply_to: str
+    context: str
+    tags: dict[str, str]
 
 
 Severity = Literal["fail", "warn", "note"]

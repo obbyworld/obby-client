@@ -54,8 +54,10 @@ mod voice;
 #[cfg(feature = "voice")]
 pub use call::CallEnd;
 pub use caps::{Capabilities, Capability, WANTED_CAPS};
-pub use client::{Client, Config, Event, Phase, Severity, State, TargetSummary, Watched};
-pub use command::{Command, Typing};
+pub use client::{
+    Client, Config, Event, Phase, SendFailure, Severity, State, TargetSummary, Watched,
+};
+pub use command::{Command, SendKind, SendOptions, Typing};
 #[cfg(feature = "e2ee")]
 pub use e2ee::{
     Error as E2eeError, Fingerprint, Frag, Frame, HandshakeResponse, Identity, IdentityPublic,

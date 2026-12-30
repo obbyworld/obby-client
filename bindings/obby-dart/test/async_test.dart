@@ -60,4 +60,20 @@ void main() {
     expect(await last, [isA<ObbyEventReconnectAfter>()]);
     expect(driver.client.version, isNotEmpty, reason: 'the engine survives a dead transport');
   });
+
+  test('a message still waiting when the transport closes ends as failed', () async {
+    final incoming = StreamController<List<int>>();
+    final driver = ObbyAsyncClient(incoming.stream, (_) {}, nick: 'me');
+    addTearDown(driver.close);
+
+    final events = driver.events.toList();
+    incoming.add(utf8.encode(':server 001 me :Welcome\r\n'));
+    await pumpEventQueue();
+    driver.send(const CommandSend(id: 7, target: '#obby', text: 'hello'));
+    await incoming.close();
+
+    final failed = (await events).whereType<ObbyEventSendFailed>().single;
+    expect(failed.id, 7);
+    expect(failed.reason, isA<SendFailureDisconnected>());
+  });
 }

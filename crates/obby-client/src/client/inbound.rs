@@ -4,9 +4,11 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use obby_proto::{Message, Tags};
 
+use super::pacing::{Lane, Paced};
 use super::{Client, Event, Severity};
 use crate::batch::{ClosedBatch, is_history};
 use crate::label::DEFAULT_TIMEOUT_MS;
+use crate::model::MessageKey;
 use crate::monitor;
 use crate::session::{self, Change};
 use crate::timer::{Deadline, TYPING_EXPIRY_MS};
@@ -40,7 +42,12 @@ impl Client {
             return;
         }
         if let Some(closed) = self.batches.close(message) {
+            let label = closed.tags.get("label").map(ToString::to_string);
             self.drain_batch(closed);
+            // an inner batch closing says nothing about the reply it is part of
+            if let Some(label) = label.filter(|_| !message.tags.contains("batch")) {
+                self.settle_label(&label);
+            }
         }
     }
 
@@ -113,17 +120,22 @@ impl Client {
         });
     }
 
-    /// Fold one line into the model and surface whatever it changed.
-    pub(super) fn fold(&mut self, message: &Message, history: Option<&str>) {
+    /// Fold one line into the model and surface whatever it changed. Returns where the message sits
+    /// when the line was one.
+    pub(super) fn fold(&mut self, message: &Message, history: Option<&str>) -> Option<MessageKey> {
         #[cfg(feature = "voice")]
         if history.is_none() {
             self.watch_call(message);
         }
         let Some(changes) = session::apply(&mut self.context(history), message) else {
             self.surface_unmodelled(message, history);
-            return;
+            return None;
         };
+        let mut added = None;
         for change in &changes {
+            if let Change::MessageAdded { key, .. } = change {
+                added = Some(*key);
+            }
             // NAMES gives us nicks and prefixes and nothing else, so joining is when we go and ask
             // who these people actually are
             if let Change::ChannelJoined { channel } = change {
@@ -142,6 +154,7 @@ impl Client {
         for change in changes {
             self.events.push_back(Event::ModelChanged { change });
         }
+        added
     }
 
     /// Ask who is in a channel, in the richest form the server supports.
@@ -149,17 +162,22 @@ impl Client {
     /// WHOX carries the account, which a plain WHO does not, and the account is what tells a client
     /// that two nicks are the same person.
     fn request_who(&mut self, channel: &str) {
+        let mut params = alloc::vec![channel.to_string()];
         if self.isupport.has("WHOX") {
-            self.send_line(&Message::new(
-                "WHO",
-                [
-                    channel.to_string(),
-                    alloc::format!("{},{}", session::WHOX_FIELDS, session::WHOX_TOKEN),
-                ],
+            params.push(alloc::format!(
+                "{},{}",
+                session::WHOX_FIELDS,
+                session::WHOX_TOKEN
             ));
-        } else {
-            self.send_line(&Message::new("WHO", [channel]));
         }
+        self.pacer.queue(
+            Lane::Who,
+            Paced {
+                lines: alloc::vec![Message::new("WHO", params)],
+                part: None,
+            },
+        );
+        self.release_paced();
     }
 
     /// Apply a channel-bots announcement or a bot's command list, if the line carries one.
@@ -428,6 +446,10 @@ impl PendingJoins {
 
     pub(super) fn expire(&mut self, now_ms: u64) {
         crate::timer::drain_due(&mut self.0, now_ms, |at| *at);
+    }
+
+    pub(super) fn next_deadline(&self) -> Option<u64> {
+        self.0.values().min().copied()
     }
 
     pub(super) fn clear(&mut self) {

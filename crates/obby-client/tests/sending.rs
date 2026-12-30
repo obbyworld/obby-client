@@ -1,0 +1,454 @@
+//! A message sent with an id ends exactly once, whatever the server supports.
+
+use obby_client::{
+    ChatMessage, Client, Command, Config, Event, Now, SendFailure, SendKind, SendOptions,
+};
+
+const EVERYTHING: &str = "message-tags batch labeled-response echo-message \
+     draft/multiline=max-bytes=4096,max-lines=15";
+
+/// A client in `#obby` that holds these capabilities, with nothing left to read or write.
+fn connected(caps: &str) -> Client {
+    let mut client = Client::new(Config::new("me"));
+    client.handle_connected();
+    hear(
+        &mut client,
+        &[
+            &format!(":s CAP * LS :{caps}"),
+            &format!(":s CAP * ACK :{caps}"),
+            ":s 001 me :Welcome",
+            ":s 005 me CHANTYPES=# CASEMAPPING=ascii :are supported",
+            ":me!u@h JOIN #obby",
+        ],
+    );
+    written(&mut client);
+    client
+}
+
+fn hear(client: &mut Client, lines: &[&str]) -> Vec<Event> {
+    for line in lines {
+        client.handle_bytes(format!("{line}\r\n").as_bytes());
+    }
+    core::iter::from_fn(|| client.poll_event()).collect()
+}
+
+fn written(client: &mut Client) -> Vec<String> {
+    core::iter::from_fn(|| client.poll_transmit())
+        .map(|line| String::from_utf8_lossy(&line).trim_end().to_string())
+        .collect()
+}
+
+fn say(client: &mut Client, id: u64, text: &str) -> Vec<String> {
+    client.send(id, "#obby", text, SendOptions::default());
+    written(client)
+}
+
+/// The value of the label on a line we wrote.
+fn label(line: &str) -> String {
+    let (_, rest) = line.split_once("label=").unwrap_or_default();
+    rest.split([';', ' '])
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn at(monotonic_ms: u64) -> Now {
+    Now {
+        monotonic_ms,
+        unix_ms: 1_788_688_800_000,
+    }
+}
+
+/// How each message ended, by id, leaving everything else out.
+fn ends(events: &[Event]) -> Vec<(u64, Option<SendFailure>)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            Event::SendConfirmed { id, .. } => Some((*id, None)),
+            Event::SendFailed { id, reason } => Some((*id, Some(reason.clone()))),
+            _ => None,
+        })
+        .collect()
+}
+
+fn log(client: &Client) -> Vec<&ChatMessage> {
+    client.messages("#obby", None, 100)
+}
+
+#[test]
+fn a_labelled_echo_confirms_with_the_place_of_the_message() {
+    let mut client = connected(EVERYTHING);
+    let lines = say(&mut client, 7, "hello");
+    assert_eq!(
+        lines,
+        [format!("@label={} PRIVMSG #obby hello", label(&lines[0]))]
+    );
+    assert_eq!(log(&client).len(), 0, "the echo records it");
+
+    let events = hear(
+        &mut client,
+        &[&format!(
+            "@label={};msgid=m1 :me!u@h PRIVMSG #obby hello",
+            label(&lines[0])
+        )],
+    );
+    let key = log(&client)[0].key;
+    assert!(events.contains(&Event::SendConfirmed { id: 7, key }));
+}
+
+#[test]
+fn a_reply_wrapped_with_an_away_notice_still_confirms() {
+    let mut client = connected(EVERYTHING);
+    client.send(1, "bob", "hi", SendOptions::default());
+    let label = label(&written(&mut client)[0]);
+    let events = hear(
+        &mut client,
+        &[
+            &format!("@label={label} :s BATCH +r labeled-response"),
+            "@batch=r :s 301 me bob :gone",
+            "@batch=r;msgid=m1 :me!u@h PRIVMSG bob hi",
+            ":s BATCH -r",
+        ],
+    );
+    assert_eq!(ends(&events), [(1, None)]);
+    assert_eq!(client.messages("bob", None, 10).len(), 1);
+}
+
+#[test]
+fn without_an_echo_an_ack_confirms_and_we_record_the_message() {
+    let mut client = connected("message-tags batch labeled-response");
+    let lines = say(&mut client, 3, "hello");
+    let events = hear(
+        &mut client,
+        &[&format!("@label={} :s ACK", label(&lines[0]))],
+    );
+    assert_eq!(ends(&events), [(3, None)]);
+    assert_eq!(log(&client)[0].text, "hello");
+    assert!(log(&client)[0].own);
+}
+
+#[test]
+fn without_labels_an_echo_confirms_by_what_it_says() {
+    let mut client = connected("echo-message");
+    say(&mut client, 1, "one");
+    say(&mut client, 2, "two");
+    let events = hear(
+        &mut client,
+        &[":me!u@h PRIVMSG #obby two", ":me!u@h PRIVMSG #OBBY one"],
+    );
+    assert_eq!(ends(&events), [(2, None), (1, None)]);
+}
+
+#[test]
+fn a_server_with_neither_confirms_through_the_ping_behind_the_message() {
+    let mut client = connected("server-time");
+    let lines = say(&mut client, 1, "hello");
+    let token = lines[1].strip_prefix("PING ").unwrap();
+    assert_eq!(lines[0], "PRIVMSG #obby hello");
+    assert_eq!(log(&client).len(), 0, "nobody told us it arrived yet");
+
+    let events = hear(&mut client, &[&format!(":s PONG s :{token}")]);
+    assert_eq!(ends(&events), [(1, None)]);
+    assert_eq!(log(&client)[0].text, "hello");
+}
+
+#[test]
+fn a_refusal_fails_the_message_it_names_and_records_nothing() {
+    for caps in [EVERYTHING, "echo-message", "server-time"] {
+        let mut client = connected(caps);
+        say(&mut client, 1, "hello");
+        let events = hear(
+            &mut client,
+            &[
+                ":s 404 me #obby :Cannot send to channel",
+                ":s PONG s :obby-sent-0",
+            ],
+        );
+        assert_eq!(
+            events,
+            [Event::SendFailed {
+                id: 1,
+                reason: SendFailure::Refused {
+                    code: "404".into(),
+                    text: "Cannot send to channel".into()
+                }
+            }],
+            "{caps}"
+        );
+        assert_eq!(log(&client).len(), 0);
+    }
+}
+
+#[test]
+fn a_refusal_of_something_else_leaves_the_message_waiting() {
+    let mut client = connected(EVERYTHING);
+    let lines = say(&mut client, 1, "hello");
+    let events = hear(
+        &mut client,
+        &[
+            "@label=other :s 404 me #obby :Cannot send",
+            ":s FAIL CHATHISTORY INVALID_TARGET #obby :no",
+            ":s 404 me #other :Cannot send",
+        ],
+    );
+    assert_eq!(ends(&events), []);
+    let events = hear(
+        &mut client,
+        &[&format!("@label={} :s ACK", label(&lines[0]))],
+    );
+    assert_eq!(ends(&events), [(1, None)]);
+}
+
+#[test]
+fn a_message_nobody_answers_fails_in_time() {
+    let mut client = connected(EVERYTHING);
+    client.tick(at(1_000));
+    say(&mut client, 1, "hello");
+    let due = client.poll_timeout().unwrap();
+    assert!(
+        due <= 31_000,
+        "a host that sleeps until then hears about it"
+    );
+    client.tick(at(30_999));
+    assert_eq!(ends(&hear(&mut client, &[])), []);
+    client.tick(at(31_000));
+    let failed = [(1, Some(SendFailure::TimedOut))];
+    assert_eq!(ends(&hear(&mut client, &[])), failed);
+}
+
+#[test]
+fn a_dropped_connection_ends_every_message_and_the_next_link_starts_clean() {
+    let mut client = connected(EVERYTHING);
+    client.send(1, "#obby", "sent", SendOptions::default());
+    for id in 2..30 {
+        client.send(id, "#obby", "more", SendOptions::default());
+    }
+    client.handle_disconnected();
+    let ended = ends(&hear(&mut client, &[]));
+    assert_eq!(ended.len(), 29);
+    assert!(
+        ended
+            .iter()
+            .all(|(_, reason)| *reason == Some(SendFailure::Disconnected))
+    );
+    assert_eq!(written(&mut client), [] as [String; 0]);
+    client.send(99, "#obby", "too early", SendOptions::default());
+    assert_eq!(
+        ends(&hear(&mut client, &[])),
+        [(99, Some(SendFailure::Disconnected))]
+    );
+}
+
+#[test]
+fn several_lines_travel_as_one_message_and_confirm_once() {
+    let mut client = connected(EVERYTHING);
+    let options = SendOptions {
+        reply_to: Some("m0".into()),
+        ..SendOptions::default()
+    };
+    client.send(1, "#obby", "one\n\ntwo", options);
+    let lines = written(&mut client);
+    let label = label(&lines[0]);
+    assert_eq!(
+        lines,
+        [
+            &format!("@+draft/reply=m0;label={label} BATCH +m draft/multiline #obby"),
+            "@batch=m PRIVMSG #obby one",
+            "@batch=m PRIVMSG #obby :",
+            "@batch=m PRIVMSG #obby two",
+            "BATCH -m",
+        ]
+    );
+    let events = hear(
+        &mut client,
+        &[
+            &format!(
+                "@label={label};msgid=m1;+draft/reply=m0 :me!u@h BATCH +x draft/multiline #obby"
+            ),
+            "@batch=x :me!u@h PRIVMSG #obby one",
+            "@batch=x :me!u@h PRIVMSG #obby :",
+            "@batch=x :me!u@h PRIVMSG #obby two",
+            ":me!u@h BATCH -x",
+        ],
+    );
+    assert_eq!(ends(&events), [(1, None)]);
+    assert_eq!(log(&client).len(), 1);
+    assert_eq!(log(&client)[0].text, "one\n\ntwo");
+}
+
+#[test]
+fn a_refused_batch_fails_the_message() {
+    let mut client = connected(EVERYTHING);
+    say(&mut client, 1, "one line");
+    say(&mut client, 2, "two\nlines");
+    let events = hear(
+        &mut client,
+        &[":s FAIL BATCH MULTILINE_MAX_LINES 5 :Too many lines in batch"],
+    );
+    assert_eq!(
+        ends(&events),
+        [(
+            2,
+            Some(SendFailure::Refused {
+                code: "MULTILINE_MAX_LINES".into(),
+                text: "Too many lines in batch".into()
+            })
+        )]
+    );
+}
+
+#[test]
+fn without_multiline_each_line_goes_alone_and_fits() {
+    let mut client = connected("message-tags echo-message");
+    let long = "✨ word ".repeat(120);
+    let lines = say(&mut client, 1, &format!("one\n\n{long}"));
+    assert_eq!(lines[0], "PRIVMSG #obby one");
+    assert!(lines.len() > 2);
+    let longest = lines.iter().map(String::len).max().unwrap();
+    // ":me!" and an eleven byte username, "@" and a 63 byte host, a space and the line ending
+    assert!(longest + 4 + 11 + 1 + 63 + 1 + 2 <= 512, "{longest}");
+
+    let echoes: Vec<String> = lines.iter().map(|line| format!(":me!u@h {line}")).collect();
+    let echoes: Vec<&str> = echoes.iter().map(String::as_str).collect();
+    let (last, first) = echoes.split_last().unwrap();
+    assert_eq!(ends(&hear(&mut client, first)), []);
+    assert_eq!(ends(&hear(&mut client, &[last])), [(1, None)]);
+}
+
+#[test]
+fn a_part_refused_midway_stops_the_rest() {
+    let mut client = connected("echo-message");
+    let many = vec!["line"; 40].join("\n");
+    assert_eq!(say(&mut client, 1, &many).len(), 10 - 1, "joining took one");
+    let events = hear(&mut client, &[":s 404 me #obby :Muted"]);
+    assert_eq!(ends(&events).len(), 1);
+    client.tick(at(60_000));
+    let after = written(&mut client);
+    assert!(
+        after.iter().all(|line| !line.contains("PRIVMSG")),
+        "{after:?}"
+    );
+}
+
+#[test]
+fn a_burst_is_paced_and_wakes_the_host_for_the_rest() {
+    let mut client = connected("echo-message");
+    let first = say(&mut client, 1, &vec!["line"; 20].join("\n")).len();
+    let mut total = first;
+    let mut now = 0;
+    while total < 20 {
+        let due = client.poll_timeout().unwrap();
+        assert!(due > now && due - now <= 1_000, "one line a second");
+        now = due;
+        client.tick(at(now));
+        let released = written(&mut client).len();
+        assert_eq!(released, 1);
+        total += released;
+    }
+}
+
+#[test]
+fn a_whisper_names_its_channel_and_an_action_stays_an_action() {
+    let mut client = connected(EVERYTHING);
+    let whisper = SendOptions {
+        context: Some("#obby".into()),
+        ..SendOptions::default()
+    };
+    client.send(1, "bob", "one\ntwo", whisper);
+    let lines = written(&mut client);
+    assert_eq!(lines.len(), 2, "a whisper goes line by line: {lines:?}");
+    assert!(
+        lines
+            .iter()
+            .all(|line| line.contains("+draft/channel-context=#obby"))
+    );
+    let action = SendOptions {
+        kind: SendKind::Action,
+        ..SendOptions::default()
+    };
+    client.send(2, "#obby", "waves", action);
+    assert!(written(&mut client)[0].ends_with("PRIVMSG #obby :\u{1}ACTION waves\u{1}"));
+}
+
+#[test]
+fn a_message_the_server_cannot_carry_fails_at_once() {
+    let mut client = connected("echo-message");
+    let reply = SendOptions {
+        reply_to: Some("m1".into()),
+        ..SendOptions::default()
+    };
+    client.send(1, "#obby", "hi", reply);
+    let tags = SendOptions {
+        tags: [("evil;msgid".to_string(), String::new())].into(),
+        ..SendOptions::default()
+    };
+    client.send(2, "#obby", "hi", tags);
+    client.send(3, "#obby", " \n ", SendOptions::default());
+    client.send(4, "#obby,bob", "hi", SendOptions::default());
+    let invalid = |argument: &str| {
+        Some(SendFailure::Invalid {
+            argument: argument.into(),
+        })
+    };
+    assert_eq!(
+        ends(&hear(&mut client, &[])),
+        [
+            (
+                1,
+                Some(SendFailure::MissingCapability {
+                    capability: "message-tags".into()
+                })
+            ),
+            (2, invalid("tags")),
+            (3, invalid("text")),
+            (4, invalid("target")),
+        ]
+    );
+    assert_eq!(written(&mut client), [] as [String; 0]);
+}
+
+#[test]
+fn a_name_that_would_become_more_than_one_parameter_is_never_sent() {
+    let mut client = connected(EVERYTHING);
+    for name in ["0", "#a,#b", "#a key", "#a\u{7}", ":#a", ""] {
+        client.join(name, None);
+        let events = hear(&mut client, &[]);
+        assert_eq!(
+            events,
+            [Event::CommandInvalid {
+                command: "join".into(),
+                argument: "channel".into()
+            }],
+            "{name:?}"
+        );
+    }
+    client.add_reaction("#obby", "m1 x", "👍");
+    client.whois("bob,alice");
+    client.fetch_history("#obby", Some("m1\u{0}".into()), 10);
+    client.set_nick("a b");
+    assert_eq!(hear(&mut client, &[]).len(), 4);
+    assert_eq!(written(&mut client), [] as [String; 0]);
+}
+
+#[test]
+fn a_command_the_server_never_offered_is_refused_with_what_it_needs() {
+    let mut client = connected("server-time");
+    client.command(Command::RedactMessage {
+        target: "#obby".into(),
+        msgid: "m1".into(),
+        reason: None,
+    });
+    client.add_reaction("#obby", "m1", "👍");
+    let refused = |command: &str, capability: &str| Event::CommandRefused {
+        command: command.into(),
+        capability: capability.into(),
+    };
+    assert_eq!(
+        hear(&mut client, &[]),
+        [
+            refused("redact_message", "draft/message-redaction"),
+            refused("add_reaction", "message-tags"),
+        ]
+    );
+    assert_eq!(written(&mut client), [] as [String; 0]);
+}

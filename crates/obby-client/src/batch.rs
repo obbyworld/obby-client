@@ -9,7 +9,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use obby_proto::{Message, Tags};
+use obby_proto::{Message, Tag, Tags};
 
 /// How many messages a single batch buffers before it is marked overflowed.
 ///
@@ -170,12 +170,19 @@ impl Batches {
         }
         let params = message.params.get(2..).unwrap_or_default().to_vec();
         let parent = message.tag("batch").map(ToOwned::to_owned);
+        let mut tags = message.tags.clone();
+        // a server labels only the outermost batch of a reply, and what answers the label is inside
+        if !tags.contains("label")
+            && let Some(label) = parent.as_deref().and_then(|parent| self.label_of(parent))
+        {
+            tags.set(label);
+        }
         self.by_reference.insert(
             reference.to_owned(),
             OpenBatch {
                 kind: kind.to_owned(),
                 params,
-                tags: message.tags.clone(),
+                tags,
                 parent,
                 bytes: 0,
                 messages: Vec::new(),
@@ -200,7 +207,7 @@ impl Batches {
     ///
     /// Returns the message back when it carries no `batch` tag, or names a reference we are not
     /// holding open, so the caller can fall through to handling it as an ordinary live message.
-    pub(crate) fn route(&mut self, message: Message) -> Option<Message> {
+    pub(crate) fn route(&mut self, mut message: Message) -> Option<Message> {
         let reference = message.tag("batch").map(ToOwned::to_owned);
         let Some(reference) = reference else {
             return Some(message);
@@ -212,6 +219,9 @@ impl Batches {
             .get(&reference)
             .is_some_and(|batch| batch.kind.eq_ignore_ascii_case(LABELED_RESPONSE));
         if is_reply && self.history_of(&reference).is_none() {
+            if let Some(label) = self.label_of(&reference) {
+                message.tags.set(label);
+            }
             return Some(message);
         }
         let max_buffered = self.max_buffered;
@@ -235,6 +245,11 @@ impl Batches {
         self.chain(reference)
             .find(|batch| is_history(&batch.kind))
             .map(|batch| batch.params.first().map_or("", String::as_str))
+    }
+
+    fn label_of(&self, reference: &str) -> Option<Tag> {
+        let label = self.by_reference.get(reference)?.tags.get("label")?;
+        Some(Tag::new("label", label))
     }
 
     /// The batch a reference names, then each batch that holds the one before it open.

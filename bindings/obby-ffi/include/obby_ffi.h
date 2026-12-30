@@ -116,6 +116,26 @@ typedef enum obby_event_kind {
      * [`obby_event_json`] has the details.
      */
     OBBY_EVENT_KIND_CALL_ENDED,
+    /**
+     * Someone sent a bodiless message with tags of its own. They are in [`obby_event_json`].
+     */
+    OBBY_EVENT_KIND_TAG_MESSAGE,
+    /**
+     * A message sent with [`obby_client_send`] arrived.
+     */
+    OBBY_EVENT_KIND_SEND_CONFIRMED,
+    /**
+     * A message sent with [`obby_client_send`] did not arrive.
+     */
+    OBBY_EVENT_KIND_SEND_FAILED,
+    /**
+     * The server lacks the capability a command needs, so we did not send it.
+     */
+    OBBY_EVENT_KIND_COMMAND_REFUSED,
+    /**
+     * An argument of a command holds something no server takes, so we did not send it.
+     */
+    OBBY_EVENT_KIND_COMMAND_INVALID,
 } obby_event_kind;
 
 /**
@@ -209,6 +229,18 @@ typedef enum obby_event_field {
      * A protocol line, as it would have gone out.
      */
     OBBY_EVENT_FIELD_LINE,
+    /**
+     * The id the host gave a message. Read with [`obby_event_number`].
+     */
+    OBBY_EVENT_FIELD_ID,
+    /**
+     * The capability something needs.
+     */
+    OBBY_EVENT_FIELD_CAPABILITY,
+    /**
+     * The name of an argument.
+     */
+    OBBY_EVENT_FIELD_ARGUMENT,
 } obby_event_field;
 
 /**
@@ -564,6 +596,22 @@ bool obby_client_part(struct obby_client_t *client, const char *channel, const c
  * As [`obby_client_join`].
  */
 bool obby_client_send_message(struct obby_client_t *client, const char *target, const char *text);
+
+/**
+ * Say something under an id of the caller's own, and hear how it ended.
+ *
+ * It ends in exactly one [`ObbyEventKind::SendConfirmed`] or [`ObbyEventKind::SendFailed`] event
+ * with that id. `options_json` is null, or an object with any of `kind` (`"message"`, `"notice"`
+ * or `"action"`), `reply_to`, `context` and `tags`. Returns false when it is not one.
+ *
+ * # Safety
+ * As [`obby_client_join`].
+ */
+bool obby_client_send(struct obby_client_t *client,
+                      uint64_t id,
+                      const char *target,
+                      const char *text,
+                      const char *options_json);
 
 /**
  * Send a notice, which by convention must never be auto-replied to.

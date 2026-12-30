@@ -657,6 +657,14 @@ def dart_doc(doc: str | None, indent: str = "") -> list[str]:
     return [f"{indent}/// {line}" for line in doc.splitlines()]
 
 
+def _encoded_entry(field: NamedField) -> str:
+    """The `toJson` entry for a field. The engine has its own default for one marked optional, and
+    reads a `null` there as a value of the wrong type, so an unset one is left out."""
+    name = camel(field.name)
+    entry = f"'{field.name}': {dart_encode_expr(_effective(field), name)},"
+    return f"if ({name} != null) {entry}" if field.optional else entry
+
+
 def dart_object_decl(decl: ObjectDecl) -> list[str]:
     lines = dart_doc(decl.doc)
     lines.append(f"class {decl.name} {{")
@@ -674,8 +682,7 @@ def dart_object_decl(decl: ObjectDecl) -> list[str]:
     lines.append("")
     lines.append("  Map<String, dynamic> toJson() => {")
     for field in decl.fields:
-        encode = dart_encode_expr(_effective(field), camel(field.name))
-        lines.append(f"    '{field.name}': {encode},")
+        lines.append(f"    {_encoded_entry(field)}")
     lines.append("  };")
     lines.append("")
     for field in decl.fields:
@@ -759,8 +766,7 @@ def dart_union_decl(decl: UnionDecl) -> list[str]:
         lines.append("  Map<String, dynamic> toJson() => {")
         lines.append(f"    '{decl.discriminant}': '{variant.tag}',")
         for field in variant.fields:
-            encode = dart_encode_expr(_effective(field), camel(field.name))
-            lines.append(f"    '{field.name}': {encode},")
+            lines.append(f"    {_encoded_entry(field)}")
         lines.append("  };")
         lines.append("")
         for field in variant.fields:

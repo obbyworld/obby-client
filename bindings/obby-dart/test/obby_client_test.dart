@@ -7,6 +7,14 @@ import 'package:test/test.dart';
 void main() {
   ObbyClient open() => ObbyClient(nick: 'me');
 
+  /// A client whose server granted these capabilities, with nothing left to write.
+  ObbyClient granted(String capabilities) {
+    final client = open();
+    client.handleBytes(Uint8List.fromList(utf8.encode(':s CAP * ACK :$capabilities\r\n')));
+    while (client.pollTransmit() != null) {}
+    return client;
+  }
+
   test('only the nick is required to build a client', () {
     final client = open();
     addTearDown(client.close);
@@ -108,9 +116,8 @@ void main() {
   });
 
   test('typing sends a typing tag', () {
-    final client = open();
+    final client = granted('message-tags');
     addTearDown(client.close);
-    while (client.pollTransmit() != null) {}
 
     client.send(
       const CommandSetTyping(target: '#obby', state: TypingState.active),
@@ -119,9 +126,8 @@ void main() {
   });
 
   test('a read marker counts in milliseconds and the engine writes the server-time', () {
-    final client = open();
+    final client = granted('draft/read-marker');
     addTearDown(client.close);
-    while (client.pollTransmit() != null) {}
 
     client.send(
       const CommandMarkRead(target: '#obby', atMs: 1788688800123),
