@@ -168,6 +168,11 @@ impl Chats {
         let mut problem = None;
         self.keys = match saved.open_identity() {
             Ok(Some(identity)) => Keys::Ready(identity),
+            // who we are is worth more than an empty store
+            Ok(None) if matches!(self.keys, Keys::Ready(_)) => {
+                self.unsaved = true;
+                core::mem::replace(&mut self.keys, Keys::Fresh)
+            }
             Ok(None) => Keys::Fresh,
             Err(found) => {
                 problem = Some(found);

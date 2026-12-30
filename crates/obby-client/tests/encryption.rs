@@ -1315,3 +1315,86 @@ fn our_own_text_stays_in_its_chat_after_our_own_nick_change() {
         assert_eq!(bob.last_text("bobby"), Some(SECRET));
     }
 }
+
+#[test]
+fn an_empty_store_never_takes_the_place_of_the_identity_we_have() {
+    let (mut alice, _) = pair(ECHO);
+    let (number, saved) = (alice.client.safety_number(), alice.saved.take());
+    assert!(number.is_some());
+    alice.client.load_keys(SavedKeys::default());
+    alice.collect();
+    assert_eq!(alice.client.safety_number(), number);
+    assert_eq!(alice.saved, saved, "the host stores it again");
+}
+
+/// A file whose description takes two lines, as bob would send them to alice.
+fn two_halves(bob: &mut Person) -> Option<Vec<Message>> {
+    let (mut file, _) = sealed_file(bob)?;
+    file.url.push_str(&"x".repeat(500));
+    bob.send_file("alice", file, "");
+    let mut lines = bob.take_lines();
+    for (index, line) in lines.iter_mut().enumerate() {
+        line.source = Some(Source::parse("bob!u@h"));
+        line.tags.remove("label");
+        line.tags.set(Tag::new("batch", "1"));
+        line.tags.set(Tag::new("msgid", format!("h{index}")));
+    }
+    (lines.len() == 2).then_some(lines)
+}
+
+#[test]
+fn a_part_of_a_message_in_history_shows_as_one_we_cannot_read() {
+    for is_split in [false, true] {
+        let (mut alice, mut bob) = pair(ECHO);
+        let halves = two_halves(&mut bob).expect("two lines");
+        let pages = if is_split {
+            // the newest page comes first
+            vec![vec![&halves[1]], vec![&halves[0]]]
+        } else {
+            vec![vec![&halves[0]]]
+        };
+        for page in &pages {
+            alice.feed(":srv BATCH +1 chathistory bob");
+            for line in page {
+                alice.feed(&line.to_string());
+            }
+            alice.feed(":srv BATCH -1");
+        }
+        let shown = alice.pages();
+        assert_eq!(shown.len(), pages.len());
+        let rows: usize = shown.iter().map(|page| page.len()).sum();
+        assert!(rows >= 1, "something says that a message is there");
+        let is_told =
+            |message: &&ChatMessage| message.encryption != Some(MessageEncryption::Encrypted);
+        assert!(
+            shown
+                .iter()
+                .copied()
+                .flatten()
+                .all(|message| is_told(&message))
+        );
+        assert!(
+            shown[0]
+                .iter()
+                .all(|message| message.encryption == Some(MessageEncryption::Unreadable))
+        );
+    }
+}
+
+#[test]
+fn a_whole_message_and_a_handshake_in_history_leave_no_row_behind() {
+    let (mut alice, mut bob) = pair(ECHO);
+    let halves = two_halves(&mut bob).expect("two lines");
+    alice.feed(":srv BATCH +1 chathistory bob");
+    for line in &halves {
+        alice.feed(&line.to_string());
+    }
+    alice.feed("@batch=1;+obby.world/e2ee=c.x :bob!u@h TAGMSG alice");
+    alice.feed(":srv BATCH -1");
+    let page = alice.pages().pop().expect("a page");
+    assert_eq!(page.len(), 1);
+    assert!(matches!(
+        page[0].encryption,
+        Some(MessageEncryption::File { .. })
+    ));
+}
