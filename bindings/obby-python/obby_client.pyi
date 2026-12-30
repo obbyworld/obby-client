@@ -914,9 +914,13 @@ class CommandSendRawLine(TypedDict):
     """Send a line we do not model. The escape hatch, so a host is never stuck waiting for us.
 
     A line that holds a line break or no command is refused with
-    `ObbyEventLineRefused`. Text for somebody whose chat is encrypted
-    goes out encrypted, or comes back in a
-    `ObbyEventMessageWithheld` event.
+    `ObbyEventLineRefused`.
+
+    To somebody whose chat is encrypted, the text of a `PRIVMSG` goes out encrypted. The text of
+    a `NOTICE`, `CPRIVMSG`, `CNOTICE` or `MEMO SEND` and a multiline `BATCH` come back in an
+    `ObbyEventMessageWithheld`, and a `REDACT` goes out without
+    its reason. The server reads everything else, such as the tags of a `TAGMSG` and the text of
+    any other command.
     """
     type: Literal["send_raw_line"]
     line: Secret
@@ -2866,7 +2870,7 @@ class VoiceTrackHint(TypedDict):
 class Watched(TypedDict):
     """Someone we watch, and whether they are here."""
     nick: str
-    """Their nick, folded the way the server folds it."""
+    """Their nick, the way the host spelled it."""
     online: bool
     """True when the server says they are online."""
 

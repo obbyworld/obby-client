@@ -375,10 +375,12 @@ impl Client {
     fn seal_memo(&mut self, line: &Message) -> Option<Gate> {
         let words = line.params.join(" ");
         let (verb, rest) = words.trim_start().split_once(' ')?;
-        let (nick, text) = rest.trim_start().split_once(' ')?;
-        let is_sent = verb.to_ascii_uppercase().ends_with("SEND");
-        (is_sent && self.is_withheld(nick))
-            .then(|| self.seal(nick, Body::Other, text, line, MessageEncryption::Encrypted))
+        let (nicks, text) = rest.trim_start().split_once(' ')?;
+        if !verb.to_ascii_uppercase().ends_with("SEND") {
+            return None;
+        }
+        let nick = nicks.split(',').find(|nick| self.is_withheld(nick))?;
+        Some(self.seal(nick, Body::Other, text, line, MessageEncryption::Encrypted))
     }
 
     fn seal_file(&mut self, line: &Message, file: &EncryptedFile) -> Gate {

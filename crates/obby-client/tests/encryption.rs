@@ -1446,6 +1446,7 @@ fn a_memo_is_a_text_to_a_person() {
         format!("MEMO SEND bob :{SECRET}"),
         format!("memoserv rsend Bob :{SECRET}"),
         format!("MS :SEND bob {SECRET}"),
+        format!("MEMO SEND carol,bob :{SECRET}"),
     ];
     for memo in &memos {
         alice.write(memo.clone());
@@ -1455,10 +1456,7 @@ fn a_memo_is_a_text_to_a_person() {
     let handed_back = alice.handed_back();
     assert_eq!(handed_back.len(), memos.len());
     let refused = |nick| (nick, SECRET, WithheldReason::NotEncryptable);
-    assert_eq!(
-        handed_back,
-        [refused("bob"), refused("Bob"), refused("bob")]
-    );
+    assert_eq!(handed_back, ["bob", "Bob", "bob", "bob"].map(refused));
     alice.write(format!("MEMO SEND carol :{SECRET}"));
     alice.write("MEMO LIST");
     assert_eq!(alice.take_lines().len(), 2);

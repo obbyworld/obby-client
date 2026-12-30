@@ -551,9 +551,13 @@ pub enum Command {
     /// Send a line we do not model. The escape hatch, so a host is never stuck waiting for us.
     ///
     /// A line that holds a line break or no command is refused with
-    /// [`Event::LineRefused`](crate::Event::LineRefused). Text for somebody whose chat is encrypted
-    /// goes out encrypted, or comes back in a
-    /// [`Event::MessageWithheld`](crate::Event::MessageWithheld) event.
+    /// [`Event::LineRefused`](crate::Event::LineRefused).
+    ///
+    /// To somebody whose chat is encrypted, the text of a `PRIVMSG` goes out encrypted. The text of
+    /// a `NOTICE`, `CPRIVMSG`, `CNOTICE` or `MEMO SEND` and a multiline `BATCH` come back in an
+    /// [`Event::MessageWithheld`](crate::Event::MessageWithheld), and a `REDACT` goes out without
+    /// its reason. The server reads everything else, such as the tags of a `TAGMSG` and the text of
+    /// any other command.
     SendRawLine {
         /// The line, without its terminator.
         line: Secret,

@@ -1204,9 +1204,13 @@ action: EncryptionAction, } |
  * Send a line we do not model. The escape hatch, so a host is never stuck waiting for us.
  *
  * A line that holds a line break or no command is refused with
- * `"line_refused"`. Text for somebody whose chat is encrypted
- * goes out encrypted, or comes back in a
- * `"message_withheld"` event.
+ * `"line_refused"`.
+ *
+ * To somebody whose chat is encrypted, the text of a `PRIVMSG` goes out encrypted. The text of
+ * a `NOTICE`, `CPRIVMSG`, `CNOTICE` or `MEMO SEND` and a multiline `BATCH` come back in an
+ * `"message_withheld"`, and a `REDACT` goes out without
+ * its reason. The server reads everything else, such as the tags of a `TAGMSG` and the text of
+ * any other command.
  */
 { "type": "send_raw_line", 
 /**
