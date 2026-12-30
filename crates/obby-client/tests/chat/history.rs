@@ -1,5 +1,6 @@
 //! Asking for history, catching up after a dropped link, and starting from what a host stored.
 
+use super::{hear, register, registered, written};
 use obby_client::{
     At, Change, ChatMessage, Client, Config, Event, HistoryRange, MessageEdit, Now, ReadMarker,
     SavedTarget, SendFailure,
@@ -10,8 +11,7 @@ const LABELS: &str = "server-time message-tags batch draft/chathistory labeled-r
 
 /// A client in `#obby` that heard one message there, at 12:00.
 fn connected(caps: &str) -> Client {
-    let mut client = Client::new(Config::new("me"));
-    connect(&mut client, caps);
+    let mut client = registered(caps);
     hear(
         &mut client,
         &[
@@ -20,32 +20,6 @@ fn connected(caps: &str) -> Client {
         ],
     );
     client
-}
-
-fn connect(client: &mut Client, caps: &str) {
-    client.handle_connected(true);
-    hear(
-        client,
-        &[
-            &format!(":s CAP * LS :{caps}"),
-            &format!(":s CAP * ACK :{caps}"),
-        ],
-    );
-    written(client);
-    hear(client, &[":s 001 me :Welcome"]);
-}
-
-fn hear(client: &mut Client, lines: &[&str]) -> Vec<Event> {
-    for line in lines {
-        client.handle_bytes(format!("{line}\r\n").as_bytes());
-    }
-    core::iter::from_fn(|| client.poll_event()).collect()
-}
-
-fn written(client: &mut Client) -> Vec<String> {
-    core::iter::from_fn(|| client.poll_transmit())
-        .map(|line| String::from_utf8_lossy(&line).trim_end().to_string())
-        .collect()
 }
 
 fn asked(client: &mut Client) -> Vec<String> {
@@ -123,7 +97,7 @@ fn time(clock: &str) -> u64 {
 
 fn reconnect(client: &mut Client, caps: &str) {
     client.handle_disconnected();
-    connect(client, caps);
+    register(client, caps);
 }
 
 #[test]
@@ -536,7 +510,7 @@ fn a_restored_client_shows_its_chats_and_catches_up_from_them() {
     );
     assert_eq!(held(&client, "#a[1]"), ["a", "b"]);
 
-    connect(&mut client, CAPS);
+    register(&mut client, CAPS);
     let lines = written(&mut client);
     assert!(
         lines.contains(&"JOIN #a[1] secret".to_string()),

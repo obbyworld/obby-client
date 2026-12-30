@@ -1,11 +1,12 @@
 //! Where a message, and everything that happens to it, ends up.
 
+use super::hear;
 use obby_client::{Change, Channel, ChatMessage, Client, Config, Event, MessageEdit, MessageKind};
 
 /// A client in `#obby` with alice, and with nothing left to read.
 fn joined() -> Client {
     let mut client = Client::new(Config::new("me"));
-    feed(
+    hear(
         &mut client,
         &[
             ":s 001 me :Welcome",
@@ -18,13 +19,6 @@ fn joined() -> Client {
     client
 }
 
-fn feed(client: &mut Client, lines: &[&str]) -> Vec<Event> {
-    for line in lines {
-        client.handle_bytes(format!("{line}\r\n").as_bytes());
-    }
-    core::iter::from_fn(|| client.poll_event()).collect()
-}
-
 /// Feed the lines as one replayed history batch.
 fn replay(client: &mut Client, target: &str, lines: &[&str]) -> Vec<Event> {
     let mut batch = vec![format!(":s BATCH +h chathistory {target}")];
@@ -33,7 +27,7 @@ fn replay(client: &mut Client, target: &str, lines: &[&str]) -> Vec<Event> {
         None => format!("@batch=h {line}"),
     }));
     batch.push(":s BATCH -h".to_string());
-    feed(
+    hear(
         client,
         &batch.iter().map(String::as_str).collect::<Vec<_>>(),
     )
@@ -73,7 +67,7 @@ fn edited(events: &[Event]) -> Vec<(&str, &str, &MessageEdit)> {
 #[test]
 fn a_replayed_event_leaves_the_live_channel_alone() {
     let mut client = joined();
-    feed(&mut client, &[":alice!u@h TOPIC #obby :now"]);
+    hear(&mut client, &[":alice!u@h TOPIC #obby :now"]);
     let before = channel(&client);
 
     let events = replay(
@@ -146,7 +140,7 @@ fn a_replayed_event_keeps_who_did_it_and_what_they_said() {
 #[test]
 fn a_live_event_leaves_a_row_that_never_counts_as_unread() {
     let mut client = joined();
-    feed(
+    hear(
         &mut client,
         &[
             ":bob!u@h JOIN #obby",
@@ -187,7 +181,7 @@ fn what_somebody_was_doing_back_then_is_not_happening_now() {
 #[test]
 fn a_batch_nested_in_history_is_history_too() {
     let mut client = joined();
-    feed(
+    hear(
         &mut client,
         &[
             ":s BATCH +h chathistory #obby",
@@ -212,7 +206,7 @@ fn a_batch_nested_in_history_is_history_too() {
 #[test]
 fn a_replay_is_ours_by_account_when_both_sides_have_one() {
     let mut client = joined();
-    feed(
+    hear(
         &mut client,
         &[":s 900 me me!u@h myself :You are now logged in"],
     );
@@ -232,14 +226,14 @@ fn a_replay_is_ours_by_account_when_both_sides_have_one() {
 #[test]
 fn a_change_to_a_private_message_lands_in_its_conversation() {
     let mut client = joined();
-    feed(
+    hear(
         &mut client,
         &[
             "@msgid=theirs :alice!u@h PRIVMSG me :see https://example.org",
             "@msgid=ours :me!u@h PRIVMSG alice :hi",
         ],
     );
-    let events = feed(
+    let events = hear(
         &mut client,
         &[
             "@+draft/react=👍;+draft/reply=ours :alice!u@h TAGMSG me",
@@ -276,7 +270,7 @@ fn a_change_to_a_private_message_lands_in_its_conversation() {
 #[test]
 fn a_multiline_message_keeps_the_tags_of_the_line_that_opened_it() {
     let mut client = joined();
-    feed(
+    hear(
         &mut client,
         &[
             "@msgid=m1;time=2026-01-01T00:00:00.000Z;account=acct;+reply=m0;+example.org/x=1 :alice!u@h BATCH +m draft/multiline #obby",
@@ -303,7 +297,7 @@ fn one_joined_message_has_a_size_limit() {
     let mut lines = vec![":alice!u@h BATCH +m draft/multiline #obby"];
     lines.extend(core::iter::repeat_n(line.as_str(), 1000));
     lines.push(":s BATCH -m");
-    feed(&mut client, &lines);
+    hear(&mut client, &lines);
     let rows = said(&client, "#obby");
     assert_eq!(rows.len(), 1);
     assert!(rows[0].text.len() <= 64 * 1024);
@@ -312,7 +306,7 @@ fn one_joined_message_has_a_size_limit() {
 #[test]
 fn a_tagmsg_we_do_not_know_is_an_event_and_never_a_row() {
     let mut client = joined();
-    let events = feed(
+    let events = hear(
         &mut client,
         &["@msgid=t1;+example.org/thing=1 :alice!u@h TAGMSG #obby"],
     );
@@ -338,14 +332,14 @@ fn a_message_keeps_a_bounded_number_of_tags() {
     let mut client = joined();
     let many: Vec<String> = (0..200).map(|n| format!("+example.org/t{n}=v")).collect();
     let line = format!("@{} :alice!u@h PRIVMSG #obby :hi", many.join(";"));
-    feed(&mut client, &[&line]);
+    hear(&mut client, &[&line]);
     assert_eq!(said(&client, "#obby")[0].tags.len(), 32);
 }
 
 #[test]
 fn a_whisper_stays_in_the_channel_it_was_sent_in() {
     let mut client = joined();
-    feed(
+    hear(
         &mut client,
         &[
             "@+draft/channel-context=#obby :alice!u@h PRIVMSG me :psst",
@@ -375,7 +369,7 @@ fn a_whisper_stays_in_the_channel_it_was_sent_in() {
 #[test]
 fn a_stranger_cannot_place_a_message_in_a_channel() {
     let mut client = joined();
-    feed(
+    hear(
         &mut client,
         &["@+draft/channel-context=#obby :mallory!u@h PRIVMSG me :look here"],
     );
@@ -386,7 +380,7 @@ fn a_stranger_cannot_place_a_message_in_a_channel() {
 #[test]
 fn an_answer_to_our_words_mentions_us_and_our_own_words_never_do() {
     let mut client = joined();
-    feed(
+    hear(
         &mut client,
         &[
             "@msgid=a;time=2026-01-01T00:00:00.000Z :me!u@h PRIVMSG #obby :I am me",
@@ -405,7 +399,7 @@ fn an_answer_to_our_words_mentions_us_and_our_own_words_never_do() {
 #[test]
 fn our_own_typing_is_not_shown_to_us() {
     let mut client = joined();
-    let events = feed(&mut client, &["@+typing=active :me!u@h TAGMSG #obby"]);
+    let events = hear(&mut client, &["@+typing=active :me!u@h TAGMSG #obby"]);
     assert_eq!(events, []);
 }
 
@@ -423,21 +417,21 @@ mod bots {
         let mut client = joined();
         let offer =
             |from: &str, to: &str| format!("@+draft/bot-cmds={COMMANDS} :{from}!u@h TAGMSG {to}");
-        feed(&mut client, &[&offer("alice", "#obby")]);
+        hear(&mut client, &[&offer("alice", "#obby")]);
         assert!(client.bots().is_empty(), "alice is a person");
 
-        feed(&mut client, &[":s 352 me #obby u h s alice HB :0 Alice"]);
-        feed(
+        hear(&mut client, &[":s 352 me #obby u h s alice HB :0 Alice"]);
+        hear(
             &mut client,
             &[
                 ":s 005 me BOT=B :are supported",
                 ":s 352 me #obby u h s alice HB :0 Alice",
             ],
         );
-        feed(&mut client, &[&offer("alice", "#elsewhere")]);
+        hear(&mut client, &[&offer("alice", "#elsewhere")]);
         assert!(client.bots().is_empty(), "we are not in that channel");
 
-        feed(&mut client, &[&offer("alice", "#obby")]);
+        hear(&mut client, &[&offer("alice", "#obby")]);
         assert_eq!(client.bots().get("alice").unwrap().commands.len(), 1);
     }
 
@@ -445,7 +439,7 @@ mod bots {
     fn a_person_cannot_announce_a_bot() {
         let mut client = joined();
         let line = format!("@obby.world/bot-info={INFO} :alice!u@h TAGMSG me");
-        feed(&mut client, &[&line]);
+        hear(&mut client, &[&line]);
         assert!(client.bots().is_empty());
     }
 }

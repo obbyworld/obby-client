@@ -1,0 +1,42 @@
+//! Chats, as a host drives them: lines in, lines and events out.
+
+mod history;
+mod messages;
+mod sending;
+mod unread;
+
+use obby_client::{Client, Config, Event};
+
+/// A client that holds these capabilities, with nothing left to read or write.
+fn registered(caps: &str) -> Client {
+    let mut client = Client::new(Config::new("me"));
+    register(&mut client, caps);
+    written(&mut client);
+    client
+}
+
+fn register(client: &mut Client, caps: &str) {
+    client.handle_connected(true);
+    hear(
+        client,
+        &[
+            &format!(":s CAP * LS :{caps}"),
+            &format!(":s CAP * ACK :{caps}"),
+        ],
+    );
+    written(client);
+    hear(client, &[":s 001 me :Welcome"]);
+}
+
+fn hear(client: &mut Client, lines: &[&str]) -> Vec<Event> {
+    for line in lines {
+        client.handle_bytes(format!("{line}\r\n").as_bytes());
+    }
+    core::iter::from_fn(|| client.poll_event()).collect()
+}
+
+fn written(client: &mut Client) -> Vec<String> {
+    core::iter::from_fn(|| client.poll_transmit())
+        .map(|line| String::from_utf8_lossy(&line).trim_end().to_string())
+        .collect()
+}

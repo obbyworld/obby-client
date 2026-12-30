@@ -1,43 +1,25 @@
 //! What is unread follows from how far we read, whichever of the two arrives last.
 
-use obby_client::{Change, Client, Config, Event, Now, ReadMarker, TargetSummary};
+use super::{hear, register, registered, written};
+use obby_client::{Change, Client, Event, Now, ReadMarker, TargetSummary};
 
 const CAPS: &str = "server-time batch draft/chathistory draft/read-marker";
 
+/// A client in `#obby` since noon, logged in when it has an account.
 fn connected(caps: &str, account: Option<&str>) -> Client {
-    let mut client = Client::new(Config::new("me"));
-    connect(&mut client, caps, account);
+    let mut client = registered(caps);
+    if let Some(account) = account {
+        log_in(&mut client, account);
+    }
+    let join = "@time=2026-01-01T12:00:00.000Z :me!u@h JOIN #obby";
+    hear(&mut client, &[join]);
     written(&mut client);
     client
 }
 
-fn connect(client: &mut Client, caps: &str, account: Option<&str>) {
-    client.handle_connected(true);
-    hear(
-        client,
-        &[
-            &format!(":s CAP * LS :{caps}"),
-            &format!(":s CAP * ACK :{caps}"),
-            &account.map_or("PING x".into(), |account| {
-                format!(":s 900 me me!u@h {account} :You are now logged in")
-            }),
-            ":s 001 me :Welcome",
-            "@time=2026-01-01T12:00:00.000Z :me!u@h JOIN #obby",
-        ],
-    );
-}
-
-fn hear(client: &mut Client, lines: &[&str]) -> Vec<Event> {
-    for line in lines {
-        client.handle_bytes(format!("{line}\r\n").as_bytes());
-    }
-    core::iter::from_fn(|| client.poll_event()).collect()
-}
-
-fn written(client: &mut Client) -> Vec<String> {
-    core::iter::from_fn(|| client.poll_transmit())
-        .map(|line| String::from_utf8_lossy(&line).trim_end().to_string())
-        .collect()
+fn log_in(client: &mut Client, account: &str) {
+    let login = format!(":s 900 me me!u@h {account} :You are now logged in");
+    hear(client, &[&login]);
 }
 
 fn summary(client: &Client, name: &str) -> TargetSummary {
@@ -197,7 +179,8 @@ fn we_ask_once_per_connection_how_far_we_read_a_conversation() {
     assert_eq!(written(&mut client), ["MARKREAD bob"]);
 
     client.handle_disconnected();
-    connect(&mut client, CAPS, Some("me"));
+    register(&mut client, CAPS);
+    log_in(&mut client, "me");
     let asked = written(&mut client);
     assert_eq!(
         asked.iter().filter(|line| **line == "MARKREAD bob").count(),

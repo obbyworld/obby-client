@@ -1,8 +1,9 @@
 //! A message sent with an id ends exactly once, whatever the server supports.
 
+use super::{hear, registered, written};
 use obby_client::{
-    At, ChatMessage, Client, Command, Config, Event, HistoryRange, Now, Refusal, SendFailure,
-    SendKind, SendOptions,
+    At, ChatMessage, Client, Command, Event, HistoryRange, Now, Refusal, SendFailure, SendKind,
+    SendOptions,
 };
 
 const EVERYTHING: &str = "message-tags batch labeled-response echo-message \
@@ -10,34 +11,12 @@ const EVERYTHING: &str = "message-tags batch labeled-response echo-message \
 
 /// A client in `#obby` that holds these capabilities, with nothing left to read or write.
 fn connected(caps: &str) -> Client {
-    let mut client = Client::new(Config::new("me"));
-    client.handle_connected(true);
+    let mut client = registered(caps);
     client.tick(at(0));
-    hear(
-        &mut client,
-        &[
-            &format!(":s CAP * LS :{caps}"),
-            &format!(":s CAP * ACK :{caps}"),
-            ":s 001 me :Welcome",
-            ":s 005 me CHANTYPES=# CASEMAPPING=ascii :are supported",
-            ":me!u@h JOIN #obby",
-        ],
-    );
+    let isupport = ":s 005 me CHANTYPES=# CASEMAPPING=ascii PREFIX=(ov)@+ :are supported";
+    hear(&mut client, &[isupport, ":me!u@h JOIN #obby"]);
     written(&mut client);
     client
-}
-
-fn hear(client: &mut Client, lines: &[&str]) -> Vec<Event> {
-    for line in lines {
-        client.handle_bytes(format!("{line}\r\n").as_bytes());
-    }
-    core::iter::from_fn(|| client.poll_event()).collect()
-}
-
-fn written(client: &mut Client) -> Vec<String> {
-    core::iter::from_fn(|| client.poll_transmit())
-        .map(|line| String::from_utf8_lossy(&line).trim_end().to_string())
-        .collect()
 }
 
 fn say(client: &mut Client, id: u64, text: &str) -> Vec<String> {
