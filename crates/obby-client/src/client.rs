@@ -494,11 +494,12 @@ pub enum Event {
         /// Why.
         reason: SendFailure,
     },
-    /// We may have missed messages between these two moments. It comes right before the first
+    /// We may have missed messages between these two moments, at the moments themselves too: a
+    /// missing message can have the same time as the one next to it. It comes right before the first
     /// message behind the gap, and an [`Event::HistoryPage`] of the same stretch closes it.
     ///
-    /// Ask for them with [`HistoryRange::Between`], and from one millisecond before to one after:
-    /// a missing message can have the same time as the one next to it.
+    /// Ask for them with [`HistoryRange::Between`], from one millisecond before to one after,
+    /// because the server leaves out both ends of what we ask for.
     HistoryGap {
         /// The channel or person.
         target: String,

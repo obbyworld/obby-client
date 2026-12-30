@@ -246,6 +246,34 @@ fn a_message_we_hold_keeps_its_place_when_a_page_repeats_it() {
 }
 
 #[test]
+fn without_an_echo_history_gives_our_own_message_its_id_and_shows_it_once() {
+    let mut client = connected(CAPS);
+    client.send(1, "#obby", "hello", SendOptions::default());
+    hear(&mut client, &[":s PONG s :obby-sent-0"]);
+    let key = client.messages("#obby", None, 1)[0].key;
+    client.history(1, "#obby", HistoryRange::Latest, 50);
+    let events = hear(
+        &mut client,
+        &[
+            ":s BATCH +h chathistory #obby",
+            "@batch=h;time=2026-01-01T09:00:00.000Z;msgid=old :me!u@h PRIVMSG #obby :hello",
+            "@batch=h;time=2026-01-01T12:00:01.000Z;msgid=new :me!u@h PRIVMSG #obby :hello",
+            "@batch=h;time=2026-01-01T12:00:02.000Z;msgid=more :me!u@h PRIVMSG #obby :hello",
+            ":s BATCH -h",
+        ],
+    );
+    let [Event::HistoryPage { messages, .. }] = events.as_slice() else {
+        panic!("one page: {events:?}");
+    };
+    let is_ours: Vec<bool> = messages.iter().map(|message| message.key == key).collect();
+    assert_eq!(is_ours, [false, true, false]);
+    let ids = client.messages("#obby", None, 9);
+    let mut ids: Vec<&str> = ids.iter().filter_map(|m| m.msgid.as_deref()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["last", "more", "new", "old"]);
+}
+
+#[test]
 fn a_page_holds_its_own_edits_and_lists_the_ones_for_other_messages() {
     let mut client = connected(CAPS);
     client.history(1, "#obby", HistoryRange::Latest, 50);
@@ -659,6 +687,20 @@ fn an_answer_goes_to_the_request_it_is_for() {
         ends(&hear(&mut client, &late)),
         [(Some(1), Err(SendFailure::Unanswered)), (None, Ok(1))],
         "we stopped waiting for the first one"
+    );
+
+    let mut client = connected(CAPS);
+    client.tick(at(0));
+    client.history(1, "#obby", HistoryRange::Latest, 1);
+    client.tick(at(30_000));
+    client.history(2, "#obby", HistoryRange::Latest, 50);
+    let mut events = hear_page(&mut client, "#obby", 1, 1);
+    events.extend(hear_page(&mut client, "#obby", 0, 2));
+    let failed = (Some(1), Err(SendFailure::Unanswered));
+    assert_eq!(
+        ends(&events),
+        [failed, (None, Ok(1)), (Some(2), Ok(2))],
+        "without a label the first answer is for the first request"
     );
 
     let mut client = in_many_channels();

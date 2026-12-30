@@ -182,6 +182,9 @@ struct Request {
     limit: u16,
     /// Set once the request went out.
     deadline_ms: Option<u64>,
+    /// The deadline passed. A server answers in order, so without labels the next answer about this
+    /// chat is still for this request.
+    is_given_up: bool,
 }
 
 /// Every request the server has not answered. The ones that went out are in that order.
@@ -197,6 +200,7 @@ impl History {
     pub(super) fn next_deadline(&self) -> Option<u64> {
         self.requests
             .iter()
+            .filter(|request| !request.is_given_up)
             .filter_map(|request| request.deadline_ms)
             .min()
     }
@@ -294,6 +298,7 @@ impl Client {
             ask,
             limit,
             deadline_ms: None,
+            is_given_up: false,
         });
         self.pacer.queue(
             id.map_or(Lane::CatchUp, |_| Lane::History),
@@ -528,35 +533,42 @@ impl Client {
         } else {
             None
         };
-        let Some(request) = request else {
+        let Some(mut request) = request else {
             return false;
         };
-        self.fail_history(request, SendFailure::Refused { code, text });
+        self.fail_history(&mut request, SendFailure::Refused { code, text });
         true
     }
 
     pub(super) fn expire_history(&mut self) {
         let now_ms = self.monotonic_ms;
-        while let Some(request) = self
-            .history
-            .take(|request| request.deadline_ms.is_some_and(|due| due <= now_ms))
-        {
-            self.fail_history(request, SendFailure::Unanswered);
+        for at in 0..self.history.requests.len() {
+            let is_overdue = |request: &mut Request| {
+                !request.is_given_up && request.deadline_ms.is_some_and(|due| due <= now_ms)
+            };
+            let requests = &mut self.history.requests;
+            if requests.get_mut(at).is_some_and(is_overdue)
+                && let Some(mut request) = requests.remove(at)
+            {
+                self.fail_history(&mut request, SendFailure::Unanswered);
+                request.is_given_up = true;
+                self.history.requests.insert(at, request);
+            }
         }
     }
 
     /// End every request, because nothing will answer any of them now.
     pub(super) fn abandon_history(&mut self) {
-        while let Some(request) = self.history.requests.pop_front() {
-            self.fail_history(request, SendFailure::Disconnected);
+        while let Some(mut request) = self.history.requests.pop_front() {
+            self.fail_history(&mut request, SendFailure::Disconnected);
         }
     }
 
-    fn fail_history(&mut self, request: Request, reason: SendFailure) {
-        let Some(target) = request.target else {
+    fn fail_history(&mut self, request: &mut Request, reason: SendFailure) {
+        let Some(target) = request.target.clone().filter(|_| !request.is_given_up) else {
             return;
         };
-        if let Some(id) = request.id {
+        if let Some(id) = request.id.take() {
             self.events
                 .push_back(Event::HistoryFailed { id, target, reason });
         } else if !self.isupport.is_channel(&target) {

@@ -32,6 +32,10 @@ pub const DEFAULT_RETENTION: usize = 500;
 /// ceiling exists because the numerics that fill them name whatever nick the server chooses.
 const MAX_WHOIS_RECORDS: usize = 64;
 
+/// How long it can take from when a server has a message of ours until we know: once to miss the
+/// answer, and once more to miss the answer to our `PING`.
+const LONGEST_SEND_MS: u64 = 2 * crate::label::DEFAULT_TIMEOUT_MS;
+
 /// How many different emoji one message holds, and how many people behind each. Later ones are
 /// dropped, because anyone in a channel can react as often as the server lets them.
 const MAX_EMOJI: usize = 64;
@@ -502,12 +506,56 @@ impl MessageLog {
         dropped
     }
 
+    /// Take in the messages a host stored.
+    pub(crate) fn restore(&mut self, messages: Vec<ChatMessage>) {
+        // our own clock may have given a message of ours its time, whatever id it got since
+        let heard = messages.iter().filter(|message| !message.own);
+        let heard_ms = heard.map(|message| message.key.time_ms).max();
+        for message in messages {
+            self.push(message);
+        }
+        self.heard_ms = heard_ms.unwrap_or(0);
+    }
+
     /// Take in every message of another log.
     pub(crate) fn absorb(&mut self, other: Self) {
+        let heard_ms = self.heard_ms.max(other.heard_ms);
         for message in other.messages.into_values() {
             self.push(message);
         }
+        self.heard_ms = heard_ms;
         self.missed = [self.missed, other.missed].into_iter().flatten().min();
+    }
+
+    /// Our copy of a message from history, giving it the id it has on the server.
+    ///
+    /// Without an echo we file what we say ourselves, with the time of our own clock and no id. So
+    /// our own message in history can only be known by what it says, and by not being from before we
+    /// said it.
+    pub(crate) fn recognise(&mut self, replayed: &ChatMessage) -> Option<&ChatMessage> {
+        if let Some(msgid) = replayed.msgid.as_ref().filter(|_| replayed.own)
+            && !self.contains(msgid)
+            && let Some(key) = self.filed_by_us(replayed)
+            && let Some(ours) = self.messages.get_mut(&key)
+        {
+            ours.msgid = Some(msgid.clone());
+            self.by_msgid.insert(msgid.clone(), key);
+        }
+        self.held(replayed)
+    }
+
+    fn filed_by_us(&self, replayed: &ChatMessage) -> Option<MessageKey> {
+        let plain = |message: &ChatMessage| obby_proto::strip_formatting(&message.text);
+        let text = plain(replayed);
+        let mut ours = self.iter().filter(|held| {
+            held.own && held.msgid.is_none() && held.kind == replayed.kind && plain(held) == text
+        });
+        let latest_ms = replayed.key.time_ms.saturating_add(LONGEST_SEND_MS);
+        ours.find(|ours| {
+            let mut before = self.iter().filter(|held| held.key.seq < ours.key.seq);
+            before.all(|held| held.own || held.key.time_ms <= latest_ms)
+        })
+        .map(|ours| ours.key)
     }
 
     /// Our copy of a message, found by its id, or by what it says when it has none.

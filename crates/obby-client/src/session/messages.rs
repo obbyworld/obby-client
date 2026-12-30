@@ -307,7 +307,8 @@ fn page_of<'a>(history: &'a mut Option<&mut Page>, chat: &Chat) -> Option<&'a mu
 fn insert(ctx: &mut Context<'_>, chat: &Chat, message: ChatMessage) -> Option<Vec<Change>> {
     if let Some(page) = page_of(&mut ctx.history, chat) {
         // the host files a message by its key, so one we already hold keeps the key it has
-        let held = ctx.model.log(&chat.key).and_then(|log| log.held(&message));
+        let log = ctx.model.log_mut(&chat.key);
+        let held = log.and_then(|log| log.recognise(&message));
         page.messages.push(ChatMessage {
             historical: true,
             ..held.cloned().unwrap_or(message)

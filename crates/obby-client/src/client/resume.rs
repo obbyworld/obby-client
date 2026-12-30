@@ -66,9 +66,7 @@ impl Client {
             } else {
                 self.model.conversation_or_insert(key, &target.name).into()
             };
-            for message in target.messages {
-                chat.log.insert(message);
-            }
+            chat.log.restore(target.messages);
             chat.move_marker(target.read_marker);
             chat.recount();
         }
