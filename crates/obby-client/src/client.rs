@@ -490,7 +490,6 @@ pub struct Client {
     config: Config,
     phase: Phase,
     caps: Capabilities,
-    nick: String,
     isupport: Isupport,
     model: Model,
     batches: Batches,
@@ -547,7 +546,7 @@ impl core::fmt::Debug for Client {
         f.debug_struct("Client")
             .field("config", &self.config)
             .field("phase", &self.phase)
-            .field("nick", &self.nick)
+            .field("nick", &self.nick())
             .field("caps", &self.caps)
             .finish_non_exhaustive()
     }
@@ -569,7 +568,6 @@ impl Client {
         let mut model = Model::with_retention(config.retention);
         model.me.nick.clone_from(&config.nick);
         Self {
-            nick: config.nick.clone(),
             model,
             latest_ms: 0,
             discarding: false,
@@ -643,7 +641,7 @@ impl Client {
         for deadline in self.timers.expire(now) {
             match deadline {
                 Deadline::PingKeepalive => {
-                    self.send_line(&Message::new("PING", [self.nick.clone()]));
+                    self.send_line(&Message::new("PING", [self.model.me.nick.clone()]));
                     self.timers.set(
                         Deadline::DeadLink,
                         now.monotonic_ms.saturating_add(DEAD_LINK_MS),
@@ -969,10 +967,9 @@ impl Client {
     }
 
     fn is_member(&self, channel: &obby_proto::CaseFolded) -> bool {
-        let me = self.isupport.fold(&self.nick);
         self.model
             .channel(channel)
-            .is_some_and(|channel| channel.members.contains_key(&me))
+            .is_some_and(|channel| channel.members.contains_key(&self.our_key()))
     }
 
     /// Send a command and correlate whatever the server sends back with it.
@@ -1138,7 +1135,7 @@ impl Client {
 
     /// The nick the server currently knows us by.
     pub fn nick(&self) -> &str {
-        &self.nick
+        &self.model.me.nick
     }
 
     /// The capabilities the server offers and the ones we hold.

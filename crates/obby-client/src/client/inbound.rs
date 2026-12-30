@@ -148,9 +148,6 @@ impl Client {
             self.surface_unmodelled(message, None);
             return None;
         };
-        if self.nick != self.model.me.nick {
-            self.nick.clone_from(&self.model.me.nick);
-        }
         let mut added = None;
         for change in &changes {
             if let Change::MessageAdded { key, target, .. } = change {
@@ -290,7 +287,7 @@ impl Client {
         };
         let folded_who = self.isupport.fold(&who);
         // the server echoes what we type back to us, and to our other sessions
-        if folded_who == self.isupport.fold(&self.nick) {
+        if folded_who == self.our_key() {
             return true;
         }
         let Some(chat) = session::chat_of(&self.context(None), message) else {

@@ -315,7 +315,7 @@ impl Client {
         let Some(registration) = self.config.register.clone() else {
             return;
         };
-        let account = registration.account.as_ref().unwrap_or(&self.nick);
+        let account = registration.account.as_deref().unwrap_or(self.nick());
         if let Some(unverified) = &self.account.unverified
             && unverified.eq_ignore_ascii_case(account)
         {
@@ -337,12 +337,9 @@ impl Client {
 
     pub(super) fn registration_line(&self, registration: &Registration) -> Message {
         // some servers read a `*` as the nick and others as a name, so we always name the account
-        let account = registration.account.as_ref().unwrap_or(&self.nick);
+        let account = registration.account.as_deref().unwrap_or(self.nick());
         let email = registration.email.as_deref().unwrap_or("*");
-        Message::new(
-            "REGISTER",
-            [account.as_str(), email, registration.password.expose()],
-        )
+        Message::new("REGISTER", [account, email, registration.password.expose()])
     }
 
     /// Keep the token of a provider until the server is ready for it.

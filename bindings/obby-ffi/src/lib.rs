@@ -1962,7 +1962,7 @@ mod tests {
         }
 
         let state = json(unsafe { obby_client_state_json(client) });
-        assert_eq!(state["nick"], "me");
+        assert_eq!(state["me"]["nick"], "me");
         let targets = json(unsafe { obby_client_targets_json(client) });
         assert_eq!(targets[0]["name"], "#c");
         let members = json(unsafe { obby_client_members_json(client, c"#c".as_ptr()) });

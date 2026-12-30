@@ -1,6 +1,6 @@
 //! The life of the link: losing it, coming back, and checking that it is still there.
 
-use alloc::string::String;
+use alloc::string::ToString;
 use alloc::vec::Vec;
 use obby_proto::Message;
 
@@ -94,7 +94,7 @@ impl Client {
             }
             self.config = config;
             self.model.set_retention(self.config.retention);
-            self.set_own_nick(self.config.nick.clone());
+            self.model.me.nick.clone_from(&self.config.nick);
         }
     }
 
@@ -160,7 +160,7 @@ impl Client {
         if self.link.transport == Transport::Down || self.link.halted {
             return;
         }
-        self.send_line(&Message::new("PING", [self.nick.clone()]));
+        self.send_line(&Message::new("PING", [self.nick().to_string()]));
         self.timers.clear(&Deadline::PingKeepalive);
         self.timers.set(
             Deadline::DeadLink,
@@ -243,11 +243,6 @@ impl Client {
         self.timers.clear(&Deadline::PingKeepalive);
         self.timers.clear(&Deadline::DeadLink);
         self.timers.clear(&Deadline::SteadyLink);
-    }
-
-    pub(super) fn set_own_nick(&mut self, nick: String) {
-        self.model.me.nick.clone_from(&nick);
-        self.nick = nick;
     }
 }
 

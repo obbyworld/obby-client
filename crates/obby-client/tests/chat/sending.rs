@@ -229,6 +229,33 @@ fn a_message_waiting_in_our_own_queue_never_counts_as_lost() {
 }
 
 #[test]
+fn what_we_say_is_ours_under_every_nick_we_take() {
+    let mut client = connected(EVERYTHING);
+    hear(&mut client, &[":me!u@h NICK other"]);
+    assert_eq!(client.nick(), "other");
+    let lines = say(&mut client, 1, "hello");
+    let echo = format!(
+        "@label={};msgid=m1 :other!u@h PRIVMSG #obby hello",
+        label(&lines[0])
+    );
+    let events = hear(&mut client, &[&echo]);
+    assert_eq!(ends(&events), [(1, None)]);
+    assert_eq!(log(&client).len(), 1);
+    assert_eq!(client.targets()[0].unread, 0);
+}
+
+#[test]
+fn a_new_nick_before_the_answer_leaves_the_message_in_its_chat() {
+    let mut client = connected("message-tags batch labeled-response");
+    client.send(1, "bob", "hi", SendOptions::default());
+    let label = label(&written(&mut client)[0]);
+    let ack = format!("@label={label} :s ACK");
+    hear(&mut client, &[":me!u@h NICK other", &ack]);
+    assert_eq!(client.messages("bob", None, 10).len(), 1);
+    assert_eq!(client.targets().len(), 2, "the channel and bob");
+}
+
+#[test]
 fn a_dropped_connection_ends_every_message_and_the_next_link_starts_clean() {
     let mut client = connected(EVERYTHING);
     client.send(1, "#obby", "sent", SendOptions::default());

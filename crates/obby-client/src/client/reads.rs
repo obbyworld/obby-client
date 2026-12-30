@@ -32,9 +32,7 @@ pub struct Watched {
 pub struct State {
     /// How far registration has got.
     pub phase: Phase,
-    /// The nick the server knows us by.
-    pub nick: String,
-    /// Who we are: account, modes, metadata and away message.
+    /// Who we are: nick, account, modes, metadata and away message.
     pub me: LocalUser,
     /// The capabilities we hold.
     pub caps: Vec<Capability>,
@@ -97,7 +95,6 @@ impl Client {
     pub fn state(&self) -> State {
         State {
             phase: self.phase,
-            nick: self.nick.clone(),
             me: self.model.me.clone(),
             caps: self.caps.enabled().collect(),
             isupport: self
@@ -246,7 +243,7 @@ mod tests {
         let client = connected();
         let state = client.state();
         assert_eq!(state.phase, Phase::Registered);
-        assert_eq!(state.nick, "me");
+        assert_eq!(state.me.nick, "me");
         assert_eq!(
             state.isupport.get("NETWORK"),
             Some(&Some("Test".to_string()))

@@ -47,7 +47,7 @@ impl Client {
         // us, so the first tick on this link sets its deadlines again
         self.clock_is_stale = true;
         self.phase = Phase::Negotiating;
-        self.set_own_nick(self.config.nick.clone());
+        self.model.me.nick.clone_from(&self.config.nick);
         self.arm_keepalive();
         // CAP LS goes first so the server holds registration open while we negotiate
         self.send_line(&Message::new("CAP", ["LS", "302"]));
@@ -92,10 +92,10 @@ impl Client {
         self.welcome_calls(message);
         self.arm_steady_link();
         if let Some(nick) = message.param(0) {
-            self.set_own_nick(nick.to_string());
+            self.model.me.nick = nick.to_string();
         }
         self.events.push_back(Event::Registered {
-            nick: self.nick.clone(),
+            nick: self.nick().to_string(),
         });
         self.pacer.refill();
         self.plan_nick_reclaim();

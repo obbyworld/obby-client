@@ -805,7 +805,6 @@ class ChatMessage {
 class ClientState {
   const ClientState({
     required this.phase,
-    required this.nick,
     required this.me,
     required this.caps,
     required this.isupport,
@@ -817,7 +816,6 @@ class ClientState {
 
   factory ClientState.fromJson(Map<String, dynamic> json) => ClientState(
     phase: ConnectionPhase.fromWire(json['phase'] as String),
-    nick: json['nick'] as String,
     me: LocalUser.fromJson(json['me'] as Map<String, dynamic>),
     caps: (json['caps'] as List? ?? const []).map((e) => Capability.fromJson(e as Map<String, dynamic>)).toList(),
     isupport: (json['isupport'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
@@ -829,7 +827,6 @@ class ClientState {
 
   Map<String, dynamic> toJson() => {
     'phase': phase.wire,
-    'nick': nick,
     'me': me.toJson(),
     'caps': caps.map((e) => e.toJson()).toList(),
     'isupport': isupport.map((k, v) => MapEntry(k, v)),
@@ -842,10 +839,7 @@ class ClientState {
   /// How far registration has got.
   final ConnectionPhase phase;
 
-  /// The nick the server knows us by.
-  final String nick;
-
-  /// Who we are: account, modes, metadata and away message.
+  /// Who we are: nick, account, modes, metadata and away message.
   final LocalUser me;
 
   /// The capabilities we hold.

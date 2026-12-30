@@ -30,7 +30,7 @@ fn fallback(wanted: &str, listed: &[String], refusals: usize) -> Option<String> 
 impl Client {
     /// `432`, `433`, `436` and `437`: the server does not let us have a nick.
     pub(super) fn handle_nick_refused(&mut self, message: &Message) {
-        let refused = message.param(1).unwrap_or(&self.nick).to_string();
+        let refused = message.param(1).unwrap_or(self.nick()).to_string();
         if self.phase == Phase::Registered {
             if !(self.wants_nick_back() && self.is_wanted_nick(&refused)) {
                 self.events.push_back(Event::RawLine {
@@ -52,7 +52,7 @@ impl Client {
             return;
         };
         self.nick_refusals += 1;
-        self.set_own_nick(trying.clone());
+        self.model.me.nick.clone_from(&trying);
         self.events.push_back(Event::NickInUse {
             refused,
             trying: trying.clone(),
@@ -70,7 +70,7 @@ impl Client {
 
     /// Ask for the wanted nick again and again, when we came in under another one.
     pub(super) fn plan_nick_reclaim(&mut self) {
-        if self.nick_refusals > 0 && !self.is_wanted_nick(&self.nick) {
+        if self.nick_refusals > 0 && !self.is_wanted_nick(self.nick()) {
             self.timers.set(
                 Deadline::ReclaimNick,
                 self.monotonic_ms.saturating_add(RECLAIM_NICK_MS),
@@ -79,7 +79,7 @@ impl Client {
     }
 
     pub(super) fn reclaim_nick(&mut self) {
-        if self.is_wanted_nick(&self.nick) {
+        if self.is_wanted_nick(self.nick()) {
             self.keep_this_nick();
             return;
         }

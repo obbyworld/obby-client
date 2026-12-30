@@ -262,7 +262,6 @@ class ChatMessage(TypedDict):
 
 class ClientState(TypedDict):
     phase: ConnectionPhase
-    nick: str
     me: LocalUser
     caps: list[Capability]
     isupport: dict[str, str | None]

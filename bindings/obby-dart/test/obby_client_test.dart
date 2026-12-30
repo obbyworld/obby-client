@@ -81,7 +81,7 @@ void main() {
       ),
     );
 
-    expect(client.state().nick, 'me');
+    expect(client.state().me.nick, 'me');
     expect(client.targets().single.name, '#c');
     expect(client.members('#c'), hasLength(2));
     final newest = client.messages('#c', limit: 1).single;

@@ -276,7 +276,7 @@ impl Client {
     /// How much text fits in one line once the server has put our full name in front of it.
     fn text_bytes(&self, command: &str, target: &str) -> usize {
         let limit = |token: &str| self.isupport.number(token).map(|limit| limit as usize);
-        let me = self.model.person(&self.isupport.fold(&self.nick));
+        let me = self.model.person(&self.our_key());
         let user = me
             .and_then(|me| me.username.as_ref())
             .map(String::len)
@@ -289,7 +289,7 @@ impl Client {
             .unwrap_or(DEFAULT_HOST_BYTES);
         let line = limit("LINELEN").unwrap_or(MAX_LINE_BYTES);
         let punctuation = ":!@   :\r\n".len();
-        let around = [self.nick.len(), user, host, command.len(), target.len()]
+        let around = [self.nick().len(), user, host, command.len(), target.len()]
             .into_iter()
             .fold(punctuation, usize::saturating_add);
         line.max(MAX_LINE_BYTES)
@@ -302,7 +302,7 @@ impl Client {
         self.sending.next_serial += 1;
         let has_labels = self.caps.has("labeled-response");
         let mut waiting = Vec::with_capacity(parts.len());
-        for (index, (mut lines, mut echo)) in parts.into_iter().enumerate() {
+        for (index, (mut lines, echo)) in parts.into_iter().enumerate() {
             let label = has_labels.then(|| self.labels.generate());
             if let (Some(label), Some(first)) = (&label, lines.first_mut()) {
                 first.tags.set(Tag::new("label", label.clone()));
@@ -315,7 +315,6 @@ impl Client {
                     ticket: Some(Ticket::Part { serial, index }),
                 },
             );
-            echo.source = Some(self.our_source());
             waiting.push(Part {
                 label,
                 echo,
@@ -338,14 +337,6 @@ impl Client {
         }
         self.sending.outgoing.push_back(send);
         self.release_paced();
-    }
-
-    pub(super) fn our_source(&self) -> obby_proto::Source {
-        obby_proto::Source {
-            name: self.nick.clone(),
-            user: None,
-            host: None,
-        }
     }
 
     /// Send as much of what is waiting as the server has room for.
@@ -441,7 +432,7 @@ impl Client {
     }
 
     pub(super) fn our_key(&self) -> CaseFolded {
-        self.isupport.fold(&self.nick)
+        self.isupport.fold(self.nick())
     }
 
     /// Mark one part as delivered, recording it ourselves when no echo did.
@@ -453,7 +444,13 @@ impl Client {
             .and_then(|send| send.parts.get_mut(index));
         let Some(part) = part else { return };
         part.is_done = true;
-        let echo = part.echo.clone();
+        let mut echo = part.echo.clone();
+        // our nick may have changed since we wrote it
+        echo.source = Some(obby_proto::Source {
+            name: self.nick().to_string(),
+            user: None,
+            host: None,
+        });
         let key = key
             .or_else(|| self.fold(&echo))
             .unwrap_or_else(|| self.model.next_message_key(self.latest_ms));

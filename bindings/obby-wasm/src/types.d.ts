@@ -323,11 +323,7 @@ export type ClientState = {
  */
 phase: ConnectionPhase, 
 /**
- * The nick the server knows us by.
- */
-nick: string, 
-/**
- * Who we are: account, modes, metadata and away message.
+ * Who we are: nick, account, modes, metadata and away message.
  */
 me: LocalUser, 
 /**
