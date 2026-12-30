@@ -56,6 +56,8 @@ mod voice;
 #[cfg(feature = "voice")]
 pub use call::CallEnd;
 pub use caps::{Capabilities, Capability, WANTED_CAPS};
+#[cfg(feature = "obby")]
+pub use client::Services;
 pub use client::{
     AccountUpdate, BouncerNetwork, BouncerRequest, Client, Config, Event, LoginAnswer, LoginStep,
     Persistence, Phase, Refusal, Registration, SendFailure, Severity, State, TargetSummary,

@@ -240,7 +240,7 @@ pub(crate) fn is_safe_service_url(url: &str) -> bool {
         return false;
     };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    if authority.contains('@') || url.contains(char::is_control) {
+    if authority.contains('@') || url.contains(|c: char| c.is_control() || c.is_whitespace()) {
         return false;
     }
     let host = match authority.strip_prefix('[') {
@@ -443,6 +443,7 @@ mod tests {
             "http://127.0.0.1.evil.example",
             "http://localhost.evil.example",
             "https://files.example.org/\u{7}",
+            "https://files.example.org/a b",
             "files.example.org",
         ] {
             assert!(!is_safe_service_url(unsafe_url), "{unsafe_url}");

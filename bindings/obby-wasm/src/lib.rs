@@ -453,6 +453,23 @@ impl ObbyClient {
         self.apply(Command::GenerateToken { service });
     }
 
+    /// Ask the server to push to this address what we miss. The keys of the subscription are in
+    /// base64url.
+    #[wasm_bindgen(js_name = registerPush)]
+    pub fn register_push(&mut self, endpoint: String, p256dh: String, auth: String) {
+        self.apply(Command::RegisterPush {
+            endpoint,
+            p256dh,
+            auth,
+        });
+    }
+
+    /// Ask the server to push nothing more to this address.
+    #[wasm_bindgen(js_name = unregisterPush)]
+    pub fn unregister_push(&mut self, endpoint: String) {
+        self.apply(Command::UnregisterPush { endpoint });
+    }
+
     /// Watch nicks, so we hear when they come online.
     #[wasm_bindgen(js_name = watchNicks)]
     pub fn watch_nicks(&mut self, nicks: Vec<String>) {

@@ -67,6 +67,10 @@ pub const WANTED_CAPS: &[&str] = &[
     "obby.world/invitation",
     #[cfg(feature = "obby")]
     "draft/authtoken",
+    #[cfg(feature = "obby")]
+    "draft/webpush",
+    #[cfg(feature = "obby")]
+    "soju.im/webpush",
     #[cfg(feature = "voice")]
     "obsidianirc/voice",
 ];

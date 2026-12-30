@@ -398,6 +398,21 @@ impl Client {
         self.inner.command(Command::GenerateToken { service });
     }
 
+    /// Ask the server to push to this address what we miss. The keys of the subscription are in
+    /// base64url.
+    fn register_push(&mut self, endpoint: String, p256dh: String, auth: String) {
+        self.inner.command(Command::RegisterPush {
+            endpoint,
+            p256dh,
+            auth,
+        });
+    }
+
+    /// Ask the server to push nothing more to this address.
+    fn unregister_push(&mut self, endpoint: String) {
+        self.inner.command(Command::UnregisterPush { endpoint });
+    }
+
     /// Watch these nicks, so the server says when they come and go.
     fn watch_nicks(&mut self, nicks: Vec<String>) {
         self.inner.command(Command::WatchNicks { nicks });

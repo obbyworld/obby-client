@@ -264,28 +264,6 @@ impl Client {
         (is_marked || self.bots.get(who.as_str()).is_some()).then_some(nick)
     }
 
-    /// Surface a minted bearer token, from `TOKEN GENERATE <service> <endpoint> <token>`.
-    ///
-    /// Returns false for any other shape, so it still reaches the host raw.
-    #[cfg(feature = "obby")]
-    pub(super) fn handle_token(&mut self, message: &Message) -> bool {
-        if message.param(0).is_none_or(|sub| sub != "GENERATE") {
-            return false;
-        }
-        let (Some(service), Some(endpoint), Some(token)) =
-            (message.param(1), message.param(2), message.param(3))
-        else {
-            return false;
-        };
-        self.events.push_back(Event::AuthToken {
-            service: service.to_string(),
-            endpoint: crate::extensions::is_safe_service_url(endpoint)
-                .then(|| endpoint.to_string()),
-            token: token.to_string(),
-        });
-        true
-    }
-
     /// Apply a `+typing` tag, if the line carries one.
     ///
     /// A typing indicator is not a message and must not appear as one. It also expires on its own,
@@ -404,13 +382,13 @@ impl Client {
             severity,
             command: command.clone(),
             code,
-            context,
+            context: context.clone(),
             text,
         });
         if account_required {
             self.fail_login(SaslFailure::AccountRequired);
         } else if severity == Severity::Fail {
-            self.stop_when_unbound(&command);
+            self.request_failed(&command, &context);
         }
         true
     }

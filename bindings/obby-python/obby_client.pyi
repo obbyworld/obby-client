@@ -94,6 +94,8 @@ class Client:
     def manage_two_factor(self, request: TwoFactorRequest | str) -> None: ...
     def set_persistence(self, setting: Persistence) -> None: ...
     def manage_bouncer(self, request: BouncerRequest | str) -> None: ...
+    def register_push(self, endpoint: str, p256dh: str, auth: str) -> None: ...
+    def unregister_push(self, endpoint: str) -> None: ...
     def quit(self, reason: str | None = None) -> None: ...
     def send_raw_line(self, line: str) -> None: ...
 
@@ -404,6 +406,16 @@ class CommandGenerateToken(TypedDict):
     type: Literal["generate_token"]
     service: str
 
+class CommandRegisterPush(TypedDict):
+    type: Literal["register_push"]
+    endpoint: str
+    p256dh: str
+    auth: str
+
+class CommandUnregisterPush(TypedDict):
+    type: Literal["unregister_push"]
+    endpoint: str
+
 class CommandWatchNicks(TypedDict):
     type: Literal["watch_nicks"]
     nicks: list[str]
@@ -469,7 +481,7 @@ class CommandSendRawLine(TypedDict):
     type: Literal["send_raw_line"]
     line: str
 
-Command = Union[CommandJoin, CommandPart, CommandSendMessage, CommandSendNotice, CommandSendAction, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandFetchHistory, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandSendRawLine]
+Command = Union[CommandJoin, CommandPart, CommandSendMessage, CommandSendNotice, CommandSendAction, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandFetchHistory, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandSendRawLine]
 
 
 class _ConfigRequired(TypedDict):
@@ -827,7 +839,19 @@ class ObbyEventAuthToken(TypedDict):
     type: Literal["auth_token"]
     service: str
     endpoint: str | None
-    token: str
+    token: Secret
+
+class ObbyEventServicesChanged(TypedDict):
+    type: Literal["services_changed"]
+    services: Services
+
+class ObbyEventPushRegistered(TypedDict):
+    type: Literal["push_registered"]
+    endpoint: str
+
+class ObbyEventPushUnregistered(TypedDict):
+    type: Literal["push_unregistered"]
+    endpoint: str
 
 class ObbyEventVoice(TypedDict):
     type: Literal["voice"]
@@ -897,7 +921,7 @@ class ObbyEventTagMessage(TypedDict):
     tags: dict[str, str]
     historical: bool
 
-ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventPersistenceChanged, ObbyEventBouncerNetworkChanged, ObbyEventBouncerNetworkRemoved, ObbyEventRequestRefused, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventReconnectAbandoned, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventCommandRefused, ObbyEventCommandInvalid, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
+ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventPersistenceChanged, ObbyEventBouncerNetworkChanged, ObbyEventBouncerNetworkRemoved, ObbyEventRequestRefused, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventReconnectAbandoned, ObbyEventCommandTimedOut, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventServicesChanged, ObbyEventPushRegistered, ObbyEventPushUnregistered, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventCommandRefused, ObbyEventCommandInvalid, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage]
 
 
 OnOff = Literal["on", "off"]
@@ -1027,6 +1051,14 @@ class SendOptions(_SendOptionsRequired, total=False):
     reply_to: str
     context: str
     tags: dict[str, str]
+
+
+class Services(TypedDict):
+    file_host: str | None
+    open_file_hosts: list[str]
+    token_services: dict[str, str]
+    push_key: str | None
+    oauth_configuration: str | None
 
 
 Severity = Literal["fail", "warn", "note"]

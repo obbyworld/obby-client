@@ -555,7 +555,23 @@ code: string, } | { "type": "generate_token",
 /**
  * Which service the token is for, such as `FILEHOST`.
  */
-service: string, } | { "type": "watch_nicks", 
+service: string, } | { "type": "register_push", 
+/**
+ * Where to push to, as the platform gave it.
+ */
+endpoint: string, 
+/**
+ * The public key of the subscription, in base64url.
+ */
+p256dh: string, 
+/**
+ * The shared key of the subscription, in base64url.
+ */
+auth: string, } | { "type": "unregister_push", 
+/**
+ * The address it was registered with.
+ */
+endpoint: string, } | { "type": "watch_nicks", 
 /**
  * The nicks to watch.
  */
@@ -1246,7 +1262,19 @@ endpoint: string | null,
 /**
  * The token itself.
  */
-token: string, } | { "type": "voice", 
+token: Secret, } | { "type": "services_changed", 
+/**
+ * All of them, as they are now.
+ */
+services: Services, } | { "type": "push_registered", 
+/**
+ * The address.
+ */
+endpoint: string, } | { "type": "push_unregistered", 
+/**
+ * The address.
+ */
+endpoint: string, } | { "type": "voice", 
 /**
  * The channel the call is in.
  */
@@ -1591,6 +1619,34 @@ context?: string,
  * Client tags to send with it. Every name starts with `+`.
  */
 tags?: { [key in string]?: string }, };
+
+/**
+ * Where the services of this server are.
+ *
+ * Every address is https with no user name in it, or http on this machine. We leave out any other.
+ */
+export type Services = { 
+/**
+ * Where to upload files with a token from [`Client::generate_token`].
+ */
+file_host: string | null, 
+/**
+ * Where to upload files with no login at all.
+ */
+open_file_hosts: Array<string>, 
+/**
+ * The services the server makes tokens for: the address of each, by its name.
+ */
+token_services: { [key in string]?: string }, 
+/**
+ * The key to subscribe to web push with.
+ */
+push_key: string | null, 
+/**
+ * The `OpenID` configuration of the provider whose tokens this server takes. The server names
+ * it when it refuses a token.
+ */
+oauth_configuration: string | null, };
 
 /**
  * How serious a `standard-replies` message is.

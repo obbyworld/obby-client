@@ -190,6 +190,8 @@ impl Client {
         self.model.forget_whois();
         #[cfg(feature = "obby")]
         self.bots.forget();
+        #[cfg(feature = "obby")]
+        self.forget_services();
         // who was in a channel is only true while we are connected to hear about it. The messages
         // stay, because they happened; the member lists do not, because they are a live view
         for (_, channel) in self.model.channels_mut() {

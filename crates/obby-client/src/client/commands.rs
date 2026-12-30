@@ -227,9 +227,6 @@ impl Client {
                 Message::new("INVITELINK", ["DELETE".to_string(), share_id])
             }
             Command::RedeemInviteCode { code } => Message::new("INVITECODE", [code]),
-            Command::GenerateToken { service } => {
-                Message::new("TOKEN", ["GENERATE".to_string(), service])
-            }
             Command::SetMetadata { key, value } => match value {
                 Some(value) => {
                     Message::new("METADATA", ["*".to_string(), "SET".to_string(), key, value])

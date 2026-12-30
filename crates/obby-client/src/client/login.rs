@@ -324,7 +324,11 @@ impl Client {
             }
             Stage::SecondFactorOpened => self.send_second_factor(),
             // the server explains a refused token first, and gives its verdict after this answer
-            Stage::Responded(Mechanism::OauthBearer) => self.send_sasl(b"\x01"),
+            Stage::Responded(Mechanism::OauthBearer) => {
+                #[cfg(feature = "obby")]
+                self.note_oauth_refusal(challenge);
+                self.send_sasl(b"\x01");
+            }
             _ => {}
         }
         Ok(())

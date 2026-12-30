@@ -172,6 +172,19 @@ typedef enum obby_event_kind {
      * The bouncer no longer has a network.
      */
     OBBY_EVENT_KIND_BOUNCER_NETWORK_REMOVED,
+    /**
+     * The server said where one of its services is, or took that back. All of them are in
+     * [`obby_event_json`].
+     */
+    OBBY_EVENT_KIND_SERVICES_CHANGED,
+    /**
+     * The server pushes to this address from now on.
+     */
+    OBBY_EVENT_KIND_PUSH_REGISTERED,
+    /**
+     * The server pushes nothing more to this address.
+     */
+    OBBY_EVENT_KIND_PUSH_UNREGISTERED,
 } obby_event_kind;
 
 /**
@@ -1116,6 +1129,26 @@ bool obby_client_set_persistence(struct obby_client_t *client, const char *setti
  * As [`crate::obby_client_join`].
  */
 bool obby_client_manage_bouncer(struct obby_client_t *client, const char *request_json);
+
+/**
+ * Ask the server to push to this address what we miss. `p256dh` and `auth` are the keys of the
+ * subscription, in base64url.
+ *
+ * # Safety
+ * As [`crate::obby_client_join`].
+ */
+bool obby_client_register_push(struct obby_client_t *client,
+                               const char *endpoint,
+                               const char *p256dh,
+                               const char *auth);
+
+/**
+ * Ask the server to push nothing more to this address.
+ *
+ * # Safety
+ * As [`crate::obby_client_join`].
+ */
+bool obby_client_unregister_push(struct obby_client_t *client, const char *endpoint);
 
 /**
  * Answer what a login asked for. `answer_json` is one answer in the shape

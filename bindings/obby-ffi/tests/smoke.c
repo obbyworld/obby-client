@@ -113,7 +113,7 @@ int main(void) {
     assert(!obby_client_answer_login(client, "123456"));
 
 #define CAPS "draft/account-registration draft/account-recovery draft/account-2fa " \
-             "draft/persistence soju.im/bouncer-networks"
+             "draft/persistence soju.im/bouncer-networks draft/webpush"
     const char *offer = ":server CAP * LS :" CAPS "\r\n"
                         ":server CAP * ACK :" CAPS "\r\n"
                         ":server REGISTER VERIFICATION_REQUIRED alice :Check your mail\r\n";
@@ -147,6 +147,10 @@ int main(void) {
     assert(!obby_client_set_persistence(client, "sometimes"));
     assert(obby_client_manage_bouncer(client, "{\"type\":\"list\"}"));
     expect_sent(client, "BOUNCER LISTNETWORKS");
+    assert(obby_client_register_push(client, "https://push.example/a", "key", "shared"));
+    expect_sent(client, "WEBPUSH REGISTER https://push.example/a p256dh=key;auth=shared");
+    assert(obby_client_unregister_push(client, "https://push.example/a"));
+    expect_sent(client, "WEBPUSH UNREGISTER https://push.example/a");
 
     const char *nicks[] ={"alice", "bob"};
     assert(obby_client_watch_nicks(client, nicks, 2));

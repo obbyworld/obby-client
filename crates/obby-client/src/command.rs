@@ -257,9 +257,26 @@ pub enum Command {
         code: String,
     },
     /// Mint a bearer token for one of the network's services, such as its file host.
+    #[cfg(feature = "obby")]
     GenerateToken {
         /// Which service the token is for, such as `FILEHOST`.
         service: String,
+    },
+    /// Ask the server to push to this address what we miss.
+    #[cfg(feature = "obby")]
+    RegisterPush {
+        /// Where to push to, as the platform gave it.
+        endpoint: String,
+        /// The public key of the subscription, in base64url.
+        p256dh: String,
+        /// The shared key of the subscription, in base64url.
+        auth: String,
+    },
+    /// Ask the server to push nothing more to this address.
+    #[cfg(feature = "obby")]
+    UnregisterPush {
+        /// The address it was registered with.
+        endpoint: String,
     },
     /// Watch these nicks, so the server says when they come and go.
     WatchNicks {

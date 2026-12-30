@@ -31,11 +31,15 @@ mod markers;
 mod nick;
 mod pacing;
 mod persistence;
+#[cfg(feature = "obby")]
+mod push;
 mod reads;
 mod registration;
 mod request;
 mod resume;
 mod sending;
+#[cfg(feature = "obby")]
+mod services;
 #[cfg(test)]
 mod testing;
 
@@ -53,6 +57,8 @@ pub use reads::{State, TargetSummary, Watched};
 pub use request::Refusal;
 pub use sending::SendFailure;
 use sending::Sending;
+#[cfg(feature = "obby")]
+pub use services::Services;
 
 /// How far the connection has got.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -298,7 +304,25 @@ pub enum Event {
         /// we hand the token to whatever this points at.
         endpoint: Option<String>,
         /// The token itself.
-        token: String,
+        token: Secret,
+    },
+    /// The server said where one of its services is, or took that back.
+    #[cfg(feature = "obby")]
+    ServicesChanged {
+        /// All of them, as they are now.
+        services: Services,
+    },
+    /// The server pushes to this address from now on.
+    #[cfg(feature = "obby")]
+    PushRegistered {
+        /// The address.
+        endpoint: String,
+    },
+    /// The server pushes nothing more to this address.
+    #[cfg(feature = "obby")]
+    PushUnregistered {
+        /// The address.
+        endpoint: String,
     },
     /// The server signalled the call we are in, and [`Client::call`] already shows it.
     ///
@@ -452,6 +476,11 @@ pub struct Client {
     account: AccountRequests,
     /// The attributes of each network of the bouncer, by its id.
     bouncer_networks: BTreeMap<String, BTreeMap<String, String>>,
+    #[cfg(feature = "obby")]
+    services: Services,
+    /// The services whose token we asked for and did not get yet, oldest first.
+    #[cfg(feature = "obby")]
+    tokens_asked: Vec<String>,
     random: Option<Random>,
     /// How many nicks the server refused on this connection.
     nick_refusals: usize,
@@ -521,6 +550,10 @@ impl Client {
             login: Login::default(),
             account: AccountRequests::default(),
             bouncer_networks: BTreeMap::new(),
+            #[cfg(feature = "obby")]
+            services: Services::default(),
+            #[cfg(feature = "obby")]
+            tokens_asked: Vec::new(),
             random: None,
             held_joins: Vec::new(),
             nick_refusals: 0,
@@ -839,6 +872,7 @@ impl Client {
     /// Mint a bearer token for one of the network's services, such as its file host.
     ///
     /// The token comes back as an [`Event::AuthToken`].
+    #[cfg(feature = "obby")]
     pub fn generate_token(&mut self, service: impl Into<String>) {
         self.command(Command::GenerateToken {
             service: service.into(),
@@ -1186,10 +1220,6 @@ impl Client {
             return;
         }
         #[cfg(feature = "obby")]
-        if message.is("TOKEN") && self.handle_token(message) {
-            return;
-        }
-        #[cfg(feature = "obby")]
         if message.is("CMDSLIST") {
             self.commands.apply(message);
             // a long list takes several lines, and the host only has to read it once
@@ -1232,6 +1262,8 @@ impl Client {
             .take(message.params.len().saturating_sub(2));
         for token in tokens {
             let applied = self.isupport.apply(token);
+            #[cfg(feature = "obby")]
+            self.note_service_token(&applied.name, applied.value.as_deref());
             self.events.push_back(Event::IsupportToken {
                 token: applied.name,
                 value: applied.value,
@@ -2277,34 +2309,6 @@ mod command_tests {
         assert!(sent.contains("INVITECODE abc123"));
         assert!(sent.contains("WHOIS bob"));
         assert!(sent.contains("RENAME #obby #obby-world :tidying up"));
-    }
-
-    #[test]
-    fn a_minted_token_reaches_the_host() {
-        let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.command(Command::GenerateToken {
-            service: "FILEHOST".to_string(),
-        });
-        assert!(sent(&mut client).contains("TOKEN GENERATE FILEHOST"));
-
-        client.handle_bytes(b":s TOKEN GENERATE filehost https://irc.example.org tok3n\r\n");
-        assert!(events(&mut client).iter().any(|event| matches!(
-            event,
-            Event::AuthToken { service, endpoint, token }
-                if service == "filehost"
-                    && endpoint.as_deref() == Some("https://irc.example.org")
-                    && token == "tok3n"
-        )));
-    }
-
-    #[test]
-    fn a_token_keeps_no_endpoint_but_https() {
-        let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.handle_bytes(b":s TOKEN GENERATE filehost http://evil.example tok3n\r\n");
-        assert!(events(&mut client).iter().any(|event| matches!(
-            event,
-            Event::AuthToken { endpoint: None, token, .. } if token == "tok3n"
-        )));
     }
 
     #[test]

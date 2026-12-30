@@ -900,6 +900,8 @@ sealed class Command {
       'delete_invite_link' => CommandDeleteInviteLink.fromJson(json),
       'redeem_invite_code' => CommandRedeemInviteCode.fromJson(json),
       'generate_token' => CommandGenerateToken.fromJson(json),
+      'register_push' => CommandRegisterPush.fromJson(json),
+      'unregister_push' => CommandUnregisterPush.fromJson(json),
       'watch_nicks' => CommandWatchNicks.fromJson(json),
       'unwatch_nicks' => CommandUnwatchNicks.fromJson(json),
       'send_voice_signal' => CommandSendVoiceSignal.fromJson(json),
@@ -1521,6 +1523,56 @@ class CommandGenerateToken extends Command {
 
   /// Which service the token is for, such as `FILEHOST`.
   final String service;
+}
+
+class CommandRegisterPush extends Command {
+  const CommandRegisterPush({
+    required this.endpoint,
+    required this.p256dh,
+    required this.auth,
+  });
+
+  factory CommandRegisterPush.fromJson(Map<String, dynamic> json) => CommandRegisterPush(
+    endpoint: json['endpoint'] as String,
+    p256dh: json['p256dh'] as String,
+    auth: json['auth'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'register_push',
+    'endpoint': endpoint,
+    'p256dh': p256dh,
+    'auth': auth,
+  };
+
+  /// Where to push to, as the platform gave it.
+  final String endpoint;
+
+  /// The public key of the subscription, in base64url.
+  final String p256dh;
+
+  /// The shared key of the subscription, in base64url.
+  final String auth;
+}
+
+class CommandUnregisterPush extends Command {
+  const CommandUnregisterPush({
+    required this.endpoint,
+  });
+
+  factory CommandUnregisterPush.fromJson(Map<String, dynamic> json) => CommandUnregisterPush(
+    endpoint: json['endpoint'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'unregister_push',
+    'endpoint': endpoint,
+  };
+
+  /// The address it was registered with.
+  final String endpoint;
 }
 
 class CommandWatchNicks extends Command {
@@ -3191,6 +3243,9 @@ sealed class ObbyEvent {
       'allowed_commands_changed' => ObbyEventAllowedCommandsChanged.fromJson(json),
       'bots_changed' => ObbyEventBotsChanged.fromJson(json),
       'auth_token' => ObbyEventAuthToken.fromJson(json),
+      'services_changed' => ObbyEventServicesChanged.fromJson(json),
+      'push_registered' => ObbyEventPushRegistered.fromJson(json),
+      'push_unregistered' => ObbyEventPushUnregistered.fromJson(json),
       'voice' => ObbyEventVoice.fromJson(json),
       'call_offer_needed' => ObbyEventCallOfferNeeded.fromJson(json),
       'call_ended' => ObbyEventCallEnded.fromJson(json),
@@ -3627,7 +3682,7 @@ class ObbyEventAuthToken extends ObbyEvent {
   factory ObbyEventAuthToken.fromJson(Map<String, dynamic> json) => ObbyEventAuthToken(
     service: json['service'] as String,
     endpoint: json['endpoint'] == null ? null : json['endpoint'] as String,
-    token: json['token'] as String,
+    token: json['token'] as Secret,
   );
 
   @override
@@ -3646,7 +3701,64 @@ class ObbyEventAuthToken extends ObbyEvent {
   final String? endpoint;
 
   /// The token itself.
-  final String token;
+  final Secret token;
+}
+
+class ObbyEventServicesChanged extends ObbyEvent {
+  const ObbyEventServicesChanged({
+    required this.services,
+  });
+
+  factory ObbyEventServicesChanged.fromJson(Map<String, dynamic> json) => ObbyEventServicesChanged(
+    services: Services.fromJson(json['services'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'services_changed',
+    'services': services.toJson(),
+  };
+
+  /// All of them, as they are now.
+  final Services services;
+}
+
+class ObbyEventPushRegistered extends ObbyEvent {
+  const ObbyEventPushRegistered({
+    required this.endpoint,
+  });
+
+  factory ObbyEventPushRegistered.fromJson(Map<String, dynamic> json) => ObbyEventPushRegistered(
+    endpoint: json['endpoint'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'push_registered',
+    'endpoint': endpoint,
+  };
+
+  /// The address.
+  final String endpoint;
+}
+
+class ObbyEventPushUnregistered extends ObbyEvent {
+  const ObbyEventPushUnregistered({
+    required this.endpoint,
+  });
+
+  factory ObbyEventPushUnregistered.fromJson(Map<String, dynamic> json) => ObbyEventPushUnregistered(
+    endpoint: json['endpoint'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'push_unregistered',
+    'endpoint': endpoint,
+  };
+
+  /// The address.
+  final String endpoint;
 }
 
 class ObbyEventVoice extends ObbyEvent {
@@ -4589,6 +4701,50 @@ class SendOptions {
 
   /// Client tags to send with it. Every name starts with `+`.
   final Map<String, String>? tags;
+}
+
+/// Where the services of this server are.
+/// Every address is https with no user name in it, or http on this machine. We leave out any other.
+class Services {
+  const Services({
+    this.fileHost,
+    required this.openFileHosts,
+    required this.tokenServices,
+    this.pushKey,
+    this.oauthConfiguration,
+  });
+
+  factory Services.fromJson(Map<String, dynamic> json) => Services(
+    fileHost: json['file_host'] == null ? null : json['file_host'] as String,
+    openFileHosts: (json['open_file_hosts'] as List? ?? const []).map((e) => e as String).toList(),
+    tokenServices: (json['token_services'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
+    pushKey: json['push_key'] == null ? null : json['push_key'] as String,
+    oauthConfiguration: json['oauth_configuration'] == null ? null : json['oauth_configuration'] as String,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'file_host': fileHost,
+    'open_file_hosts': openFileHosts.map((e) => e).toList(),
+    'token_services': tokenServices.map((k, v) => MapEntry(k, v)),
+    'push_key': pushKey,
+    'oauth_configuration': oauthConfiguration,
+  };
+
+  /// Where to upload files with a token from [`Client::generate_token`].
+  final String? fileHost;
+
+  /// Where to upload files with no login at all.
+  final List<String> openFileHosts;
+
+  /// The services the server makes tokens for: the address of each, by its name.
+  final Map<String, String> tokenServices;
+
+  /// The key to subscribe to web push with.
+  final String? pushKey;
+
+  /// The `OpenID` configuration of the provider whose tokens this server takes. The server names
+  /// it when it refuses a token.
+  final String? oauthConfiguration;
 }
 
 /// How serious a `standard-replies` message is.

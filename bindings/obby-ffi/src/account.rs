@@ -58,6 +58,15 @@ pub(crate) fn event_out(out: &mut ObbyEvent, event: &Event) {
             out.kind = ObbyEventKind::BouncerNetworkRemoved;
             out.text(ObbyEventField::Id, id);
         }
+        Event::ServicesChanged { .. } => out.kind = ObbyEventKind::ServicesChanged,
+        Event::PushRegistered { endpoint } => {
+            out.kind = ObbyEventKind::PushRegistered;
+            out.text(ObbyEventField::Endpoint, endpoint);
+        }
+        Event::PushUnregistered { endpoint } => {
+            out.kind = ObbyEventKind::PushUnregistered;
+            out.text(ObbyEventField::Endpoint, endpoint);
+        }
         Event::RequestRefused { command, reason } => {
             out.kind = ObbyEventKind::RequestRefused;
             out.text(ObbyEventField::Command, command);
@@ -218,6 +227,47 @@ pub unsafe extern "C" fn obby_client_manage_bouncer(
         submit(client, || {
             Some(Command::ManageBouncer {
                 request: serde_json::from_str(str_from_ptr(request_json)?).ok()?,
+            })
+        })
+    }
+}
+
+/// Ask the server to push to this address what we miss. `p256dh` and `auth` are the keys of the
+/// subscription, in base64url.
+///
+/// # Safety
+/// As [`crate::obby_client_join`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_register_push(
+    client: *mut ObbyClient,
+    endpoint: *const c_char,
+    p256dh: *const c_char,
+    auth: *const c_char,
+) -> bool {
+    unsafe {
+        submit(client, || {
+            Some(Command::RegisterPush {
+                endpoint: str_from_ptr(endpoint)?.to_owned(),
+                p256dh: str_from_ptr(p256dh)?.to_owned(),
+                auth: str_from_ptr(auth)?.to_owned(),
+            })
+        })
+    }
+}
+
+/// Ask the server to push nothing more to this address.
+///
+/// # Safety
+/// As [`crate::obby_client_join`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_unregister_push(
+    client: *mut ObbyClient,
+    endpoint: *const c_char,
+) -> bool {
+    unsafe {
+        submit(client, || {
+            Some(Command::UnregisterPush {
+                endpoint: str_from_ptr(endpoint)?.to_owned(),
             })
         })
     }

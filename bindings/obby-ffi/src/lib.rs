@@ -747,6 +747,13 @@ pub enum ObbyEventKind {
     BouncerNetworkChanged,
     /// The bouncer no longer has a network.
     BouncerNetworkRemoved,
+    /// The server said where one of its services is, or took that back. All of them are in
+    /// [`obby_event_json`].
+    ServicesChanged,
+    /// The server pushes to this address from now on.
+    PushRegistered,
+    /// The server pushes nothing more to this address.
+    PushUnregistered,
 }
 
 /// One value on an [`ObbyEvent`].
@@ -924,7 +931,7 @@ fn outcome_out(out: &mut ObbyEvent, event: &Event) {
             if let Some(endpoint) = endpoint {
                 out.text(ObbyEventField::Endpoint, endpoint);
             }
-            out.text(ObbyEventField::BearerToken, token);
+            out.text(ObbyEventField::BearerToken, token.expose());
         }
         _ => {}
     }

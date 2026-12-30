@@ -50,7 +50,12 @@ pub(super) fn name(command: &Command) -> &'static str {
         Command::ListInviteLinks => "list_invite_links",
         Command::DeleteInviteLink { .. } => "delete_invite_link",
         Command::RedeemInviteCode { .. } => "redeem_invite_code",
+        #[cfg(feature = "obby")]
         Command::GenerateToken { .. } => "generate_token",
+        #[cfg(feature = "obby")]
+        Command::RegisterPush { .. } => "register_push",
+        #[cfg(feature = "obby")]
+        Command::UnregisterPush { .. } => "unregister_push",
         Command::WatchNicks { .. } => "watch_nicks",
         Command::UnwatchNicks { .. } => "unwatch_nicks",
         #[cfg(feature = "voice")]
@@ -84,6 +89,7 @@ pub(super) fn needed_capability(command: &Command) -> Option<&'static str> {
         | Command::ListInviteLinks
         | Command::DeleteInviteLink { .. }
         | Command::RedeemInviteCode { .. } => Some("obby.world/invitation"),
+        #[cfg(feature = "obby")]
         Command::GenerateToken { .. } => Some("draft/authtoken"),
         _ => None,
     }
@@ -160,6 +166,9 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
         }
         Command::DeleteInviteLink { share_id } => &[("share_id", is_name(share_id))],
         Command::RedeemInviteCode { code } => &[("code", is_name(code))],
+        #[cfg(feature = "obby")]
+        Command::RegisterPush { .. } | Command::UnregisterPush { .. } => &[],
+        #[cfg(feature = "obby")]
         Command::GenerateToken { service } => &[("service", is_name(service))],
         Command::SetAway { .. }
         | Command::ListInviteLinks
