@@ -10,6 +10,7 @@ use super::markers::Markers;
 use super::named_modes::NamedModes;
 use super::{Client, Config, Event, Phase};
 use crate::caps::Capabilities;
+use crate::monitor::WatchList;
 use crate::timer::{
     CHECK_LINK_MS, DEAD_LINK_MS, Deadline, Now, PING_KEEPALIVE_MS, ReconnectBackoff, STEADY_LINK_MS,
 };
@@ -116,6 +117,7 @@ impl Client {
         self.account = AccountRequests::default();
         self.channel_keys.clear();
         self.away = None;
+        self.monitor = WatchList::new();
         self.markers = Markers::default();
         self.model.forget_conversations();
         let channels: Vec<_> = self.model.channels().map(|(key, _)| key.clone()).collect();
@@ -539,6 +541,8 @@ mod tests {
         client.handle_disconnected();
         let staff = client.isupport.fold("#staff");
         client.channel_keys.insert(staff, "opensesame".into());
+        let nicks = alloc::vec!["amy".to_string()];
+        client.command(Command::WatchNicks { nicks }, client.clock());
         client.handle_bytes(
             b":me!u@h JOIN #staff\r\n:amy!u@h PRIVMSG me :just between us\r\n",
             client.clock(),
@@ -579,6 +583,7 @@ mod tests {
             assert_eq!(client.targets(), []);
             assert!(client.person("amy").is_none());
             assert!(client.channel_keys.is_empty());
+            assert!(client.watch_list().is_empty());
         }
     }
 
@@ -605,6 +610,7 @@ mod tests {
             assert_eq!(events(&mut client), [] as [Event; 0]);
             assert_eq!(client.channel_keys.len(), 1);
             assert_eq!(client.targets().len(), 2);
+            assert_eq!(client.watch_list().len(), 1);
         }
     }
 
