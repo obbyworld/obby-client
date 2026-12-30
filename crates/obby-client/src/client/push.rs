@@ -3,12 +3,12 @@
 //! The host subscribes with the platform, using the key in [`super::Services::push_key`].
 
 use alloc::string::ToString;
-use obby_proto::Message;
+use obby_proto::RawMessage;
 
 use super::{Client, Event};
 
 impl Client {
-    pub(super) fn handle_push(&mut self, message: &Message) -> bool {
+    pub(super) fn handle_push(&mut self, message: &RawMessage) -> bool {
         let (true, Some(verb), Some(endpoint)) =
             (message.is("WEBPUSH"), message.param(0), message.param(1))
         else {
@@ -38,7 +38,7 @@ mod tests {
     fn a_push_address_is_registered_and_removed() {
         for capability in ["draft/webpush", "soju.im/webpush"] {
             let mut client = welcomed(Config::new("me"), capability);
-            client.command(
+            client.send(
                 Command::RegisterPush {
                     endpoint: ENDPOINT.into(),
                     p256dh: "Bkey_-".into(),
@@ -55,7 +55,7 @@ mod tests {
                 &alloc::format!(":s WEBPUSH REGISTER {ENDPOINT}"),
             );
 
-            client.command(
+            client.send(
                 Command::UnregisterPush {
                     endpoint: ENDPOINT.into(),
                 },
@@ -93,7 +93,7 @@ mod tests {
             (ENDPOINT, "", "p256dh"),
         ] {
             let mut client = welcomed(Config::new("me"), "draft/webpush");
-            client.command(
+            client.send(
                 Command::RegisterPush {
                     endpoint: endpoint.into(),
                     p256dh: p256dh.into(),

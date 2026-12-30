@@ -5,7 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use crate::tags::Tags;
+use crate::tags::MessageTags;
 
 /// Why a line could not be parsed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -22,8 +22,7 @@ pub enum ParseError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "ts", ts(rename = "MessageSource"))]
-pub struct Source {
+pub struct MessageSource {
     /// The nick, or the server name when there is no `!` or `@`.
     pub name: String,
     /// The user part, when the source is a full hostmask.
@@ -32,7 +31,7 @@ pub struct Source {
     pub host: Option<String>,
 }
 
-impl Source {
+impl MessageSource {
     /// Split a raw source into its parts. Never fails: a source with no `!` or `@` is all `name`.
     pub fn parse(raw: &str) -> Self {
         let (name, rest) = raw
@@ -69,7 +68,7 @@ impl Source {
     }
 }
 
-impl fmt::Display for Source {
+impl fmt::Display for MessageSource {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.name)?;
         if let Some(user) = &self.user {
@@ -84,30 +83,29 @@ impl fmt::Display for Source {
 
 /// A parsed protocol line.
 ///
-/// The types are owned rather than borrowed from the input. A borrowed `Message<'a>` would parse
+/// The types are owned rather than borrowed from the input. A borrowed `RawMessage<'a>` would parse
 /// faster, but every consumer of this crate reaches it across a language boundary that cannot carry
 /// a Rust lifetime, so the copy has to happen somewhere and here is the only place it happens once.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "ts", ts(rename = "RawMessage"))]
-pub struct Message {
+pub struct RawMessage {
     /// The tag section, empty when the line carried no `@`.
-    pub tags: Tags,
+    pub tags: MessageTags,
     /// The source, when the line carried one.
-    pub source: Option<Source>,
+    pub source: Option<MessageSource>,
     /// The command or three-digit numeric, as it arrived. Commands are case-insensitive on the wire,
-    /// so compare with [`Message::is`] rather than `==`.
+    /// so compare with [`RawMessage::is`] rather than `==`.
     pub command: String,
     /// The parameters, with the trailing parameter last and its `:` removed.
     pub params: Vec<String>,
 }
 
-impl Message {
+impl RawMessage {
     /// Build a message with no tags and no source.
     pub fn new(command: impl Into<String>, params: impl IntoIterator<Item: Into<String>>) -> Self {
         Self {
-            tags: Tags::default(),
+            tags: MessageTags::default(),
             source: None,
             command: command.into(),
             params: params.into_iter().map(Into::into).collect(),
@@ -118,17 +116,17 @@ impl Message {
     pub fn parse(line: &str) -> Result<Self, ParseError> {
         let mut rest = line.trim_end_matches(['\r', '\n']);
 
-        let mut tags = Tags::default();
+        let mut tags = MessageTags::default();
         if let Some(after) = rest.strip_prefix('@') {
             let (raw, remainder) = after.split_once(' ').ok_or(ParseError::MissingCommand)?;
-            tags = Tags::parse(raw);
+            tags = MessageTags::parse(raw);
             rest = remainder.trim_start_matches(' ');
         }
 
         let mut source = None;
         if let Some(after) = rest.strip_prefix(':') {
             let (raw, remainder) = after.split_once(' ').ok_or(ParseError::MissingCommand)?;
-            source = Some(Source::parse(raw));
+            source = Some(MessageSource::parse(raw));
             rest = remainder.trim_start_matches(' ');
         }
 
@@ -185,7 +183,7 @@ impl Message {
     }
 }
 
-impl fmt::Display for Message {
+impl fmt::Display for RawMessage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if !self.tags.is_empty() {
             write!(f, "@{} ", self.tags)?;
@@ -214,8 +212,8 @@ mod tests {
     use alloc::format;
     use alloc::vec;
 
-    fn parse(line: &str) -> Message {
-        Message::parse(line).expect("line should parse")
+    fn parse(line: &str) -> RawMessage {
+        RawMessage::parse(line).expect("line should parse")
     }
 
     #[test]
@@ -247,7 +245,7 @@ mod tests {
 
     #[test]
     fn parses_a_nick_with_a_host_but_no_user() {
-        let source = Source::parse("nick@host");
+        let source = MessageSource::parse("nick@host");
         assert_eq!(source.name, "nick");
         assert!(source.user.is_none());
         assert_eq!(source.host.as_deref(), Some("host"));
@@ -281,9 +279,12 @@ mod tests {
 
     #[test]
     fn rejects_tags_with_no_command() {
-        assert_eq!(Message::parse("@a=b"), Err(ParseError::MissingCommand));
-        assert_eq!(Message::parse(":source"), Err(ParseError::MissingCommand));
-        assert_eq!(Message::parse(""), Err(ParseError::MissingCommand));
+        assert_eq!(RawMessage::parse("@a=b"), Err(ParseError::MissingCommand));
+        assert_eq!(
+            RawMessage::parse(":source"),
+            Err(ParseError::MissingCommand)
+        );
+        assert_eq!(RawMessage::parse(""), Err(ParseError::MissingCommand));
     }
 
     #[test]
@@ -294,17 +295,20 @@ mod tests {
 
     #[test]
     fn writes_a_trailing_marker_only_where_it_is_needed() {
-        assert_eq!(format!("{}", Message::new("JOIN", ["#chan"])), "JOIN #chan");
         assert_eq!(
-            format!("{}", Message::new("PRIVMSG", ["#c", "a b"])),
+            format!("{}", RawMessage::new("JOIN", ["#chan"])),
+            "JOIN #chan"
+        );
+        assert_eq!(
+            format!("{}", RawMessage::new("PRIVMSG", ["#c", "a b"])),
             "PRIVMSG #c :a b"
         );
         assert_eq!(
-            format!("{}", Message::new("PRIVMSG", ["#c", ""])),
+            format!("{}", RawMessage::new("PRIVMSG", ["#c", ""])),
             "PRIVMSG #c :"
         );
         assert_eq!(
-            format!("{}", Message::new("PRIVMSG", ["#c", ":o"])),
+            format!("{}", RawMessage::new("PRIVMSG", ["#c", ":o"])),
             "PRIVMSG #c ::o"
         );
     }
@@ -321,10 +325,10 @@ mod tests {
             params in proptest::collection::vec("[^ \r\n:][^ \r\n]{0,16}", 0..4),
             trailing in "[^\r\n]{0,32}",
         ) {
-            let mut msg = Message::new(command, params);
+            let mut msg = RawMessage::new(command, params);
             msg.params.push(trailing);
             let rendered = format!("{msg}");
-            proptest::prop_assert_eq!(Message::parse(&rendered).expect("round trip"), msg);
+            proptest::prop_assert_eq!(RawMessage::parse(&rendered).expect("round trip"), msg);
         }
     }
 }

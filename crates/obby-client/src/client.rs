@@ -3,7 +3,7 @@
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::{Casemapping, Isupport, Message};
+use obby_proto::{Casemapping, Isupport, RawMessage};
 
 use crate::batch::Batches;
 use crate::caps::Capabilities;
@@ -12,9 +12,9 @@ use crate::command::{Command, HistoryRange, SendOptions};
 use crate::model::{ChatMessage, Model};
 use crate::monitor::WatchList;
 use crate::random::Random;
-use crate::sasl::{Credentials, SaslFailure};
+use crate::sasl::{SaslCredentials, SaslFailure};
 use crate::secret::Secret;
-use crate::session::{self, Change, HistoryEdit};
+use crate::session::{self, HistoryEdit, ModelChange};
 use crate::timer::{DEAD_LINK_MS, Deadline, Now, Timers};
 use crate::wall_clock::WallClock;
 
@@ -72,7 +72,7 @@ use named_modes::NamedModes;
 pub use named_modes::{NamedMode, NamedModeKind};
 use pacing::Pacer;
 pub use persistence::{Persistence, PersistenceStatus};
-pub use reads::{State, TargetSummary, Watched};
+pub use reads::{ClientState, TargetSummary, Watched};
 pub use request::Refusal;
 pub use resume::SavedTarget;
 pub use sending::SendFailure;
@@ -85,8 +85,7 @@ pub use services::Services;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-#[cfg_attr(feature = "ts", ts(rename = "ConnectionPhase"))]
-pub enum Phase {
+pub enum ConnectionPhase {
     /// No transport yet. Nothing has been written.
     Disconnected,
     /// The transport is up and capability negotiation is running.
@@ -126,7 +125,7 @@ pub struct Config {
     /// The server password, sent as `PASS` before anything else.
     pub password: Option<Secret>,
     /// What to log in with. With this set the connection has an account or it stops.
-    pub sasl: Option<Credentials>,
+    pub sasl: Option<SaslCredentials>,
     /// An account to register on the way in. While this is set, [`Self::sasl`] waits.
     ///
     /// Once [`AccountUpdate::Registered`] says that the account exists, the host clears this and
@@ -335,7 +334,7 @@ pub enum Event {
     /// The model changed.
     ModelChanged {
         /// What changed.
-        change: Change,
+        change: ModelChange,
     },
     /// This link is of no more use, most often because it went quiet for too long. The host closes
     /// its socket, calls [`Client::handle_disconnected`] and waits for [`Event::ReconnectAfter`].
@@ -367,7 +366,7 @@ pub enum Event {
         token: Secret,
     },
     /// The server said where one of its services is, or took that back. Read
-    /// [`State::services`](crate::State::services) for all of them.
+    /// [`ClientState::services`](crate::ClientState::services) for all of them.
     #[cfg(feature = "obby")]
     ServicesChanged,
     /// The server pushes to this address from now on.
@@ -382,7 +381,7 @@ pub enum Event {
         /// The address.
         endpoint: String,
     },
-    /// The server signalled the call we are in, and [`State::call`] already shows it.
+    /// The server signalled the call we are in, and [`ClientState::call`] already shows it.
     ///
     /// The host handles the media plane: this carries the session descriptions and candidates it
     /// needs, and nothing that touches a track.
@@ -391,7 +390,7 @@ pub enum Event {
         /// The channel the call is in.
         channel: String,
         /// The frame.
-        signal: crate::voice::Signal,
+        signal: crate::voice::VoiceSignal,
     },
     /// The call needs a new offer from us: create one, and send it with
     /// [`Command::SendVoiceSignal`].
@@ -477,14 +476,14 @@ pub enum Event {
         text: String,
     },
     /// A message sent with [`Command::Send`] arrived. Each row it left in its chat came before this
-    /// as a [`Change::MessageAdded`] with the same id.
+    /// as a [`ModelChange::MessageAdded`] with the same id.
     SendConfirmed {
         /// The host's id for it.
         #[cfg_attr(feature = "ts", ts(type = "number"))]
         id: u64,
     },
     /// A message sent with [`Command::Send`] did not arrive, or not all of it. The parts that did
-    /// came before this as a [`Change::MessageAdded`] with the same id.
+    /// came before this as a [`ModelChange::MessageAdded`] with the same id.
     SendFailed {
         /// The host's id for it.
         #[cfg_attr(feature = "ts", ts(type = "number"))]
@@ -595,7 +594,7 @@ pub enum Event {
     /// a host is never blind to traffic the engine does not model.
     RawLine {
         /// The parsed line.
-        message: Message,
+        message: RawMessage,
     },
     /// Someone sent a bodiless message whose tags the engine does not know, for a host that does.
     TagMessage {
@@ -626,7 +625,7 @@ pub enum Event {
 /// a new client for every other server.
 pub struct Client {
     config: Config,
-    phase: Phase,
+    phase: ConnectionPhase,
     caps: Capabilities,
     isupport: Isupport,
     model: Model,
@@ -706,11 +705,11 @@ impl Client {
     /// Build an engine that has not connected yet. Nothing is written until [`Client::handle_connected`].
     ///
     /// ```
-    /// use obby_client::{Client, Config, Phase};
+    /// use obby_client::{Client, Config, ConnectionPhase};
     ///
     /// let mut client = Client::new(Config::new("mynick"));
     /// assert_eq!(client.nick(), "mynick");
-    /// assert_eq!(client.phase(), Phase::Disconnected);
+    /// assert_eq!(client.phase(), ConnectionPhase::Disconnected);
     /// assert!(client.poll_transmit().is_none());
     /// ```
     pub fn new(config: Config) -> Self {
@@ -723,7 +722,7 @@ impl Client {
             discarding: false,
             dropped_lines: 0,
             config,
-            phase: Phase::Disconnected,
+            phase: ConnectionPhase::Disconnected,
             caps: Capabilities::default(),
             isupport: Isupport::default(),
             batches: Batches::default(),
@@ -895,7 +894,7 @@ impl Client {
             }
             // servers are not reliably UTF-8, and one bad byte must not cost us the line
             let text = String::from_utf8_lossy(line);
-            if let Ok(message) = Message::parse(&text) {
+            if let Ok(message) = RawMessage::parse(&text) {
                 self.handle_message(message);
             } else {
                 self.dropped_lines = self.dropped_lines.saturating_add(1);
@@ -975,7 +974,7 @@ impl Client {
 
     /// Write a line, and say whether it left. Text for somebody whose chat is encrypted goes out
     /// encrypted or is refused.
-    fn send_line(&mut self, message: &Message) -> bool {
+    fn send_line(&mut self, message: &RawMessage) -> bool {
         #[cfg(feature = "e2ee")]
         if let Some(is_out) = self.send_privately(message) {
             return is_out;
@@ -984,7 +983,7 @@ impl Client {
     }
 
     /// Write a line and count it against what the server takes.
-    fn write_counted(&mut self, message: &Message) -> bool {
+    fn write_counted(&mut self, message: &RawMessage) -> bool {
         let is_out = self.write_line(message);
         if is_out {
             let bytes = self.outbox.back().map_or(0, Vec::len);
@@ -993,12 +992,12 @@ impl Client {
         is_out
     }
 
-    fn write_line(&mut self, message: &Message) -> bool {
-        if self.phase == Phase::Disconnected {
+    fn write_line(&mut self, message: &RawMessage) -> bool {
+        if self.phase == ConnectionPhase::Disconnected {
             return false;
         }
         let line = alloc::format!("{message}");
-        if line.contains(['\r', '\n', '\0']) || Message::parse(&line).is_err() {
+        if line.contains(['\r', '\n', '\0']) || RawMessage::parse(&line).is_err() {
             let command = message.command.chars();
             self.events.push_back(Event::LineRefused {
                 command: command.take_while(char::is_ascii_alphanumeric).collect(),
@@ -1012,7 +1011,7 @@ impl Client {
     }
 
     /// How far registration has got.
-    pub fn phase(&self) -> Phase {
+    pub fn phase(&self) -> ConnectionPhase {
         self.phase
     }
 
@@ -1061,7 +1060,7 @@ impl Client {
         self.isupport.casemapping()
     }
 
-    fn handle_message(&mut self, message: Message) {
+    fn handle_message(&mut self, message: RawMessage) {
         if self.link.halted {
             return;
         }
@@ -1077,7 +1076,7 @@ impl Client {
     }
 
     /// Act on one line that is happening now.
-    fn dispatch(&mut self, message: &Message) {
+    fn dispatch(&mut self, message: &RawMessage) {
         if self.handle_refused_join(message)
             || self.settle_refused(message)
             || self.settle_refused_history(message)
@@ -1101,7 +1100,7 @@ impl Client {
         }
         if message.is("PING") {
             let token = message.trailing().unwrap_or_default().to_string();
-            self.write_line(&Message::new("PONG", [token]));
+            self.write_line(&RawMessage::new("PONG", [token]));
             return;
         }
         if message.is("CAP") {
@@ -1175,7 +1174,7 @@ impl Client {
         self.fold_and_settle(message);
     }
 
-    fn handle_isupport(&mut self, message: &Message) {
+    fn handle_isupport(&mut self, message: &RawMessage) {
         // params are `<nick> <token>... :are supported by this server`, so the first and last are
         // not tokens
         let tokens = message
@@ -1187,7 +1186,7 @@ impl Client {
         for token in tokens {
             let name = token.trim_start_matches('-').split(['=', '+']).next();
             if name == Some("CASEMAPPING")
-                && self.phase == Phase::Registered
+                && self.phase == ConnectionPhase::Registered
                 && core::mem::replace(&mut self.link.casemapping_is_settled, true)
             {
                 continue;
@@ -1225,9 +1224,9 @@ impl Client {
             for (from, to) in self.model.refold(casemapping) {
                 let counts = session::counts(&mut self.context(None), &to);
                 let merged = if self.isupport.is_channel(&to) {
-                    Change::ChannelRenamed { from, to }
+                    ModelChange::ChannelRenamed { from, to }
                 } else {
-                    Change::NickChanged { from, to }
+                    ModelChange::NickChanged { from, to }
                 };
                 for change in core::iter::once(merged).chain(counts) {
                     self.events.push_back(Event::ModelChanged { change });
@@ -1347,13 +1346,13 @@ mod tests {
     #[test]
     fn refuses_to_send_a_line_with_a_break_or_nul() {
         let mut client = connected();
-        client.command(
+        client.send(
             Command::SendRawLine {
                 line: "PRIVMSG #c :hi\nQUIT".into(),
             },
             client.clock(),
         );
-        client.command(
+        client.send(
             Command::Part {
                 channel: "#c".into(),
                 reason: Some("bye\0".to_string()),
@@ -1382,7 +1381,7 @@ mod tests {
             client.clock(),
         );
         drain(&mut client);
-        client.command(
+        client.send(
             Command::AddReaction {
                 target: "#c".into(),
                 msgid: "m1".into(),
@@ -1399,7 +1398,7 @@ mod tests {
     #[test]
     fn a_topic_is_one_line_whatever_was_typed() {
         let mut client = connected();
-        client.command(
+        client.send(
             Command::SetTopic {
                 channel: "#c".into(),
                 topic: Some("new\n\ntopic\r".to_string()),
@@ -1413,7 +1412,7 @@ mod tests {
     fn a_refused_line_names_its_command_and_nothing_behind_it() {
         let mut client = connected();
         for line in ["PASS:hunter2\rx", "pass:hunter2\0", "PASS\u{a0}hunter2\0"] {
-            client.command(Command::SendRawLine { line: line.into() }, client.clock());
+            client.send(Command::SendRawLine { line: line.into() }, client.clock());
         }
         let refused = |command: &str| Event::LineRefused {
             command: command.to_string(),
@@ -1427,13 +1426,13 @@ mod tests {
     #[test]
     fn a_line_without_a_command_never_leaves() {
         let mut client = connected();
-        let line = Message::new("", ["PRIVMSG", "bob", "hi"]);
+        let line = RawMessage::new("", ["PRIVMSG", "bob", "hi"]);
         assert!(
             !client.send_line(&line),
             "its target could pass for a command"
         );
         for line in ["", ":me", "@+typing=active"] {
-            client.command(Command::SendRawLine { line: line.into() }, client.clock());
+            client.send(Command::SendRawLine { line: line.into() }, client.clock());
         }
         assert_eq!(drain(&mut client), "");
         let refused = Event::LineRefused {
@@ -1463,10 +1462,10 @@ mod tests {
         );
 
         client.handle_bytes(b":s CAP * ACK :multi-prefix\r\n", client.clock());
-        assert_eq!(client.phase(), Phase::Negotiating);
+        assert_eq!(client.phase(), ConnectionPhase::Negotiating);
 
         client.handle_bytes(b":s CAP * NAK :away-notify\r\n", client.clock());
-        assert_eq!(client.phase(), Phase::Registering);
+        assert_eq!(client.phase(), ConnectionPhase::Registering);
         assert_eq!(drain(&mut client), "CAP END\r\n");
     }
 
@@ -1558,7 +1557,7 @@ mod tests {
         let mut client = Client::new(Config::new("me"));
         client.handle_bytes(b":s 001 me_ :Welcome\r\n", client.clock());
         assert_eq!(client.nick(), "me_");
-        assert_eq!(client.phase(), Phase::Registered);
+        assert_eq!(client.phase(), ConnectionPhase::Registered);
         assert_eq!(
             events(&mut client),
             [Event::Registered {
@@ -1683,7 +1682,7 @@ mod tests {
         assert!(events(&mut client).iter().any(|event| matches!(
             event,
             Event::ModelChanged {
-                change: Change::MessageAdded { .. }
+                change: ModelChange::MessageAdded { .. }
             }
         )));
     }
@@ -2057,7 +2056,7 @@ mod hostile_input_tests {
         client.handle_bytes(b"\r\n:s 001 me :Welcome\r\n", client.clock());
         assert_eq!(
             client.phase(),
-            Phase::Registered,
+            ConnectionPhase::Registered,
             "the connection keeps working once the oversized line is behind us"
         );
     }
@@ -2121,7 +2120,7 @@ mod hostile_input_tests {
 mod command_tests {
     use super::*;
     use crate::Command;
-    use crate::command::Typing;
+    use crate::command::TypingState;
 
     fn ready(caps: &[u8]) -> Client {
         let mut client = Client::new(Config::new("me"));
@@ -2159,14 +2158,14 @@ mod command_tests {
     #[test]
     fn joining_and_parting_go_out_as_written() {
         let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#secret".to_string(),
                 key: Some("hunter2".into()),
             },
             client.clock(),
         );
-        client.command(
+        client.send(
             Command::Part {
                 channel: "#obby".to_string(),
                 reason: Some("see you".to_string()),
@@ -2184,7 +2183,7 @@ mod command_tests {
     #[test]
     fn clearing_a_topic_is_distinguishable_from_asking_for_one() {
         let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.command(
+        client.send(
             Command::SetTopic {
                 channel: "#obby".to_string(),
                 topic: None,
@@ -2200,7 +2199,7 @@ mod command_tests {
     #[test]
     fn a_reaction_names_the_message_it_reacts_to() {
         let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.command(
+        client.send(
             Command::AddReaction {
                 target: "#obby".to_string(),
                 msgid: "m1".to_string(),
@@ -2217,10 +2216,10 @@ mod command_tests {
     #[test]
     fn typing_says_how_far_along_we_are() {
         let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.command(
+        client.send(
             Command::SetTyping {
                 target: "#obby".to_string(),
-                state: Typing::Active,
+                state: TypingState::Active,
             },
             client.clock(),
         );
@@ -2230,7 +2229,7 @@ mod command_tests {
     #[test]
     fn an_invitation_to_the_network_still_carries_its_description() {
         let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.command(
+        client.send(
             Command::CreateInviteLink {
                 channel: None,
                 description: Some("for the team".to_string()),
@@ -2242,7 +2241,7 @@ mod command_tests {
             "the channel is positional, so the network needs the star the server itself uses"
         );
 
-        client.command(
+        client.send(
             Command::CreateInviteLink {
                 channel: None,
                 description: None,
@@ -2251,7 +2250,7 @@ mod command_tests {
         );
         assert!(sent(&mut client).contains("INVITELINK CREATE\r\n"));
 
-        client.command(
+        client.send(
             Command::CreateInviteLink {
                 channel: Some("#obby".to_string()),
                 description: None,
@@ -2264,26 +2263,26 @@ mod command_tests {
     #[test]
     fn the_rest_of_the_invitation_commands_travel_whole() {
         let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.command(Command::ListInviteLinks, client.clock());
-        client.command(
+        client.send(Command::ListInviteLinks, client.clock());
+        client.send(
             Command::DeleteInviteLink {
                 share_id: "abc123".to_string(),
             },
             client.clock(),
         );
-        client.command(
+        client.send(
             Command::RedeemInviteCode {
                 code: "abc123".to_string(),
             },
             client.clock(),
         );
-        client.command(
+        client.send(
             Command::Whois {
                 nick: "bob".to_string(),
             },
             client.clock(),
         );
-        client.command(
+        client.send(
             Command::RenameChannel {
                 channel: "#obby".to_string(),
                 new_name: "#obby-world".to_string(),
@@ -2313,7 +2312,7 @@ mod command_tests {
     #[test]
     fn a_raw_line_that_will_not_parse_is_not_sent() {
         let mut client = ready(b":s CAP * NAK :echo-message\r\n");
-        client.command(
+        client.send(
             Command::SendRawLine {
                 line: Secret::default(),
             },
@@ -2387,21 +2386,21 @@ mod resume_tests {
         );
         sent(&mut client);
 
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#OBBY".into(),
                 key: None,
             },
             client.clock(),
         );
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#new".into(),
                 key: None,
             },
             client.clock(),
         );
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#new".into(),
                 key: None,
@@ -2416,14 +2415,14 @@ mod resume_tests {
         );
         client.handle_bytes(b":me!u@h JOIN #obby\r\n", client.clock());
         sent(&mut client);
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#other".into(),
                 key: None,
             },
             client.clock(),
         );
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#obby".into(),
                 key: None,
@@ -2441,7 +2440,7 @@ mod resume_tests {
     fn a_join_stops_waiting_on_a_fail_a_link_or_its_deadline() {
         let mut client = established();
         for channel in ["#fail", "#linked", "#silent"] {
-            client.command(
+            client.send(
                 Command::Join {
                     channel: channel.into(),
                     key: None,
@@ -2458,21 +2457,21 @@ mod resume_tests {
             client.clock(),
         );
         sent(&mut client);
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#fail".into(),
                 key: None,
             },
             client.clock(),
         );
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#linked".into(),
                 key: None,
             },
             client.clock(),
         );
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#silent".into(),
                 key: None,
@@ -2486,7 +2485,7 @@ mod resume_tests {
             unix_ms: 0,
         });
         sent(&mut client);
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#silent".into(),
                 key: None,
@@ -2504,14 +2503,14 @@ mod resume_tests {
             client.clock(),
         );
         sent(&mut client);
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#obby".into(),
                 key: None,
             },
             client.clock(),
         );
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#obby".into(),
                 key: None,
@@ -2895,7 +2894,7 @@ mod live_view_tests {
     fn a_renamed_channel_keeps_the_key_a_reconnect_needs() {
         let mut client = Client::new(Config::new("me"));
         client.handle_bytes(b":s 001 me :Welcome\r\n", client.clock());
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#obby".into(),
                 key: Some("hunter2".into()),

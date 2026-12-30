@@ -5,7 +5,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use crate::json::write_json_string;
-use crate::voice::{ChunkMeta, RTC_TAG, Signal};
+use crate::voice::{ChunkMeta, RTC_TAG, VoiceSignal};
 
 /// How many bytes of tags one line may carry, from the `@` to the space after them.
 ///
@@ -24,7 +24,7 @@ const MAX_BYTES_HELD: usize = 512 * 1024;
 /// The JSON of every frame that carries this offer or answer, in order.
 ///
 /// `None` when it is larger than the media server accepts.
-pub(crate) fn split(signal: &Signal, sdp: &str, id: &str) -> Option<Vec<String>> {
+pub(crate) fn split(signal: &VoiceSignal, sdp: &str, id: &str) -> Option<Vec<String>> {
     let whole = signal.description_json(sdp, None);
     if tag_section(&whole) <= MAX_TAG_SECTION {
         return Some(alloc::vec![whole]);
@@ -93,20 +93,20 @@ struct Partial {
     /// The signal the first part to arrive came as, whose description we replace at the end.
     offer: bool,
     total: u32,
-    parts: BTreeMap<u32, Signal>,
+    parts: BTreeMap<u32, VoiceSignal>,
 }
 
 impl Partial {
     fn bytes(&self) -> usize {
         self.parts
             .values()
-            .filter_map(Signal::sdp)
+            .filter_map(VoiceSignal::sdp)
             .map(str::len)
             .sum()
     }
 
-    fn join(mut self) -> Option<Signal> {
-        let sdp = self.parts.values().filter_map(Signal::sdp).collect();
+    fn join(mut self) -> Option<VoiceSignal> {
+        let sdp = self.parts.values().filter_map(VoiceSignal::sdp).collect();
         // the hints ride on the first part
         self.parts.remove(&0)?.with_sdp(sdp)
     }
@@ -122,8 +122,8 @@ impl Joiner {
     /// Take one part, giving back the whole signal once every part is here.
     ///
     /// The oldest descriptions make room when there are too many, or too much in them.
-    pub(crate) fn push(&mut self, chunk: &ChunkMeta, signal: Signal) -> Option<Signal> {
-        let offer = matches!(signal, Signal::Offer { .. });
+    pub(crate) fn push(&mut self, chunk: &ChunkMeta, signal: VoiceSignal) -> Option<VoiceSignal> {
+        let offer = matches!(signal, VoiceSignal::Offer { .. });
         let total = usize::try_from(chunk.total).unwrap_or(usize::MAX);
         if chunk.seq >= chunk.total || total > MAX_PARTS_RECEIVED {
             return None;
@@ -159,8 +159,8 @@ impl Joiner {
 mod tests {
     use super::*;
 
-    fn offer(sdp: &str) -> Signal {
-        Signal::Offer {
+    fn offer(sdp: &str) -> VoiceSignal {
+        VoiceSignal::Offer {
             sdp: sdp.to_string(),
             tracks: None,
         }
@@ -215,7 +215,7 @@ mod tests {
         let mut joiner = Joiner::default();
         joiner.push(&chunk("a", 0, 2), offer("x"));
         joiner.push(&chunk("a", 1, 3), offer("y"));
-        let answer = Signal::Answer {
+        let answer = VoiceSignal::Answer {
             sdp: "z".to_string(),
             tracks: None,
         };

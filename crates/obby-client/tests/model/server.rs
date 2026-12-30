@@ -1,7 +1,7 @@
 //! A server that takes messages, relays them, and gives them out again as history.
 
 use crate::world::{CHANNELS, Chat, NAMES, SEATS, World, chat_of, person};
-use obby_client::proto::{Message, format_server_time, parse_server_time};
+use obby_client::proto::{RawMessage, format_server_time, parse_server_time};
 use std::collections::BTreeSet;
 
 /// One message the server took. Its number in the log is its id.
@@ -27,7 +27,7 @@ impl Said {
 pub(crate) struct Session {
     is_registered: bool,
     in_channels: BTreeSet<Chat>,
-    batch: Option<(Message, Vec<String>)>,
+    batch: Option<(RawMessage, Vec<String>)>,
 }
 
 impl World {
@@ -36,7 +36,7 @@ impl World {
     }
 
     pub(crate) fn serve(&mut self, seat: usize, line: &str) {
-        let line = Message::parse(line).expect("the engine writes lines that parse");
+        let line = RawMessage::parse(line).expect("the engine writes lines that parse");
         let nick = NAMES[person(seat)];
         let param = |at: usize| line.param(at).unwrap_or_default();
         let label = label_of(&line);
@@ -217,12 +217,12 @@ impl World {
     }
 
     /// How much of what a client asks for we serve at once.
-    fn limit(&self, line: &Message) -> usize {
+    fn limit(&self, line: &RawMessage) -> usize {
         let asked = line.trailing().and_then(|limit| limit.parse().ok());
         self.habits.limit.min(asked.expect("a limit is a number"))
     }
 
-    fn serve_targets(&mut self, seat: usize, line: &Message) {
+    fn serve_targets(&mut self, seat: usize, line: &RawMessage) {
         let (after_ms, before_ms) = (place(line, 1), place(line, 2));
         let mut found: Vec<(u64, Chat)> = (0..NAMES.len())
             .filter_map(|chat| Some((self.log[*self.history(seat, chat).last()?].time_ms, chat)))
@@ -256,7 +256,7 @@ impl World {
         }
     }
 
-    fn serve_history(&mut self, seat: usize, line: &Message) {
+    fn serve_history(&mut self, seat: usize, line: &RawMessage) {
         let name = line.param(1).unwrap_or_default();
         let chat = chat_of(name).expect("a chat we have");
         let mut page = self.history(seat, chat);
@@ -290,13 +290,13 @@ fn millis(time: &str) -> u64 {
 }
 
 /// The moment this parameter names. The engine asks by an id only when the app does.
-fn place(line: &Message, at: usize) -> u64 {
+fn place(line: &RawMessage, at: usize) -> u64 {
     let given = line.param(at).unwrap_or_default();
     given.strip_prefix("timestamp=").map_or(0, millis)
 }
 
 /// The label of a line as a tag, or nothing.
-fn label_of(line: &Message) -> String {
+fn label_of(line: &RawMessage) -> String {
     line.tag("label")
         .map_or_else(String::new, |label| format!("label={label}"))
 }

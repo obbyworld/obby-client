@@ -5,9 +5,9 @@ use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::{CaseFolded, Casemapping, Message as Line};
+use obby_proto::{CaseFolded, Casemapping, RawMessage as Line};
 
-use super::{Change, Context, MessageEdit, read_marker_moved};
+use super::{Context, MessageEdit, ModelChange, read_marker_moved};
 use crate::batch::{NETJOIN, NETSPLIT, NETWORK_BATCH_TAG};
 #[cfg(feature = "obby")]
 use crate::extensions::{BotInvocation, INVOKED_BY_TAG};
@@ -154,7 +154,11 @@ fn whispered_in<'a>(ctx: &Context<'_>, line: &'a Line, sender: &str) -> Option<&
 }
 
 /// Fold a `PRIVMSG` or `NOTICE` into the chat it belongs to.
-pub(super) fn message(ctx: &mut Context<'_>, line: &Line, command: &str) -> Option<Vec<Change>> {
+pub(super) fn message(
+    ctx: &mut Context<'_>,
+    line: &Line,
+    command: &str,
+) -> Option<Vec<ModelChange>> {
     let chat = chat_of(ctx, line)?;
     // what a server tells us alone is no conversation
     if !chat.is_channel && is_server(&Context::sender(line)) {
@@ -223,7 +227,7 @@ fn row_of(line: &Line, command: &str) -> Option<(MessageKind, String)> {
 }
 
 /// Add the row for an event to a chat.
-fn row(ctx: &mut Context<'_>, chat: &Chat, line: &Line, command: &str) -> Option<Vec<Change>> {
+fn row(ctx: &mut Context<'_>, chat: &Chat, line: &Line, command: &str) -> Option<Vec<ModelChange>> {
     let (kind, text) = row_of(line, command)?;
     let mut message = described(ctx, line, kind);
     message.text = text;
@@ -231,7 +235,11 @@ fn row(ctx: &mut Context<'_>, chat: &Chat, line: &Line, command: &str) -> Option
 }
 
 /// Add the row for an event to a channel we are in.
-pub(super) fn channel_row(ctx: &mut Context<'_>, channel: &CaseFolded, line: &Line) -> Vec<Change> {
+pub(super) fn channel_row(
+    ctx: &mut Context<'_>,
+    channel: &CaseFolded,
+    line: &Line,
+) -> Vec<ModelChange> {
     let Some(name) = ctx.model.channel(channel).map(|held| held.name.clone()) else {
         return Vec::new();
     };
@@ -243,7 +251,11 @@ pub(super) fn channel_row(ctx: &mut Context<'_>, channel: &CaseFolded, line: &Li
 ///
 /// It says what happened back then and nothing about who is here now, so it only ever adds a row
 /// or changes a message.
-pub(super) fn replayed(ctx: &mut Context<'_>, line: &Line, command: &str) -> Option<Vec<Change>> {
+pub(super) fn replayed(
+    ctx: &mut Context<'_>,
+    line: &Line,
+    command: &str,
+) -> Option<Vec<ModelChange>> {
     match command {
         "PRIVMSG" | "NOTICE" => message(ctx, line, command),
         "TAGMSG" => tagged(ctx, line),
@@ -324,7 +336,7 @@ fn page_of<'a>(history: &'a mut Option<&mut Page>, chat: &Chat) -> Option<&'a mu
 /// Put a message in its chat, counting it when we have not read it, or in the page it came with.
 ///
 /// `None` for a channel we are not in, so a server cannot name channels into being.
-fn insert(ctx: &mut Context<'_>, chat: &Chat, message: ChatMessage) -> Option<Vec<Change>> {
+fn insert(ctx: &mut Context<'_>, chat: &Chat, message: ChatMessage) -> Option<Vec<ModelChange>> {
     if let Some(page) = page_of(&mut ctx.history, chat) {
         // the host files a message by its key, so one we already hold keeps the key it has
         let log = ctx.model.log_mut(&chat.key);
@@ -346,7 +358,7 @@ fn insert(ctx: &mut Context<'_>, chat: &Chat, message: ChatMessage) -> Option<Ve
         return Some(Vec::new());
     }
     let (_, unread, mentions) = held.unread();
-    Some(alloc::vec![Change::MessageAdded {
+    Some(alloc::vec![ModelChange::MessageAdded {
         target: chat.name.clone(),
         message: Box::new(message),
         send_id: None,
@@ -358,7 +370,7 @@ fn insert(ctx: &mut Context<'_>, chat: &Chat, message: ChatMessage) -> Option<Ve
 /// Fold a `TAGMSG`, which carries no text and is about another message.
 ///
 /// `None` when it is none of the kinds we know.
-pub(super) fn tagged(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+pub(super) fn tagged(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<ModelChange>> {
     if let Some(changes) = reaction(ctx, line) {
         return Some(changes);
     }
@@ -370,7 +382,7 @@ pub(super) fn tagged(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> 
     None
 }
 
-fn reaction(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+fn reaction(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<ModelChange>> {
     let (emoji, adding) = match (line.tag("+draft/react"), line.tag("+draft/unreact")) {
         (Some(emoji), _) => (emoji.to_string(), true),
         (None, Some(emoji)) => (emoji.to_string(), false),
@@ -393,7 +405,7 @@ fn reaction(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
 ///
 /// Throwing the content away leaves no way to show who deleted what, and a client that has already
 /// shown the message to someone gains nothing by forgetting it.
-pub(super) fn redact(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+pub(super) fn redact(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<ModelChange>> {
     let msgid = line.param(1)?.to_string();
     let edit = MessageEdit::Redact {
         by: Context::sender(line),
@@ -410,7 +422,7 @@ fn edit_message(
     line: &Line,
     msgid: String,
     edit: MessageEdit,
-) -> Option<Vec<Change>> {
+) -> Option<Vec<ModelChange>> {
     let chat = match edit {
         // people react to what they can see, which is in the chat they react in
         MessageEdit::React { .. } | MessageEdit::Unreact { .. } => chat_of(ctx, line)?,
@@ -430,7 +442,7 @@ fn edit_message(
         return Some(Vec::new());
     }
     let is_deleted = matches!(edit, MessageEdit::Redact { .. });
-    let mut changes = alloc::vec![Change::MessageEdited {
+    let mut changes = alloc::vec![ModelChange::MessageEdited {
         target: chat.name.clone(),
         msgid,
         edit

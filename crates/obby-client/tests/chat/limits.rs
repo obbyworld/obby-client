@@ -1,7 +1,7 @@
 //! What we hold stays small, however much a server or the people on it send.
 
 use super::{NOW, hear, registered, written};
-use obby_client::{Change, Client, Command, Event, SendOptions};
+use obby_client::{Client, Command, Event, ModelChange, SendOptions};
 
 /// Hear these lines in one read, as a flood arrives.
 fn flood(client: &mut Client, lines: impl IntoIterator<Item = String>) {
@@ -23,7 +23,7 @@ fn in_channel(caps: &str) -> Client {
 #[test]
 fn a_host_that_falls_behind_still_hears_everything_it_has_to_act_on() {
     let mut client = in_channel("message-tags");
-    client.command(
+    client.send(
         Command::Send {
             id: 7,
             target: "#obby".into(),
@@ -112,7 +112,7 @@ fn a_target_has_a_limit_on_its_metadata() {
         matches!(
             event,
             Event::ModelChanged {
-                change: Change::MetadataChanged { .. }
+                change: ModelChange::MetadataChanged { .. }
             }
         )
     };
@@ -173,7 +173,7 @@ fn a_channel_and_we_have_a_limit_on_modes() {
 #[test]
 fn a_server_cannot_make_us_watch_someone() {
     let mut client = registered("");
-    client.command(
+    client.send(
         Command::WatchNicks {
             nicks: vec!["alice".into()],
         },

@@ -17,7 +17,7 @@ use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use obby_client::{Client, Command, Config, Event, Now, Phase, SendOptions};
+use obby_client::{Client, Command, Config, ConnectionPhase, Event, Now, SendOptions};
 
 const CHANNEL: &str = "#obby-client-smoke";
 
@@ -99,9 +99,9 @@ fn describe_whois(client: &Client, nick: &str) -> Option<String> {
 /// The vendor WHOIS batch and the token mint only exist on a real `ObbyIRCd`, so this is the only
 /// place either handler meets the wire it was written against.
 fn ask_about_us(client: &mut Client, nick: &str, now: Now) {
-    client.command(Command::Whois { nick: nick.into() }, now);
+    client.send(Command::Whois { nick: nick.into() }, now);
     let service = "FILEHOST".into();
-    client.command(Command::GenerateToken { service }, now);
+    client.send(Command::GenerateToken { service }, now);
 }
 
 fn outbound(client: &mut Client) -> Vec<u8> {
@@ -138,7 +138,7 @@ fn registers_joins_and_speaks_to_a_real_server() -> Result<(), Box<dyn std::erro
                 Event::CapabilitiesAcknowledged { names } => caps.extend(names),
                 Event::Registered { nick } => {
                     println!("registered as {nick}");
-                    client.command(
+                    client.send(
                         Command::Join {
                             channel: CHANNEL.into(),
                             key: None,
@@ -147,10 +147,10 @@ fn registers_joins_and_speaks_to_a_real_server() -> Result<(), Box<dyn std::erro
                     );
                 }
                 Event::ModelChanged {
-                    change: obby_client::Change::ChannelJoined { channel },
+                    change: obby_client::ModelChange::ChannelJoined { channel },
                 } if channel == CHANNEL => {
                     joined = true;
-                    client.command(
+                    client.send(
                         Command::Send {
                             id: 1,
                             target: CHANNEL.into(),
@@ -161,13 +161,13 @@ fn registers_joins_and_speaks_to_a_real_server() -> Result<(), Box<dyn std::erro
                     );
                 }
                 Event::ModelChanged {
-                    change: obby_client::Change::MessageAdded { target, .. },
+                    change: obby_client::ModelChange::MessageAdded { target, .. },
                 } if target == CHANNEL && !said => {
                     said = true;
                     ask_about_us(&mut client, &nick, now);
                 }
                 Event::ModelChanged {
-                    change: obby_client::Change::WhoisReceived { .. },
+                    change: obby_client::ModelChange::WhoisReceived { .. },
                 } => whois_done = true,
                 Event::AuthToken {
                     service, endpoint, ..
@@ -190,7 +190,7 @@ fn registers_joins_and_speaks_to_a_real_server() -> Result<(), Box<dyn std::erro
 
     assert_eq!(
         client.phase(),
-        Phase::Registered,
+        ConnectionPhase::Registered,
         "registration did not complete within {DEADLINE:?}"
     );
     assert!(joined, "never joined {CHANNEL}");
@@ -217,7 +217,7 @@ fn registers_joins_and_speaks_to_a_real_server() -> Result<(), Box<dyn std::erro
     );
 
     let reason = Some("smoke test done".to_string());
-    client.command(Command::Quit { reason }, now(started));
+    client.send(Command::Quit { reason }, now(started));
     let _ = transport.pump(&outbound(&mut client));
     Ok(())
 }

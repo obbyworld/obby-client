@@ -40,7 +40,7 @@ use std::net::TcpStream;
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use obby_client::{Change, Client, Command, Config, Event, Now};
+use obby_client::{Client, Command, Config, Event, ModelChange, Now};
 
 fn main() {
     let started = Instant::now();
@@ -73,9 +73,9 @@ fn talk(irc: &mut Client, now: impl Fn() -> Now) -> Result<()> {
         while let Some(event) = irc.poll_event() {
             match event {
                 Event::Registered { .. } => {
-                    irc.command(Command::Join { channel: "#obby".into(), key: None }, now());
+                    irc.send(Command::Join { channel: "#obby".into(), key: None }, now());
                 }
-                Event::ModelChanged { change: Change::MessageAdded { target, message, .. } } => {
+                Event::ModelChanged { change: ModelChange::MessageAdded { target, message, .. } } => {
                     println!("{target} <{}> {}", message.sender, message.text);
                 }
                 Event::LinkDead => return Ok(()),
@@ -109,7 +109,7 @@ only over an encrypted link. Before you log in or encrypt, give it 32 random byt
 - **You can read everything at any time**, one part at a time: `state()` for the connection,
   `targets()` for the list of chats, and `members(channel)`, `messages(chat, before, limit)` and
   `person(nick)`.
-- **One function takes every command.** It is `command` in Rust and `send` everywhere else.
+- **One function, `send`, takes every command.**
 - **You store the chats.** Give them back with `restore` when your program starts. Ask
   `may_keep(chat)` before you store a message, because it says no for encrypted chats and for services
   such as `NickServ`, where people type passwords.

@@ -5,7 +5,7 @@
 
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
-use obby_proto::Message;
+use obby_proto::RawMessage;
 
 /// What one line costs, and how much we may spend ahead of the clock.
 const LINE_MS: u64 = 1_000;
@@ -46,12 +46,12 @@ pub(super) enum Ticket {
 /// Lines that go out together or not at all.
 #[derive(Debug)]
 pub(super) struct Paced {
-    pub(super) lines: Vec<Message>,
+    pub(super) lines: Vec<RawMessage>,
     pub(super) ticket: Option<Ticket>,
 }
 
-impl From<Message> for Paced {
-    fn from(line: Message) -> Self {
+impl From<RawMessage> for Paced {
+    fn from(line: RawMessage) -> Self {
         Self {
             lines: alloc::vec![line],
             ticket: None,
@@ -75,7 +75,7 @@ impl Pacer {
 
     /// Queue a line unless the same one waits already. Over the limit the oldest gives way, since
     /// the host asked for the newest last.
-    pub(super) fn queue_once(&mut self, lane: Lane, message: Message) {
+    pub(super) fn queue_once(&mut self, lane: Lane, message: RawMessage) {
         let mut waiting = self.waiting.range((lane, 0)..=(lane, u64::MAX));
         if waiting.any(|(_, paced)| paced.lines.first() == Some(&message)) {
             return;
@@ -113,7 +113,7 @@ impl Pacer {
     }
 
     /// Drop what is left of a message that failed, and the line that asks about it.
-    pub(super) fn forget_send(&mut self, serial: u64, ping: Option<&Message>) {
+    pub(super) fn forget_send(&mut self, serial: u64, ping: Option<&RawMessage>) {
         self.waiting.retain(|_, paced| {
             !matches!(paced.ticket, Some(Ticket::Part { serial: of, .. }) if of == serial)
                 && paced.lines.first() != ping
@@ -147,7 +147,7 @@ mod tests {
     use super::*;
 
     fn line(text: &str) -> Paced {
-        Message::new(text, ["x"]).into()
+        RawMessage::new(text, ["x"]).into()
     }
 
     fn release(pacer: &mut Pacer, now_ms: u64) -> Vec<alloc::string::String> {
@@ -166,7 +166,7 @@ mod tests {
         let mut pacer = Pacer::default();
         for _ in 0..5 {
             let text = "x".repeat(400);
-            pacer.queue(Lane::Send, Message::new("PRIVMSG", ["#c", &text]).into());
+            pacer.queue(Lane::Send, RawMessage::new("PRIVMSG", ["#c", &text]).into());
         }
         assert_eq!(release(&mut pacer, 0).len(), 2);
     }
@@ -197,8 +197,8 @@ mod tests {
     fn a_long_line_of_profiles_drops_the_oldest() {
         let mut pacer = Pacer::default();
         for n in 0..=MAX_WAITING_ONCE {
-            pacer.queue_once(Lane::Profile, Message::new(alloc::format!("{n}"), ["x"]));
-            pacer.queue_once(Lane::Profile, Message::new(alloc::format!("{n}"), ["x"]));
+            pacer.queue_once(Lane::Profile, RawMessage::new(alloc::format!("{n}"), ["x"]));
+            pacer.queue_once(Lane::Profile, RawMessage::new(alloc::format!("{n}"), ["x"]));
         }
         assert_eq!(pacer.waiting.len(), MAX_WAITING_ONCE);
         assert!(release(&mut pacer, 0).starts_with(&["1".into(), "2".into()]));

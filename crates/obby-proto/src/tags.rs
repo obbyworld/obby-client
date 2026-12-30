@@ -11,15 +11,14 @@ use core::fmt::Write as _;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "ts", ts(rename = "MessageTag"))]
-pub struct Tag {
+pub struct MessageTag {
     /// The tag name, including a leading `+` on a client-only tag and any vendor prefix.
     pub key: String,
     /// The unescaped value.
     pub value: Option<String>,
 }
 
-impl Tag {
+impl MessageTag {
     /// A tag that carries a value.
     pub fn new(key: impl Into<String>, value: impl Into<String>) -> Self {
         Self {
@@ -49,18 +48,17 @@ impl Tag {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "ts", ts(rename = "MessageTags"))]
-pub struct Tags(Vec<Tag>);
+pub struct MessageTags(Vec<MessageTag>);
 
-impl Tags {
+impl MessageTags {
     /// Parse the raw tag section, without its leading `@`.
     pub fn parse(raw: &str) -> Self {
         Self(
             raw.split(';')
                 .filter(|part| !part.is_empty())
                 .map(|part| match part.split_once('=') {
-                    None | Some((_, "")) => Tag::flag(key_of(part)),
-                    Some((key, value)) => Tag::new(key, unescape(value)),
+                    None | Some((_, "")) => MessageTag::flag(key_of(part)),
+                    Some((key, value)) => MessageTag::new(key, unescape(value)),
                 })
                 .collect(),
         )
@@ -85,7 +83,7 @@ impl Tags {
     }
 
     /// Add a tag, replacing any existing tag with the same key.
-    pub fn set(&mut self, tag: Tag) {
+    pub fn set(&mut self, tag: MessageTag) {
         match self.0.iter_mut().find(|existing| existing.key == tag.key) {
             Some(existing) => *existing = tag,
             None => self.0.push(tag),
@@ -108,27 +106,27 @@ impl Tags {
     }
 
     /// Iterate the tags in wire order.
-    pub fn iter(&self) -> core::slice::Iter<'_, Tag> {
+    pub fn iter(&self) -> core::slice::Iter<'_, MessageTag> {
         self.0.iter()
     }
 }
 
-impl FromIterator<Tag> for Tags {
-    fn from_iter<T: IntoIterator<Item = Tag>>(iter: T) -> Self {
+impl FromIterator<MessageTag> for MessageTags {
+    fn from_iter<T: IntoIterator<Item = MessageTag>>(iter: T) -> Self {
         Self(iter.into_iter().collect())
     }
 }
 
-impl<'a> IntoIterator for &'a Tags {
-    type Item = &'a Tag;
-    type IntoIter = core::slice::Iter<'a, Tag>;
+impl<'a> IntoIterator for &'a MessageTags {
+    type Item = &'a MessageTag;
+    type IntoIter = core::slice::Iter<'a, MessageTag>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
     }
 }
 
-impl fmt::Display for Tags {
+impl fmt::Display for MessageTags {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for (i, tag) in self.0.iter().enumerate() {
             if i > 0 {
@@ -227,7 +225,7 @@ mod tests {
 
     #[test]
     fn an_empty_value_is_the_same_as_no_value() {
-        let tags = Tags::parse("a=;b");
+        let tags = MessageTags::parse("a=;b");
         assert_eq!(tags.get("a"), None);
         assert!(tags.contains("a"));
         assert!(tags.contains("b"));
@@ -235,7 +233,7 @@ mod tests {
 
     #[test]
     fn keeps_wire_order_and_duplicate_keys() {
-        let tags = Tags::parse("z=1;a=2;z=3");
+        let tags = MessageTags::parse("z=1;a=2;z=3");
         assert_eq!(tags.len(), 3);
         assert_eq!(
             tags.get("z"),
@@ -251,7 +249,7 @@ mod tests {
 
     #[test]
     fn recognises_a_client_only_tag() {
-        assert!(Tag::flag("+obby.world/e2ee").is_client_only());
-        assert!(!Tag::flag("time").is_client_only());
+        assert!(MessageTag::flag("+obby.world/e2ee").is_client_only());
+        assert!(!MessageTag::flag("time").is_client_only());
     }
 }

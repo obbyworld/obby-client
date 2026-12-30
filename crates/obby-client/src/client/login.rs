@@ -6,11 +6,11 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write as _;
-use obby_proto::Message;
+use obby_proto::RawMessage;
 
 use super::link::{AfterLoss, Transport};
-use super::{Client, Event, Phase};
-use crate::sasl::{self, CHUNK, Credentials, Mechanism, SaslFailure, TokenKind};
+use super::{Client, ConnectionPhase, Event};
+use crate::sasl::{self, CHUNK, Mechanism, SaslCredentials, SaslFailure, TokenKind};
 use crate::scram::Scram;
 use crate::secret::Secret;
 use crate::timer::{Deadline, LOGIN_STEP_MS};
@@ -236,7 +236,7 @@ impl Client {
         if !self.login.registers() {
             return;
         }
-        if self.phase == Phase::Registered && !self.waits_for_code() {
+        if self.phase == ConnectionPhase::Registered && !self.waits_for_code() {
             self.settle_login();
             return;
         }
@@ -250,7 +250,7 @@ impl Client {
         }
     }
 
-    fn open_login(&mut self, credentials: &Credentials) -> Result<(), SaslFailure> {
+    fn open_login(&mut self, credentials: &SaslCredentials) -> Result<(), SaslFailure> {
         if !self.caps.has("sasl") {
             return Err(SaslFailure::NotOffered);
         }
@@ -265,7 +265,7 @@ impl Client {
     }
 
     fn name_mechanism(&mut self, name: &str, next: Stage) {
-        self.send_line(&Message::new("AUTHENTICATE", [name]));
+        self.send_line(&RawMessage::new("AUTHENTICATE", [name]));
         self.await_server(next);
     }
 
@@ -295,8 +295,8 @@ impl Client {
     }
 
     /// Handle whatever a server says about a login. False when the line is about something else.
-    pub(super) fn handle_login_reply(&mut self, message: &Message) -> bool {
-        let registered = self.phase == Phase::Registered;
+    pub(super) fn handle_login_reply(&mut self, message: &RawMessage) -> bool {
+        let registered = self.phase == ConnectionPhase::Registered;
         match message.command.as_str() {
             "900" => self.handle_logged_in(message),
             "901" => {
@@ -322,7 +322,7 @@ impl Client {
     }
 
     fn waits_for_capabilities(&self) -> bool {
-        self.holds_registration() && self.phase == Phase::Negotiating && !self.link.listed
+        self.holds_registration() && self.phase == ConnectionPhase::Negotiating && !self.link.listed
     }
 
     fn handle_authenticate(&mut self, piece: &str) {
@@ -369,14 +369,14 @@ impl Client {
             return Err(SaslFailure::Aborted);
         };
         let payload = match &credentials {
-            Credentials::Password { username, password }
-            | Credentials::Scram { username, password } => {
+            SaslCredentials::Password { username, password }
+            | SaslCredentials::Scram { username, password } => {
                 if mechanism == Mechanism::Scram {
                     return self.open_scram(username, password);
                 }
                 sasl::plain(username, password)
             }
-            Credentials::Bearer {
+            SaslCredentials::Bearer {
                 token,
                 kind,
                 provider,
@@ -387,12 +387,12 @@ impl Client {
                     sasl::ircv3_bearer(token, *kind, provider.as_deref())
                 }
             }
-            Credentials::Passkey { username } => {
+            SaslCredentials::Passkey { username } => {
                 self.send_sasl(&sasl::passkey_opening(username));
                 self.await_server(Stage::PasskeyNamed);
                 return Ok(());
             }
-            Credentials::External | Credentials::Anonymous => Vec::new(),
+            SaslCredentials::External | SaslCredentials::Anonymous => Vec::new(),
         };
         self.send_sasl(&payload);
         self.await_server(Stage::Responded(mechanism));
@@ -439,7 +439,7 @@ impl Client {
     pub(super) fn take_login_answer(&mut self, answer: LoginAnswer) {
         match (self.login.stage, answer) {
             (Stage::AskedPasskey | Stage::AskedSecondFactor, LoginAnswer::Cancel) => {
-                self.send_line(&Message::new("AUTHENTICATE", ["*"]));
+                self.send_line(&RawMessage::new("AUTHENTICATE", ["*"]));
                 self.fail_login(SaslFailure::Aborted);
             }
             (Stage::AskedPasskey, LoginAnswer::Passkey { response }) => {
@@ -474,7 +474,7 @@ impl Client {
 
     fn send_sasl(&mut self, payload: &[u8]) {
         for line in sasl::encode_response(payload) {
-            self.send_line(&Message::new("AUTHENTICATE", [line]));
+            self.send_line(&RawMessage::new("AUTHENTICATE", [line]));
         }
     }
 
@@ -495,7 +495,7 @@ impl Client {
             ..Login::default()
         };
         self.timers.clear(&Deadline::Login);
-        if self.phase == Phase::Registered {
+        if self.phase == ConnectionPhase::Registered {
             self.enter_channels();
         } else {
             self.finish_negotiation_if_settled();
@@ -521,7 +521,7 @@ impl Client {
     /// An account from before the server spoke SCRAM has no keys for it, and the server refuses it
     /// before we prove anything. The password still opens it.
     fn may_send_password(&self) -> bool {
-        matches!(self.config.sasl, Some(Credentials::Password { .. }))
+        matches!(self.config.sasl, Some(SaslCredentials::Password { .. }))
             && self.may_send_secrets()
             && (self.caps.value("sasl")).is_some_and(|offered| Mechanism::Plain.is_in(offered))
     }
@@ -596,21 +596,21 @@ mod tests {
         String::from_utf8(STANDARD.decode(payload).expect("base64")).expect("utf8")
     }
 
-    fn with(sasl: Credentials) -> Config {
+    fn with(sasl: SaslCredentials) -> Config {
         let mut config = Config::new("me");
         config.sasl = Some(sasl);
         config
     }
 
-    fn password() -> Credentials {
-        Credentials::Password {
+    fn password() -> SaslCredentials {
+        SaslCredentials::Password {
             username: "alice".into(),
             password: "hunter2".into(),
         }
     }
 
-    fn scram() -> Credentials {
-        Credentials::Scram {
+    fn scram() -> SaslCredentials {
+        SaslCredentials::Scram {
             username: "alice".into(),
             password: "hunter2".into(),
         }
@@ -622,7 +622,7 @@ mod tests {
         client.seed_random([7; 32]);
         client.handle_connected(secure, client.clock());
         assert_eq!(sent(&mut client), "CAP LS 302\r\n");
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#held".into(),
                 key: None,
@@ -666,14 +666,14 @@ mod tests {
             "got: {seen:?}"
         );
         hears(client, ":s 001 me :Welcome");
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#late".into(),
                 key: None,
             },
             client.clock(),
         );
-        client.command(
+        client.send(
             Command::Send {
                 id: 1,
                 target: "#late".into(),
@@ -701,7 +701,7 @@ mod tests {
     fn nothing_but_the_login_goes_out_before_the_login_succeeds() {
         let mut client = invited(with(password()), "sasl=PLAIN");
         assert_eq!(answered(&mut client), "\0alice\0hunter2");
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#chat".into(),
                 key: None,
@@ -775,7 +775,7 @@ mod tests {
         ];
         for (verdict, reason) in cases {
             let mut client = invited(with(password()), "sasl=PLAIN");
-            client.command(
+            client.send(
                 Command::Join {
                     channel: "#held".into(),
                     key: None,
@@ -836,7 +836,7 @@ mod tests {
 
     #[test]
     fn no_password_crosses_a_link_in_the_clear() {
-        let bearer = Credentials::Bearer {
+        let bearer = SaslCredentials::Bearer {
             token: "tok".into(),
             kind: TokenKind::Jwt,
             provider: None,
@@ -856,12 +856,12 @@ mod tests {
 
     #[test]
     fn no_answer_to_a_login_step_crosses_a_link_in_the_clear() {
-        let mut client = offered(with(Credentials::Anonymous), false, "sasl=ANONYMOUS");
+        let mut client = offered(with(SaslCredentials::Anonymous), false, "sasl=ANONYMOUS");
         hears(&mut client, ":s AUTHENTICATE +");
         hears(&mut client, ":s AUTHENTICATE 2FA-REQUIRED");
         assert_stopped(&mut client, SaslFailure::InsecureLink);
 
-        let passkey = Credentials::Passkey {
+        let passkey = SaslCredentials::Passkey {
             username: "alice".into(),
         };
         let mut client = offered(with(passkey), false, "sasl=DRAFT-WEBAUTHN-BIO");
@@ -1088,7 +1088,7 @@ mod tests {
         assert_eq!(events(&mut client), [] as [Event; 0], "a person takes time");
         sent(&mut client);
 
-        client.command(
+        client.send(
             Command::AnswerLogin {
                 answer: LoginAnswer::Code {
                     code: "123456".into(),
@@ -1107,7 +1107,7 @@ mod tests {
     fn a_wrong_code_is_told_apart_from_a_wrong_password() {
         let mut client = invited(with(password()), "sasl=PLAIN");
         hears(&mut client, ":s AUTHENTICATE 2FA-REQUIRED");
-        client.command(
+        client.send(
             Command::AnswerLogin {
                 answer: LoginAnswer::Code {
                     code: "000000".into(),
@@ -1126,7 +1126,7 @@ mod tests {
         sent(&mut client);
         hears(&mut client, ":s AUTHENTICATE 2FA-REQUIRED");
         assert_eq!(client.state().login_step, Some(LoginStep::Totp));
-        client.command(
+        client.send(
             Command::AnswerLogin {
                 answer: LoginAnswer::Bearer {
                     token: "tok".into(),
@@ -1147,7 +1147,7 @@ mod tests {
         let mut client = invited(with(password()), "sasl=PLAIN");
         sent(&mut client);
         hears(&mut client, ":s AUTHENTICATE 2FA-REQUIRED");
-        client.command(
+        client.send(
             Command::AnswerLogin {
                 answer: LoginAnswer::Cancel,
             },
@@ -1160,7 +1160,7 @@ mod tests {
     #[test]
     fn a_passkey_challenge_goes_to_the_host_whole() {
         let mut client = invited(
-            with(Credentials::Passkey {
+            with(SaslCredentials::Passkey {
                 username: "alice".into(),
             }),
             "sasl=PLAIN,DRAFT-WEBAUTHN-BIO",
@@ -1180,7 +1180,7 @@ mod tests {
             }]
         );
 
-        client.command(
+        client.send(
             Command::AnswerLogin {
                 answer: LoginAnswer::Passkey {
                     response: "{\"signature\":\"s\"}".into(),
@@ -1196,7 +1196,7 @@ mod tests {
     #[test]
     fn a_challenge_without_an_end_is_cut_off() {
         let mut client = invited(
-            with(Credentials::Passkey {
+            with(SaslCredentials::Passkey {
                 username: "alice".into(),
             }),
             "sasl=DRAFT-WEBAUTHN-BIO",
@@ -1214,7 +1214,7 @@ mod tests {
     #[test]
     fn a_refused_oauth_token_lets_the_server_give_its_verdict() {
         let mut client = invited(
-            with(Credentials::Bearer {
+            with(SaslCredentials::Bearer {
                 token: "tok".into(),
                 kind: TokenKind::Oauth2,
                 provider: None,
@@ -1231,8 +1231,8 @@ mod tests {
     #[test]
     fn a_certificate_or_a_guest_login_sends_an_empty_answer() {
         for (credentials, name) in [
-            (Credentials::External, "EXTERNAL"),
-            (Credentials::Anonymous, "ANONYMOUS"),
+            (SaslCredentials::External, "EXTERNAL"),
+            (SaslCredentials::Anonymous, "ANONYMOUS"),
         ] {
             let mut client = offered(with(credentials), false, &alloc::format!("sasl={name}"));
             hears(&mut client, ":s AUTHENTICATE +");
@@ -1246,7 +1246,7 @@ mod tests {
     fn an_answer_nobody_asked_for_sends_nothing() {
         let mut client = invited(with(password()), "sasl=PLAIN");
         sent(&mut client);
-        client.command(
+        client.send(
             Command::AnswerLogin {
                 answer: LoginAnswer::Code {
                     code: "123456".into(),
@@ -1259,21 +1259,21 @@ mod tests {
 
     #[test]
     fn no_secret_shows_up_in_a_log() {
-        let mut config = with(Credentials::Password {
+        let mut config = with(SaslCredentials::Password {
             username: "alice".into(),
             password: "hunter2".into(),
         });
         config.password = Some("swordfish".into());
         let mut client = Client::new(config.clone());
         client.handle_connected(true, client.clock());
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#staff".into(),
                 key: Some("opensesame".into()),
             },
             client.clock(),
         );
-        client.command(
+        client.send(
             Command::AnswerLogin {
                 answer: LoginAnswer::Code {
                     code: "123456".into(),

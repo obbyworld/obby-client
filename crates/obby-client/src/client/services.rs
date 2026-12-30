@@ -3,7 +3,7 @@
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::Message;
+use obby_proto::RawMessage;
 
 use super::checks::MAX_VALUE;
 use super::{Client, Event};
@@ -86,7 +86,7 @@ impl Client {
     }
 
     /// `TOKEN GENERATE <service> <address> <token>` and `TOKEN SERVICE <service> <address>`.
-    pub(super) fn handle_token(&mut self, message: &Message) -> bool {
+    pub(super) fn handle_token(&mut self, message: &RawMessage) -> bool {
         let (true, Some(verb), Some(service), Some(address)) = (
             message.is("TOKEN"),
             message.param(0),
@@ -261,7 +261,7 @@ mod tests {
         hears(&mut client, reply);
         assert!(!token(&mut client));
 
-        client.command(
+        client.send(
             Command::GenerateToken {
                 service: "filehost".into(),
             },
@@ -286,7 +286,7 @@ mod tests {
             ("http://a.example", None),
         ] {
             let mut client = client();
-            client.command(
+            client.send(
                 Command::GenerateToken {
                     service: "FILEHOST".into(),
                 },
@@ -314,7 +314,7 @@ mod tests {
             ":s FAIL TOKEN ACCOUNT_REQUIRED :Log in first",
         ] {
             let mut client = client();
-            client.command(
+            client.send(
                 Command::GenerateToken {
                     service: "filehost".into(),
                 },
@@ -328,7 +328,7 @@ mod tests {
     #[test]
     fn a_token_never_prints_itself() {
         let mut client = client();
-        client.command(
+        client.send(
             Command::GenerateToken {
                 service: "filehost".into(),
             },

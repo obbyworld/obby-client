@@ -11,13 +11,13 @@
 use alloc::collections::{BTreeSet, VecDeque};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::{CaseFolded, Isupport, Message, Tag, parse_server_time};
+use obby_proto::{CaseFolded, Isupport, MessageTag, RawMessage, parse_server_time};
 
 use super::pacing::{Lane, Paced, Ticket};
 use super::sending::refusal;
-use super::{Client, Event, Phase, SendFailure, checks};
+use super::{Client, ConnectionPhase, Event, SendFailure, checks};
 use crate::batch::ClosedBatch;
-use crate::command::{At, HistoryRange};
+use crate::command::{HistoryPoint, HistoryRange};
 use crate::model::Chat;
 use crate::session::{self, Page};
 use crate::wall_clock::CLOCK_SKEW_MS;
@@ -43,7 +43,7 @@ enum Start {
 #[derive(Debug)]
 struct Ask {
     selector: &'static str,
-    points: Vec<At>,
+    points: Vec<HistoryPoint>,
     start: Start,
     after_ms: u64,
     /// `u64::MAX` for everything up to now.
@@ -141,15 +141,15 @@ impl From<&HistoryRange> for Ask {
     }
 }
 
-fn moment(time_ms: u64) -> At {
-    At {
+fn moment(time_ms: u64) -> HistoryPoint {
+    HistoryPoint {
         msgid: None,
         time_ms,
     }
 }
 
 /// A place in history, the way `CHATHISTORY` spells it.
-fn point(at: &At) -> String {
+fn point(at: &HistoryPoint) -> String {
     match &at.msgid {
         Some(msgid) => alloc::format!("msgid={msgid}"),
         None => alloc::format!("timestamp={}", obby_proto::format_server_time(at.time_ms)),
@@ -158,7 +158,7 @@ fn point(at: &At) -> String {
 
 /// When the first and the last line of a page were said.
 fn times(batch: &ClosedBatch, now_ms: u64) -> Option<(u64, u64)> {
-    let time = |line: &Message| line.tag("time").and_then(parse_server_time);
+    let time = |line: &RawMessage| line.tag("time").and_then(parse_server_time);
     let times = || {
         batch
             .messages
@@ -244,7 +244,7 @@ impl History {
 impl Client {
     /// Ask for a page the host wants.
     pub(super) fn fetch_page(&mut self, id: u64, target: String, range: &HistoryRange, limit: u16) {
-        let reason = if self.phase != Phase::Registered {
+        let reason = if self.phase != ConnectionPhase::Registered {
             SendFailure::Disconnected
         } else if self.caps.has("draft/chathistory") {
             self.ask_history(Some(id), Some(target), range.into(), limit);
@@ -276,10 +276,10 @@ impl Client {
             params.push("*".to_string());
         }
         params.push(limit.to_string());
-        let mut line = Message::new("CHATHISTORY", params);
+        let mut line = RawMessage::new("CHATHISTORY", params);
         let label = self.next_label();
         if let Some(label) = &label {
-            line.tags.set(Tag::new("label", label.clone()));
+            line.tags.set(MessageTag::new("label", label.clone()));
         }
         let serial = self.history.next_serial;
         self.history.next_serial += 1;
@@ -368,7 +368,7 @@ impl Client {
         let is_first = asked_ms <= since_ms.saturating_sub(1);
         let is_whole = batch.dropped == 0 && !self.is_full(batch, CATCH_UP_LIMIT);
         let is_listed =
-            |line: &&Message| line.is("CHATHISTORY") && line.param(0) == Some("TARGETS");
+            |line: &&RawMessage| line.is("CHATHISTORY") && line.param(0) == Some("TARGETS");
         let listed = || {
             let lines = batch.messages.iter().filter(is_listed);
             lines.take(MAX_CATCHING_UP)
@@ -548,7 +548,7 @@ impl Client {
     /// The server finished answering a label and sent no page, so it had nothing.
     pub(super) fn settle_empty_history(&mut self, label: &str) {
         let mut nothing = ClosedBatch::default();
-        nothing.tags.set(Tag::new("label", label));
+        nothing.tags.set(MessageTag::new("label", label));
         let is_it = |request: &&Request| request.label.as_deref() == Some(label);
         match self.history.requests.iter().find(is_it) {
             Some(Request {
@@ -565,7 +565,7 @@ impl Client {
 
     /// End the request this line refuses. True when there was one, and then the host hears about it
     /// as the end of that request.
-    pub(super) fn settle_refused_history(&mut self, message: &Message) -> bool {
+    pub(super) fn settle_refused_history(&mut self, message: &RawMessage) -> bool {
         let Some((code, text)) = refusal(message) else {
             return false;
         };

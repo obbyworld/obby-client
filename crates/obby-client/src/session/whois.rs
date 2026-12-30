@@ -3,9 +3,9 @@
 use alloc::boxed::Box;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::Message as Line;
+use obby_proto::RawMessage as Line;
 
-use super::{Change, Context, time_ms};
+use super::{Context, ModelChange, time_ms};
 use crate::model::{Whois, WhoisSession};
 
 /// The batch that holds the numerics of one session.
@@ -19,13 +19,13 @@ const MAX_ENTRIES: usize = 64;
 /// Collect one numeric of a reply, reporting the record only once `318` closes it.
 ///
 /// Every numeric here is `<us> <them> ...`, so the second parameter names who the reply is about.
-pub(super) fn numeric(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
+pub(super) fn numeric(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<ModelChange>> {
     let nick = line.param(1)?;
     let key = ctx.fold(nick);
     if line.is("318") {
         let record = ctx.model.whois_mut(&key)?;
         record.complete = true;
-        return Some(alloc::vec![Change::WhoisReceived {
+        return Some(alloc::vec![ModelChange::WhoisReceived {
             nick: nick.to_string(),
             whois: Box::new(record.clone()),
         }]);

@@ -4,7 +4,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use obby_proto::{CaseFolded, MAX_CLIENT_TAG_BYTES, Message, Tag};
+use obby_proto::{CaseFolded, MAX_CLIENT_TAG_BYTES, MessageTag, RawMessage};
 
 use super::pacing::Lane;
 use super::{Client, Event, Refusal};
@@ -13,7 +13,7 @@ use crate::extensions::{
     BotCommand, BotInfo, decode_bot_commands,
 };
 use crate::secret::Secret;
-use crate::session::{self, Change};
+use crate::session::{self, ModelChange};
 
 impl Client {
     /// Apply a channel-bots announcement or what a bot says about its commands, if the line carries
@@ -21,7 +21,7 @@ impl Client {
     ///
     /// All of them ride on a bodiless TAGMSG, and none is a message: filing one as one would put an
     /// empty row in a conversation.
-    pub(super) fn handle_bot_tags(&mut self, message: &Message) -> bool {
+    pub(super) fn handle_bot_tags(&mut self, message: &RawMessage) -> bool {
         if let Some(payload) = message.tag(BOT_INFO_TAG) {
             // only the server announces bots, and a person's line always carries their username
             let source = message.source.as_ref();
@@ -76,7 +76,7 @@ impl Client {
     ///
     /// The server announced them as one, or it marks them as one in its user list. In a channel
     /// they also have to be there.
-    fn bot_behind(&mut self, message: &Message) -> Option<String> {
+    fn bot_behind(&mut self, message: &RawMessage) -> Option<String> {
         let nick = message.source.as_ref()?.name.clone();
         let who = self.isupport.fold(&nick);
         let chat = session::chat_of(&self.context(None), message)?;
@@ -93,7 +93,7 @@ impl Client {
     /// Ask the bots that this line brought to us for their commands.
     ///
     /// The server tells us itself about the ones in its directory, and about their changes.
-    pub(super) fn meet_bots(&mut self, message: &Message, changes: &[Change]) {
+    pub(super) fn meet_bots(&mut self, message: &RawMessage, changes: &[ModelChange]) {
         let sender = message.source.as_ref().map(|source| source.name.clone());
         let mut met = Vec::new();
         if message.is("NICK")
@@ -113,7 +113,7 @@ impl Client {
             }));
         }
         for change in changes {
-            if let Change::MembersReset { channel } = change {
+            if let ModelChange::MembersReset { channel } = change {
                 let members = self.model.members(&self.isupport.fold(channel));
                 let is_new = |nick: &String| {
                     let key = self.isupport.fold(nick);
@@ -146,8 +146,8 @@ impl Client {
             let nick = nick.to_string();
             self.events.push_back(Event::BotsChanged { nick });
         }
-        let mut line = Message::new("TAGMSG", [nick]);
-        line.tags.set(Tag::flag(BOT_QUERY_TAG));
+        let mut line = RawMessage::new("TAGMSG", [nick]);
+        line.tags.set(MessageTag::flag(BOT_QUERY_TAG));
         self.pacer.queue_once(Lane::Profile, line);
         self.release_paced();
     }
@@ -202,7 +202,7 @@ impl Client {
         name: &str,
         options: &BTreeMap<String, Secret>,
         is_private: bool,
-    ) -> Result<Message, Refusal> {
+    ) -> Result<RawMessage, Refusal> {
         use base64::Engine as _;
 
         let invalid = |argument: &str| Refusal::Invalid {
@@ -241,8 +241,8 @@ impl Client {
         if BOT_COMMAND_TAG.len() + "@= ".len() + value.len() > MAX_CLIENT_TAG_BYTES {
             return Err(Refusal::TooLong);
         }
-        let mut line = Message::new("TAGMSG", [to]);
-        line.tags.set(Tag::new(BOT_COMMAND_TAG, value));
+        let mut line = RawMessage::new("TAGMSG", [to]);
+        line.tags.set(MessageTag::new(BOT_COMMAND_TAG, value));
         Ok(line)
     }
 }

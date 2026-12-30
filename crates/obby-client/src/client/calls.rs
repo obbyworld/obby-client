@@ -1,11 +1,11 @@
 //! The client's half of a call: it carries out what `call.rs` decides.
 
-use obby_proto::{CaseFolded, Message, Tag};
+use obby_proto::{CaseFolded, MessageTag, RawMessage};
 
-use super::{Client, Phase};
+use super::{Client, ConnectionPhase};
 use crate::call::{CallEnd, Calls, Effect, Surroundings};
 use crate::timer::Deadline;
-use crate::voice::{Frame, RTC_TAG, Signal};
+use crate::voice::{Frame, RTC_TAG, VoiceSignal};
 
 #[cfg(test)]
 mod tests;
@@ -16,15 +16,15 @@ impl Client {
             isupport: &self.isupport,
             model: &self.model,
             unix_ms: self.wall_clock.latest_ms(),
-            registered: self.phase == Phase::Registered,
+            registered: self.phase == ConnectionPhase::Registered,
             has_calls: self.caps.has("obsidianirc/voice"),
         };
         step(&mut self.calls, &around);
         for effect in self.calls.take_effects() {
             match effect {
                 Effect::Send { channel, json } => {
-                    let mut line = Message::new("TAGMSG", [channel]);
-                    line.tags.set(Tag::new(RTC_TAG, json));
+                    let mut line = RawMessage::new("TAGMSG", [channel]);
+                    line.tags.set(MessageTag::new(RTC_TAG, json));
                     self.send_line(&line);
                 }
                 Effect::Tell(event) => self.events.push_back(event),
@@ -36,7 +36,7 @@ impl Client {
         }
     }
 
-    pub(super) fn say_in_call(&mut self, channel: &str, signal: Signal) {
+    pub(super) fn say_in_call(&mut self, channel: &str, signal: VoiceSignal) {
         self.with_calls(|calls, around| calls.say(channel, signal, around));
     }
 
@@ -53,11 +53,11 @@ impl Client {
         self.with_calls(|calls, _| calls.tick(now_ms));
     }
 
-    pub(super) fn welcome_calls(&mut self, message: &Message) {
+    pub(super) fn welcome_calls(&mut self, message: &RawMessage) {
         self.with_calls(|calls, _| calls.welcomed(message));
     }
 
-    pub(super) fn watch_call(&mut self, message: &Message) {
+    pub(super) fn watch_call(&mut self, message: &RawMessage) {
         if self.calls.room().is_some() {
             self.with_calls(|calls, around| calls.watch(message, around));
         }
@@ -67,7 +67,7 @@ impl Client {
     ///
     /// Signalling is never a message, so we consume even the frames we ignore: filing one would put
     /// an empty row in the conversation.
-    pub(super) fn handle_rtc(&mut self, message: &Message) -> bool {
+    pub(super) fn handle_rtc(&mut self, message: &RawMessage) -> bool {
         let Some(payload) = message.tag(RTC_TAG) else {
             return false;
         };

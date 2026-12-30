@@ -4,7 +4,7 @@
 //! string we never parse. `call.rs` decides what a frame means for the call we are in.
 //!
 //! The published <https://github.com/obbyworld/extensions/blob/main/voice.md> documents 9 of the
-//! 19 frame types actually on the wire, so [`Signal`] follows the wire. We write only the frames a
+//! 19 frame types actually on the wire, so [`VoiceSignal`] follows the wire. We write only the frames a
 //! client sends and read only the ones the server does. The JSON is by hand, because this crate has
 //! no JSON library in its dependency graph, and the `serde` derives give a host our own shape of a
 //! frame, which differs from the wire's.
@@ -73,19 +73,18 @@ impl OnOff {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-#[cfg_attr(feature = "ts", ts(rename = "VoiceRole"))]
-pub enum Role {
+pub enum VoiceRole {
     /// May publish: everyone in a `^` room, and the streamer plus their promotions in a `$` room.
     Publisher,
     /// Receives only: never true in a `^` room; anyone not promoted in a `$` room.
     Viewer,
 }
 
-impl Role {
+impl VoiceRole {
     fn parse(text: &str) -> Option<Self> {
         match text {
-            "streamer" => Some(Role::Publisher),
-            "viewer" => Some(Role::Viewer),
+            "streamer" => Some(VoiceRole::Publisher),
+            "viewer" => Some(VoiceRole::Viewer),
             _ => None,
         }
     }
@@ -96,19 +95,18 @@ impl Role {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-#[cfg_attr(feature = "ts", ts(rename = "VoiceRoomKind"))]
-pub enum RoomKind {
+pub enum VoiceRoomKind {
     /// A `^` channel: every member publishes their own microphone for free.
     Publish,
     /// A `$` channel: a streamer and whoever they promote publish; everyone else watches.
     Stream,
 }
 
-impl RoomKind {
+impl VoiceRoomKind {
     fn parse(text: &str) -> Option<Self> {
         match text {
-            "voice" => Some(RoomKind::Publish),
-            "stream" => Some(RoomKind::Stream),
+            "voice" => Some(VoiceRoomKind::Publish),
+            "stream" => Some(VoiceRoomKind::Stream),
             _ => None,
         }
     }
@@ -116,8 +114,8 @@ impl RoomKind {
     /// The kind of call a channel's own name says it holds, or `None` for a plain text channel.
     pub(crate) fn of(channel: &str) -> Option<Self> {
         match channel.chars().next()? {
-            '^' => Some(RoomKind::Publish),
-            '$' => Some(RoomKind::Stream),
+            '^' => Some(VoiceRoomKind::Publish),
+            '$' => Some(VoiceRoomKind::Stream),
             _ => None,
         }
     }
@@ -128,8 +126,7 @@ impl RoomKind {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-#[cfg_attr(feature = "ts", ts(rename = "VoiceToggle"))]
-pub enum ToggleKind {
+pub enum VoiceToggle {
     /// Microphone.
     Mic,
     /// Camera.
@@ -142,14 +139,14 @@ pub enum ToggleKind {
     Deaf,
 }
 
-impl ToggleKind {
+impl VoiceToggle {
     fn parse(text: &str) -> Option<Self> {
         match text {
-            "mic" => Some(ToggleKind::Mic),
-            "video" => Some(ToggleKind::Video),
-            "screen" => Some(ToggleKind::Screen),
-            "hand" => Some(ToggleKind::Hand),
-            "deaf" => Some(ToggleKind::Deaf),
+            "mic" => Some(VoiceToggle::Mic),
+            "video" => Some(VoiceToggle::Video),
+            "screen" => Some(VoiceToggle::Screen),
+            "hand" => Some(VoiceToggle::Hand),
+            "deaf" => Some(VoiceToggle::Deaf),
             _ => None,
         }
     }
@@ -158,14 +155,13 @@ impl ToggleKind {
 /// The `state` a `presence` notification carries.
 ///
 /// One wire `type: "presence"` carries three shapes: a membership change (`Joined`/`Left`), a toggle
-/// (`On`/`Off`, read together with [`Signal::Presence`]'s `kind`), or an activity flag
+/// (`On`/`Off`, read together with [`VoiceSignal::Presence`]'s `kind`), or an activity flag
 /// (`Speaking`/`Silent`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-#[cfg_attr(feature = "ts", ts(rename = "VoicePresence"))]
-pub enum PresenceState {
+pub enum VoicePresence {
     /// `member` joined the room.
     Joined,
     /// `member` left the room.
@@ -182,16 +178,16 @@ pub enum PresenceState {
     Unknown,
 }
 
-impl PresenceState {
+impl VoicePresence {
     fn parse(text: &str) -> Self {
         match text {
-            "joined" => PresenceState::Joined,
-            "left" => PresenceState::Left,
-            "on" => PresenceState::On,
-            "off" => PresenceState::Off,
-            "speaking" => PresenceState::Speaking,
-            "silent" => PresenceState::Silent,
-            _ => PresenceState::Unknown,
+            "joined" => VoicePresence::Joined,
+            "left" => VoicePresence::Left,
+            "on" => VoicePresence::On,
+            "off" => VoicePresence::Off,
+            "speaking" => VoicePresence::Speaking,
+            "silent" => VoicePresence::Silent,
+            _ => VoicePresence::Unknown,
         }
     }
 }
@@ -207,8 +203,7 @@ impl PresenceState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "ts", ts(rename = "VoiceTrackHint"))]
-pub struct TrackHint {
+pub struct VoiceTrackHint {
     /// The track's id, as the media stack reports it.
     pub track_id: String,
     /// The member whose media it is.
@@ -219,7 +214,7 @@ pub struct TrackHint {
     pub mid: Option<String>,
 }
 
-impl TrackHint {
+impl VoiceTrackHint {
     fn from_json(value: &Json) -> Option<Self> {
         Some(Self {
             track_id: field_string(value, "track_id")?,
@@ -281,7 +276,7 @@ pub(crate) struct ChunkMeta {
 /// One frame off the wire, with the parts of the envelope no signal carries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Frame {
-    pub(crate) signal: Signal,
+    pub(crate) signal: VoiceSignal,
     /// The channel the frame says it is about. The ones sent to our nick mostly say nothing.
     pub(crate) channel: Option<String>,
     /// Set when the frame is one part of a larger session description.
@@ -300,7 +295,7 @@ impl Frame {
             None => None,
         };
         Some(Self {
-            signal: Signal::from_value(&value)?,
+            signal: VoiceSignal::from_value(&value)?,
             channel: field_string_opt(&value, "channel"),
             chunk,
         })
@@ -319,9 +314,8 @@ impl Frame {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "ts", ts(rename = "VoiceSignal"))]
 #[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
-pub enum Signal {
+pub enum VoiceSignal {
     /// Join the call in the channel. Client to server.
     Join,
     /// Leave the call in the channel. Client to server.
@@ -331,15 +325,15 @@ pub enum Signal {
         /// The nick of everyone who was in the call before us.
         members: Vec<String>,
         /// Who may publish. The server always says.
-        mode: Option<RoomKind>,
+        mode: Option<VoiceRoomKind>,
         /// The role granted to us. The server always says.
-        role: Option<Role>,
+        role: Option<VoiceRole>,
         /// Who may publish now. The server always says.
         streamers: Option<Vec<String>>,
         /// The TURN credentials for this call.
         turn: Option<TurnCredentials>,
         /// Hints mapping media lines to the members they belong to.
-        tracks: Option<Vec<TrackHint>>,
+        tracks: Option<Vec<VoiceTrackHint>>,
     },
     /// An SDP offer, from either side: ours to the SFU, or the SFU renegotiating with us.
     #[cfg_attr(feature = "ts", ts(optional_fields = nullable))]
@@ -347,7 +341,7 @@ pub enum Signal {
         /// The whole offer SDP, whatever its size.
         sdp: String,
         /// Whose media each track is. Only the server sends these.
-        tracks: Option<Vec<TrackHint>>,
+        tracks: Option<Vec<VoiceTrackHint>>,
     },
     /// An SDP answer, from either side.
     #[cfg_attr(feature = "ts", ts(optional_fields = nullable))]
@@ -355,7 +349,7 @@ pub enum Signal {
         /// The whole answer SDP, whatever its size.
         sdp: String,
         /// Whose media each track is. Only the server sends these.
-        tracks: Option<Vec<TrackHint>>,
+        tracks: Option<Vec<VoiceTrackHint>>,
     },
     /// One ICE candidate, from either side.
     #[cfg_attr(feature = "ts", ts(optional_fields = nullable))]
@@ -372,11 +366,11 @@ pub enum Signal {
         /// Who this is about.
         member: String,
         /// What changed.
-        state: PresenceState,
-        /// Which toggle, when `state` is [`PresenceState::On`] or [`PresenceState::Off`].
-        kind: Option<ToggleKind>,
-        /// The role granted, when `state` is [`PresenceState::Joined`].
-        role: Option<Role>,
+        state: VoicePresence,
+        /// Which toggle, when `state` is [`VoicePresence::On`] or [`VoicePresence::Off`].
+        kind: Option<VoiceToggle>,
+        /// The role granted, when `state` is [`VoicePresence::Joined`].
+        role: Option<VoiceRole>,
     },
     /// Our microphone toggled. Client to server; the server rebroadcasts it as `presence`.
     Mic {
@@ -435,7 +429,7 @@ pub enum Signal {
         /// Whose role changed.
         member: String,
         /// Their new role.
-        role: Role,
+        role: VoiceRole,
     },
     /// The server rejected the last request.
     Error {
@@ -444,7 +438,7 @@ pub enum Signal {
     },
 }
 
-impl Signal {
+impl VoiceSignal {
     /// The JSON of a frame we send about the call in `channel`.
     ///
     /// `None` for one that is the server's to send, and for an offer or an answer, which
@@ -452,9 +446,9 @@ impl Signal {
     pub(crate) fn to_json(&self, channel: &str) -> Option<String> {
         let toggle = |kind, state: &OnOff| object(kind).text("state", state.wire());
         let object = match self {
-            Signal::Join => object("join").text("channel", channel),
-            Signal::Leave => object("leave").text("channel", channel),
-            Signal::Ice {
+            VoiceSignal::Join => object("join").text("channel", channel),
+            VoiceSignal::Leave => object("leave").text("channel", channel),
+            VoiceSignal::Ice {
                 cand,
                 mid,
                 mlineidx,
@@ -468,22 +462,22 @@ impl Signal {
                 }
                 ice
             }
-            Signal::Mic { state } => toggle("mic", state),
-            Signal::Video { state } => toggle("video", state),
-            Signal::Screen { state } => toggle("screen", state),
-            Signal::Hand { state } => toggle("hand", state),
-            Signal::Deaf { state } => toggle("deaf", state),
-            Signal::Speaking => object("speaking").text("state", "speaking"),
-            Signal::Silent => object("silent").text("state", "silent"),
-            Signal::React { emoji, .. } => object("react").text("emoji", emoji),
-            Signal::Promote { target } => object("promote").text("target", target),
-            Signal::Demote { target } => object("demote").text("target", target),
-            Signal::Offer { .. }
-            | Signal::Answer { .. }
-            | Signal::Joined { .. }
-            | Signal::Presence { .. }
-            | Signal::Role { .. }
-            | Signal::Error { .. } => return None,
+            VoiceSignal::Mic { state } => toggle("mic", state),
+            VoiceSignal::Video { state } => toggle("video", state),
+            VoiceSignal::Screen { state } => toggle("screen", state),
+            VoiceSignal::Hand { state } => toggle("hand", state),
+            VoiceSignal::Deaf { state } => toggle("deaf", state),
+            VoiceSignal::Speaking => object("speaking").text("state", "speaking"),
+            VoiceSignal::Silent => object("silent").text("state", "silent"),
+            VoiceSignal::React { emoji, .. } => object("react").text("emoji", emoji),
+            VoiceSignal::Promote { target } => object("promote").text("target", target),
+            VoiceSignal::Demote { target } => object("demote").text("target", target),
+            VoiceSignal::Offer { .. }
+            | VoiceSignal::Answer { .. }
+            | VoiceSignal::Joined { .. }
+            | VoiceSignal::Presence { .. }
+            | VoiceSignal::Role { .. }
+            | VoiceSignal::Error { .. } => return None,
         };
         Some(object.close())
     }
@@ -491,7 +485,7 @@ impl Signal {
     /// The JSON of an offer or an answer that carries this session description, or one part of it.
     pub(crate) fn description_json(&self, sdp: &str, chunk: Option<&ChunkMeta>) -> String {
         let kind = match self {
-            Signal::Offer { .. } => "offer",
+            VoiceSignal::Offer { .. } => "offer",
             _ => "answer",
         };
         let mut object = object(kind).text("sdp", sdp);
@@ -507,7 +501,7 @@ impl Signal {
     /// The session description an offer or an answer carries.
     pub(crate) fn sdp(&self) -> Option<&str> {
         match self {
-            Signal::Offer { sdp, .. } | Signal::Answer { sdp, .. } => Some(sdp),
+            VoiceSignal::Offer { sdp, .. } | VoiceSignal::Answer { sdp, .. } => Some(sdp),
             _ => None,
         }
     }
@@ -515,8 +509,8 @@ impl Signal {
     /// The same offer or answer with another session description in it.
     pub(crate) fn with_sdp(self, sdp: String) -> Option<Self> {
         match self {
-            Signal::Offer { tracks, .. } => Some(Signal::Offer { sdp, tracks }),
-            Signal::Answer { tracks, .. } => Some(Signal::Answer { sdp, tracks }),
+            VoiceSignal::Offer { tracks, .. } => Some(VoiceSignal::Offer { sdp, tracks }),
+            VoiceSignal::Answer { tracks, .. } => Some(VoiceSignal::Answer { sdp, tracks }),
             _ => None,
         }
     }
@@ -525,29 +519,29 @@ impl Signal {
     fn from_value(value: &Json) -> Option<Self> {
         match value.field("type")?.as_str()? {
             "joined" => Some(decode_joined(value)),
-            "offer" => Some(Signal::Offer {
+            "offer" => Some(VoiceSignal::Offer {
                 sdp: field_string(value, "sdp")?,
                 tracks: value.field("tracks").and_then(decode_tracks),
             }),
-            "answer" => Some(Signal::Answer {
+            "answer" => Some(VoiceSignal::Answer {
                 sdp: field_string(value, "sdp")?,
                 tracks: value.field("tracks").and_then(decode_tracks),
             }),
-            "ice" => Some(Signal::Ice {
+            "ice" => Some(VoiceSignal::Ice {
                 cand: field_string(value, "cand")?,
                 mid: field_string_opt(value, "mid"),
                 mlineidx: field_u32(value, "mlineidx"),
             }),
             "presence" => decode_presence(value),
-            "react" => Some(Signal::React {
+            "react" => Some(VoiceSignal::React {
                 member: field_string_opt(value, "member"),
                 emoji: field_string(value, "emoji")?,
             }),
-            "role" => Some(Signal::Role {
+            "role" => Some(VoiceSignal::Role {
                 member: field_string(value, "member")?,
-                role: Role::parse(&field_string(value, "role")?)?,
+                role: VoiceRole::parse(&field_string(value, "role")?)?,
             }),
-            "error" => Some(Signal::Error {
+            "error" => Some(VoiceSignal::Error {
                 error: field_string_opt(value, "error"),
             }),
             _ => None,
@@ -555,15 +549,15 @@ impl Signal {
     }
 }
 
-fn decode_joined(value: &Json) -> Signal {
+fn decode_joined(value: &Json) -> VoiceSignal {
     // the server leaves an empty list out, so the first person in a call gets no `members` at all
     let members = value.field("members").and_then(strings).unwrap_or_default();
-    let mode = field_string_opt(value, "mode").and_then(|s| RoomKind::parse(&s));
-    let role = field_string_opt(value, "role").and_then(|s| Role::parse(&s));
+    let mode = field_string_opt(value, "mode").and_then(|s| VoiceRoomKind::parse(&s));
+    let role = field_string_opt(value, "role").and_then(|s| VoiceRole::parse(&s));
     let streamers = value.field("streamers").and_then(strings);
     let turn = value.field("turn").and_then(TurnCredentials::from_json);
     let tracks = value.field("tracks").and_then(decode_tracks);
-    Signal::Joined {
+    VoiceSignal::Joined {
         members,
         mode,
         role,
@@ -574,17 +568,17 @@ fn decode_joined(value: &Json) -> Signal {
 }
 
 /// Every hint we can read, skipping the ones we cannot.
-fn decode_tracks(value: &Json) -> Option<Vec<TrackHint>> {
+fn decode_tracks(value: &Json) -> Option<Vec<VoiceTrackHint>> {
     let hints = value.as_array()?;
-    Some(hints.iter().filter_map(TrackHint::from_json).collect())
+    Some(hints.iter().filter_map(VoiceTrackHint::from_json).collect())
 }
 
-fn decode_presence(value: &Json) -> Option<Signal> {
-    Some(Signal::Presence {
+fn decode_presence(value: &Json) -> Option<VoiceSignal> {
+    Some(VoiceSignal::Presence {
         member: field_string(value, "member")?,
-        state: PresenceState::parse(&field_string(value, "state")?),
-        kind: field_string_opt(value, "kind").and_then(|s| ToggleKind::parse(&s)),
-        role: field_string_opt(value, "role").and_then(|s| Role::parse(&s)),
+        state: VoicePresence::parse(&field_string(value, "state")?),
+        kind: field_string_opt(value, "kind").and_then(|s| VoiceToggle::parse(&s)),
+        role: field_string_opt(value, "role").and_then(|s| VoiceRole::parse(&s)),
     })
 }
 
@@ -592,7 +586,7 @@ fn decode_presence(value: &Json) -> Option<Signal> {
 mod tests {
     use super::*;
 
-    fn read(json: &str) -> Option<Signal> {
+    fn read(json: &str) -> Option<VoiceSignal> {
         Frame::from_json(json).map(|frame| frame.signal)
     }
 
@@ -602,47 +596,50 @@ mod tests {
         let target = || "bob".to_string();
         let cand = || "candidate:1".to_string();
         let frames = [
-            (Signal::Join, r#"{"type":"join","channel":"^c"}"#),
-            (Signal::Leave, r#"{"type":"leave","channel":"^c"}"#),
-            (Signal::Mic { state: on }, r#"{"type":"mic","state":"on"}"#),
+            (VoiceSignal::Join, r#"{"type":"join","channel":"^c"}"#),
+            (VoiceSignal::Leave, r#"{"type":"leave","channel":"^c"}"#),
             (
-                Signal::Video { state: off },
+                VoiceSignal::Mic { state: on },
+                r#"{"type":"mic","state":"on"}"#,
+            ),
+            (
+                VoiceSignal::Video { state: off },
                 r#"{"type":"video","state":"off"}"#,
             ),
             (
-                Signal::Screen { state: on },
+                VoiceSignal::Screen { state: on },
                 r#"{"type":"screen","state":"on"}"#,
             ),
             (
-                Signal::Hand { state: on },
+                VoiceSignal::Hand { state: on },
                 r#"{"type":"hand","state":"on"}"#,
             ),
             (
-                Signal::Deaf { state: on },
+                VoiceSignal::Deaf { state: on },
                 r#"{"type":"deaf","state":"on"}"#,
             ),
             (
-                Signal::Speaking,
+                VoiceSignal::Speaking,
                 r#"{"type":"speaking","state":"speaking"}"#,
             ),
-            (Signal::Silent, r#"{"type":"silent","state":"silent"}"#),
+            (VoiceSignal::Silent, r#"{"type":"silent","state":"silent"}"#),
             (
-                Signal::React {
+                VoiceSignal::React {
                     member: None,
                     emoji: "👍".to_string(),
                 },
                 r#"{"type":"react","emoji":"👍"}"#,
             ),
             (
-                Signal::Promote { target: target() },
+                VoiceSignal::Promote { target: target() },
                 r#"{"type":"promote","target":"bob"}"#,
             ),
             (
-                Signal::Demote { target: target() },
+                VoiceSignal::Demote { target: target() },
                 r#"{"type":"demote","target":"bob"}"#,
             ),
             (
-                Signal::Ice {
+                VoiceSignal::Ice {
                     cand: cand(),
                     mid: Some("0".to_string()),
                     mlineidx: Some(1),
@@ -650,7 +647,7 @@ mod tests {
                 r#"{"type":"ice","cand":"candidate:1","mid":"0","mlineidx":1}"#,
             ),
             (
-                Signal::Ice {
+                VoiceSignal::Ice {
                     cand: cand(),
                     mid: None,
                     mlineidx: None,
@@ -680,17 +677,17 @@ mod tests {
     #[test]
     fn joined_keeps_everything_the_server_says() {
         let json = r#"{"type":"joined","channel":"$c","turn":{"username":"u","password":"p","urls":["turn:relay.example.org"],"ttl":21600},"mode":"stream","role":"streamer","members":["alice","bob"],"streamers":["alice"],"tracks":[{"track_id":"t1","member":"alice","kind":"audio","mid":"0"}]}"#;
-        let joined = Signal::Joined {
+        let joined = VoiceSignal::Joined {
             members: alloc::vec!["alice".to_string(), "bob".to_string()],
-            mode: Some(RoomKind::Stream),
-            role: Some(Role::Publisher),
+            mode: Some(VoiceRoomKind::Stream),
+            role: Some(VoiceRole::Publisher),
             streamers: Some(alloc::vec!["alice".to_string()]),
             turn: Some(TurnCredentials {
                 urls: alloc::vec!["turn:relay.example.org".to_string()],
                 username: "u".to_string(),
                 password: "p".into(),
             }),
-            tracks: Some(alloc::vec![TrackHint {
+            tracks: Some(alloc::vec![VoiceTrackHint {
                 track_id: "t1".to_string(),
                 member: "alice".to_string(),
                 kind: "audio".to_string(),
@@ -702,7 +699,7 @@ mod tests {
 
     #[test]
     fn a_part_of_a_description_keeps_its_place_in_it() {
-        let whole = Signal::Offer {
+        let whole = VoiceSignal::Offer {
             sdp: "partial-sdp".to_string(),
             tracks: None,
         };
@@ -729,7 +726,7 @@ mod tests {
     #[test]
     fn a_presence_reads_as_membership_toggle_or_activity() {
         let presence = |state, kind, role| {
-            Some(Signal::Presence {
+            Some(VoiceSignal::Presence {
                 member: "bob".to_string(),
                 state,
                 kind,
@@ -738,15 +735,15 @@ mod tests {
         };
         assert_eq!(
             read(r#"{"type":"presence","member":"bob","state":"joined","role":"viewer"}"#),
-            presence(PresenceState::Joined, None, Some(Role::Viewer))
+            presence(VoicePresence::Joined, None, Some(VoiceRole::Viewer))
         );
         assert_eq!(
             read(r#"{"type":"presence","member":"bob","state":"on","kind":"mic"}"#),
-            presence(PresenceState::On, Some(ToggleKind::Mic), None)
+            presence(VoicePresence::On, Some(VoiceToggle::Mic), None)
         );
         assert_eq!(
             read(r#"{"type":"presence","member":"bob","state":"speaking","kind":"speaking"}"#),
-            presence(PresenceState::Speaking, None, None)
+            presence(VoicePresence::Speaking, None, None)
         );
     }
 

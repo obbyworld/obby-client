@@ -364,7 +364,7 @@ class ObbyClient implements Finalizable {
     _alive();
     final json = jsonEncode(command.toJson()).toNativeUtf8();
     try {
-      if (!native.command(_handle, json, monotonicMs, unixMs)) {
+      if (!native.send(_handle, json, monotonicMs, unixMs)) {
         throw ArgumentError(_takeString(native.lastError()), 'command');
       }
     } finally {

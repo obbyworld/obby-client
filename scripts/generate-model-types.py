@@ -37,9 +37,8 @@ class GeneratorError(Exception):
 # --- docs from the Rust sources --------------------------------------------------------------
 
 
-RUST_RENAME = re.compile(
-    r'ts\(rename = "(\w+)"\)\)\]\n(?:(?!pub |\n).*\n)*pub (?:enum|struct) (\w+)'
-)
+# `Event` is a class of the browser, so the other languages say whose event it is
+EXPORTED_NAMES = {"Event": "ObbyEvent"}
 RUST_ENUM = re.compile(r"^pub enum (\w+) \{\n(.*?)^\}", re.M | re.S)
 RUST_VARIANT = re.compile(r"((?:^    ///.*\n)+)(?:^    #\[.*\]\n)*^    (\w+)", re.M)
 RUST_PATH = re.compile(r"\[`([^`]+)`\](?:\([^)]*\))?|`([A-Z]\w*::\w+)`")
@@ -47,36 +46,34 @@ TS_UNION = re.compile(r'^export type (\w+) = ((?:"|\{ "type": ).*?;)$', re.M | r
 TS_VARIANT = re.compile(r'((?:\{ "type": |(?<=[=|] )|^)"(\w+)")')
 
 
-def rust_names_and_docs() -> tuple[dict[str, str], dict[str, dict[str, str]]]:
-    """The exported name of each type that has another one in Rust, and by the exported name of each
-    enum the docs of its variants."""
+def variant_docs() -> dict[str, dict[str, str]]:
+    """The docs of the variants of each enum, by its exported name."""
     sources = [p.read_text() for root in RUST_SOURCES for p in sorted(root.rglob("*.rs"))]
-    names = {rust: exported for text in sources for exported, rust in RUST_RENAME.findall(text)}
     docs = {}
     for text in sources:
         for name, body in RUST_ENUM.findall(text):
-            variants = docs.setdefault(names.get(name, name), {})
+            variants = docs.setdefault(EXPORTED_NAMES.get(name, name), {})
             for doc, variant in RUST_VARIANT.findall(body):
                 lines = [line.strip().removeprefix("///") for line in doc.splitlines()]
                 variants[snake(variant)] = "\n".join(line.removeprefix(" ") for line in lines)
-    return names, docs
+    return docs
 
 
-def spell_rust(text: str, names: dict[str, str], variant, method) -> str:
+def spell_rust(text: str, variant, method) -> str:
     """Write every Rust path in the docs the way another language names the thing.
 
     `variant` takes the enum and the tag, and `method` a name in snake case."""
 
     def spell(match: re.Match) -> str:
         path = (match[1] or match[2]).removesuffix("()").split("::")
-        name = names.get(path[-1], path[-1])
+        name = EXPORTED_NAMES.get(path[-1], path[-1])
         owner = path[-2] if len(path) > 1 and path[-2][0].isupper() else "Self"
         if name[0].isupper() and owner != "Self":
-            name = variant(names.get(owner, owner), snake(path[-1]))
+            name = variant(EXPORTED_NAMES.get(owner, owner), snake(path[-1]))
         elif owner == "Client":
             name = method(name)
         elif owner != "Self":
-            name = f"{names.get(owner, owner)}.{name}"
+            name = f"{EXPORTED_NAMES.get(owner, owner)}.{name}"
         return f"`{name}`"
 
     return RUST_PATH.sub(spell, text)
@@ -898,7 +895,7 @@ def render_dart_model(decls: list) -> str:
 
 
 def main() -> int:
-    names, docs = rust_names_and_docs()
+    docs = variant_docs()
     text = add_variant_docs(TYPES_DTS.read_text(), docs)
     words = set(re.findall(r'^export type (\w+) = \s*(?:/\*\*[^/]*\*/\s*)?"', text, re.M))
 
@@ -908,9 +905,9 @@ def main() -> int:
     def dart_variant(owner: str, tag: str) -> str:
         return f"{owner}.{camel(tag)}" if owner in words else variant_class_name(owner, tag)
 
-    typescript = spell_rust(text, names, lambda _, tag: f'"{tag}"', camel)
-    python = spell_rust(text, names, python_variant, str)
-    dart = spell_rust(text, names, dart_variant, camel)
+    typescript = spell_rust(text, lambda _, tag: f'"{tag}"', camel)
+    python = spell_rust(text, python_variant, str)
+    dart = spell_rust(text, dart_variant, camel)
     try:
         decls = parse_types(python)
         dart_decls = parse_types(dart)

@@ -4,10 +4,11 @@ use std::collections::BTreeMap;
 
 use super::{NOW, hear, registered, written};
 use obby_client::{
-    Change, Client, Command, Event, Now, Parted, SavedTarget, TargetSummary, Whois, WhoisSession,
+    Client, Command, Event, ModelChange, Now, Parted, SavedTarget, TargetSummary, Whois,
+    WhoisSession,
 };
 
-fn changes(events: Vec<Event>) -> Vec<Change> {
+fn changes(events: Vec<Event>) -> Vec<ModelChange> {
     let change = |event| match event {
         Event::ModelChanged { change } => Some(change),
         _ => None,
@@ -18,7 +19,7 @@ fn changes(events: Vec<Event>) -> Vec<Change> {
 /// Why each channel these events name is one we are not in.
 fn parted(events: Vec<Event>) -> Vec<(String, Parted)> {
     let part = |change| match change {
-        Change::ChannelParted { channel, why } => Some((channel, why)),
+        ModelChange::ChannelParted { channel, why } => Some((channel, why)),
         _ => None,
     };
     changes(events).into_iter().filter_map(part).collect()
@@ -102,7 +103,7 @@ fn the_member_list_is_whole_with_and_without_the_names_a_join_implies() {
 #[test]
 fn a_refused_join_says_why() {
     let mut client = registered("");
-    client.command(
+    client.send(
         Command::Join {
             channel: "#staff".into(),
             key: None,
@@ -114,7 +115,7 @@ fn a_refused_join_says_why() {
     let why = refused("475", "Cannot join channel (+k)");
     assert_eq!(parted(events), [("#staff".to_string(), why)]);
 
-    client.command(
+    client.send(
         Command::Join {
             channel: "#gone".into(),
             key: None,
@@ -160,7 +161,7 @@ fn a_saved_channel_and_its_messages_survive_a_refused_join() {
 
     // nothing on the server says we were ever in it, so leaving it is ours alone
     written(&mut client);
-    client.command(
+    client.send(
         Command::Part {
             channel: "#obby".into(),
             reason: None,
@@ -222,7 +223,7 @@ fn a_topic_says_who_set_it_and_when() {
             ":s 333 me #obby amy!u@h 1788688770",
         ],
     );
-    let topic = |text: Option<&str>, by: Option<&str>, at_ms| Change::ChannelTopicChanged {
+    let topic = |text: Option<&str>, by: Option<&str>, at_ms| ModelChange::ChannelTopicChanged {
         channel: "#obby".into(),
         topic: text.map(Into::into),
         by: by.map(Into::into),
@@ -279,7 +280,7 @@ fn a_new_host_and_a_new_real_name_reach_the_person() {
     );
     assert!(matches!(
         changes(events).last(),
-        Some(Change::MemberChanged { member, .. })
+        Some(ModelChange::MemberChanged { member, .. })
             if member.person.username.as_deref() == Some("ident")
                 && member.person.host.as_deref() == Some("cloak.example")
                 && member.person.realname.as_deref() == Some("Bob Smith")
@@ -289,7 +290,7 @@ fn a_new_host_and_a_new_real_name_reach_the_person() {
 #[test]
 fn we_are_away_once_the_server_says_so() {
     let mut client = registered("");
-    client.command(
+    client.send(
         Command::SetAway {
             message: Some("lunch".into()),
         },
@@ -302,7 +303,7 @@ fn we_are_away_once_the_server_says_so() {
     );
     assert!(matches!(
         &changes(events)[..],
-        [Change::PersonChanged { person }] if person.away.as_deref() == Some("lunch")
+        [ModelChange::PersonChanged { person }] if person.away.as_deref() == Some("lunch")
     ));
     assert_eq!(client.state().me.away.as_deref(), Some("lunch"));
     let again = hear(
@@ -387,7 +388,7 @@ fn a_whois_keeps_each_connection_apart() {
     };
     assert_eq!(
         changes(events),
-        [Change::WhoisReceived {
+        [ModelChange::WhoisReceived {
             nick: "bob".into(),
             whois: Box::new(expected),
         }]

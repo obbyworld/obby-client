@@ -4,7 +4,7 @@ use alloc::string::String;
 
 use super::listings::is_mask_list;
 use super::{BouncerRequest, TwoFactorRequest, account, bouncer};
-use crate::command::{At, Command, HistoryRange};
+use crate::command::{Command, HistoryPoint, HistoryRange};
 #[cfg(feature = "obby")]
 use crate::extensions::is_safe_service_url;
 use crate::model::MAX_EMOJI_BYTES;
@@ -62,7 +62,7 @@ fn is_push_key(key: &str) -> bool {
 }
 
 fn is_range(range: &HistoryRange) -> bool {
-    let is_place = |at: &At| at.msgid.as_deref().is_none_or(is_name);
+    let is_place = |at: &HistoryPoint| at.msgid.as_deref().is_none_or(is_name);
     match range {
         HistoryRange::Latest => true,
         HistoryRange::Before { at } | HistoryRange::After { at } | HistoryRange::Around { at } => {

@@ -1,6 +1,6 @@
 //! Whether the server keeps us online while no client is connected, through `draft/persistence`.
 
-use obby_proto::Message;
+use obby_proto::RawMessage;
 
 use super::{Client, Event};
 
@@ -43,7 +43,7 @@ impl Persistence {
 
 impl Client {
     /// `PERSISTENCE STATUS <setting> <what it comes down to>`.
-    pub(super) fn handle_persistence(&mut self, message: &Message) -> bool {
+    pub(super) fn handle_persistence(&mut self, message: &RawMessage) -> bool {
         let is = |index: usize, word: &str| {
             message
                 .param(index)
@@ -76,7 +76,7 @@ mod tests {
     #[test]
     fn the_server_says_what_a_persistence_setting_comes_down_to() {
         let mut client = welcomed(Config::new("me"), "draft/persistence");
-        client.command(
+        client.send(
             Command::SetPersistence {
                 setting: Persistence::ServerDefault,
             },

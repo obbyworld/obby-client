@@ -193,7 +193,6 @@ impl MessageEncryption {
 #[derive(Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "ts", ts(rename = "ChatMessage"))]
 pub struct ChatMessage {
     /// Where it sits in the log.
     pub key: MessageKey,
@@ -947,7 +946,6 @@ pub struct Conversation {
 #[derive(Debug, Clone, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "ts", ts(rename = "LocalUser"))]
 pub struct LocalUser {
     /// Our current nick.
     pub nick: String,

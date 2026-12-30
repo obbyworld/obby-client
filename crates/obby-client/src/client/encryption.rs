@@ -4,11 +4,11 @@ use alloc::borrow::Cow;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use obby_proto::{Message, Source, Tag};
+use obby_proto::{MessageSource, MessageTag, RawMessage};
 
 use super::compose::{Piece, packed};
 use super::reads::names_in;
-use super::{Client, Event, Phase};
+use super::{Client, ConnectionPhase, Event};
 use crate::command::SendOptions;
 use crate::e2ee::{
     BODY_MARKER, Body, Carrier, Chats, EncryptedFile, EncryptionAction, EncryptionProblem, Env,
@@ -46,7 +46,7 @@ pub(super) struct Sealed {
     /// The last tag value we sent for it. The echo carries that value back.
     value: String,
     text: Secret,
-    tags: Vec<Tag>,
+    tags: Vec<MessageTag>,
     encryption: MessageEncryption,
 }
 
@@ -99,7 +99,7 @@ impl Private {
 }
 
 /// Whether a tag goes beside an encrypted message, where the server reads it.
-pub(super) fn stays_readable(tag: &Tag) -> bool {
+pub(super) fn stays_readable(tag: &MessageTag) -> bool {
     TAGS_KEPT.contains(&tag.key.as_str())
 }
 
@@ -145,7 +145,7 @@ impl Client {
     ///     monotonic_ms: 0,
     ///     unix_ms: 1_788_688_770_000,
     /// };
-    /// client.command(encrypt, now);
+    /// client.send(encrypt, now);
     ///
     /// let changed = core::iter::from_fn(|| client.poll_event())
     ///     .find_map(|event| match event {
@@ -197,7 +197,7 @@ impl Client {
     }
 
     fn with_chats<T>(&mut self, act: impl FnOnce(&mut Chats, &mut Env<'_>) -> T) -> T {
-        let blocked = if self.phase != Phase::Registered || self.link.halted {
+        let blocked = if self.phase != ConnectionPhase::Registered || self.link.halted {
             Some(EncryptionProblem::SessionLost)
         } else if self.missing_for([TAG]).is_some() {
             Some(EncryptionProblem::UnsupportedServer)
@@ -229,8 +229,8 @@ impl Client {
                     safety_number,
                 }),
                 Output::Lost { nick } => {
-                    let source = Source::parse(&nick);
-                    let line = Message::new("PRIVMSG", [self.nick(), ""]);
+                    let source = MessageSource::parse(&nick);
+                    let line = RawMessage::new("PRIVMSG", [self.nick(), ""]);
                     self.show(line, source, MessageEncryption::Unreadable);
                 }
                 Output::KeysRejected(reason) => {
@@ -241,13 +241,13 @@ impl Client {
     }
 
     /// Put frames on the wire. The last one carries the tags, since its id is the message's.
-    fn send_frames(&mut self, command: &str, nick: &str, values: &[String], tags: &[Tag]) {
+    fn send_frames(&mut self, command: &str, nick: &str, values: &[String], tags: &[MessageTag]) {
         for (index, value) in values.iter().enumerate() {
-            let mut line = Message::new(command, [nick]);
+            let mut line = RawMessage::new(command, [nick]);
             if command != "TAGMSG" {
                 line.params.push(BODY_MARKER.to_string());
             }
-            line.tags.set(Tag::new(TAG, value.clone()));
+            line.tags.set(MessageTag::new(TAG, value.clone()));
             if index + 1 == values.len() {
                 for tag in tags {
                     line.tags.set(tag.clone());
@@ -285,7 +285,7 @@ impl Client {
     ///
     /// `None` means that it may go as it is, and otherwise the answer is whether something was
     /// sent.
-    pub(super) fn send_privately(&mut self, line: &Message) -> Option<bool> {
+    pub(super) fn send_privately(&mut self, line: &RawMessage) -> Option<bool> {
         match self.gate(line, None) {
             Gate::Open => None,
             Gate::Changed(is_out) => Some(is_out),
@@ -304,7 +304,7 @@ impl Client {
     /// place of the line, which then holds its caption.
     ///
     /// Everything a user says passes through here on its way out.
-    pub(super) fn gate(&mut self, line: &Message, file: Option<&EncryptedFile>) -> Gate {
+    pub(super) fn gate(&mut self, line: &RawMessage, file: Option<&EncryptedFile>) -> Gate {
         if let Some(file) = file {
             return self.seal_file(line, file);
         }
@@ -313,7 +313,7 @@ impl Client {
             Some(decided) => return decided,
         }
         // a space inside a parameter gives the server another target than the one we just read
-        match Message::parse(&line.to_string()) {
+        match RawMessage::parse(&line.to_string()) {
             Ok(as_sent) if as_sent != *line => self.seal_line(&as_sent).unwrap_or(Gate::Open),
             _ => Gate::Open,
         }
@@ -329,7 +329,7 @@ impl Client {
     }
 
     /// The reason for a deletion can quote what only its reader may read.
-    pub(super) fn without_reason(&self, mut line: Message) -> Message {
+    pub(super) fn without_reason(&self, mut line: RawMessage) -> RawMessage {
         let target = line.param(0).unwrap_or_default();
         if line.is("REDACT") && self.names_encrypted(target) {
             line.params.truncate(2);
@@ -337,7 +337,7 @@ impl Client {
         line
     }
 
-    fn seal_line(&mut self, line: &Message) -> Option<Gate> {
+    fn seal_line(&mut self, line: &RawMessage) -> Option<Gate> {
         let command = line.command.to_ascii_uppercase();
         let (targets, text) = match command.as_str() {
             "PRIVMSG" | "NOTICE" => (line.param(0)?, line.param(1)),
@@ -378,7 +378,7 @@ impl Client {
     }
 
     /// A memo names its reader inside the text, where the services read it.
-    fn seal_memo(&mut self, line: &Message) -> Option<Gate> {
+    fn seal_memo(&mut self, line: &RawMessage) -> Option<Gate> {
         let words = line.params.join(" ");
         let (verb, rest) = words.trim_start().split_once(' ')?;
         let (nicks, text) = rest.trim_start().split_once(' ')?;
@@ -389,7 +389,7 @@ impl Client {
         Some(self.seal(nick, Body::Other, text, line, MessageEncryption::Encrypted))
     }
 
-    fn seal_file(&mut self, line: &Message, file: &EncryptedFile) -> Gate {
+    fn seal_file(&mut self, line: &RawMessage, file: &EncryptedFile) -> Gate {
         let target = line.param(0).unwrap_or_default();
         let text = line.param(1).unwrap_or_default();
         let (Some(nick), true) = (self.person_in(target), line.is("PRIVMSG")) else {
@@ -406,14 +406,14 @@ impl Client {
         nick: &str,
         body: Body<'_>,
         text: &str,
-        line: &Message,
+        line: &RawMessage,
         encryption: MessageEncryption,
     ) -> Gate {
         let values = match self.with_chats(|chats, env| chats.seal(nick, body, env)) {
             Ok(values) => values,
             Err(reason) => return Gate::Withheld(Withheld::new(nick, text, reason)),
         };
-        let tags: Vec<Tag> = line
+        let tags: Vec<MessageTag> = line
             .tags
             .iter()
             .filter(|tag| stays_readable(tag))
@@ -454,11 +454,11 @@ impl Client {
         let Some(sent) = self.awaited.pop_front() else {
             return;
         };
-        let mut line = Message::new("PRIVMSG", [sent.nick.as_str(), sent.text.expose()]);
+        let mut line = RawMessage::new("PRIVMSG", [sent.nick.as_str(), sent.text.expose()]);
         for tag in sent.tags {
             line.tags.set(tag);
         }
-        let us = Source::parse(self.nick());
+        let us = MessageSource::parse(self.nick());
         self.show(line, us, sent.encryption);
     }
 
@@ -473,7 +473,7 @@ impl Client {
     }
 
     /// Put a message into the conversation that never arrived as a line of its own.
-    fn show(&mut self, mut line: Message, from: Source, encryption: MessageEncryption) {
+    fn show(&mut self, mut line: RawMessage, from: MessageSource, encryption: MessageEncryption) {
         line.source = Some(from);
         self.reading = Some(encryption);
         self.fold(&line, None);
@@ -485,9 +485,9 @@ impl Client {
     /// has nothing to show.
     pub(super) fn open_private<'a>(
         &mut self,
-        line: &'a Message,
+        line: &'a RawMessage,
         replayed: Option<&str>,
-    ) -> Option<Cow<'a, Message>> {
+    ) -> Option<Cow<'a, RawMessage>> {
         self.reading = None;
         let historical = replayed.is_some();
         if line.is("NICK") && !historical {
@@ -541,15 +541,15 @@ impl Client {
     pub(super) fn open_replayed<'a>(
         &mut self,
         chat: &str,
-        line: &'a Message,
-        rest: &[Message],
-    ) -> Option<Cow<'a, Message>> {
+        line: &'a RawMessage,
+        rest: &[RawMessage],
+    ) -> Option<Cow<'a, RawMessage>> {
         let opened = self.open_private(line, Some(chat));
         let id = fragment_of_theirs(line, self.nick());
         if opened.is_some() || id.is_none() {
             return opened;
         }
-        let is_same = |later: &Message| {
+        let is_same = |later: &RawMessage| {
             later.source == line.source && fragment_of_theirs(later, self.nick()) == id
         };
         if rest.iter().any(is_same) {
@@ -559,7 +559,12 @@ impl Client {
         Some(Cow::Owned(self.read_as(line, String::new(), lost)))
     }
 
-    fn read_as(&mut self, line: &Message, text: String, encryption: MessageEncryption) -> Message {
+    fn read_as(
+        &mut self,
+        line: &RawMessage,
+        text: String,
+        encryption: MessageEncryption,
+    ) -> RawMessage {
         self.reading = Some(encryption);
         let mut readable = line.clone();
         readable.tags.remove(TAG);
@@ -589,7 +594,7 @@ impl Client {
         }
     }
 
-    fn follow_nick(&mut self, line: &Message) {
+    fn follow_nick(&mut self, line: &RawMessage) {
         let (Some(from), Some(to)) = (line.source.as_ref(), line.param(0)) else {
             return;
         };
@@ -611,7 +616,7 @@ fn opened_as(text: &str, encryption: MessageEncryption) -> Opened {
 }
 
 /// Which message of somebody else this line carries a part of, when it takes more than one line.
-fn fragment_of_theirs(line: &Message, our_nick: &str) -> Option<String> {
+fn fragment_of_theirs(line: &RawMessage, our_nick: &str) -> Option<String> {
     let is_message = line.is("PRIVMSG") && line.param(1) == Some(BODY_MARKER);
     let is_ours = line
         .source

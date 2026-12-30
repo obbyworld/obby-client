@@ -2,10 +2,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use obby_client::proto::{Message, Tag, Tags, format_server_time};
+use obby_client::proto::{MessageTag, MessageTags, RawMessage, format_server_time};
 use obby_client::{
-    Change, Client, Command, Config, Credentials, EncryptionAction, EncryptionState, Event, Now,
-    Phase, ReadMarker, SavedKeys, SavedTarget, TargetSummary, TokenKind, WANTED_CAPS, from_json,
+    Client, Command, Config, ConnectionPhase, EncryptionAction, EncryptionState, Event,
+    ModelChange, Now, ReadMarker, SaslCredentials, SavedKeys, SavedTarget, TargetSummary,
+    TokenKind, WANTED_CAPS, from_json,
 };
 
 use super::words::Random;
@@ -64,12 +65,12 @@ impl Drop for World {
 fn config(nick: &str, random: &mut Random) -> Config {
     let sasl = match random.below(5) {
         0 => None,
-        1 => Some(Credentials::Bearer {
+        1 => Some(SaslCredentials::Bearer {
             token: SECRET.into(),
             kind: TokenKind::Jwt,
             provider: None,
         }),
-        at => Some(Credentials::Password {
+        at => Some(SaslCredentials::Password {
             username: if at == 2 { "acc2" } else { "acc" }.into(),
             password: SECRET.into(),
         }),
@@ -140,21 +141,21 @@ impl Seat {
         self.counts.push((target, count));
     }
 
-    fn hear_change(&mut self, change: Change) {
+    fn hear_change(&mut self, change: ModelChange) {
         match change {
-            Change::MessageAdded {
+            ModelChange::MessageAdded {
                 target,
                 unread,
                 mentions,
                 ..
             }
-            | Change::ReadMarkerMoved {
+            | ModelChange::ReadMarkerMoved {
                 target,
                 unread,
                 mentions,
                 ..
             } => self.hear_count(target, (unread, mentions)),
-            Change::ChannelRenamed { from, to } | Change::NickChanged { from, to } => {
+            ModelChange::ChannelRenamed { from, to } | ModelChange::NickChanged { from, to } => {
                 let casemapping = self.client.casemapping();
                 for (name, _) in &mut self.counts {
                     if casemapping.eq(name, &from) {
@@ -163,7 +164,7 @@ impl Seat {
                 }
                 self.read_count(&from);
             }
-            Change::ChannelParted { channel, .. } => self.read_count(&channel),
+            ModelChange::ChannelParted { channel, .. } => self.read_count(&channel),
             _ => {}
         }
     }
@@ -289,7 +290,7 @@ impl World {
             let line = String::from_utf8(bytes).expect("text");
             let line = line.strip_suffix("\r\n").expect("a whole line");
             assert!(!line.contains(['\r', '\n', '\0']), "more than one: {line}");
-            Message::parse(line).expect("a line of the protocol");
+            RawMessage::parse(line).expect("a line of the protocol");
             self.note(index, &format!("writes {line}"));
             let seat = &mut self.seats[index];
             let private = seat.private.iter().find(|text| line.contains(&**text));
@@ -400,7 +401,7 @@ impl World {
 
         let seat = &mut self.seats[index];
         let is_the_peer = |chat: &TargetSummary| seat.client.casemapping().eq(&chat.name, &to);
-        let is_private = seat.client.phase() == Phase::Registered
+        let is_private = seat.client.phase() == ConnectionPhase::Registered
             && (seat.client.targets().iter()).any(|chat| is_the_peer(chat) && is_encrypted(chat));
         let mut text = "hello".to_string();
         if is_private && template.contains("<text>") {
@@ -429,7 +430,7 @@ impl World {
         assert!(!shown.contains(SECRET), "a secret in {shown}");
         self.note(index, &shown);
         let seat = &mut self.seats[index];
-        seat.client.command(command, seat.now);
+        seat.client.send(command, seat.now);
         self.drain(index);
     }
 
@@ -534,7 +535,7 @@ impl World {
                 _ => EncryptionAction::Accept { safety_number },
             };
             let command = Command::Encryption { nick, action };
-            seat.client.command(command, seat.now);
+            seat.client.send(command, seat.now);
             self.drain(index);
             self.settle();
         }
@@ -558,10 +559,10 @@ impl World {
         let Some(line) = self.seats[index].up.pop_front() else {
             return;
         };
-        let line = Message::parse(&line).expect("a line of the protocol");
+        let line = RawMessage::parse(&line).expect("a line of the protocol");
         let nick = self.seats[index].nick.clone();
         let first = line.param(0).unwrap_or_default();
-        let is_registered = self.seats[index].client.phase() == Phase::Registered;
+        let is_registered = self.seats[index].client.phase() == ConnectionPhase::Registered;
         match line.command.as_str() {
             "CAP" if first == "LS" => {
                 let mut caps = WANTED_CAPS.to_vec();
@@ -621,16 +622,18 @@ impl World {
     }
 
     /// Send a message on to the other one, and back to who wrote it.
-    fn relay(&mut self, index: usize, mut line: Message) {
-        let label = line.tag("label").map(|label| Tag::new("label", label));
+    fn relay(&mut self, index: usize, mut line: RawMessage) {
+        let label = line
+            .tag("label")
+            .map(|label| MessageTag::new("label", label));
         let theirs = line.tags.iter().filter(|tag| tag.is_client_only());
-        let mut tags = Tags::from_iter(theirs.cloned());
+        let mut tags = MessageTags::from_iter(theirs.cloned());
         self.ids += 1;
-        tags.set(Tag::new("msgid", format!("r{}", self.ids)));
+        tags.set(MessageTag::new("msgid", format!("r{}", self.ids)));
         let time = format_server_time(self.seats[index].now.unix_ms);
-        tags.set(Tag::new("time", time));
+        tags.set(MessageTag::new("time", time));
         line.tags = tags;
-        line.source = Message::parse(&format!(":{}!u@h X", self.seats[index].nick))
+        line.source = RawMessage::parse(&format!(":{}!u@h X", self.seats[index].nick))
             .expect("a source")
             .source;
         let relayed = line.to_string();
@@ -650,7 +653,7 @@ impl World {
     }
 
     /// Answer a request for history with some of what was said, in any order.
-    fn replay(&mut self, index: usize, line: &Message) {
+    fn replay(&mut self, index: usize, line: &RawMessage) {
         let label = line.tag("label");
         let label = label.map_or(String::new(), |label| format!("@label={label} "));
         let is_list = line.param(0) == Some("TARGETS");

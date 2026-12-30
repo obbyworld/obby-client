@@ -463,7 +463,7 @@ pub unsafe extern "C" fn obby_client_send(
     let Some(command) = read::<Command>(json) else {
         return false;
     };
-    client.command(
+    client.send(
         command,
         Now {
             monotonic_ms,

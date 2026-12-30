@@ -5,7 +5,7 @@
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::Message;
+use obby_proto::RawMessage;
 
 use super::{Client, Event};
 
@@ -80,7 +80,7 @@ impl NamedModes {
 
 impl Client {
     /// `964 <client> [*] <mode>...`, with the star on every line but the last.
-    pub(super) fn handle_offered_modes(&mut self, message: &Message) -> bool {
+    pub(super) fn handle_offered_modes(&mut self, message: &RawMessage) -> bool {
         if !message.is("964") {
             return false;
         }
@@ -99,7 +99,7 @@ impl Client {
     }
 
     /// `PROP <channel> <change>...`, or `961 <client> <channel> <mode>...` for the modes it has.
-    pub(super) fn handle_named_modes(&mut self, message: &Message) -> bool {
+    pub(super) fn handle_named_modes(&mut self, message: &RawMessage) -> bool {
         let is_change = message.is("PROP");
         if !is_change && !message.is("961") {
             return false;
@@ -126,7 +126,7 @@ impl Client {
         }
         let has_named = named.len() > target.len();
         let with = |command: &str, params: Vec<String>| {
-            let mut line = Message::new(command, params);
+            let mut line = RawMessage::new(command, params);
             line.tags.clone_from(&message.tags);
             line.source.clone_from(&message.source);
             line
@@ -152,13 +152,13 @@ impl Client {
         name: &str,
         set: bool,
         value: Option<String>,
-    ) -> Message {
+    ) -> RawMessage {
         let sign = if set { '+' } else { '-' };
         if let Some(letter) = self.named_modes.letter(name) {
             let params = [channel, alloc::format!("{sign}{letter}")];
-            return Message::new("MODE", params.into_iter().chain(value));
+            return RawMessage::new("MODE", params.into_iter().chain(value));
         }
         let value = value.map_or_else(String::new, |value| alloc::format!("={value}"));
-        Message::new("PROP", [channel, alloc::format!("{sign}{name}{value}")])
+        RawMessage::new("PROP", [channel, alloc::format!("{sign}{name}{value}")])
     }
 }

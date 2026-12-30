@@ -3,10 +3,10 @@
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::{CaseFolded, Message};
+use obby_proto::{CaseFolded, RawMessage};
 
 use super::pacing::Lane;
-use super::{Client, Event, Phase};
+use super::{Client, ConnectionPhase, Event};
 use crate::model::{MAX_CONVERSATIONS, ReadMarker};
 use crate::session;
 
@@ -47,7 +47,7 @@ impl Client {
             self.events.push_back(Event::ModelChanged { change });
         }
         let is_kept = self.server_keeps_markers();
-        if is_kept || self.phase != Phase::Registered {
+        if is_kept || self.phase != ConnectionPhase::Registered {
             let unconfirmed = &mut self.markers.unconfirmed;
             unconfirmed.insert(target.to_string(), time_ms);
         }
@@ -58,11 +58,11 @@ impl Client {
 
     fn tell_marker(&mut self, target: &str, time_ms: u64) {
         let time = alloc::format!("timestamp={}", obby_proto::format_server_time(time_ms));
-        self.send_line(&Message::new("MARKREAD", [target.to_string(), time]));
+        self.send_line(&RawMessage::new("MARKREAD", [target.to_string(), time]));
     }
 
     /// The server says how far we read a chat.
-    pub(super) fn confirm_marker(&mut self, message: &Message) {
+    pub(super) fn confirm_marker(&mut self, message: &RawMessage) {
         let time = message
             .param(1)
             .and_then(|at| at.strip_prefix("timestamp="));
@@ -99,7 +99,7 @@ impl Client {
             self.markers.asked.pop_first();
         }
         self.pacer
-            .queue_once(Lane::Marker, Message::new("MARKREAD", [nick]));
+            .queue_once(Lane::Marker, RawMessage::new("MARKREAD", [nick]));
         self.release_paced();
     }
 

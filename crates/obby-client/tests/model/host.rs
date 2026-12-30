@@ -2,7 +2,9 @@
 //! when it starts again.
 
 use crate::world::NAMES;
-use obby_client::{At, Change, ChatMessage, Event, HistoryRange, ReadMarker, SavedTarget};
+use obby_client::{
+    ChatMessage, Event, HistoryPoint, HistoryRange, ModelChange, ReadMarker, SavedTarget,
+};
 use std::collections::BTreeMap;
 
 /// Every chat, by its name.
@@ -50,9 +52,9 @@ impl Store {
         self.chats.entry(name).or_default()
     }
 
-    fn change(&mut self, change: Change) {
+    fn change(&mut self, change: ModelChange) {
         match change {
-            Change::MessageAdded {
+            ModelChange::MessageAdded {
                 target,
                 message,
                 unread,
@@ -63,7 +65,7 @@ impl Store {
                 chat.add(*message);
                 chat.counts = (unread, mentions);
             }
-            Change::ReadMarkerMoved {
+            ModelChange::ReadMarkerMoved {
                 target,
                 read_marker,
                 unread,
@@ -81,7 +83,7 @@ impl Store {
     pub(crate) fn gap(&self) -> Option<(String, HistoryRange)> {
         let gaps = |(name, chat): (&String, &StoredChat)| Some((name.clone(), *chat.gaps.first()?));
         let (name, (first_ms, last_ms)) = self.chats.iter().find_map(gaps)?;
-        let moment = |time_ms| At {
+        let moment = |time_ms| HistoryPoint {
             msgid: None,
             time_ms,
         };

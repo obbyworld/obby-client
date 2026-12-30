@@ -65,12 +65,13 @@ pub use caps::{Capabilities, Capability, WANTED_CAPS};
 #[cfg(feature = "obby")]
 pub use client::Services;
 pub use client::{
-    Abilities, AccountUpdate, BouncerNetwork, BouncerRequest, Client, Config, Event, Invitation,
-    ListedChannel, ListedMask, LoginAnswer, LoginStep, NamedMode, NamedModeKind, Persistence,
-    PersistenceStatus, Phase, Refusal, Registration, SavedTarget, SendFailure, Severity, State,
-    TargetSummary, TwoFactorKind, TwoFactorRequest, TwoFactorUpdate, Watched,
+    Abilities, AccountUpdate, BouncerNetwork, BouncerRequest, Client, ClientState, Config,
+    ConnectionPhase, Event, Invitation, ListedChannel, ListedMask, LoginAnswer, LoginStep,
+    NamedMode, NamedModeKind, Persistence, PersistenceStatus, Refusal, Registration, SavedTarget,
+    SendFailure, Severity, TargetSummary, TwoFactorKind, TwoFactorRequest, TwoFactorUpdate,
+    Watched,
 };
-pub use command::{At, Command, HistoryRange, SendKind, SendOptions, Typing};
+pub use command::{Command, HistoryPoint, HistoryRange, SendKind, SendOptions, TypingState};
 #[cfg(feature = "e2ee")]
 pub use e2ee::{
     EncryptedFile, EncryptionAction, EncryptionProblem, EncryptionState, FileError, KeysProblem,
@@ -91,14 +92,15 @@ pub use model::{
 };
 pub use monitor::WatchList;
 #[cfg(feature = "voice")]
-pub use room::{Participant, Room};
-pub use sasl::{Credentials, SaslFailure, TokenKind};
+pub use room::{VoiceParticipant, VoiceRoom};
+pub use sasl::{SaslCredentials, SaslFailure, TokenKind};
 pub use secret::Secret;
-pub use session::{Change, HistoryEdit, MessageEdit, Parted};
+pub use session::{HistoryEdit, MessageEdit, ModelChange, Parted};
 pub use timer::Now;
 #[cfg(feature = "voice")]
 pub use voice::{
-    OnOff, PresenceState, Role, RoomKind, Signal, ToggleKind, TrackHint, TurnCredentials,
+    OnOff, TurnCredentials, VoicePresence, VoiceRole, VoiceRoomKind, VoiceSignal, VoiceToggle,
+    VoiceTrackHint,
 };
 
 pub use obby_proto as proto;

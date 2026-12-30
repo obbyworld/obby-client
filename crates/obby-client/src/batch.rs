@@ -9,7 +9,7 @@ use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use obby_proto::{Message, Tag, Tags};
+use obby_proto::{MessageTag, MessageTags, RawMessage};
 
 /// How many messages a single batch buffers.
 ///
@@ -47,7 +47,7 @@ pub(crate) fn is_history(kind: &str) -> bool {
 }
 
 /// Roughly how much memory a message holds.
-fn weight(message: &Message) -> usize {
+fn weight(message: &RawMessage) -> usize {
     let params: usize = message.params.iter().map(String::len).sum();
     let tags: usize = message
         .tags
@@ -66,11 +66,11 @@ pub(crate) struct ClosedBatch {
     pub(crate) params: Vec<String>,
     /// The tags on the open line, which describe the whole batch: one multiline message carries its
     /// id and its time there and nowhere else.
-    pub(crate) tags: Tags,
+    pub(crate) tags: MessageTags,
     /// The reference of the batch that held this one open, when it was nested.
     pub(crate) parent: Option<String>,
     /// The messages routed into this batch, in arrival order. History has each `msgid` once.
-    pub(crate) messages: Vec<Message>,
+    pub(crate) messages: Vec<RawMessage>,
     /// How many lines had no room: the oldest of history, and the last of anything else.
     pub(crate) dropped: u64,
 }
@@ -80,11 +80,11 @@ pub(crate) struct ClosedBatch {
 struct OpenBatch {
     kind: String,
     params: Vec<String>,
-    tags: Tags,
+    tags: MessageTags,
     parent: Option<String>,
     /// How much the buffered messages hold, counted by their text and tag values.
     bytes: usize,
-    messages: VecDeque<Message>,
+    messages: VecDeque<RawMessage>,
     /// Every `msgid` already buffered in a page of history, so a server repeating a message is not
     /// stored twice. In any other batch a server may give all lines of one reply the same id. This
     /// never checks against anything outside the batch: that comparison belongs to whoever merges
@@ -96,7 +96,7 @@ struct OpenBatch {
 impl OpenBatch {
     /// Buffer a message. Over the limit history drops its oldest messages, and anything else what
     /// comes last.
-    fn push(&mut self, message: Message) {
+    fn push(&mut self, message: RawMessage) {
         let is_history = is_history(&self.kind);
         if self.dropped > 0 && !is_history {
             self.dropped += 1;
@@ -154,7 +154,7 @@ impl Batches {
     /// rule that both the open and the close of an inner batch carry the outer's tag. A line that
     /// does not carry a `+ref` and a type is not a valid open and is silently ignored, since there
     /// is nothing safe to track from it.
-    pub(crate) fn open(&mut self, message: &Message) {
+    pub(crate) fn open(&mut self, message: &RawMessage) {
         let Some(reference) = message.param(0).and_then(|marker| marker.strip_prefix('+')) else {
             return;
         };
@@ -197,7 +197,7 @@ impl Batches {
     ///
     /// Returns `None` for a reference we never opened. An unmatched close is a protocol violation
     /// on the server's part, and the defensive answer is to treat it as a no-op, not a panic.
-    pub(crate) fn close(&mut self, message: &Message) -> Option<ClosedBatch> {
+    pub(crate) fn close(&mut self, message: &RawMessage) -> Option<ClosedBatch> {
         let reference = message.param(0)?.strip_prefix('-')?;
         self.by_reference
             .remove(reference)
@@ -208,7 +208,7 @@ impl Batches {
     ///
     /// Returns the message back when it carries no `batch` tag, or names a reference we are not
     /// holding open, so the caller can fall through to handling it as an ordinary live message.
-    pub(crate) fn route(&mut self, mut message: Message) -> Option<Message> {
+    pub(crate) fn route(&mut self, mut message: RawMessage) -> Option<RawMessage> {
         let reference = message.tag("batch").map(ToOwned::to_owned);
         let Some(reference) = reference else {
             return Some(message);
@@ -219,7 +219,7 @@ impl Batches {
         };
         let network = [NETSPLIT, NETJOIN].into_iter().find(|kind| is_a(kind));
         if let Some(kind) = network {
-            message.tags.set(Tag::new(NETWORK_BATCH_TAG, kind));
+            message.tags.set(MessageTag::new(NETWORK_BATCH_TAG, kind));
         }
         // a member list or a netsplit can have any length, and its lines mean the same inside this
         // wrapper as outside it, so we hand them on as they arrive
@@ -252,9 +252,9 @@ impl Batches {
             .map(|batch| batch.params.first().map_or("", String::as_str))
     }
 
-    fn label_of(&self, reference: &str) -> Option<Tag> {
+    fn label_of(&self, reference: &str) -> Option<MessageTag> {
         let label = self.by_reference.get(reference)?.tags.get("label")?;
-        Some(Tag::new("label", label))
+        Some(MessageTag::new("label", label))
     }
 
     /// The batch a reference names, then each batch that holds the one before it open.
@@ -279,25 +279,25 @@ impl Batches {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use obby_proto::Tag;
+    use obby_proto::MessageTag;
 
-    fn open_line(reference: &str, kind: &str, params: &[&str]) -> Message {
+    fn open_line(reference: &str, kind: &str, params: &[&str]) -> RawMessage {
         let mut wire = Vec::from([alloc::format!("+{reference}"), kind.to_owned()]);
         wire.extend(params.iter().map(|param| (*param).to_owned()));
-        Message::new("BATCH", wire)
+        RawMessage::new("BATCH", wire)
     }
 
-    fn close_line(reference: &str) -> Message {
-        Message::new("BATCH", [alloc::format!("-{reference}")])
+    fn close_line(reference: &str) -> RawMessage {
+        RawMessage::new("BATCH", [alloc::format!("-{reference}")])
     }
 
-    fn tagged(mut message: Message, key: &str, value: &str) -> Message {
-        message.tags.set(Tag::new(key, value));
+    fn tagged(mut message: RawMessage, key: &str, value: &str) -> RawMessage {
+        message.tags.set(MessageTag::new(key, value));
         message
     }
 
-    fn privmsg(target: &str, body: &str) -> Message {
-        Message::new("PRIVMSG", [target, body])
+    fn privmsg(target: &str, body: &str) -> RawMessage {
+        RawMessage::new("PRIVMSG", [target, body])
     }
 
     #[test]

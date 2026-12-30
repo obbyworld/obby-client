@@ -2,7 +2,7 @@
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::{CaseFolded, Message};
+use obby_proto::{CaseFolded, RawMessage};
 
 use super::Client;
 use super::commands::join_line;
@@ -80,18 +80,18 @@ impl Client {
         if !watched.is_empty() {
             let limit = self.isupport.number("MONITOR").unwrap_or(100) as usize;
             for chunk in monitor::batched(&watched, limit) {
-                self.send_line(&Message::new("MONITOR", ["+".to_string(), chunk]));
+                self.send_line(&RawMessage::new("MONITOR", ["+".to_string(), chunk]));
             }
         }
 
         if !self.metadata_subscriptions.is_empty() {
             let mut params = alloc::vec!["*".to_string(), "SUB".to_string()];
             params.extend(self.metadata_subscriptions.clone());
-            self.send_line(&Message::new("METADATA", params));
+            self.send_line(&RawMessage::new("METADATA", params));
         }
 
         if let Some(message) = &self.away {
-            self.send_line(&Message::new("AWAY", [message.clone()]));
+            self.send_line(&RawMessage::new("AWAY", [message.clone()]));
         }
 
         // a bouncer keeps us in our channels, and joining one that another of our clients left would

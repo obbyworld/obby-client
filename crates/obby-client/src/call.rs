@@ -36,14 +36,14 @@
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use obby_proto::{CaseFolded, Isupport, Message};
+use obby_proto::{CaseFolded, Isupport, RawMessage};
 
 use crate::client::Event;
 use crate::model::Model;
-use crate::room::Room;
+use crate::room::VoiceRoom;
 use crate::sdp::{Joiner, split};
 use crate::turn::usable_urls;
-use crate::voice::{Frame, PresenceState, RoomKind, Signal, TurnCredentials};
+use crate::voice::{Frame, TurnCredentials, VoicePresence, VoiceRoomKind, VoiceSignal};
 
 const JOIN_WAIT_MS: u64 = 30_000;
 
@@ -159,7 +159,7 @@ impl Wait {
 #[derive(Debug)]
 struct Call {
     key: CaseFolded,
-    room: Room,
+    room: VoiceRoom,
     /// True while we wait for the media server to finish our last call in this channel.
     ///
     /// It closes the old connection a moment after a `leave`, and that removes whoever has our nick
@@ -173,15 +173,15 @@ struct Call {
     wait: Option<Wait>,
     parts: Joiner,
     /// Candidates that came before the description they belong to, `None` once it is known.
-    held_in: Option<Vec<Signal>>,
-    held_out: Option<Vec<Signal>>,
+    held_in: Option<Vec<VoiceSignal>>,
+    held_out: Option<Vec<VoiceSignal>>,
 }
 
 impl Call {
     fn new(key: CaseFolded, channel: &str) -> Self {
         Self {
             key,
-            room: Room::new(channel),
+            room: VoiceRoom::new(channel),
             join_held: false,
             exchange: Exchange::Idle,
             offer_again: false,
@@ -193,7 +193,7 @@ impl Call {
         }
     }
 
-    fn tell(&self, signal: Signal, out: &mut Vec<Effect>) {
+    fn tell(&self, signal: VoiceSignal, out: &mut Vec<Effect>) {
         out.push(Effect::Tell(Event::Voice {
             channel: self.room.channel.clone(),
             signal,
@@ -210,7 +210,7 @@ impl Call {
     fn ask_to_join(&mut self, out: &mut Vec<Effect>) {
         self.join_held = false;
         self.wait = Some(Wait::new(JOIN_WAIT_MS));
-        self.transmit(Signal::Join.to_json(&self.room.channel), out);
+        self.transmit(VoiceSignal::Join.to_json(&self.room.channel), out);
     }
 
     /// Finish an exchange, and start the next one when it is already wanted.
@@ -238,36 +238,36 @@ impl Call {
     /// Take in one whole signal, saying why the call is over when that is what it means.
     fn hear(
         &mut self,
-        signal: Signal,
+        signal: VoiceSignal,
         around: &Surroundings<'_>,
         out: &mut Vec<Effect>,
     ) -> Option<CallEnd> {
         match signal {
-            Signal::Joined { .. } if self.room.joined => return Some(CallEnd::TakenOver),
-            Signal::Joined { .. } => self.admit(signal, around, out),
-            Signal::Error { error } if !self.room.joined => {
+            VoiceSignal::Joined { .. } if self.room.joined => return Some(CallEnd::TakenOver),
+            VoiceSignal::Joined { .. } => self.admit(signal, around, out),
+            VoiceSignal::Error { error } if !self.room.joined => {
                 return Some(CallEnd::Refused { error });
             }
             _ if !self.room.joined => {}
-            Signal::Error { error } => return self.hear_error(error, out),
-            Signal::Offer { .. } => self.hear_offer(signal, around, out),
-            Signal::Answer { .. } if self.exchange == Exchange::Offered => {
+            VoiceSignal::Error { error } => return self.hear_error(error, out),
+            VoiceSignal::Offer { .. } => self.hear_offer(signal, around, out),
+            VoiceSignal::Answer { .. } if self.exchange == Exchange::Offered => {
                 self.superseded = false;
                 self.take_in(signal, around, out);
                 self.release_candidates_in(out);
                 self.settle(out);
             }
-            Signal::Ice { .. } => match &mut self.held_in {
+            VoiceSignal::Ice { .. } => match &mut self.held_in {
                 Some(held) if held.len() < MAX_CANDIDATES_HELD => held.push(signal),
                 Some(_) => {}
                 None => self.tell(signal, out),
             },
-            Signal::Presence {
+            VoiceSignal::Presence {
                 ref member,
-                state: PresenceState::Left,
+                state: VoicePresence::Left,
                 ..
             } if around.is_me(member) => return Some(CallEnd::Removed),
-            Signal::Presence { .. } | Signal::Role { .. } | Signal::React { .. } => {
+            VoiceSignal::Presence { .. } | VoiceSignal::Role { .. } | VoiceSignal::React { .. } => {
                 self.take_in(signal, around, out);
             }
             _ => {}
@@ -275,7 +275,7 @@ impl Call {
         None
     }
 
-    fn take_in(&mut self, signal: Signal, around: &Surroundings<'_>, out: &mut Vec<Effect>) {
+    fn take_in(&mut self, signal: VoiceSignal, around: &Surroundings<'_>, out: &mut Vec<Effect>) {
         self.room.apply(
             &around.model.me.nick,
             &signal,
@@ -284,8 +284,8 @@ impl Call {
         self.tell(signal, out);
     }
 
-    fn admit(&mut self, mut signal: Signal, around: &Surroundings<'_>, out: &mut Vec<Effect>) {
-        if let Signal::Joined { turn, .. } = &mut signal {
+    fn admit(&mut self, mut signal: VoiceSignal, around: &Surroundings<'_>, out: &mut Vec<Effect>) {
+        if let VoiceSignal::Joined { turn, .. } = &mut signal {
             *turn = turn.take().and_then(|turn| {
                 let urls = usable_urls(&turn.urls);
                 (!urls.is_empty()).then_some(TurnCredentials { urls, ..turn })
@@ -296,7 +296,12 @@ impl Call {
         self.want_offer(out);
     }
 
-    fn hear_offer(&mut self, signal: Signal, around: &Surroundings<'_>, out: &mut Vec<Effect>) {
+    fn hear_offer(
+        &mut self,
+        signal: VoiceSignal,
+        around: &Surroundings<'_>,
+        out: &mut Vec<Effect>,
+    ) {
         let owed = match self.exchange {
             Exchange::Answering(owed) => owed,
             Exchange::Idle => 0,
@@ -333,7 +338,7 @@ impl Call {
         if about_our_offer && core::mem::take(&mut self.superseded) {
             return None;
         }
-        self.tell(Signal::Error { error }, out);
+        self.tell(VoiceSignal::Error { error }, out);
         if about_our_offer && self.exchange == Exchange::Offered {
             self.settle(out);
         }
@@ -342,14 +347,14 @@ impl Call {
 
     // --------------------------------------------------------------------- from the host
 
-    fn say(&mut self, signal: Signal, split_id: &str, out: &mut Vec<Effect>) {
+    fn say(&mut self, signal: VoiceSignal, split_id: &str, out: &mut Vec<Effect>) {
         match (&signal, self.exchange) {
-            (Signal::Offer { .. }, Exchange::Idle | Exchange::Making) => {
+            (VoiceSignal::Offer { .. }, Exchange::Idle | Exchange::Making) => {
                 self.exchange = Exchange::Offered;
                 self.say_description(&signal, split_id, out);
             }
-            (Signal::Offer { .. }, _) => self.offer_again = true,
-            (Signal::Answer { .. }, Exchange::Answering(owed)) => {
+            (VoiceSignal::Offer { .. }, _) => self.offer_again = true,
+            (VoiceSignal::Answer { .. }, Exchange::Answering(owed)) => {
                 self.say_description(&signal, split_id, out);
                 if owed > 1 {
                     self.exchange = Exchange::Answering(owed - 1);
@@ -357,7 +362,7 @@ impl Call {
                     self.settle(out);
                 }
             }
-            (Signal::Ice { .. }, _) => match &mut self.held_out {
+            (VoiceSignal::Ice { .. }, _) => match &mut self.held_out {
                 Some(held) if held.len() < MAX_CANDIDATES_HELD => held.push(signal),
                 Some(_) => {}
                 None => self.transmit(signal.to_json(&self.room.channel), out),
@@ -366,11 +371,11 @@ impl Call {
         }
     }
 
-    fn say_description(&mut self, signal: &Signal, split_id: &str, out: &mut Vec<Effect>) {
+    fn say_description(&mut self, signal: &VoiceSignal, split_id: &str, out: &mut Vec<Effect>) {
         let sdp = signal.sdp().unwrap_or_default();
         let Some(frames) = split(signal, sdp, split_id) else {
             let error = Some("sdp_too_large".to_string());
-            self.tell(Signal::Error { error }, out);
+            self.tell(VoiceSignal::Error { error }, out);
             if self.exchange == Exchange::Offered {
                 self.settle(out);
             }
@@ -405,7 +410,7 @@ pub(crate) struct Calls {
 }
 
 impl Calls {
-    pub(crate) fn room(&self) -> Option<&Room> {
+    pub(crate) fn room(&self) -> Option<&VoiceRoom> {
         self.call.as_ref().map(|call| &call.room)
     }
 
@@ -414,7 +419,7 @@ impl Calls {
     }
 
     /// A new session began, which no call survives.
-    pub(crate) fn welcomed(&mut self, message: &Message) {
+    pub(crate) fn welcomed(&mut self, message: &RawMessage) {
         self.end(CallEnd::Disconnected);
         self.leaving = None;
         self.server = message.source.as_ref().map(|source| source.name.clone());
@@ -422,14 +427,14 @@ impl Calls {
 
     /// Take in a frame off the wire. Anything but our own server speaking about our own call is
     /// dropped here.
-    pub(crate) fn hear(&mut self, message: &Message, frame: Frame, around: &Surroundings<'_>) {
+    pub(crate) fn hear(&mut self, message: &RawMessage, frame: Frame, around: &Surroundings<'_>) {
         if !self.is_from_our_server(message) {
             return;
         }
         let target = message.param(0).unwrap_or_default();
         if self.leaving.is_some()
             && self.leaving == Some(around.isupport.fold(target))
-            && matches!(&frame.signal, Signal::Presence { member, state: PresenceState::Left, .. }
+            && matches!(&frame.signal, VoiceSignal::Presence { member, state: VoicePresence::Left, .. }
                 if around.is_me(member))
         {
             self.let_go();
@@ -442,7 +447,7 @@ impl Calls {
         let is_ours = |channel: &str| around.isupport.fold(channel) == call.key;
         let is_broadcast = matches!(
             frame.signal,
-            Signal::Presence { .. } | Signal::Role { .. } | Signal::React { .. }
+            VoiceSignal::Presence { .. } | VoiceSignal::Role { .. } | VoiceSignal::React { .. }
         );
         if !(to_us || is_broadcast && is_ours(target))
             || !frame.channel.as_deref().is_none_or(is_ours)
@@ -462,7 +467,7 @@ impl Calls {
     }
 
     /// A replayed frame carries the batch it came in, and only a live one says how things are now.
-    fn is_from_our_server(&self, message: &Message) -> bool {
+    fn is_from_our_server(&self, message: &RawMessage) -> bool {
         let is_server = message.source.as_ref().is_none_or(|source| {
             source.user.is_none()
                 && source.host.is_none()
@@ -474,8 +479,8 @@ impl Calls {
         is_server && message.tag("batch").is_none()
     }
 
-    pub(crate) fn say(&mut self, channel: &str, signal: Signal, around: &Surroundings<'_>) {
-        if matches!(signal, Signal::Join) {
+    pub(crate) fn say(&mut self, channel: &str, signal: VoiceSignal, around: &Surroundings<'_>) {
+        if matches!(signal, VoiceSignal::Join) {
             self.start(channel, around);
             return;
         }
@@ -483,7 +488,7 @@ impl Calls {
         let Some(call) = self.call.as_mut().filter(|call| call.key == key) else {
             return;
         };
-        if matches!(signal, Signal::Leave) {
+        if matches!(signal, VoiceSignal::Leave) {
             self.leave(CallEnd::Left);
         } else if call.room.joined {
             self.descriptions = self.descriptions.wrapping_add(1);
@@ -512,7 +517,7 @@ impl Calls {
         let held = around.model.channel(&key);
         let refusal = if !around.registered {
             Some(CallEnd::Disconnected)
-        } else if !around.has_calls || RoomKind::of(channel).is_none() {
+        } else if !around.has_calls || VoiceRoomKind::of(channel).is_none() {
             Some(CallEnd::Unsupported)
         } else if held.is_none() {
             Some(CallEnd::NotInChannel)
@@ -566,7 +571,7 @@ impl Calls {
 
     fn say_leave(&mut self, key: &CaseFolded, channel: &str) {
         self.leaving = Some(key.clone());
-        let leave = Signal::Leave.to_json(channel);
+        let leave = VoiceSignal::Leave.to_json(channel);
         self.effects.extend(leave.map(|json| Effect::Send {
             channel: channel.to_string(),
             json,
@@ -590,7 +595,7 @@ impl Calls {
     }
 
     /// End the call when a line says we are no longer where it is.
-    pub(crate) fn watch(&mut self, message: &Message, around: &Surroundings<'_>) {
+    pub(crate) fn watch(&mut self, message: &RawMessage, around: &Surroundings<'_>) {
         if let Some(call) = &self.call
             && let Some(reason) = call.ended_by(message, around)
         {
@@ -623,7 +628,7 @@ impl Calls {
 }
 
 impl Call {
-    fn ended_by(&self, message: &Message, around: &Surroundings<'_>) -> Option<CallEnd> {
+    fn ended_by(&self, message: &RawMessage, around: &Surroundings<'_>) -> Option<CallEnd> {
         let by = message.source.as_ref().map(|source| source.name.clone());
         let is_ours = |channel: &str| around.isupport.fold(channel) == self.key;
         let is_me = |nick: &str| around.is_me(nick);

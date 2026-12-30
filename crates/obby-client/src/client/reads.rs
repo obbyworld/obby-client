@@ -6,7 +6,9 @@ use alloc::vec::Vec;
 
 use obby_proto::{CaseFolded, Casemapping};
 
-use super::{Abilities, BouncerNetwork, Client, LoginStep, NamedMode, PersistenceStatus, Phase};
+use super::{
+    Abilities, BouncerNetwork, Client, ConnectionPhase, LoginStep, NamedMode, PersistenceStatus,
+};
 use crate::caps::Capability;
 use crate::model::{
     Channel, ChatMessage, Conversation, LocalUser, Member, MessageKey, Person, ReadMarker,
@@ -29,10 +31,9 @@ pub struct Watched {
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "ts", ts(rename = "ClientState"))]
-pub struct State {
+pub struct ClientState {
     /// How far registration has got.
-    pub phase: Phase,
+    pub phase: ConnectionPhase,
     /// Who we are: nick, account, modes, metadata and away message.
     pub me: LocalUser,
     /// The capabilities we hold.
@@ -67,7 +68,7 @@ pub struct State {
     /// Signalling and who is there only. Every track, codec and peer connection is the host's, and
     /// nothing here knows they exist.
     #[cfg(feature = "voice")]
-    pub call: Option<crate::room::Room>,
+    pub call: Option<crate::room::VoiceRoom>,
 }
 
 /// One channel or private conversation, without its members and messages.
@@ -81,7 +82,7 @@ pub struct TargetSummary {
     pub is_channel: bool,
     /// The kind of call people hold here, or nothing where there are no calls.
     #[cfg(feature = "voice")]
-    pub call_kind: Option<crate::voice::RoomKind>,
+    pub call_kind: Option<crate::voice::VoiceRoomKind>,
     /// The topic, when one is set.
     pub topic: Option<String>,
     /// Who set the topic.
@@ -126,8 +127,8 @@ pub struct TargetSummary {
 
 impl Client {
     /// The connection itself: phase, nick, capabilities, server settings, bots and calls.
-    pub fn state(&self) -> State {
-        State {
+    pub fn state(&self) -> ClientState {
+        ClientState {
             phase: self.phase,
             me: self.model.me.clone(),
             caps: self.caps.enabled().collect(),
@@ -191,7 +192,8 @@ impl Client {
         }
         #[cfg(feature = "e2ee")]
         let state_of = self.chats.states(self.isupport.casemapping());
-        let hears_presence = self.phase == Phase::Registered && self.isupport.has("MONITOR");
+        let hears_presence =
+            self.phase == ConnectionPhase::Registered && self.isupport.has("MONITOR");
         for (key, summary) in &mut people {
             summary.may_write = true;
             summary.person = self.model.person(key).cloned();
@@ -328,7 +330,7 @@ fn channel_summary(channel: &Channel, me: &CaseFolded) -> TargetSummary {
         name: channel.name.clone(),
         is_channel: true,
         #[cfg(feature = "voice")]
-        call_kind: crate::voice::RoomKind::of(&channel.name),
+        call_kind: crate::voice::VoiceRoomKind::of(&channel.name),
         topic: channel.topic.clone(),
         topic_by: channel.topic_by.clone(),
         topic_at_ms: channel.topic_at_ms,
@@ -371,7 +373,7 @@ fn names(typing: &alloc::collections::BTreeSet<CaseFolded>) -> Vec<String> {
 mod tests {
     use super::super::{Config, Event};
     use super::*;
-    use crate::session::Change;
+    use crate::session::ModelChange;
 
     fn connected() -> Client {
         let mut client = Client::new(Config::new("me"));
@@ -391,7 +393,7 @@ mod tests {
     fn state_holds_the_connection_without_the_chats() {
         let client = connected();
         let state = client.state();
-        assert_eq!(state.phase, Phase::Registered);
+        assert_eq!(state.phase, ConnectionPhase::Registered);
         assert_eq!(state.me.nick, "me");
         assert_eq!(
             state.isupport.get("NETWORK"),
@@ -451,7 +453,7 @@ mod tests {
         assert!(known.is_some() && known.as_ref() == client.person("bob"));
         assert_eq!(bob(&client).online, None, "nobody watches them");
 
-        client.command(
+        client.send(
             crate::command::Command::WatchNicks {
                 nicks: alloc::vec!["BOB".to_string()],
             },
@@ -487,7 +489,7 @@ mod tests {
     #[cfg(feature = "voice")]
     #[test]
     fn a_channel_says_which_kind_of_call_it_holds() {
-        use crate::voice::RoomKind;
+        use crate::voice::VoiceRoomKind;
 
         let mut client = connected();
         client.handle_bytes(
@@ -498,14 +500,14 @@ mod tests {
             b":me!u@h JOIN ^lobby\r\n:me!u@h JOIN $stage\r\n",
             client.clock(),
         );
-        let kinds: BTreeMap<String, Option<RoomKind>> = client
+        let kinds: BTreeMap<String, Option<VoiceRoomKind>> = client
             .targets()
             .into_iter()
             .map(|target| (target.name, target.call_kind))
             .collect();
         assert_eq!(kinds["#obby"], None);
-        assert_eq!(kinds["^lobby"], Some(RoomKind::Publish));
-        assert_eq!(kinds["$stage"], Some(RoomKind::Stream));
+        assert_eq!(kinds["^lobby"], Some(VoiceRoomKind::Publish));
+        assert_eq!(kinds["$stage"], Some(VoiceRoomKind::Stream));
     }
 
     #[test]
@@ -553,7 +555,7 @@ mod tests {
         feed(":s 005 me CASEMAPPING=rfc1459 :are supported by this server");
         let Some(Event::ModelChanged {
             change:
-                Change::MessageAdded {
+                ModelChange::MessageAdded {
                     message: mut stored,
                     ..
                 },
@@ -568,7 +570,7 @@ mod tests {
             ":alice!u@h REDACT #obby m1 :oops",
         ] {
             let Some(Event::ModelChanged {
-                change: Change::MessageEdited { edit, .. },
+                change: ModelChange::MessageEdited { edit, .. },
             }) = feed(line)
             else {
                 panic!("no edit came from {line}");

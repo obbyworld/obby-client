@@ -160,9 +160,8 @@ runs that consumer against the built module. That last step exists because `tsc`
 the generated file against itself: it cannot see that `serde_wasm_bindgen` hands JavaScript a `Map`
 where the definition says object.
 
-**Nothing has a method per command.** There is one function that takes any `Command`: `command` in
-Rust, `send` in TypeScript, Python and Dart, `obby_client_send` in C. The types of the commands are
-generated, so a new command needs no line of binding code, and `api_parity.rs` fails on one.
+**Nothing has a method per command.** One function takes any `Command`: `send`, which is
+`obby_client_send` in C. The types of the commands are generated, so a new command needs no line of binding code, and `api_parity.rs` fails on one.
 
 **C speaks JSON and nothing else.** The settings and the commands go in as JSON, and the events and
 the reads come out as JSON. A second way in C types would have to grow with every event.

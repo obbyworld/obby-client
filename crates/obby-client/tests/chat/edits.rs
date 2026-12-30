@@ -1,7 +1,7 @@
 //! Our own reactions and deletions, on servers that repeat them to us and on ones that do not.
 
 use super::{NOW, hear, registered, written};
-use obby_client::{Change, Client, Command, Event, MessageEdit};
+use obby_client::{Client, Command, Event, MessageEdit, ModelChange};
 
 const CAPS: &str = "message-tags draft/message-redaction";
 
@@ -48,7 +48,7 @@ fn edits(events: &[Event]) -> Vec<(&str, &MessageEdit)> {
         .iter()
         .filter_map(|event| match event {
             Event::ModelChanged {
-                change: Change::MessageEdited { msgid, edit, .. },
+                change: ModelChange::MessageEdited { msgid, edit, .. },
             } => Some((msgid.as_str(), edit)),
             _ => None,
         })
@@ -99,7 +99,7 @@ fn what_we_do_to_a_message_shows_once_the_server_took_it() {
             },
         ),
     ] {
-        client.command(command, NOW);
+        client.send(command, NOW);
         assert_eq!(edits(&hear(&mut client, &[])), []);
         let lines = written(&mut client);
         assert_eq!(edits(&answer(&mut client, &lines)), [("m1", &edit)]);
@@ -109,7 +109,7 @@ fn what_we_do_to_a_message_shows_once_the_server_took_it() {
 #[test]
 fn a_server_that_labels_its_answers_needs_no_ping() {
     let mut client = connected("batch labeled-response");
-    client.command(react("m1"), NOW);
+    client.send(react("m1"), NOW);
     let lines = written(&mut client);
     let [line] = lines.as_slice() else {
         panic!("{lines:?}")
@@ -131,7 +131,7 @@ fn what_the_server_repeats_to_us_counts_once() {
                 (delete(msgid), format!(":me!u@h REDACT #obby {msgid} :oops")),
             ] {
                 let mut client = connected(caps);
-                client.command(command, NOW);
+                client.send(command, NOW);
                 let lines = written(&mut client);
                 assert_eq!(
                     edits(&hear(&mut client, &[&echo])).len(),
@@ -147,7 +147,7 @@ fn what_the_server_repeats_to_us_counts_once() {
 #[test]
 fn a_reaction_from_our_other_session_is_no_answer_to_ours() {
     let mut client = connected("");
-    client.command(react("m1"), NOW);
+    client.send(react("m1"), NOW);
     let lines = written(&mut client);
     let other = "@+draft/react=🎉;+draft/reply=m1 :me!u@h TAGMSG #obby";
     assert_eq!(edits(&hear(&mut client, &[other])).len(), 1);
@@ -157,7 +157,7 @@ fn a_reaction_from_our_other_session_is_no_answer_to_ours() {
 #[test]
 fn a_deletion_the_server_refuses_leaves_the_message_alone() {
     let mut client = connected("");
-    client.command(delete("m1"), NOW);
+    client.send(delete("m1"), NOW);
     let lines = written(&mut client);
     let refusal = ":s FAIL REDACT REDACT_FORBIDDEN #obby m1 :You may not delete this";
     let events = hear(&mut client, &[refusal]);
@@ -172,7 +172,7 @@ fn a_deletion_the_server_refuses_leaves_the_message_alone() {
 #[test]
 fn an_edit_the_link_took_with_it_says_nothing_about_a_message() {
     let mut client = connected("");
-    client.command(delete("m1"), NOW);
+    client.send(delete("m1"), NOW);
     written(&mut client);
     client.handle_disconnected();
     let events = hear(&mut client, &[]);

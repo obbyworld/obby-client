@@ -37,7 +37,7 @@ unsafe extern "C" {
     #[wasm_bindgen(typescript_type = "ObbyEvent[]")]
     pub type EventsValue;
 
-    /// A [`obby_client::State`], as TypeScript sees it.
+    /// A [`obby_client::ClientState`], as TypeScript sees it.
     #[wasm_bindgen(typescript_type = "ClientState")]
     pub type StateValue;
 
@@ -298,7 +298,7 @@ impl ObbyClient {
         unix_ms: f64,
     ) -> Result<(), JsError> {
         let command: Command = from_js(command.into())?;
-        self.inner.command(command, now(monotonic_ms, unix_ms));
+        self.inner.send(command, now(monotonic_ms, unix_ms));
         Ok(())
     }
 

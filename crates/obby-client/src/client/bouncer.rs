@@ -2,10 +2,10 @@
 
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
-use obby_proto::{Message, Tag, Tags};
+use obby_proto::{MessageTag, MessageTags, RawMessage};
 
 use super::checks::{MAX_VALUE, is_name};
-use super::{Client, Event, Phase, Refusal};
+use super::{Client, ConnectionPhase, Event, Refusal};
 use crate::secret::Secret;
 
 pub(super) const NETWORKS: &str = "soju.im/bouncer-networks";
@@ -70,12 +70,12 @@ pub(super) fn are_attributes(attributes: &BTreeMap<String, Secret>) -> bool {
 fn encode(attributes: &BTreeMap<String, Secret>) -> String {
     attributes
         .iter()
-        .map(|(key, value)| Tag::new(key.as_str(), value.expose()))
-        .collect::<Tags>()
+        .map(|(key, value)| MessageTag::new(key.as_str(), value.expose()))
+        .collect::<MessageTags>()
         .to_string()
 }
 
-pub(super) fn bouncer_line(request: &BouncerRequest) -> Message {
+pub(super) fn bouncer_line(request: &BouncerRequest) -> RawMessage {
     let params = match request {
         BouncerRequest::List => alloc::vec!["LISTNETWORKS".to_string()],
         BouncerRequest::Add { attributes } => {
@@ -86,7 +86,7 @@ pub(super) fn bouncer_line(request: &BouncerRequest) -> Message {
         }
         BouncerRequest::Delete { id } => alloc::vec!["DELNETWORK".to_string(), id.clone()],
     };
-    Message::new("BOUNCER", params)
+    RawMessage::new("BOUNCER", params)
 }
 
 impl Client {
@@ -106,7 +106,7 @@ impl Client {
                 argument: "id".to_string(),
             }
         } else {
-            self.send_line(&Message::new("BOUNCER", ["BIND", &id]));
+            self.send_line(&RawMessage::new("BOUNCER", ["BIND", &id]));
             return true;
         };
         self.refuse("bouncer_network", refusal);
@@ -118,13 +118,13 @@ impl Client {
     pub(super) fn stop_when_unbound(&mut self, command: &str) {
         if command == "BOUNCER"
             && self.config.bouncer_network.is_some()
-            && self.phase != Phase::Registered
+            && self.phase != ConnectionPhase::Registered
         {
             self.stop();
         }
     }
 
-    pub(super) fn handle_bouncer(&mut self, message: &Message) -> bool {
+    pub(super) fn handle_bouncer(&mut self, message: &RawMessage) -> bool {
         let (true, Some(verb), Some(id)) =
             (message.is("BOUNCER"), message.param(0), message.param(1))
         else {
@@ -152,7 +152,7 @@ impl Client {
             return;
         }
         let attributes = self.bouncer_networks.entry(id.to_string()).or_default();
-        for tag in &Tags::parse(update) {
+        for tag in &MessageTags::parse(update) {
             // each value replaces the one before it, so a value we refuse leaves nothing behind
             attributes.remove(&tag.key);
             if let Some(value) = &tag.value
@@ -209,7 +209,7 @@ mod tests {
     #[test]
     fn a_connection_joins_its_network_after_the_login_and_before_the_welcome() {
         let mut config = bound();
-        config.sasl = Some(crate::Credentials::External);
+        config.sasl = Some(crate::SaslCredentials::External);
         let mut client = negotiated(config, true, "sasl=EXTERNAL soju.im/bouncer-networks");
         assert_eq!(sent(&mut client), "AUTHENTICATE EXTERNAL\r\n");
         hears(&mut client, ":s AUTHENTICATE +");
@@ -234,7 +234,7 @@ mod tests {
         assert!(heard.contains(&Event::LinkDead));
 
         let mut client = negotiated(bound(), true, BOTH);
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#held".into(),
                 key: None,
@@ -291,7 +291,7 @@ mod tests {
     #[test]
     fn a_network_is_added_changed_and_removed() {
         let mut client = welcomed(Config::new("me"), BOTH);
-        client.command(
+        client.send(
             Command::ManageBouncer {
                 request: BouncerRequest::Add {
                     attributes: attributes(&[("host", "irc.example.org"), ("name", "a; b")]),
@@ -299,7 +299,7 @@ mod tests {
             },
             client.clock(),
         );
-        client.command(
+        client.send(
             Command::ManageBouncer {
                 request: BouncerRequest::Change {
                     id: "42".into(),
@@ -308,7 +308,7 @@ mod tests {
             },
             client.clock(),
         );
-        client.command(
+        client.send(
             Command::ManageBouncer {
                 request: BouncerRequest::Delete { id: "42".into() },
             },
@@ -322,7 +322,7 @@ mod tests {
                 "BOUNCER DELNETWORK 42"
             ]
         );
-        client.command(
+        client.send(
             Command::ManageBouncer {
                 request: BouncerRequest::Add {
                     attributes: attributes(&[("host=x;tls", "1")]),

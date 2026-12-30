@@ -2,16 +2,16 @@
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::{CaseFolded, Message};
+use obby_proto::{CaseFolded, RawMessage};
 
 use super::abilities::TYPING;
 use super::link::AfterLoss;
 use super::pacing::Lane;
-use super::{Client, Event, Phase, Refusal, SendFailure, checks};
+use super::{Client, ConnectionPhase, Event, Refusal, SendFailure, checks};
 use crate::command::Command;
 use crate::monitor;
 use crate::secret::Secret;
-use crate::session::{Change, Parted};
+use crate::session::{ModelChange, Parted};
 use crate::timer::Now;
 
 impl Client {
@@ -33,14 +33,14 @@ impl Client {
     ///     channel: "#obby".into(),
     ///     key: None,
     /// };
-    /// client.command(join, now);
+    /// client.send(join, now);
     /// let say = Command::Send {
     ///     id: 1,
     ///     target: "#obby".into(),
     ///     text: "hello there".into(),
     ///     options: SendOptions::default(),
     /// };
-    /// client.command(say, now);
+    /// client.send(say, now);
     ///
     /// assert_eq!(client.poll_transmit(), Some(b"JOIN #obby\r\n".to_vec()));
     /// assert_eq!(
@@ -48,7 +48,7 @@ impl Client {
     ///     Some(b"PRIVMSG #obby :hello there\r\n".to_vec()),
     /// );
     /// ```
-    pub fn command(&mut self, command: Command, now: Now) {
+    pub fn send(&mut self, command: Command, now: Now) {
         self.set_clocks(now);
         if matches!(command, Command::Quit { .. }) {
             #[cfg(feature = "voice")]
@@ -74,8 +74,10 @@ impl Client {
             // both are remembered, because a reconnect has to reproduce them and the server will
             // not tell us what we asked for last time
             Command::Join { channel, key }
-                if matches!(self.phase, Phase::Negotiating | Phase::Registering)
-                    || self.is_registering() =>
+                if matches!(
+                    self.phase,
+                    ConnectionPhase::Negotiating | ConnectionPhase::Registering
+                ) || self.is_registering() =>
             {
                 self.held_joins.push((channel, key));
             }
@@ -114,7 +116,7 @@ impl Client {
             // a large network has channels
             Command::ListChannels { filters } => {
                 let filters = (!filters.is_empty()).then(|| filters.join(","));
-                self.send_line(&Message::new("LIST", filters));
+                self.send_line(&RawMessage::new("LIST", filters));
             }
             Command::SetNamedMode {
                 channel,
@@ -127,7 +129,7 @@ impl Client {
             }
             Command::FetchMetadata { targets } => {
                 for target in targets {
-                    let line = Message::new("METADATA", [target, "LIST".to_string()]);
+                    let line = RawMessage::new("METADATA", [target, "LIST".to_string()]);
                     self.pacer.queue_once(Lane::Profile, line);
                 }
                 self.release_paced();
@@ -135,7 +137,7 @@ impl Client {
             other => {
                 match &other {
                     Command::RequestModes { channel } if self.caps.has("draft/named-modes") => {
-                        self.send_line(&Message::new("PROP", [channel.clone()]));
+                        self.send_line(&RawMessage::new("PROP", [channel.clone()]));
                     }
                     Command::SetNick { .. } => self.keep_this_nick(),
                     Command::SetAway { message } => self.away.clone_from(message),
@@ -156,7 +158,7 @@ impl Client {
         }
         let mut params = alloc::vec!["*".to_string(), "SUB".to_string()];
         params.extend(keys);
-        self.send_line(&Message::new("METADATA", params));
+        self.send_line(&RawMessage::new("METADATA", params));
     }
 
     fn send_join(&mut self, channel: &str, key: Option<&Secret>) {
@@ -194,7 +196,7 @@ impl Client {
         let left = self.model.remove_channel(channel);
         let is_held = left.is_some();
         self.events.extend(left.map(|left| Event::ModelChanged {
-            change: Change::ChannelParted {
+            change: ModelChange::ChannelParted {
                 channel: left.name,
                 why: Parted::Left,
             },
@@ -227,29 +229,29 @@ impl Client {
     ///
     /// `None` for a raw line that will not parse, which must not reach the wire half-formed, and for
     /// a command that is more than one line.
-    pub(super) fn wire(command: Command) -> Option<Message> {
+    pub(super) fn wire(command: Command) -> Option<RawMessage> {
         Some(match command {
             Command::Part { channel, reason } => match reason {
-                Some(reason) => Message::new("PART", [channel, reason]),
-                None => Message::new("PART", [channel]),
+                Some(reason) => RawMessage::new("PART", [channel, reason]),
+                None => RawMessage::new("PART", [channel]),
             },
-            Command::SetNick { nick } => Message::new("NICK", [nick]),
+            Command::SetNick { nick } => RawMessage::new("NICK", [nick]),
             Command::SetTopic { channel, topic } => match topic {
                 Some(topic) => {
                     let lines = topic.split(['\r', '\n']).filter(|line| !line.is_empty());
-                    Message::new("TOPIC", [channel, lines.collect::<Vec<_>>().join(" ")])
+                    RawMessage::new("TOPIC", [channel, lines.collect::<Vec<_>>().join(" ")])
                 }
                 // an empty trailing parameter clears a topic; omitting it asks what the topic is
-                None => Message::new("TOPIC", [channel, String::new()]),
+                None => RawMessage::new("TOPIC", [channel, String::new()]),
             },
             Command::SetAway { message } => match message {
-                Some(message) => Message::new("AWAY", [message]),
-                None => Message::new("AWAY", [] as [String; 0]),
+                Some(message) => RawMessage::new("AWAY", [message]),
+                None => RawMessage::new("AWAY", [] as [String; 0]),
             },
             Command::SetTyping { target, state } => {
-                let mut line = Message::new("TAGMSG", [target]);
+                let mut line = RawMessage::new("TAGMSG", [target]);
                 line.tags
-                    .set(obby_proto::Tag::new("+typing", state.as_str()));
+                    .set(obby_proto::MessageTag::new("+typing", state.as_str()));
                 line
             }
             Command::AddReaction {
@@ -267,56 +269,55 @@ impl Client {
                 msgid,
                 reason,
             } => match reason {
-                Some(reason) => Message::new("REDACT", [target, msgid, reason]),
-                None => Message::new("REDACT", [target, msgid]),
+                Some(reason) => RawMessage::new("REDACT", [target, msgid, reason]),
+                None => RawMessage::new("REDACT", [target, msgid]),
             },
-            Command::Whois { nick } => Message::new("WHOIS", [nick]),
+            Command::Whois { nick } => RawMessage::new("WHOIS", [nick]),
             Command::RenameChannel {
                 channel,
                 new_name,
                 reason,
             } => match reason {
-                Some(reason) => Message::new("RENAME", [channel, new_name, reason]),
-                None => Message::new("RENAME", [channel, new_name]),
+                Some(reason) => RawMessage::new("RENAME", [channel, new_name, reason]),
+                None => RawMessage::new("RENAME", [channel, new_name]),
             },
             Command::CreateInviteLink {
                 channel,
                 description,
             } => Self::invite_link(channel, description),
-            Command::ListInviteLinks => Message::new("INVITELINK", ["LIST"]),
+            Command::ListInviteLinks => RawMessage::new("INVITELINK", ["LIST"]),
             Command::DeleteInviteLink { share_id } => {
-                Message::new("INVITELINK", ["DELETE".to_string(), share_id])
+                RawMessage::new("INVITELINK", ["DELETE".to_string(), share_id])
             }
-            Command::RedeemInviteCode { code } => Message::new("INVITECODE", [code]),
+            Command::RedeemInviteCode { code } => RawMessage::new("INVITECODE", [code]),
             // a SET with no value is how the specification spells a delete
             Command::SetMetadata { target, key, value } => {
                 let target = target.unwrap_or_else(|| "*".to_string());
                 let params = [target, "SET".to_string(), key];
-                Message::new("METADATA", params.into_iter().chain(value))
+                RawMessage::new("METADATA", params.into_iter().chain(value))
             }
             Command::Kick {
                 channel,
                 nick,
                 reason,
-            } => Message::new("KICK", [channel, nick].into_iter().chain(reason)),
+            } => RawMessage::new("KICK", [channel, nick].into_iter().chain(reason)),
             Command::SetMode {
                 target,
                 modes,
                 args,
-            } => Message::new("MODE", [target, modes].into_iter().chain(args)),
-            Command::RequestModes { channel } => Message::new("MODE", [channel]),
+            } => RawMessage::new("MODE", [target, modes].into_iter().chain(args)),
+            Command::RequestModes { channel } => RawMessage::new("MODE", [channel]),
             Command::ListMasks { channel, mode } => {
-                Message::new("MODE", [channel, mode.to_string()])
+                RawMessage::new("MODE", [channel, mode.to_string()])
             }
-            Command::Invite { nick, channel } => Message::new("INVITE", [nick, channel]),
-            Command::SetRealname { realname } => Message::new("SETNAME", [realname]),
+            Command::Invite { nick, channel } => RawMessage::new("INVITE", [nick, channel]),
+            Command::SetRealname { realname } => RawMessage::new("SETNAME", [realname]),
             Command::Quit { reason } => match reason {
-                Some(reason) => Message::new("QUIT", [reason]),
-                None => Message::new("QUIT", [] as [String; 0]),
+                Some(reason) => RawMessage::new("QUIT", [reason]),
+                None => RawMessage::new("QUIT", [] as [String; 0]),
             },
-            Command::SendRawLine { line } => {
-                Message::parse(line.expose()).unwrap_or_else(|_| Message::new("", [] as [&str; 0]))
-            }
+            Command::SendRawLine { line } => RawMessage::parse(line.expose())
+                .unwrap_or_else(|_| RawMessage::new("", [] as [&str; 0])),
             _ => return None,
         })
     }
@@ -332,7 +333,7 @@ impl Client {
         let limit = self.isupport.number("MONITOR").unwrap_or(100) as usize;
         let verb = if watching { "+" } else { "-" };
         for chunk in monitor::batched(nicks, limit) {
-            self.send_line(&Message::new("MONITOR", [verb.to_string(), chunk]));
+            self.send_line(&RawMessage::new("MONITOR", [verb.to_string(), chunk]));
         }
     }
 
@@ -340,7 +341,7 @@ impl Client {
     ///
     /// The channel is positional, so a description with no channel in front of it needs the `*` the
     /// server itself uses to mean the whole network.
-    fn invite_link(channel: Option<String>, description: Option<String>) -> Message {
+    fn invite_link(channel: Option<String>, description: Option<String>) -> RawMessage {
         let mut params = alloc::vec!["CREATE".to_string()];
         match (channel, &description) {
             (Some(channel), _) => params.push(channel),
@@ -348,18 +349,19 @@ impl Client {
             (None, None) => {}
         }
         params.extend(description);
-        Message::new("INVITELINK", params)
+        RawMessage::new("INVITELINK", params)
     }
 
-    fn reaction(tag: &str, target: &str, msgid: &str, emoji: &str) -> Message {
-        let mut line = Message::new("TAGMSG", [target]);
-        line.tags.set(obby_proto::Tag::new(tag, emoji));
-        line.tags.set(obby_proto::Tag::new("+draft/reply", msgid));
+    fn reaction(tag: &str, target: &str, msgid: &str, emoji: &str) -> RawMessage {
+        let mut line = RawMessage::new("TAGMSG", [target]);
+        line.tags.set(obby_proto::MessageTag::new(tag, emoji));
+        line.tags
+            .set(obby_proto::MessageTag::new("+draft/reply", msgid));
         line
     }
 }
 
-pub(super) fn join_line(channel: &str, key: Option<&Secret>) -> Message {
+pub(super) fn join_line(channel: &str, key: Option<&Secret>) -> RawMessage {
     let params = [channel].into_iter().chain(key.map(Secret::expose));
-    Message::new("JOIN", params)
+    RawMessage::new("JOIN", params)
 }

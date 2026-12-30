@@ -67,7 +67,7 @@ fn privately(mut command: Command) -> Command {
 
 /// Where the one invocation we wrote went, and what it says.
 fn invocation(client: &mut Client, command: Command) -> (String, String) {
-    client.command(command, NOW);
+    client.send(command, NOW);
     assert_eq!(hear(client, &[]), []);
     let lines = written(client);
     assert_eq!(lines.len(), 1, "{lines:?}");
@@ -83,7 +83,7 @@ fn invocation(client: &mut Client, command: Command) -> (String, String) {
 
 /// Why we did not run a command.
 fn refusal(client: &mut Client, command: Command) -> Option<Refusal> {
-    client.command(command, NOW);
+    client.send(command, NOW);
     assert_eq!(written(client), [] as [String; 0]);
     match hear(client, &[]).as_slice() {
         [Event::CommandRefused { command, reason }] if command == "run_bot_command" => {
@@ -398,7 +398,7 @@ fn a_password_stays_between_us_and_the_bot() {
     let command = run("#obby", None, "link", &[("key", PASSWORD)]);
     assert!(!format!("{command:?}").contains(PASSWORD));
 
-    client.command(command, NOW);
+    client.send(command, NOW);
     let lines = written(&mut client);
     assert!(lines[0].ends_with("TAGMSG helper"), "{lines:?}");
     let echo = lines[0].replacen(' ', " :me!u@h ", 1);

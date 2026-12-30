@@ -5,11 +5,12 @@
 #![cfg(feature = "e2ee")]
 
 use obby_client::{
-    ChatMessage, Client, Command, Config, EncryptedFile, EncryptionAction, EncryptionProblem,
-    EncryptionState, Event, KeysProblem, MessageEncryption, Now, Phase, Refusal, SavedKeys, Secret,
-    SendFailure, SendKind, SendOptions, Typing, WithheldReason, decrypt_file,
+    ChatMessage, Client, Command, Config, ConnectionPhase, EncryptedFile, EncryptionAction,
+    EncryptionProblem, EncryptionState, Event, KeysProblem, MessageEncryption, Now, Refusal,
+    SavedKeys, Secret, SendFailure, SendKind, SendOptions, TypingState, WithheldReason,
+    decrypt_file,
 };
-use obby_proto::{Message, Source, Tag};
+use obby_proto::{MessageSource, MessageTag, RawMessage};
 
 const SECRET: &str = "the text nobody else may read";
 const ECHO: &str = "message-tags echo-message labeled-response batch server-time";
@@ -87,13 +88,13 @@ impl Person {
         }
     }
 
-    fn take_lines(&mut self) -> Vec<Message> {
+    fn take_lines(&mut self) -> Vec<RawMessage> {
         let mut lines = Vec::new();
         while let Some(bytes) = self.client.poll_transmit() {
             let text = String::from_utf8_lossy(&bytes).into_owned();
             for line in text.lines() {
                 self.sent.push(line.to_owned());
-                lines.extend(Message::parse(line));
+                lines.extend(RawMessage::parse(line));
             }
         }
         lines
@@ -117,7 +118,7 @@ impl Person {
     }
 
     fn act(&mut self, nick: &str, action: EncryptionAction) {
-        self.client.command(
+        self.client.send(
             Command::Encryption {
                 nick: nick.to_owned(),
                 action,
@@ -161,7 +162,7 @@ impl Person {
     /// Each message gets the next id.
     fn send(&mut self, nick: &str, text: &str, options: SendOptions) {
         self.said += 1;
-        self.client.command(
+        self.client.send(
             Command::Send {
                 id: self.said,
                 target: nick.into(),
@@ -175,7 +176,7 @@ impl Person {
 
     fn write(&mut self, line: impl Into<Secret>) {
         self.client
-            .command(Command::SendRawLine { line: line.into() }, self.now());
+            .send(Command::SendRawLine { line: line.into() }, self.now());
         self.collect();
     }
 
@@ -308,7 +309,7 @@ fn relay(alice: &mut Person, bob: &mut Person, caps: &str) {
     assert_eq!(unsettled, 0, "the two clients never settle");
 }
 
-fn deliver(from: &mut Person, to: &mut Person, mut line: Message, msgid: usize, caps: &str) {
+fn deliver(from: &mut Person, to: &mut Person, mut line: RawMessage, msgid: usize, caps: &str) {
     if line.is("PING") {
         from.feed(&format!(
             ":srv PONG srv {}",
@@ -318,12 +319,12 @@ fn deliver(from: &mut Person, to: &mut Person, mut line: Message, msgid: usize, 
     if !["PRIVMSG", "NOTICE", "TAGMSG"].contains(&line.command.as_str()) {
         return;
     }
-    line.source = Some(Source {
+    line.source = Some(MessageSource {
         name: from.nick.clone(),
         user: Some("u".to_owned()),
         host: Some("h".to_owned()),
     });
-    line.tags.set(Tag::new("msgid", format!("m{msgid}")));
+    line.tags.set(MessageTag::new("msgid", format!("m{msgid}")));
     let echo = line.to_string();
     let label = line.tag("label").map(str::to_owned);
     line.tags.remove("label");
@@ -561,7 +562,7 @@ fn a_message_that_never_ends_shows_as_unreadable() {
     let mut lines = alice.take_lines();
     assert_eq!(lines.len(), 2);
     let mut first = lines.swap_remove(0);
-    first.source = Some(Source::parse("alice!u@h"));
+    first.source = Some(MessageSource::parse("alice!u@h"));
     bob.feed(&first.to_string());
     for ms in [1_000, 30_000] {
         assert_eq!(bob.last("alice"), None);
@@ -665,7 +666,7 @@ fn no_way_of_saying_something_sends_plain_text_in_any_stopped_state() {
     ] {
         say_it_every_way(person, "bob");
         person.assert_never_sent(SECRET);
-        let is_down = person.client.phase() == Phase::Disconnected;
+        let is_down = person.client.phase() == ConnectionPhase::Disconnected;
         person.client.handle_disconnected();
         person.collect();
         assert_eq!(person.endings().len() as u64, person.said, "each ends once");
@@ -1002,15 +1003,15 @@ fn our_own_nick_change_offers_again_under_the_new_name() {
 fn an_encrypted_chat_tells_the_server_neither_typing_nor_reasons() {
     let (mut alice, _) = pair(&format!("{ECHO} draft/message-redaction"));
     let earlier = alice.sent.len();
-    for state in [Typing::Active, Typing::Done] {
-        alice.client.command(
+    for state in [TypingState::Active, TypingState::Done] {
+        alice.client.send(
             Command::SetTyping {
                 target: "bob".into(),
                 state,
             },
             alice.now(),
         );
-        alice.client.command(
+        alice.client.send(
             Command::SetTyping {
                 target: "#room".into(),
                 state,
@@ -1018,7 +1019,7 @@ fn an_encrypted_chat_tells_the_server_neither_typing_nor_reasons() {
             alice.now(),
         );
     }
-    alice.client.command(
+    alice.client.send(
         Command::AddReaction {
             target: "bob".into(),
             msgid: "m1".into(),
@@ -1026,7 +1027,7 @@ fn an_encrypted_chat_tells_the_server_neither_typing_nor_reasons() {
         },
         alice.now(),
     );
-    alice.client.command(
+    alice.client.send(
         Command::RedactMessage {
             target: "bob".into(),
             msgid: "m1".into(),
@@ -1034,7 +1035,7 @@ fn an_encrypted_chat_tells_the_server_neither_typing_nor_reasons() {
         },
         alice.now(),
     );
-    alice.client.command(
+    alice.client.send(
         Command::RedactMessage {
             target: "#room".into(),
             msgid: "m1".into(),
@@ -1067,9 +1068,9 @@ fn a_raw_line_event_never_holds_what_was_encrypted() {
     let (mut alice, mut bob) = pair(ECHO);
     bob.say("alice", SECRET);
     let mut line = bob.take_lines().pop().expect("one frame");
-    line.source = Some(Source::parse("bob!u@h"));
-    line.tags.set(Tag::new("msgid", "m900"));
-    let first = Message::parse("@msgid=m900 :bob!u@h PRIVMSG alice :taken").expect("parses");
+    line.source = Some(MessageSource::parse("bob!u@h"));
+    line.tags.set(MessageTag::new("msgid", "m900"));
+    let first = RawMessage::parse("@msgid=m900 :bob!u@h PRIVMSG alice :taken").expect("parses");
     alice.feed(&first.to_string());
     alice.feed(&line.to_string());
     assert!(alice.events.iter().all(|event| match event {
@@ -1088,7 +1089,7 @@ fn printing_a_client_shows_no_private_text() {
     relay(&mut alice, &mut bob, ECHO);
     alice.client.handle_disconnected();
     alice.say("bob", SECRET);
-    alice.client.command(
+    alice.client.send(
         Command::SendRawLine {
             line: format!("PRIVMSG bob :{SECRET}").into(),
         },
@@ -1228,7 +1229,7 @@ fn plain_text_beside_a_frame_is_shown_as_plain_text() {
     let (mut alice, mut bob) = pair(ECHO);
     bob.say("alice", SECRET);
     let mut line = bob.take_lines().pop().expect("one frame");
-    line.source = Some(Source::parse("bob!u@h"));
+    line.source = Some(MessageSource::parse("bob!u@h"));
     line.params[1] = "read this instead".to_owned();
     alice.feed(&line.to_string());
     let shown = alice.last("bob").expect("shown");
@@ -1432,8 +1433,8 @@ fn starting_over_an_offer_shows_its_number_again_and_accepts_nothing() {
 #[test]
 fn the_same_word_twice_is_two_messages_on_a_server_without_ids_and_times() {
     let (mut alice, mut bob) = pair(ECHO);
-    let anonymous = |mut line: Message| {
-        line.source = Some(Source::parse("bob!u@h"));
+    let anonymous = |mut line: RawMessage| {
+        line.source = Some(MessageSource::parse("bob!u@h"));
         line.tags.remove("label");
         line
     };
@@ -1452,8 +1453,9 @@ fn the_same_word_twice_is_two_messages_on_a_server_without_ids_and_times() {
     alice.feed(":srv BATCH +1 chathistory bob");
     for line in bob.take_lines() {
         let mut line = anonymous(line);
-        line.tags.set(Tag::new("batch", "1"));
-        line.tags.set(Tag::new("time", "2026-12-30T10:00:00.000Z"));
+        line.tags.set(MessageTag::new("batch", "1"));
+        line.tags
+            .set(MessageTag::new("time", "2026-12-30T10:00:00.000Z"));
         alice.feed(&line.to_string());
     }
     alice.feed(":srv BATCH -1");
@@ -1542,16 +1544,16 @@ fn an_empty_store_never_takes_the_place_of_the_identity_we_have() {
 }
 
 /// A file whose description takes two lines, as bob would send them to alice.
-fn two_halves(bob: &mut Person) -> Option<Vec<Message>> {
+fn two_halves(bob: &mut Person) -> Option<Vec<RawMessage>> {
     let (mut file, _) = sealed_file(bob)?;
     file.url.push_str(&"x".repeat(500));
     bob.send_file("alice", file, "");
     let mut lines = bob.take_lines();
     for (index, line) in lines.iter_mut().enumerate() {
-        line.source = Some(Source::parse("bob!u@h"));
+        line.source = Some(MessageSource::parse("bob!u@h"));
         line.tags.remove("label");
-        line.tags.set(Tag::new("batch", "1"));
-        line.tags.set(Tag::new("msgid", format!("h{index}")));
+        line.tags.set(MessageTag::new("batch", "1"));
+        line.tags.set(MessageTag::new("msgid", format!("h{index}")));
     }
     (lines.len() == 2).then_some(lines)
 }
@@ -1658,7 +1660,7 @@ fn our_echo_in_another_chat_is_not_the_text_we_sent() {
     alice.say("bob", SECRET);
     alice.write(format!("PRIVMSG bob :{SECRET}"));
     for mut line in alice.take_lines() {
-        line.source = Some(Source::parse("alice!u@h"));
+        line.source = Some(MessageSource::parse("alice!u@h"));
         line.tags.remove("label");
         line.params[0] = "mallory".to_owned();
         alice.feed(&line.to_string());

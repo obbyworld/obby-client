@@ -1,10 +1,10 @@
 //! Falling back when a nick is taken, and taking the wanted one back when it becomes free.
 
 use alloc::string::{String, ToString};
-use obby_proto::Message;
+use obby_proto::RawMessage;
 
 use super::link::AfterLoss;
-use super::{Client, Event, Phase};
+use super::{Client, ConnectionPhase, Event};
 use crate::timer::{Deadline, RECLAIM_NICK_MS};
 
 /// How many times we add an underscore before we number the nick.
@@ -29,9 +29,9 @@ fn fallback(wanted: &str, listed: &[String], refusals: usize) -> Option<String> 
 
 impl Client {
     /// `432`, `433`, `436` and `437`: the server does not let us have a nick.
-    pub(super) fn handle_nick_refused(&mut self, message: &Message) {
+    pub(super) fn handle_nick_refused(&mut self, message: &RawMessage) {
         let refused = message.param(1).unwrap_or(self.nick()).to_string();
-        if self.phase == Phase::Registered {
+        if self.phase == ConnectionPhase::Registered {
             if !(self.wants_nick_back() && self.is_wanted_nick(&refused)) {
                 self.events.push_back(Event::RawLine {
                     message: message.clone(),
@@ -57,7 +57,7 @@ impl Client {
             refused,
             trying: trying.clone(),
         });
-        self.send_line(&Message::new("NICK", [trying]));
+        self.send_line(&RawMessage::new("NICK", [trying]));
     }
 
     fn is_wanted_nick(&self, nick: &str) -> bool {
@@ -83,7 +83,7 @@ impl Client {
             self.keep_this_nick();
             return;
         }
-        self.send_line(&Message::new("NICK", [self.config.nick.clone()]));
+        self.send_line(&RawMessage::new("NICK", [self.config.nick.clone()]));
         self.plan_nick_reclaim();
     }
 
@@ -92,7 +92,7 @@ impl Client {
     }
 
     /// Whoever has our wanted nick is leaving it, so we take it at once.
-    pub(super) fn notice_free_nick(&mut self, message: &Message) {
+    pub(super) fn notice_free_nick(&mut self, message: &RawMessage) {
         let takes_another =
             message.is("NICK") && (message.param(0)).is_some_and(|nick| !self.is_wanted_nick(nick));
         let leaves = (message.is("QUIT") || takes_another) && message.tag("batch").is_none();
@@ -198,7 +198,7 @@ mod tests {
     #[test]
     fn a_nick_we_never_asked_for_cannot_be_refused() {
         let mut config = Config::new("me");
-        config.sasl = Some(crate::Credentials::Anonymous);
+        config.sasl = Some(crate::SaslCredentials::Anonymous);
         let mut client = Client::new(config);
         client.handle_connected(true, client.clock());
         sent(&mut client);
@@ -218,7 +218,7 @@ mod tests {
     #[test]
     fn a_nick_the_person_picks_ends_the_wait_for_the_wanted_one() {
         let mut client = renamed();
-        client.command(
+        client.send(
             Command::SetNick {
                 nick: "chosen".into(),
             },

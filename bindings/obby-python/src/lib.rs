@@ -169,7 +169,7 @@ impl Client {
             monotonic_ms,
             unix_ms,
         };
-        py.detach(move || inner.command(command, now));
+        py.detach(move || inner.send(command, now));
         Ok(())
     }
 

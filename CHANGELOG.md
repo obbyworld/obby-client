@@ -8,11 +8,10 @@ This is for Rust, TypeScript, Python and C. The Dart package has
 Change your code for these, in every language:
 
 - Pass the time with `handle_connected`, `handle_bytes`, `send` and `check_link`, as you did with
-  `tick`: a monotonic one, and the wall clock.
+  `tick`: a monotonic one, and the wall clock, which is 0 when you do not know it.
 - `handle_connected` asks whether the link is encrypted. The engine sends passwords only over one that
   is, unless you set `allow_insecure_login`.
-- One function takes every command: `command` in Rust and `send` everywhere else. The function for
-  each command is gone.
+- One function, `send`, takes every command. The function for each command is gone.
 - `send` is the command for messages, notices and actions. You choose its `id`, and one `send_confirmed`
   or `send_failed` event comes back with it. `command_timed_out` is gone.
 - `history` is the command that `fetch_history` was, and one `history_page` or `history_failed` event
@@ -30,6 +29,37 @@ Change your code for these, in every language:
 - Changes to the model carry what changed. `message_edited` is what the changes for reactions and
   deletions were, and `member_changed`, `member_left` and `members_reset` replace
   `channel_members_changed`.
+- `watched` has each nick the way you wrote it. Watch your nicks again when you log in to another
+  account, because the list starts empty.
+- While you are disconnected, `commands` and your own modes are empty.
+- `keys_changed` comes after all other events that wait, so read events until there are none.
+- A `history_page` without messages can close a gap that `history_gap` named.
+
+In Rust:
+
+- `Client::command` is now `Client::send`. `ModelChange::WhoisReceived` carries what `whois` returned,
+  and `state().call` is what `voice_room` was.
+- `Scram`, the SDP chunks and the parts of the encryption are private: the engine does that work.
+- A type has the same name in every language, except `Event`, which is `ObbyEvent` elsewhere:
+
+| 0.4              | 0.5                |
+| ---------------- | ------------------ |
+| `Change`         | `ModelChange`      |
+| `Credentials`    | `SaslCredentials`  |
+| `Phase`          | `ConnectionPhase`  |
+| `Typing`         | `TypingState`      |
+| `Participant`    | `VoiceParticipant` |
+| `PresenceState`  | `VoicePresence`    |
+| `Role`           | `VoiceRole`        |
+| `Room`           | `VoiceRoom`        |
+| `RoomKind`       | `VoiceRoomKind`    |
+| `Signal`         | `VoiceSignal`      |
+| `ToggleKind`     | `VoiceToggle`      |
+| `TrackHint`      | `VoiceTrackHint`   |
+| `proto::Message` | `RawMessage`       |
+| `proto::Source`  | `MessageSource`    |
+| `proto::Tag`     | `MessageTag`       |
+| `proto::Tags`    | `MessageTags`      |
 
 In TypeScript, Python and C:
 

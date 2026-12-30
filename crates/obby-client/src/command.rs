@@ -23,9 +23,8 @@ where
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "ts", ts(rename = "TypingState"))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
-pub enum Typing {
+pub enum TypingState {
     /// Typing right now.
     Active,
     /// Stopped, with text still in the box.
@@ -34,7 +33,7 @@ pub enum Typing {
     Done,
 }
 
-impl Typing {
+impl TypingState {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Active => "active",
@@ -87,8 +86,7 @@ pub struct SendOptions {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts", optional_fields = nullable))]
-#[cfg_attr(feature = "ts", ts(rename = "HistoryPoint"))]
-pub struct At {
+pub struct HistoryPoint {
     /// The id of the message, when it has one. Many servers give none.
     pub msgid: Option<String>,
     /// The time of the message, or the moment, in milliseconds since the Unix epoch. We ask the
@@ -108,24 +106,24 @@ pub enum HistoryRange {
     /// The ones right before this place.
     Before {
         /// The place.
-        at: At,
+        at: HistoryPoint,
     },
     /// The ones right after this place.
     After {
         /// The place.
-        at: At,
+        at: HistoryPoint,
     },
     /// The ones on both sides of this place.
     Around {
         /// The place.
-        at: At,
+        at: HistoryPoint,
     },
     /// The ones between two places, starting at the first.
     Between {
         /// Where to start.
-        from: At,
+        from: HistoryPoint,
         /// Where to stop.
-        to: At,
+        to: HistoryPoint,
     },
 }
 
@@ -188,7 +186,7 @@ pub enum Command {
         /// Who we are typing to.
         target: String,
         /// How far along we are.
-        state: Typing,
+        state: TypingState,
     },
     /// React to a message with an emoji.
     AddReaction {
@@ -272,7 +270,7 @@ pub enum Command {
         value: Option<String>,
     },
     /// Ask which modes a channel has. The answer is a
-    /// [`Change::ChannelModesChanged`](crate::Change::ChannelModesChanged).
+    /// [`ModelChange::ChannelModesChanged`](crate::ModelChange::ChannelModesChanged).
     RequestModes {
         /// The channel.
         channel: String,
@@ -310,7 +308,7 @@ pub enum Command {
     /// Ask for everything these people and channels say about themselves.
     ///
     /// We ask as fast as the server lets us, so a host asks for the ones it shows. Each answer is a
-    /// [`Change::MetadataChanged`](crate::Change::MetadataChanged).
+    /// [`ModelChange::MetadataChanged`](crate::ModelChange::MetadataChanged).
     FetchMetadata {
         /// The nicks and channels.
         targets: alloc::vec::Vec<String>,
@@ -332,7 +330,7 @@ pub enum Command {
     /// Ask the server everything it will say about someone.
     ///
     /// The record lands in the model under the folded nick and arrives as one
-    /// [`Change::WhoisReceived`](crate::Change::WhoisReceived) when the reply finishes.
+    /// [`ModelChange::WhoisReceived`](crate::ModelChange::WhoisReceived) when the reply finishes.
     Whois {
         /// Who to ask about.
         nick: String,
@@ -373,7 +371,7 @@ pub enum Command {
     RunBotCommand {
         /// The channel, or the bot in a private chat with it.
         target: String,
-        /// Which bot. Without one, the first of [`State::bots`](crate::State::bots) that is in the
+        /// Which bot. Without one, the first of [`ClientState::bots`](crate::ClientState::bots) that is in the
         /// chat and offers the command runs it, unless the server has a command by that name.
         bot: Option<String>,
         /// The command, without its leading slash.
@@ -420,10 +418,10 @@ pub enum Command {
         /// The nicks to stop watching.
         nicks: alloc::vec::Vec<String>,
     },
-    /// Send a voice signalling frame. [`Signal::Join`](crate::Signal::Join) starts a call and
-    /// [`Signal::Leave`](crate::Signal::Leave) ends it.
+    /// Send a voice signalling frame. [`VoiceSignal::Join`](crate::VoiceSignal::Join) starts a call and
+    /// [`VoiceSignal::Leave`](crate::VoiceSignal::Leave) ends it.
     ///
-    /// Wait for [`Change::ChannelJoined`](crate::Change::ChannelJoined) before joining the call in a
+    /// Wait for [`ModelChange::ChannelJoined`](crate::ModelChange::ChannelJoined) before joining the call in a
     /// channel, after a reconnect too: the model lists the channels we had while the server still
     /// has to let us back in.
     ///
@@ -434,19 +432,19 @@ pub enum Command {
     /// owns the peer connection, and has to:
     ///
     /// - Handle the events of a call one at a time, finishing the work of each before the next.
-    /// - Build a new peer connection on [`Signal::Joined`](crate::Signal::Joined), with the TURN
+    /// - Build a new peer connection on [`VoiceSignal::Joined`](crate::VoiceSignal::Joined), with the TURN
     ///   servers it carries. Which of them to trust is the host's decision, since every relay it
     ///   connects to learns the user's address: compare each with the domain of the IRC server, and
     ///   ask the person about any other.
     /// - On [`Event::CallOfferNeeded`](crate::Event::CallOfferNeeded) and on
-    ///   [`Signal::Offer`](crate::Signal::Offer), first roll back a local offer that has no answer.
-    ///   A [`Signal::Error`](crate::Signal::Error) alone says nothing about the offer, since any
+    ///   [`VoiceSignal::Offer`](crate::VoiceSignal::Offer), first roll back a local offer that has no answer.
+    ///   A [`VoiceSignal::Error`](crate::VoiceSignal::Error) alone says nothing about the offer, since any
     ///   request can cause one.
     /// - Create and send an offer when [`Event::CallOfferNeeded`](crate::Event::CallOfferNeeded)
     ///   arrives, and at no other time. The first one arrives with the call, and
     ///   [`Command::RequestCallOffer`] asks for another.
-    /// - On [`Signal::Offer`](crate::Signal::Offer), apply it, create an answer and send that.
-    /// - Send [`Signal::Leave`](crate::Signal::Leave) when it cannot create an offer or an answer,
+    /// - On [`VoiceSignal::Offer`](crate::VoiceSignal::Offer), apply it, create an answer and send that.
+    /// - Send [`VoiceSignal::Leave`](crate::VoiceSignal::Leave) when it cannot create an offer or an answer,
     ///   because the call waits for one.
     /// - Close the peer connection on [`Event::CallEnded`](crate::Event::CallEnded).
     #[cfg(feature = "voice")]
@@ -455,7 +453,7 @@ pub enum Command {
         channel: String,
         /// The frame. The engine encodes it as the JSON that travels in the tag, in as many lines
         /// as it takes.
-        signal: crate::voice::Signal,
+        signal: crate::voice::VoiceSignal,
     },
     /// Ask for a new offer once the call can take one, because our tracks changed.
     /// [`Event::CallOfferNeeded`](crate::Event::CallOfferNeeded) says when to make it.

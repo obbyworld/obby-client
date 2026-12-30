@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use super::Config;
 use super::testing::{sent, welcomed};
-use crate::command::{Command, SendKind, SendOptions, Typing};
+use crate::command::{Command, SendKind, SendOptions, TypingState};
 use crate::e2ee::{EncryptedFile, EncryptionAction, SavedKeys};
 use crate::secret::Secret;
 
@@ -100,7 +100,7 @@ fn everything_said_to(nick: &str) -> Vec<Command> {
         send(SendKind::Message, Some(file)),
         Command::SetTyping {
             target: target.clone(),
-            state: Typing::Active,
+            state: TypingState::Active,
         },
         Command::RedactMessage {
             target: target.clone(),
@@ -125,7 +125,7 @@ fn every_command_that_speaks_to_a_person_passes_the_gate() {
             let mut client = welcomed(Config::new("alice"), CAPS);
             client.seed_random([1; 32]);
             client.load_keys(keys.clone());
-            client.command(
+            client.send(
                 Command::Encryption {
                     nick: "bob".to_string(),
                     action: EncryptionAction::Start,
@@ -135,7 +135,7 @@ fn every_command_that_speaks_to_a_person_passes_the_gate() {
             sent(&mut client);
             let tried = alloc::format!("{command:?}");
             assert!(speaks_to_a_person(&command), "{tried}");
-            client.command(command, client.clock());
+            client.send(command, client.clock());
             let sent = sent(&mut client);
             let is_harmless =
                 |line: &str| line == "REDACT bob m1" || line.starts_with("PING obby-sent-");

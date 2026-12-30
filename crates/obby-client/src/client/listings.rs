@@ -2,7 +2,7 @@
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::Message;
+use obby_proto::RawMessage;
 
 use super::{Client, Event};
 use crate::session::time_ms;
@@ -71,7 +71,7 @@ pub struct Invitation {
 
 impl Invitation {
     /// `INVITELINK ENTRY <share-id> <channel|*> <created> <redeemed> <url> [:<description>]`.
-    fn parse_entry(line: &Message) -> Option<Self> {
+    fn parse_entry(line: &RawMessage) -> Option<Self> {
         if line.param(0)? != "ENTRY" {
             return None;
         }
@@ -105,7 +105,7 @@ fn keep<T>(list: &mut Vec<T>, entries: impl IntoIterator<Item = T>) {
 
 impl Client {
     /// Take in one line of a list. False when the line is about something else.
-    pub(super) fn handle_listing(&mut self, message: &Message) -> bool {
+    pub(super) fn handle_listing(&mut self, message: &RawMessage) -> bool {
         match message.command.to_ascii_uppercase().as_str() {
             "321" => self.listings.channels.clear(),
             "322" => keep(&mut self.listings.channels, listed_channel(message)),
@@ -120,7 +120,7 @@ impl Client {
         true
     }
 
-    fn take_mask(&mut self, command: &str, message: &Message) -> bool {
+    fn take_mask(&mut self, command: &str, message: &RawMessage) -> bool {
         for (mode, entry, end) in MASK_LISTS {
             if command == entry {
                 keep(&mut self.listings.masks, listed_mask(message));
@@ -139,7 +139,7 @@ impl Client {
     }
 
     /// `NOTE INVITELINK LIST_END`, or a change after which we ask for the list again.
-    fn handle_invite_note(&mut self, message: &Message) -> bool {
+    fn handle_invite_note(&mut self, message: &RawMessage) -> bool {
         if message.param(0) != Some("INVITELINK") {
             return false;
         }
@@ -149,7 +149,7 @@ impl Client {
                 self.events.push_back(Event::InviteLinks { links });
             }
             Some("CREATED" | "DELETED") => {
-                self.send_line(&Message::new("INVITELINK", ["LIST"]));
+                self.send_line(&RawMessage::new("INVITELINK", ["LIST"]));
             }
             _ => return false,
         }
@@ -157,7 +157,7 @@ impl Client {
     }
 
     /// `INVITE <nick> <channel>` from somebody, or `341 <client> <nick> <channel>` for our own.
-    pub(super) fn handle_invite(&mut self, message: &Message) -> bool {
+    pub(super) fn handle_invite(&mut self, message: &RawMessage) -> bool {
         let is_ours = message.is("341");
         if !is_ours && !message.is("INVITE") {
             return false;
@@ -183,7 +183,7 @@ impl Client {
 }
 
 /// `322 <client> <channel> <users> :<topic>`.
-fn listed_channel(line: &Message) -> Option<ListedChannel> {
+fn listed_channel(line: &RawMessage) -> Option<ListedChannel> {
     Some(ListedChannel {
         name: line.param(1)?.to_string(),
         users: line.param(2)?.parse().unwrap_or(0),
@@ -195,7 +195,7 @@ fn listed_channel(line: &Message) -> Option<ListedChannel> {
 }
 
 /// `367 <client> <channel> <mask> [<who> <when>]`.
-fn listed_mask(line: &Message) -> Option<ListedMask> {
+fn listed_mask(line: &RawMessage) -> Option<ListedMask> {
     let by = line.param(3).and_then(|who| who.split('!').next());
     Some(ListedMask {
         mask: line.param(2)?.to_string(),

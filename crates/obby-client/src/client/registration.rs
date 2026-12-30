@@ -2,10 +2,10 @@
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::Message;
+use obby_proto::RawMessage;
 
 use super::link::{AfterLoss, Transport};
-use super::{Client, Event, Phase, Refusal, checks};
+use super::{Client, ConnectionPhase, Event, Refusal, checks};
 use crate::command::Command;
 use crate::sasl::SaslFailure;
 use crate::timer::Now;
@@ -50,7 +50,7 @@ impl Client {
             Transport::InTheClear
         };
         self.link.after_loss = AfterLoss::Wait;
-        self.phase = Phase::Negotiating;
+        self.phase = ConnectionPhase::Negotiating;
         self.model.me.nick.clone_from(&self.config.nick);
         if !checks::is_name(self.nick()) {
             let argument = "nick".to_string();
@@ -60,7 +60,7 @@ impl Client {
         }
         self.arm_keepalive();
         // CAP LS goes first so the server holds registration open while we negotiate
-        self.send_line(&Message::new("CAP", ["LS", "302"]));
+        self.send_line(&RawMessage::new("CAP", ["LS", "302"]));
         if self.holds_registration() {
             self.arm_login();
         } else {
@@ -74,10 +74,10 @@ impl Client {
             return;
         }
         if let Some(password) = self.config.password.clone() {
-            self.send_line(&Message::new("PASS", [password.expose()]));
+            self.send_line(&RawMessage::new("PASS", [password.expose()]));
         }
-        self.send_line(&Message::new("NICK", [self.config.nick.clone()]));
-        self.send_line(&Message::new(
+        self.send_line(&RawMessage::new("NICK", [self.config.nick.clone()]));
+        self.send_line(&RawMessage::new(
             "USER",
             [
                 self.config.username.clone(),
@@ -89,15 +89,15 @@ impl Client {
     }
 
     /// `001`: the server let us in, under the nick it names.
-    pub(super) fn handle_welcome(&mut self, message: &Message) {
-        if self.phase == Phase::Registered {
+    pub(super) fn handle_welcome(&mut self, message: &RawMessage) {
+        if self.phase == ConnectionPhase::Registered {
             return;
         }
         if self.login_is_missing() {
             self.fail_login(SaslFailure::Unfinished);
             return;
         }
-        self.phase = Phase::Registered;
+        self.phase = ConnectionPhase::Registered;
         #[cfg(feature = "voice")]
         self.welcome_calls(message);
         self.arm_steady_link();
@@ -119,7 +119,7 @@ impl Client {
     pub(super) fn enter_channels(&mut self) {
         self.resume();
         for (channel, key) in core::mem::take(&mut self.held_joins) {
-            self.command(Command::Join { channel, key }, self.clock());
+            self.send(Command::Join { channel, key }, self.clock());
         }
         #[cfg(feature = "e2ee")]
         self.encryption_connected();
@@ -152,14 +152,14 @@ impl Client {
             return false;
         }
         self.events.push_back(Event::StsPolicy { port, duration_s });
-        let leaves = port.is_some() && self.phase == Phase::Negotiating;
+        let leaves = port.is_some() && self.phase == ConnectionPhase::Negotiating;
         if leaves {
             self.abandon(AfterLoss::Wait);
         }
         leaves
     }
 
-    pub(super) fn handle_cap(&mut self, message: &Message) {
+    pub(super) fn handle_cap(&mut self, message: &RawMessage) {
         // CAP replies are `CAP <target> <subcommand> [*] :<list>`, where the `*` marks a
         // continuation and the list is the last parameter either way.
         let Some(subcommand) = message.param(1) else {
@@ -213,7 +213,7 @@ impl Client {
     }
 
     fn request_capabilities(&mut self, names: String) {
-        self.send_line(&Message::new("CAP", ["REQ".to_string(), names]));
+        self.send_line(&RawMessage::new("CAP", ["REQ".to_string(), names]));
     }
 
     /// A server refuses a whole line for one name on it, so we ask again for each name alone.
@@ -234,7 +234,7 @@ impl Client {
     }
 
     pub(super) fn finish_negotiation_if_settled(&mut self) {
-        if self.phase != Phase::Negotiating || !self.caps.settled() {
+        if self.phase != ConnectionPhase::Negotiating || !self.caps.settled() {
             return;
         }
         if !self.login_is_settled() {
@@ -244,7 +244,7 @@ impl Client {
         if !self.bind_bouncer_network() {
             return;
         }
-        self.phase = Phase::Registering;
-        self.send_line(&Message::new("CAP", ["END"]));
+        self.phase = ConnectionPhase::Registering;
+        self.send_line(&RawMessage::new("CAP", ["END"]));
     }
 }

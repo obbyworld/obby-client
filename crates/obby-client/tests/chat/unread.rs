@@ -1,7 +1,9 @@
 //! What is unread follows from how far we read, whichever of the two arrives last.
 
 use super::{NOW, hear, register, registered, written};
-use obby_client::{Change, Client, Command, Config, Event, ReadMarker, SavedTarget, TargetSummary};
+use obby_client::{
+    Client, Command, Config, Event, ModelChange, ReadMarker, SavedTarget, TargetSummary,
+};
 
 const CAPS: &str = "server-time batch draft/chathistory draft/read-marker";
 
@@ -47,7 +49,7 @@ fn moved(events: &[Event]) -> Vec<(u32, u32)> {
         .filter_map(|event| match event {
             Event::ModelChanged {
                 change:
-                    Change::ReadMarkerMoved {
+                    ModelChange::ReadMarkerMoved {
                         unread, mentions, ..
                     },
             } => Some((*unread, *mentions)),
@@ -194,7 +196,7 @@ fn the_host_hears_which_chats_become_one_when_the_server_folds_names_another_way
         .iter()
         .filter_map(|event| match event {
             Event::ModelChanged {
-                change: Change::ChannelRenamed { from, to } | Change::NickChanged { from, to },
+                change: ModelChange::ChannelRenamed { from, to } | ModelChange::NickChanged { from, to },
             } => Some((&**from, &**to)),
             _ => None,
         })
@@ -207,7 +209,7 @@ fn the_host_hears_which_chats_become_one_when_the_server_folds_names_another_way
 fn what_we_read_while_offline_reaches_the_server_on_the_next_link() {
     let mut client = connected(CAPS, Some("me"));
     client.handle_disconnected();
-    client.command(
+    client.send(
         Command::MarkRead {
             target: "#obby".into(),
             at_ms: noon_and(5),
@@ -238,7 +240,7 @@ fn what_we_read_as_one_identity_is_never_told_for_another() {
         is_channel: true,
         ..SavedTarget::default()
     }]);
-    client.command(
+    client.send(
         Command::MarkRead {
             target: "#obby".into(),
             at_ms: noon_and(5),
@@ -381,7 +383,7 @@ fn without_a_marker_on_the_server_we_keep_our_own() {
                 "@time=2026-01-01T12:02:00.000Z :bob!u@h PRIVMSG me :two",
             ],
         );
-        client.command(
+        client.send(
             Command::MarkRead {
                 target: "bob".into(),
                 at_ms: noon_and(1),
@@ -398,14 +400,14 @@ fn without_a_marker_on_the_server_we_keep_our_own() {
 fn a_marker_we_set_moves_at_once_and_is_told_until_the_server_confirms_it() {
     let mut client = connected(CAPS, Some("me"));
     let time_ms = noon_and(1) + 7;
-    client.command(
+    client.send(
         Command::MarkRead {
             target: "#obby".into(),
             at_ms: time_ms,
         },
         NOW,
     );
-    client.command(
+    client.send(
         Command::MarkRead {
             target: "#obby".into(),
             at_ms: time_ms,
@@ -503,7 +505,7 @@ fn a_message_that_moves_when_we_came_counts_what_history_has_since_then() {
     );
     let told = events.iter().rev().find_map(|event| match event {
         Event::ModelChanged {
-            change: Change::MessageAdded {
+            change: ModelChange::MessageAdded {
                 unread, mentions, ..
             },
         } => Some((*unread, *mentions)),

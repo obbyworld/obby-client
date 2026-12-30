@@ -12,7 +12,7 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use obby_client::{Change, Client, Command, Config, Event, Now, SendOptions};
+use obby_client::{Client, Command, Config, Event, ModelChange, Now, SendOptions};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args().skip(1);
@@ -56,7 +56,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             match event {
                 Event::Registered { nick } => {
                     writeln!(out, "registered as {nick}")?;
-                    client.command(
+                    client.send(
                         Command::Join {
                             channel: (&channel).into(),
                             key: None,
@@ -66,14 +66,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 Event::ModelChanged {
                     change:
-                        Change::MessageAdded {
+                        ModelChange::MessageAdded {
                             target, message, ..
                         },
                 } => {
                     writeln!(out, "<{}> {}", message.sender, message.text)?;
                     if message.text.contains("hello") && message.sender != client.nick() {
                         let text = format!("hello {}", message.sender);
-                        client.command(
+                        client.send(
                             Command::Send {
                                 id: 1,
                                 target: (&target).into(),

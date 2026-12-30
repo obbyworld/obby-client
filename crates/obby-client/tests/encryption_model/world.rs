@@ -3,10 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use obby_client::{
-    ChatMessage, Client, Command, Config, EncryptedFile, EncryptionAction, EncryptionState, Event,
-    MessageEncryption, MessageKey, Now, Phase, SavedKeys, SendKind, SendOptions,
+    ChatMessage, Client, Command, Config, ConnectionPhase, EncryptedFile, EncryptionAction,
+    EncryptionState, Event, MessageEncryption, MessageKey, Now, SavedKeys, SendKind, SendOptions,
 };
-use obby_proto::{Message, Source, Tag};
+use obby_proto::{MessageSource, MessageTag, RawMessage};
 
 const TAG: &str = "+obby.world/e2ee";
 const PEOPLE: usize = 3;
@@ -35,7 +35,7 @@ struct Person {
     /// The nick the server knows.
     nick: String,
     /// What this client wrote and the server has not read, with the text it carries.
-    up: Vec<(Message, Option<usize>)>,
+    up: Vec<(RawMessage, Option<usize>)>,
     /// What the server wrote and this client has not read.
     down: Vec<(String, Option<usize>)>,
     /// The texts whose turn has not come, and how many lines each still takes.
@@ -68,7 +68,7 @@ pub(crate) struct World {
     /// Every frame the server saw, to play back.
     frames: Vec<String>,
     /// Every line of text the server relayed, for the history.
-    log: Vec<(Message, Option<usize>)>,
+    log: Vec<(RawMessage, Option<usize>)>,
     now_ms: u64,
 }
 
@@ -203,7 +203,7 @@ impl World {
 
     fn command(&mut self, me: usize, command: Command) {
         let now = self.now();
-        self.people[me].client.command(command, now);
+        self.people[me].client.send(command, now);
         self.settle(me, None);
     }
 
@@ -321,8 +321,8 @@ impl World {
                 let now = self.now();
                 let client = &mut self.people[me].client;
                 // a raw line without a connection is refused
-                self.said[id].is_settled |= client.phase() == Phase::Disconnected;
-                client.command(Command::SendRawLine { line }, now);
+                self.said[id].is_settled |= client.phase() == ConnectionPhase::Disconnected;
+                client.send(Command::SendRawLine { line }, now);
                 self.settle(me, Some(id));
                 let said = &self.said[id];
                 assert!(said.is_settled || said.keys.is_some(), "C: {id} never left");
@@ -347,7 +347,7 @@ impl World {
         }
         self.people[me].queued.push_back((id, lines));
         let now = self.now();
-        self.people[me].client.command(
+        self.people[me].client.send(
             Command::Send {
                 id: id as u64,
                 target,
@@ -377,7 +377,7 @@ impl World {
         while let Some(bytes) = self.people[me].client.poll_transmit() {
             let line = String::from_utf8(bytes).expect("text");
             assert!(!line.contains("secret-"), "A: {line}");
-            let line = Message::parse(line.trim_end()).expect("a line");
+            let line = RawMessage::parse(line.trim_end()).expect("a line");
             let said = (line.is("PRIVMSG") || line.is("NOTICE"))
                 .then(|| raw.or_else(|| self.next_queued(me)))
                 .flatten();
@@ -609,8 +609,8 @@ impl World {
             };
             self.frames.extend(line.tag(TAG).map(str::to_owned));
             let msgid = format!("m{}", self.frames.len() + self.log.len());
-            line.source = Some(Source::parse(&format!("{nick}!u@h")));
-            line.tags.set(Tag::new("msgid", msgid));
+            line.source = Some(MessageSource::parse(&format!("{nick}!u@h")));
+            line.tags.set(MessageTag::new("msgid", msgid));
             let echo = line.to_string();
             line.tags.remove("label");
             self.people[holder].down.push((line.to_string(), said));
@@ -630,7 +630,7 @@ impl World {
             self.said[*id].reached.push((me, before));
         }
         // a rename takes the protection along, and leaves it where it was
-        let parsed = Message::parse(line).expect("a line");
+        let parsed = RawMessage::parse(line).expect("a line");
         if let (true, Some(from), Some(to)) = (parsed.is("NICK"), &parsed.source, parsed.param(0))
             && from.name != person.client.nick()
             && person.protected.contains(&from.name)
@@ -726,7 +726,7 @@ impl World {
         let Some(with) = self.somebody(me).filter(|_| self.people[me].is_online) else {
             return;
         };
-        let is_theirs = |(line, _): &&(Message, Option<usize>)| {
+        let is_theirs = |(line, _): &&(RawMessage, Option<usize>)| {
             let from = line.source.as_ref().map(|source| source.name.as_str());
             (from, line.param(0)) == (Some(&with), Some(&ours))
         };
@@ -738,7 +738,7 @@ impl World {
             if let Some(id) = said {
                 self.said[id].reached.push((me, before));
             }
-            line.tags.set(Tag::new("batch", "h"));
+            line.tags.set(MessageTag::new("batch", "h"));
             lines += &line.to_string();
             lines += "\r\n";
         }

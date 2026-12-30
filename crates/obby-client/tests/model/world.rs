@@ -169,7 +169,7 @@ impl World {
             world.flow(seat);
             let now = world.now();
             for channel in &NAMES[..CHANNELS] {
-                world.seats[seat].client.command(
+                world.seats[seat].client.send(
                     Command::Join {
                         channel: (*channel).into(),
                         key: None,
@@ -238,7 +238,7 @@ impl World {
             Step::Ask { seat, chat, limit } => {
                 let (id, now) = (self.id(), self.now());
                 let client = &mut self.seats[seat].client;
-                client.command(
+                client.send(
                     Command::History {
                         id,
                         target: NAMES[chat].into(),
@@ -252,7 +252,7 @@ impl World {
                 let (id, now) = (self.id(), self.now());
                 let Seat { client, store, .. } = &mut self.seats[seat];
                 if let Some((name, range)) = store.gap() {
-                    client.command(
+                    client.send(
                         Command::History {
                             id,
                             target: name,
@@ -296,7 +296,7 @@ impl World {
         let text = lines.join("\n");
         let Seat { client, sends, .. } = &mut self.seats[seat];
         sends.insert(id, Sent { lines, end: None });
-        client.command(
+        client.send(
             Command::Send {
                 id,
                 target: NAMES[to].into(),
@@ -313,7 +313,7 @@ impl World {
         let held = seat.store.chats.get(NAMES[chat]);
         let times = held.map(|held| held.messages.iter().map(|message| message.key.time_ms));
         if let Some(newest_ms) = times.and_then(Iterator::max) {
-            seat.client.command(
+            seat.client.send(
                 Command::MarkRead {
                     target: NAMES[chat].into(),
                     at_ms: newest_ms,

@@ -2,8 +2,8 @@
 
 use super::{NOW, hear, hear_at, register, registered, written};
 use obby_client::{
-    At, Change, ChatMessage, Client, Command, Config, Event, HistoryRange, MessageEdit, Now,
-    ReadMarker, SavedTarget, SendFailure, SendOptions,
+    ChatMessage, Client, Command, Config, Event, HistoryPoint, HistoryRange, MessageEdit,
+    ModelChange, Now, ReadMarker, SavedTarget, SendFailure, SendOptions,
 };
 
 const CAPS: &str = "server-time message-tags batch draft/chathistory";
@@ -97,15 +97,15 @@ fn time(clock: &str) -> u64 {
     obby_proto::parse_server_time(&format!("2026-01-01T{clock}:00.000Z")).unwrap_or_default()
 }
 
-fn moment(clock: &str) -> At {
-    At {
+fn moment(clock: &str) -> HistoryPoint {
+    HistoryPoint {
         msgid: None,
         time_ms: time(clock),
     }
 }
 
-fn said(msgid: &str, clock: &str) -> At {
-    At {
+fn said(msgid: &str, clock: &str) -> HistoryPoint {
+    HistoryPoint {
         msgid: Some(msgid.into()),
         ..moment(clock)
     }
@@ -153,7 +153,7 @@ fn each_range_asks_for_its_side_of_a_message_or_a_moment() {
         ),
     ];
     for (range, wire) in ranges {
-        client.command(
+        client.send(
             Command::History {
                 id: 1,
                 target: "#obby".into(),
@@ -174,7 +174,7 @@ fn each_range_asks_for_its_side_of_a_message_or_a_moment() {
 fn we_ask_for_no_more_than_the_server_serves_at_once() {
     let mut client = connected(CAPS);
     hear(&mut client, &[":s 005 me CHATHISTORY=20 :are supported"]);
-    client.command(
+    client.send(
         Command::History {
             id: 1,
             target: "#obby".into(),
@@ -183,7 +183,7 @@ fn we_ask_for_no_more_than_the_server_serves_at_once() {
         },
         NOW,
     );
-    client.command(
+    client.send(
         Command::History {
             id: 2,
             target: "#obby".into(),
@@ -193,7 +193,7 @@ fn we_ask_for_no_more_than_the_server_serves_at_once() {
         NOW,
     );
     hear(&mut client, &[":s 005 me CHATHISTORY=0 :are supported"]);
-    client.command(
+    client.send(
         Command::History {
             id: 3,
             target: "#obby".into(),
@@ -218,7 +218,7 @@ fn a_page_is_one_event_and_an_older_one_stays_out_of_the_tail_we_hold() {
     let before = HistoryRange::Before {
         at: said("last", "12:00"),
     };
-    client.command(
+    client.send(
         Command::History {
             id: 7,
             target: "#obby".into(),
@@ -237,7 +237,7 @@ fn a_page_is_one_event_and_an_older_one_stays_out_of_the_tail_we_hold() {
     assert_eq!(ends(&events), [(Some(7), Ok(1))]);
     assert_eq!(held(&client, "#obby"), ["before"]);
 
-    client.command(
+    client.send(
         Command::History {
             id: 8,
             target: "#obby".into(),
@@ -278,7 +278,7 @@ fn a_page_as_long_as_the_server_allows_is_full_even_when_it_says_so_after_we_ask
 fn a_message_we_hold_keeps_its_place_when_a_page_repeats_it() {
     let mut client = connected(CAPS);
     let key = client.messages("#obby", None, 1)[0].key;
-    client.command(
+    client.send(
         Command::History {
             id: 1,
             target: "#obby".into(),
@@ -304,7 +304,7 @@ fn a_message_we_hold_keeps_its_place_when_a_page_repeats_it() {
 #[test]
 fn without_an_echo_history_gives_our_own_message_its_id_and_shows_it_once() {
     let mut client = connected(CAPS);
-    client.command(
+    client.send(
         Command::Send {
             id: 1,
             target: "#obby".into(),
@@ -315,7 +315,7 @@ fn without_an_echo_history_gives_our_own_message_its_id_and_shows_it_once() {
     );
     hear(&mut client, &[":s PONG s :obby-sent-0"]);
     let key = client.messages("#obby", None, 1)[0].key;
-    client.command(
+    client.send(
         Command::History {
             id: 1,
             target: "#obby".into(),
@@ -348,7 +348,7 @@ fn without_an_echo_history_gives_our_own_message_its_id_and_shows_it_once() {
 #[test]
 fn a_page_holds_its_own_edits_and_lists_the_ones_for_other_messages() {
     let mut client = connected(CAPS);
-    client.command(
+    client.send(
         Command::History {
             id: 1,
             target: "#obby".into(),
@@ -373,7 +373,7 @@ fn a_page_holds_its_own_edits_and_lists_the_ones_for_other_messages() {
             messages, edits, ..
         },
         Event::ModelChanged {
-            change: Change::ReadMarkerMoved { unread: 2, .. },
+            change: ModelChange::ReadMarkerMoved { unread: 2, .. },
         },
     ] = events.as_slice()
     else {
@@ -396,7 +396,7 @@ fn only_a_reply_with_nothing_in_it_is_the_end_of_history() {
             _ => None,
         })
     };
-    client.command(
+    client.send(
         Command::History {
             id: 1,
             target: "#obby".into(),
@@ -412,7 +412,7 @@ fn only_a_reply_with_nothing_in_it_is_the_end_of_history() {
     ];
     assert_eq!(is_empty(&hear(&mut client, &hidden)), Some(false));
 
-    client.command(
+    client.send(
         Command::History {
             id: 2,
             target: "#obby".into(),
@@ -425,7 +425,7 @@ fn only_a_reply_with_nothing_in_it_is_the_end_of_history() {
     assert_eq!(is_empty(&hear(&mut client, &nothing)), Some(true));
 
     written(&mut client);
-    client.command(
+    client.send(
         Command::History {
             id: 3,
             target: "#obby".into(),
@@ -452,7 +452,7 @@ fn every_request_ends_once_whatever_the_server_does() {
     };
     for caps in [CAPS, LABELS] {
         let mut client = connected(caps);
-        client.command(
+        client.send(
             Command::History {
                 id: 1,
                 target: "#obby".into(),
@@ -461,7 +461,7 @@ fn every_request_ends_once_whatever_the_server_does() {
             },
             at(1_000),
         );
-        client.command(
+        client.send(
             Command::History {
                 id: 2,
                 target: "bob".into(),
@@ -481,7 +481,7 @@ fn every_request_ends_once_whatever_the_server_does() {
             [(Some(1), Err(refused("NEED_MORE_PARAMS")))]
         );
 
-        client.command(
+        client.send(
             Command::History {
                 id: 3,
                 target: "#obby".into(),
@@ -497,7 +497,7 @@ fn every_request_ends_once_whatever_the_server_does() {
             [(Some(3), Err(SendFailure::Unanswered))]
         );
 
-        client.command(
+        client.send(
             Command::History {
                 id: 4,
                 target: "#obby".into(),
@@ -507,7 +507,7 @@ fn every_request_ends_once_whatever_the_server_does() {
             at(31_000),
         );
         client.handle_disconnected();
-        client.command(
+        client.send(
             Command::History {
                 id: 5,
                 target: "#obby".into(),
@@ -525,7 +525,7 @@ fn every_request_ends_once_whatever_the_server_does() {
         );
     }
     let mut client = connected("server-time");
-    client.command(
+    client.send(
         Command::History {
             id: 1,
             target: "#obby".into(),
@@ -615,7 +615,7 @@ fn we_catch_up_by_the_clock_of_the_server() {
         monotonic_ms: 0,
         unix_ms: time("12:30"),
     };
-    client.command(
+    client.send(
         Command::Send {
             id: 1,
             target: "#obby".into(),
@@ -757,7 +757,7 @@ fn a_chat_the_host_asks_about_goes_before_the_ones_we_catch_up() {
     let at_once = asked(&mut client).len();
     assert!(at_once < 31, "a burst this long gets us disconnected");
 
-    client.command(
+    client.send(
         Command::History {
             id: 1,
             target: "#c29".into(),
@@ -789,7 +789,7 @@ fn more_missed_than_one_page_leaves_a_gap_the_host_can_fill() {
         from: moment("12:00"),
         to: moment("13:05"),
     };
-    client.command(
+    client.send(
         Command::History {
             id: 1,
             target: "#obby".into(),
@@ -887,7 +887,7 @@ fn a_gap_in_front_of_our_own_message_is_closed_too() {
         monotonic_ms: 0,
         unix_ms: time("23:00"),
     };
-    client.command(
+    client.send(
         Command::Send {
             id: 1,
             target: "bob".into(),
@@ -953,7 +953,7 @@ fn a_page_says_which_stretch_it_holds_everything_of() {
             let mut client = connected(CAPS);
             let live = "@time=2026-01-01T23:00:00.000Z :bob!u@h PRIVMSG #obby :live";
             hear(&mut client, &[live]);
-            client.command(
+            client.send(
                 Command::History {
                     id: 1,
                     target: "#obby".into(),
@@ -971,7 +971,7 @@ fn a_page_says_which_stretch_it_holds_everything_of() {
 #[test]
 fn an_answer_goes_to_the_request_it_is_for() {
     let mut client = connected(LABELS);
-    client.command(
+    client.send(
         Command::History {
             id: 1,
             target: "#obby".into(),
@@ -986,7 +986,7 @@ fn an_answer_goes_to_the_request_it_is_for() {
         .map(ToString::to_string)
         .unwrap_or_default();
     client.tick(at(30_000));
-    client.command(
+    client.send(
         Command::History {
             id: 2,
             target: "#obby".into(),
@@ -1005,7 +1005,7 @@ fn an_answer_goes_to_the_request_it_is_for() {
     );
 
     let mut client = connected(CAPS);
-    client.command(
+    client.send(
         Command::History {
             id: 1,
             target: "#obby".into(),
@@ -1015,7 +1015,7 @@ fn an_answer_goes_to_the_request_it_is_for() {
         at(0),
     );
     client.tick(at(30_000));
-    client.command(
+    client.send(
         Command::History {
             id: 2,
             target: "#obby".into(),
@@ -1035,7 +1035,7 @@ fn an_answer_goes_to_the_request_it_is_for() {
 
     let mut client = in_many_channels();
     reconnect(&mut client, CAPS);
-    client.command(
+    client.send(
         Command::History {
             id: 1,
             target: "#c29".into(),

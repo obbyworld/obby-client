@@ -3,15 +3,15 @@
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::{CaseFolded, Message, Tags};
+use obby_proto::{CaseFolded, MessageTags, RawMessage};
 
 use super::pacing::Lane;
 use super::sending::refusal;
-use super::{Client, Event, Phase, Severity};
+use super::{Client, ConnectionPhase, Event, Severity};
 use crate::batch::{ClosedBatch, is_history};
 use crate::monitor;
 use crate::sasl::SaslFailure;
-use crate::session::{self, Change, Parted};
+use crate::session::{self, ModelChange, Parted};
 use crate::timer::{ANSWER_TIMEOUT_MS, Deadline, TYPING_EXPIRY_MS};
 
 /// The tags of a `TAGMSG` that only mean something while they are fresh.
@@ -43,7 +43,7 @@ const TARGETS_BATCH: &str = "draft/chathistory-targets";
 const MULTILINE_CONCAT: &str = "draft/multiline-concat";
 
 impl Client {
-    pub(super) fn handle_batch(&mut self, message: &Message) {
+    pub(super) fn handle_batch(&mut self, message: &RawMessage) {
         let reference = message.param(0).unwrap_or_default();
         if reference.starts_with('+') {
             self.batches.open(message);
@@ -76,7 +76,7 @@ impl Client {
             for mut message in closed.messages {
                 message
                     .tags
-                    .set(obby_proto::Tag::new("batch", parent.clone()));
+                    .set(obby_proto::MessageTag::new("batch", parent.clone()));
                 self.batches.route(message);
             }
             return;
@@ -138,7 +138,7 @@ impl Client {
     /// Tell the host about a line the model has no place for.
     pub(super) fn surface_unmodelled(
         &mut self,
-        message: &Message,
+        message: &RawMessage,
         history: Option<&mut session::Page>,
     ) {
         let is_historical = history.is_some();
@@ -187,7 +187,7 @@ impl Client {
 
     /// Fold one live line into the model and surface whatever it changed. `sent` is the host's id
     /// for the message the line is an echo of.
-    pub(super) fn fold(&mut self, message: &Message, sent: Option<u64>) {
+    pub(super) fn fold(&mut self, message: &RawMessage, sent: Option<u64>) {
         #[cfg(feature = "voice")]
         self.watch_call(message);
         for name in renamed_chat(message).into_iter().flatten() {
@@ -201,7 +201,7 @@ impl Client {
             return;
         };
         for change in &mut changes {
-            if let Change::MessageAdded {
+            if let ModelChange::MessageAdded {
                 target, send_id, ..
             } = change
             {
@@ -212,18 +212,18 @@ impl Client {
             }
             // NAMES gives us nicks and prefixes and nothing else, so joining is when we go and ask
             // who these people actually are
-            if let Change::ChannelJoined { channel } = change {
+            if let ModelChange::ChannelJoined { channel } = change {
                 self.pending_joins.finish(&self.isupport.fold(channel));
                 self.request_who(channel);
             }
-            if let Change::ChannelRenamed { from, to } = change {
+            if let ModelChange::ChannelRenamed { from, to } = change {
                 self.follow_rename(from, to);
             }
         }
         #[cfg(feature = "obby")]
         self.meet_bots(message, &changes);
         for change in changes {
-            if let Change::MessageAdded {
+            if let ModelChange::MessageAdded {
                 target, message, ..
             } = &change
             {
@@ -247,7 +247,7 @@ impl Client {
             ));
         }
         self.pacer
-            .queue_once(Lane::Who, Message::new("WHO", params));
+            .queue_once(Lane::Who, RawMessage::new("WHO", params));
         self.release_paced();
     }
 
@@ -256,7 +256,7 @@ impl Client {
     /// A typing indicator is not a message and must not appear as one. It also expires on its own,
     /// because the `done` that would clear it can be lost, and a client that waits for it shows
     /// someone typing forever.
-    pub(super) fn handle_typing(&mut self, message: &Message) -> bool {
+    pub(super) fn handle_typing(&mut self, message: &RawMessage) -> bool {
         let Some(state) = message.tag("+typing") else {
             return false;
         };
@@ -329,7 +329,7 @@ impl Client {
     }
 
     /// Apply `730` (online) and `731` (offline), each carrying a comma-separated target list.
-    pub(super) fn handle_monitor(&mut self, message: &Message) {
+    pub(super) fn handle_monitor(&mut self, message: &RawMessage) {
         let online = message.is("730");
         let Some(list) = message.param(1) else { return };
         for target in monitor::split_targets(list) {
@@ -347,19 +347,19 @@ impl Client {
     }
 
     /// Apply `305` (we are back) or `306` (we are away), as the `AWAY` everybody else gets.
-    pub(super) fn handle_own_away(&mut self, message: &Message) {
+    pub(super) fn handle_own_away(&mut self, message: &RawMessage) {
         let reason = self.away.clone().filter(|_| message.is("306"));
         // with `away-notify` some servers send us our own `AWAY` as well
         if reason == self.model.me.away {
             return;
         }
-        let mut line = Message::new("AWAY", reason);
-        line.source = Some(obby_proto::Source::parse(self.nick()));
+        let mut line = RawMessage::new("AWAY", reason);
+        line.source = Some(obby_proto::MessageSource::parse(self.nick()));
         self.fold(&line, None);
     }
 
     /// Handle the server refusing a JOIN we wait for. False when the line is about something else.
-    pub(super) fn handle_refused_join(&mut self, message: &Message) -> bool {
+    pub(super) fn handle_refused_join(&mut self, message: &RawMessage) -> bool {
         let refused = refused_join(message).zip(refusal(message));
         let Some((channel, (code, text))) = refused else {
             return false;
@@ -373,7 +373,7 @@ impl Client {
             self.pending_joins.retry(key, self.monotonic_ms);
         }
         self.events.push_back(Event::ModelChanged {
-            change: Change::ChannelParted {
+            change: ModelChange::ChannelParted {
                 channel: held.unwrap_or_else(|| channel.to_string()),
                 why: Parted::Refused { code, text },
             },
@@ -381,7 +381,7 @@ impl Client {
         true
     }
 
-    pub(super) fn handle_logged_in(&mut self, message: &Message) {
+    pub(super) fn handle_logged_in(&mut self, message: &RawMessage) {
         let Some(account) = message.param(2) else {
             return;
         };
@@ -390,7 +390,7 @@ impl Client {
             account: account.to_string(),
         });
         // during registration this waits for the welcome, which asks for the same markers
-        if self.phase == Phase::Registered {
+        if self.phase == ConnectionPhase::Registered {
             self.sync_markers();
         }
     }
@@ -400,7 +400,11 @@ impl Client {
     /// The shape is `<command> <code> [context...] :<description>`, where the description is always
     /// last and everything between the code and it is context whose meaning depends on the code.
     /// Returns false when the line does not have the shape, so the caller still surfaces it raw.
-    pub(super) fn handle_standard_reply(&mut self, severity: Severity, message: &Message) -> bool {
+    pub(super) fn handle_standard_reply(
+        &mut self,
+        severity: Severity,
+        message: &RawMessage,
+    ) -> bool {
         let command = message.param(0).unwrap_or("*").to_string();
         let Some(code) = message.param(1).map(ToString::to_string) else {
             return false;
@@ -417,7 +421,7 @@ impl Client {
             .cloned()
             .collect();
         let account_required =
-            code == "ACCOUNT_REQUIRED_TO_CONNECT" && self.phase != Phase::Registered;
+            code == "ACCOUNT_REQUIRED_TO_CONNECT" && self.phase != ConnectionPhase::Registered;
         self.events.push_back(Event::ServerReply {
             severity,
             command: command.clone(),
@@ -443,8 +447,8 @@ impl Client {
 /// what it replies to, are on the line that opened the batch.
 ///
 /// Returns how many lines were left out for the size of the message too.
-fn join_multiline(lines: Vec<Message>, opening: &Tags) -> (Vec<Message>, u64) {
-    let mut joined: Vec<Message> = Vec::new();
+fn join_multiline(lines: Vec<RawMessage>, opening: &MessageTags) -> (Vec<RawMessage>, u64) {
+    let mut joined: Vec<RawMessage> = Vec::new();
     let mut dropped = 0;
     let mut lines = lines.into_iter();
     while let Some(message) = lines.next() {
@@ -531,7 +535,7 @@ impl PendingJoins {
 }
 
 /// The old and the new name of a chat, when this line gives one another name.
-fn renamed_chat(message: &Message) -> Option<[&str; 2]> {
+fn renamed_chat(message: &RawMessage) -> Option<[&str; 2]> {
     if message.is("NICK") {
         return Some([message.source.as_ref()?.name.as_str(), message.param(0)?]);
     }
@@ -545,7 +549,7 @@ fn renamed_chat(message: &Message) -> Option<[&str; 2]> {
 const TOO_MANY_JOINS: &str = "500";
 
 /// The channel a server refused us, when this line can be a refusal of a JOIN.
-fn refused_join(message: &Message) -> Option<&str> {
+fn refused_join(message: &RawMessage) -> Option<&str> {
     const REFUSALS: [&str; 13] = [
         "403",
         "405",

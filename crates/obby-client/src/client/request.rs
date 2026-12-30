@@ -1,12 +1,12 @@
 //! Whether a command may go out, and the requests whose answers we wait for.
 
 use alloc::string::{String, ToString};
-use obby_proto::{MAX_LINE_BYTES, Message};
+use obby_proto::{MAX_LINE_BYTES, RawMessage};
 
 use super::abilities::needed_tags;
 use super::account::two_factor_line;
 use super::bouncer::bouncer_line;
-use super::{Client, Event, Phase, checks};
+use super::{Client, ConnectionPhase, Event, checks};
 use crate::command::Command;
 
 /// Why we did not send a command.
@@ -68,7 +68,7 @@ impl Client {
                 });
             }
         }
-        if self.phase == Phase::Disconnected && !self.outlives_link(command) {
+        if self.phase == ConnectionPhase::Disconnected && !self.outlives_link(command) {
             return Some(Refusal::Disconnected);
         }
         let needed = checks::needed_capabilities(command);
@@ -119,23 +119,23 @@ impl Client {
         let line = match &command {
             Command::Register { registration } => self.registration_line(registration),
             Command::Verify { account, code } => {
-                Message::new("VERIFY", [account.as_str(), code.expose()])
+                RawMessage::new("VERIFY", [account.as_str(), code.expose()])
             }
             Command::RequestRecovery { account } => {
-                Message::new("RECOVER", ["REQUEST", account.as_str()])
+                RawMessage::new("RECOVER", ["REQUEST", account.as_str()])
             }
             Command::ConfirmRecovery { account, code } => {
-                Message::new("RECOVER", ["CONFIRM", account.as_str(), code.expose()])
+                RawMessage::new("RECOVER", ["CONFIRM", account.as_str(), code.expose()])
             }
-            Command::SetPassword { password } => Message::new("SETPASS", [password.expose()]),
+            Command::SetPassword { password } => RawMessage::new("SETPASS", [password.expose()]),
             Command::ManageTwoFactor { request } => two_factor_line(request),
             Command::SetPersistence { setting } => {
-                Message::new("PERSISTENCE", ["SET", setting.wire()])
+                RawMessage::new("PERSISTENCE", ["SET", setting.wire()])
             }
             Command::ManageBouncer { request } => bouncer_line(request),
             #[cfg(feature = "obby")]
             Command::GenerateToken { service } => {
-                Message::new("TOKEN", ["GENERATE", service.as_str()])
+                RawMessage::new("TOKEN", ["GENERATE", service.as_str()])
             }
             #[cfg(feature = "obby")]
             Command::RegisterPush {
@@ -144,11 +144,11 @@ impl Client {
                 auth,
             } => {
                 let keys = alloc::format!("p256dh={p256dh};auth={}", auth.expose());
-                Message::new("WEBPUSH", ["REGISTER", endpoint.as_str(), &keys])
+                RawMessage::new("WEBPUSH", ["REGISTER", endpoint.as_str(), &keys])
             }
             #[cfg(feature = "obby")]
             Command::UnregisterPush { endpoint } => {
-                Message::new("WEBPUSH", ["UNREGISTER", endpoint.as_str()])
+                RawMessage::new("WEBPUSH", ["UNREGISTER", endpoint.as_str()])
             }
             _ => return Some(command),
         };
@@ -173,7 +173,7 @@ impl Client {
     }
 
     /// Handle an answer to one of these commands. False when the line is about something else.
-    pub(super) fn handle_request_reply(&mut self, message: &Message) -> bool {
+    pub(super) fn handle_request_reply(&mut self, message: &RawMessage) -> bool {
         #[cfg(feature = "obby")]
         if self.handle_token(message) || self.handle_push(message) {
             return true;
@@ -192,7 +192,7 @@ impl Client {
         self.stop_when_unbound(command);
     }
 
-    fn fits(&self, line: &Message) -> bool {
+    fn fits(&self, line: &RawMessage) -> bool {
         let limit = self.isupport.number("LINELEN").map_or(MAX_LINE_BYTES, |n| {
             usize::try_from(n).unwrap_or(MAX_LINE_BYTES)
         });
@@ -272,7 +272,7 @@ mod tests {
         sent(&mut client);
         events(&mut client);
         for command in secret_commands() {
-            client.command(command.clone(), client.clock());
+            client.send(command.clone(), client.clock());
             assert_eq!(sent(&mut client), "", "{command:?}");
             assert_eq!(
                 events(&mut client),
@@ -291,7 +291,7 @@ mod tests {
         let mut client = negotiated(config, false, OFFERED);
         sent(&mut client);
         for command in secret_commands() {
-            client.command(command.clone(), client.clock());
+            client.send(command.clone(), client.clock());
             assert_ne!(sent(&mut client), "", "{command:?}");
         }
     }

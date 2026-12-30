@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use obby_proto::Message;
+use obby_proto::RawMessage;
 
 struct Case {
     input: &'static str,
@@ -282,7 +282,7 @@ const CASES: &[Case] = &[
 #[test]
 fn msg_split_vectors() {
     for case in CASES {
-        let msg = match Message::parse(case.input) {
+        let msg = match RawMessage::parse(case.input) {
             Ok(msg) => msg,
             Err(err) => panic!("failed to parse {:?}: {err}", case.input),
         };

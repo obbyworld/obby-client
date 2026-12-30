@@ -1,7 +1,7 @@
 //! Looking after the account: registering it, recovering it, and its second factors.
 
 use alloc::string::{String, ToString};
-use obby_proto::Message;
+use obby_proto::RawMessage;
 
 use super::{Client, Event};
 use crate::command::Command;
@@ -226,8 +226,8 @@ struct Link {
     token: Secret,
 }
 
-pub(super) fn two_factor_line(request: &TwoFactorRequest) -> Message {
-    let line = |params: &[&str]| Message::new("2FA", params.iter().copied());
+pub(super) fn two_factor_line(request: &TwoFactorRequest) -> RawMessage {
+    let line = |params: &[&str]| RawMessage::new("2FA", params.iter().copied());
     match request {
         TwoFactorRequest::Status => line(&["STATUS"]),
         TwoFactorRequest::List => line(&["LIST"]),
@@ -275,7 +275,7 @@ impl Client {
             self.account_update(AccountUpdate::VerificationRequired { account });
             return;
         }
-        self.command(Command::Register { registration }, self.clock());
+        self.send(Command::Register { registration }, self.clock());
     }
 
     pub(super) fn waits_for_code(&self) -> bool {
@@ -287,11 +287,11 @@ impl Client {
         self.account.linking = None;
     }
 
-    pub(super) fn registration_line(&self, registration: &Registration) -> Message {
+    pub(super) fn registration_line(&self, registration: &Registration) -> RawMessage {
         // some servers read a `*` as the nick and others as a name, so we always name the account
         let account = registration.account.as_deref().unwrap_or(self.nick());
         let email = registration.email.as_deref().unwrap_or("*");
-        Message::new("REGISTER", [account, email, registration.password.expose()])
+        RawMessage::new("REGISTER", [account, email, registration.password.expose()])
     }
 
     /// Keep the token of a provider until the server is ready for it.
@@ -320,14 +320,14 @@ impl Client {
             return false;
         };
         for piece in sasl::chunks(link.token.expose()) {
-            self.send_line(&Message::new("2FA", ["TOKEN", &piece]));
+            self.send_line(&RawMessage::new("2FA", ["TOKEN", &piece]));
         }
-        self.send_line(&Message::new("2FA", ["ADD", "oauth", &link.name]));
+        self.send_line(&RawMessage::new("2FA", ["ADD", "oauth", &link.name]));
         true
     }
 
     /// Handle what a server says about an account. False when the host has to read the line itself.
-    pub(super) fn handle_account_reply(&mut self, message: &Message) -> bool {
+    pub(super) fn handle_account_reply(&mut self, message: &RawMessage) -> bool {
         let param = |index: usize| message.param(index).unwrap_or_default();
         match message.command.to_ascii_uppercase().as_str() {
             "REGISTER" => match param(0) {
@@ -372,7 +372,7 @@ impl Client {
         true
     }
 
-    fn handle_recovery_note(&mut self, message: &Message) -> bool {
+    fn handle_recovery_note(&mut self, message: &RawMessage) -> bool {
         let account = message.param(2).unwrap_or_default().to_string();
         match (message.param(0), message.param(1)) {
             (Some("RECOVER"), Some("CODE_SENT")) => {
@@ -393,7 +393,7 @@ impl Client {
         true
     }
 
-    fn handle_two_factor_result(&mut self, message: &Message) -> bool {
+    fn handle_two_factor_result(&mut self, message: &RawMessage) -> bool {
         let param = |index: usize| message.param(index).unwrap_or_default();
         let update = match (param(0), param(1)) {
             ("ADD", "SUCCESS") => {
@@ -415,7 +415,7 @@ impl Client {
         update.is_some_and(|update| self.two_factor_update(update))
     }
 
-    fn handle_two_factor_note(&mut self, message: &Message) -> bool {
+    fn handle_two_factor_note(&mut self, message: &RawMessage) -> bool {
         let param = |index: usize| message.param(index).unwrap_or_default();
         let update = match param(1) {
             "ENABLED" => Some(TwoFactorUpdate::Status { enabled: true }),
@@ -462,7 +462,7 @@ mod tests {
     use super::super::testing::{events, hears, negotiate, negotiated, sent, welcomed};
     use super::super::{Config, Refusal};
     use super::*;
-    use crate::sasl::{Credentials, SaslFailure};
+    use crate::sasl::{SaslCredentials, SaslFailure};
 
     const EARLY: &str = "draft/account-registration=before-connect,email-required";
     const LATE: &str = "draft/account-registration";
@@ -512,7 +512,7 @@ mod tests {
     #[test]
     fn a_new_account_holds_the_welcome_back_until_it_exists() {
         let mut client = negotiated(registering(), true, EARLY);
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#held".into(),
                 key: None,
@@ -542,7 +542,7 @@ mod tests {
         let mut client = negotiated(registering(), true, EARLY);
         hears(&mut client, ":s REGISTER SUCCESS alice :Account created");
         let mut config = Config::new("me");
-        config.sasl = Some(Credentials::Password {
+        config.sasl = Some(SaslCredentials::Password {
             username: "alice".into(),
             password: "hunter2hunter2".into(),
         });
@@ -569,7 +569,7 @@ mod tests {
         );
         assert!(!client.timers.is_set(&crate::timer::Deadline::Login));
 
-        client.command(
+        client.send(
             Command::Verify {
                 account: "alice".into(),
                 code: "123456".into(),
@@ -599,7 +599,7 @@ mod tests {
                 account: "alice".into()
             }]
         );
-        client.command(
+        client.send(
             Command::Verify {
                 account: "alice".into(),
                 code: "123456".into(),
@@ -623,7 +623,7 @@ mod tests {
             |event| matches!(event, Event::ServerReply { code, .. } if code == "ACCOUNT_EXISTS")
         ));
 
-        client.command(
+        client.send(
             Command::Register {
                 registration: account(Some("alice2"), None),
             },
@@ -637,7 +637,7 @@ mod tests {
     #[test]
     fn a_late_registration_goes_first_and_our_channels_wait_for_it() {
         let mut client = negotiated(registering(), true, LATE);
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#held".into(),
                 key: None,
@@ -649,7 +649,7 @@ mod tests {
             "NICK me\r\nUSER me 0 * me\r\nCAP END\r\n"
         );
         hears(&mut client, ":s 001 me :Welcome");
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#later".into(),
                 key: None,
@@ -665,7 +665,7 @@ mod tests {
             &mut client,
             ":s REGISTER VERIFICATION_REQUIRED alice :Check your mail",
         );
-        client.command(
+        client.send(
             Command::Verify {
                 account: "alice".into(),
                 code: "000000".into(),
@@ -673,7 +673,7 @@ mod tests {
             client.clock(),
         );
         hears(&mut client, ":s FAIL VERIFY INVALID_CODE alice :Wrong code");
-        client.command(
+        client.send(
             Command::Verify {
                 account: "alice".into(),
                 code: "123456".into(),
@@ -691,7 +691,7 @@ mod tests {
     #[test]
     fn a_late_registration_that_fails_lets_us_into_our_channels() {
         let mut client = negotiated(registering(), true, LATE);
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#held".into(),
                 key: None,
@@ -709,7 +709,7 @@ mod tests {
         let mut config = registering();
         config.register = Some(account(Some("alice"), Some(":x")));
         let mut client = negotiated(config, true, LATE);
-        client.command(
+        client.send(
             Command::Join {
                 channel: "#held".into(),
                 key: None,
@@ -736,7 +736,7 @@ mod tests {
     #[test]
     fn an_account_without_a_name_gets_our_nick() {
         let mut client = welcomed(Config::new("me"), LATE);
-        client.command(
+        client.send(
             Command::Register {
                 registration: account(None, None),
             },
@@ -753,7 +753,7 @@ mod tests {
             })
         };
         let mut client = welcomed(Config::new("me"), LATE);
-        client.command(
+        client.send(
             Command::RequestRecovery {
                 account: "alice".into(),
             },
@@ -766,7 +766,7 @@ mod tests {
             })
         );
 
-        client.command(
+        client.send(
             Command::Verify {
                 account: "alice bob".into(),
                 code: "1".into(),
@@ -774,7 +774,7 @@ mod tests {
             client.clock(),
         );
         assert_eq!(refusal(&mut client), invalid("account"));
-        client.command(
+        client.send(
             Command::Verify {
                 account: "alice".into(),
                 code: "1\r\nQUIT".into(),
@@ -782,14 +782,14 @@ mod tests {
             client.clock(),
         );
         assert_eq!(refusal(&mut client), invalid("code"));
-        client.command(
+        client.send(
             Command::Register {
                 registration: account(None, Some(":x")),
             },
             client.clock(),
         );
         assert_eq!(refusal(&mut client), invalid("email"));
-        client.command(
+        client.send(
             Command::Verify {
                 account: "alice".into(),
                 code: "1".repeat(500).as_str().into(),
@@ -803,14 +803,14 @@ mod tests {
     #[test]
     fn a_recovered_account_gets_a_new_password() {
         let mut client = welcomed(Config::new("me"), "draft/account-recovery");
-        client.command(
+        client.send(
             Command::RequestRecovery {
                 account: "alice".into(),
             },
             client.clock(),
         );
         hears(&mut client, ":s NOTE RECOVER CODE_SENT alice :Sent");
-        client.command(
+        client.send(
             Command::ConfirmRecovery {
                 account: "alice".into(),
                 code: "123456".into(),
@@ -821,7 +821,7 @@ mod tests {
             &mut client,
             ":s NOTE RECOVER VERIFIED alice :Set a password",
         );
-        client.command(
+        client.send(
             Command::SetPassword {
                 password: "new password".into(),
             },
@@ -850,7 +850,7 @@ mod tests {
     #[test]
     fn an_authenticator_app_is_added_with_the_code_it_shows() {
         let mut client = welcomed(Config::new("me"), TWO_FACTOR);
-        client.command(
+        client.send(
             Command::ManageTwoFactor {
                 request: TwoFactorRequest::EnrolTotp,
             },
@@ -861,7 +861,7 @@ mod tests {
             &mut client,
             &alloc::format!(":s NOTE 2FA REGISTRATION_CHALLENGE totp {secret} :Scan it"),
         );
-        client.command(
+        client.send(
             Command::ManageTwoFactor {
                 request: TwoFactorRequest::ConfirmTotp {
                     name: "phone".into(),
@@ -894,7 +894,7 @@ mod tests {
     #[test]
     fn a_provider_gets_its_token_in_pieces_after_the_server_is_ready() {
         let mut client = welcomed(Config::new("me"), TWO_FACTOR);
-        client.command(
+        client.send(
             Command::ManageTwoFactor {
                 request: TwoFactorRequest::LinkProvider {
                     provider: "example".into(),
@@ -929,19 +929,19 @@ mod tests {
     #[test]
     fn second_factors_are_listed_and_removed() {
         let mut client = welcomed(Config::new("me"), TWO_FACTOR);
-        client.command(
+        client.send(
             Command::ManageTwoFactor {
                 request: TwoFactorRequest::List,
             },
             client.clock(),
         );
-        client.command(
+        client.send(
             Command::ManageTwoFactor {
                 request: TwoFactorRequest::Enable,
             },
             client.clock(),
         );
-        client.command(
+        client.send(
             Command::ManageTwoFactor {
                 request: TwoFactorRequest::Disable {
                     kind: TwoFactorKind::Totp,
@@ -950,7 +950,7 @@ mod tests {
             },
             client.clock(),
         );
-        client.command(
+        client.send(
             Command::ManageTwoFactor {
                 request: TwoFactorRequest::Remove { id: "7".into() },
             },
@@ -1003,7 +1003,7 @@ mod tests {
     #[test]
     fn a_new_account_never_prints_its_secrets() {
         let mut client = negotiated(registering(), true, EARLY);
-        client.command(
+        client.send(
             Command::SetPassword {
                 password: "other secret".into(),
             },

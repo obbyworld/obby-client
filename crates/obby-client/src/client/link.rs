@@ -2,13 +2,13 @@
 
 use alloc::string::ToString;
 use alloc::vec::Vec;
-use obby_proto::Message;
+use obby_proto::RawMessage;
 
 use super::account::AccountRequests;
 use super::listings::Listings;
 use super::markers::Markers;
 use super::named_modes::NamedModes;
-use super::{Client, Config, Event, Phase};
+use super::{Client, Config, ConnectionPhase, Event};
 use crate::caps::Capabilities;
 use crate::monitor::WatchList;
 use crate::timer::{
@@ -136,7 +136,7 @@ impl Client {
     pub(super) fn abandon(&mut self, after_loss: AfterLoss) {
         self.link.after_loss = after_loss;
         self.link.halted = true;
-        self.phase = Phase::Disconnected;
+        self.phase = ConnectionPhase::Disconnected;
         self.forget_login();
         self.held_joins.clear();
         self.abandon_requests();
@@ -194,7 +194,7 @@ impl Client {
 
     /// Ask for a sign of life, and take the link for dead when none comes in this time.
     pub(super) fn ping(&mut self, wait_ms: u64) {
-        self.send_line(&Message::new("PING", [self.nick().to_string()]));
+        self.send_line(&RawMessage::new("PING", [self.nick().to_string()]));
         self.timers.set(
             Deadline::DeadLink,
             self.monotonic_ms.saturating_add(wait_ms),
@@ -235,7 +235,7 @@ impl Client {
     pub(super) fn forget_connection(&mut self) {
         #[cfg(feature = "voice")]
         self.end_call(crate::call::CallEnd::Disconnected);
-        self.phase = Phase::Disconnected;
+        self.phase = ConnectionPhase::Disconnected;
         // a line written for one connection means something else to the next one, so none of them
         // outlives it
         self.outbox.clear();
@@ -299,7 +299,7 @@ impl Client {
 mod tests {
     use super::super::testing::{events, sent};
     use super::*;
-    use crate::{Change, Command, Credentials, Parted, Registration, SendOptions};
+    use crate::{Command, ModelChange, Parted, Registration, SaslCredentials, SendOptions};
 
     fn at(ms: u64) -> Now {
         Now {
@@ -364,7 +364,7 @@ mod tests {
                 line: "LUSERS".into(),
             },
         ] {
-            client.command(command.clone(), at(2));
+            client.send(command.clone(), at(2));
             let refused = Event::CommandRefused {
                 command: super::super::checks::name(&command).into(),
                 reason: crate::Refusal::Disconnected,
@@ -372,8 +372,8 @@ mod tests {
             assert_eq!(events(&mut client), [refused], "{command:?}");
         }
         let away = Some("asleep".to_string());
-        client.command(Command::SetAway { message: away }, at(3));
-        client.command(
+        client.send(Command::SetAway { message: away }, at(3));
+        client.send(
             Command::WatchNicks {
                 nicks: [nick()].into(),
             },
@@ -384,11 +384,11 @@ mod tests {
             channel: "#obby".into(),
             reason: None,
         };
-        client.command(held, at(3));
+        client.send(held, at(3));
         assert!(matches!(
             events(&mut client).as_slice(),
             [Event::ModelChanged {
-                change: Change::ChannelParted { .. }
+                change: ModelChange::ChannelParted { .. }
             }]
         ));
         assert_eq!(sent(&mut client), "");
@@ -408,7 +408,7 @@ mod tests {
     #[test]
     fn a_line_never_outlives_the_connection_it_was_written_for() {
         let mut client = registered();
-        client.command(
+        client.send(
             Command::Send {
                 id: 1,
                 target: "#c".into(),
@@ -420,7 +420,7 @@ mod tests {
         client.handle_disconnected();
         assert_eq!(sent(&mut client), "");
 
-        client.command(
+        client.send(
             Command::Send {
                 id: 2,
                 target: "#c".into(),
@@ -493,7 +493,7 @@ mod tests {
     #[test]
     fn leaving_on_purpose_never_comes_back_by_itself() {
         let mut client = registered();
-        client.command(Command::Quit { reason: None }, client.clock());
+        client.send(Command::Quit { reason: None }, client.clock());
         client.handle_disconnected();
         assert_eq!(events(&mut client), [] as [Event; 0]);
 
@@ -542,7 +542,7 @@ mod tests {
         let staff = client.isupport.fold("#staff");
         client.channel_keys.insert(staff, "opensesame".into());
         let nicks = alloc::vec!["amy".to_string()];
-        client.command(Command::WatchNicks { nicks }, client.clock());
+        client.send(Command::WatchNicks { nicks }, client.clock());
         client.handle_bytes(
             b":me!u@h JOIN #staff\r\n:amy!u@h PRIVMSG me :just between us\r\n",
             client.clock(),
@@ -553,7 +553,7 @@ mod tests {
 
     fn as_alice() -> Config {
         let mut config = Config::new("me");
-        config.sasl = Some(Credentials::Password {
+        config.sasl = Some(SaslCredentials::Password {
             username: "alice".into(),
             password: "hunter2".into(),
         });
@@ -563,7 +563,7 @@ mod tests {
     #[test]
     fn another_account_starts_without_the_chats_of_the_last_one() {
         let mut bob = Config::new("me");
-        bob.sasl = Some(Credentials::Passkey {
+        bob.sasl = Some(SaslCredentials::Passkey {
             username: "bob".into(),
         });
         let mut network = as_alice();
@@ -574,7 +574,7 @@ mod tests {
             assert_eq!(
                 events(&mut client),
                 [Event::ModelChanged {
-                    change: Change::ChannelParted {
+                    change: ModelChange::ChannelParted {
                         channel: "#staff".into(),
                         why: Parted::Left,
                     }
@@ -590,7 +590,7 @@ mod tests {
     #[test]
     fn the_same_account_keeps_its_channels() {
         let mut changed_password = as_alice();
-        changed_password.sasl = Some(Credentials::Scram {
+        changed_password.sasl = Some(SaslCredentials::Scram {
             username: "Alice".into(),
             password: "new".into(),
         });
@@ -631,7 +631,7 @@ mod tests {
     fn a_checked_link_gets_its_full_wait_while_the_server_holds_back_our_messages() {
         let mut client = registered();
         client.tick(at(0));
-        client.command(
+        client.send(
             Command::Send {
                 id: 1,
                 target: "bob".into(),
@@ -681,7 +681,7 @@ mod tests {
     fn a_deadline_that_passed_waits_for_the_tick() {
         let mut client = registered();
         let woke = at(3_600_000);
-        client.command(Command::SetNick { nick: "bob".into() }, woke);
+        client.send(Command::SetNick { nick: "bob".into() }, woke);
         assert_eq!(sent(&mut client), "NICK bob\r\n");
         assert_eq!(client.poll_timeout(), Some(PING_KEEPALIVE_MS), "due now");
         client.tick(woke);
@@ -714,11 +714,11 @@ mod tests {
     fn checking_does_nothing_where_no_connection_is_wanted() {
         let fresh = Client::new(Config::new("me"));
         let mut left = registered();
-        left.command(Command::Quit { reason: None }, left.clock());
+        left.send(Command::Quit { reason: None }, left.clock());
         left.handle_disconnected();
         let mut gave_up = registered();
         gave_up.handle_disconnected();
-        gave_up.command(Command::Quit { reason: None }, gave_up.clock());
+        gave_up.send(Command::Quit { reason: None }, gave_up.clock());
         for mut client in [fresh, left, gave_up] {
             events(&mut client);
             sent(&mut client);

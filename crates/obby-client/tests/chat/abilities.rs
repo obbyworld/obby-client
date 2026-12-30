@@ -1,7 +1,9 @@
 //! What a server lets us do with messages, and that we refuse the rest.
 
 use super::{NOW, hear, registered, written};
-use obby_client::{Abilities, Client, Command, Event, Refusal, SendFailure, SendOptions, Typing};
+use obby_client::{
+    Abilities, Client, Command, Event, Refusal, SendFailure, SendOptions, TypingState,
+};
 
 const CAPS: &str = "message-tags draft/message-redaction";
 
@@ -122,7 +124,7 @@ fn a_command_goes_out_exactly_when_the_state_offers_it() {
         let offered = as_list(on_server_denying(denied).state().can);
         let sent = uses().map(|command| {
             let mut client = on_server_denying(denied);
-            client.command(command, NOW);
+            client.send(command, NOW);
             !written(&mut client).is_empty()
         });
         assert_eq!(sent, offered, "{denied:?}");
@@ -133,7 +135,7 @@ fn a_command_goes_out_exactly_when_the_state_offers_it() {
 fn a_refusal_names_the_tag_the_server_drops() {
     let mut client = on_server_denying("*,-draft/reply,-draft/react");
     let [_, _, unreact, _] = uses();
-    client.command(unreact, NOW);
+    client.send(unreact, NOW);
     assert_eq!(
         hear(&mut client, &[]),
         [Event::CommandRefused {
@@ -146,7 +148,7 @@ fn a_refusal_names_the_tag_the_server_drops() {
 
     let mut client = on_server_denying("draft/reply");
     let [reply, ..] = uses();
-    client.command(reply, NOW);
+    client.send(reply, NOW);
     assert_eq!(
         hear(&mut client, &[]),
         [Event::SendFailed {
@@ -178,10 +180,10 @@ fn what_we_may_do_on_one_connection_says_nothing_about_the_next() {
 fn a_typing_notice_the_server_would_drop_is_worth_no_error() {
     for (denied, lines) in [("*", 0), ("*,-typing", 1)] {
         let mut client = on_server_denying(denied);
-        client.command(
+        client.send(
             Command::SetTyping {
                 target: "#obby".into(),
-                state: Typing::Active,
+                state: TypingState::Active,
             },
             NOW,
         );

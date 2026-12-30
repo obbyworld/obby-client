@@ -5,7 +5,7 @@ use obby_client::{Client, Command, Config};
 
 fn watch(client: &mut Client, nicks: &[&str]) {
     let nicks = nicks.iter().map(ToString::to_string).collect();
-    client.command(Command::WatchNicks { nicks }, NOW);
+    client.send(Command::WatchNicks { nicks }, NOW);
 }
 
 fn watched(client: &Client) -> Vec<(String, bool)> {

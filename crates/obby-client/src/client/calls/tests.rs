@@ -1,8 +1,8 @@
 //! One call, from joining it to every way it can end, driven the way a host drives it.
 
 use crate::{
-    CallEnd, Client, Command, Config, Event, Now, OnOff, Participant, PresenceState, Role, Room,
-    Signal,
+    CallEnd, Client, Command, Config, Event, Now, OnOff, VoiceParticipant, VoicePresence,
+    VoiceRole, VoiceRoom, VoiceSignal,
 };
 
 const ROOM: &str = "^general";
@@ -104,10 +104,10 @@ fn connect(client: &mut Client) {
 }
 
 fn start(client: &mut Client, channel: &str) {
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: channel.into(),
-            signal: Signal::Join,
+            signal: VoiceSignal::Join,
         },
         client.clock(),
     );
@@ -136,25 +136,25 @@ fn restart(client: &mut Client) {
     );
 }
 
-fn offer(sdp: &str) -> Signal {
-    Signal::Offer {
+fn offer(sdp: &str) -> VoiceSignal {
+    VoiceSignal::Offer {
         sdp: sdp.to_string(),
         tracks: None,
     }
 }
 
-fn answer(sdp: &str) -> Signal {
-    Signal::Answer {
+fn answer(sdp: &str) -> VoiceSignal {
+    VoiceSignal::Answer {
         sdp: sdp.to_string(),
         tracks: None,
     }
 }
 
-fn room(client: &Client) -> &Room {
+fn room(client: &Client) -> &VoiceRoom {
     client.calls.room().expect("we are in a call")
 }
 
-fn person<'a>(client: &'a Client, nick: &str) -> &'a Participant {
+fn person<'a>(client: &'a Client, nick: &str) -> &'a VoiceParticipant {
     room(client)
         .participants
         .values()
@@ -216,7 +216,7 @@ fn signals_to_our_nick_belong_to_the_call_we_started() {
     assert!(matches!(
         &events[..],
         [
-            Event::Voice { channel, signal: Signal::Joined { .. } },
+            Event::Voice { channel, signal: VoiceSignal::Joined { .. } },
             Event::CallOfferNeeded { .. },
         ] if channel == "^General"
     ));
@@ -363,10 +363,10 @@ fn a_call_that_cannot_start_leaves_the_one_we_are_in_alone() {
 #[test]
 fn a_leave_the_media_server_never_confirms_holds_the_next_join_for_a_moment_only() {
     let mut client = in_call();
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
-            signal: Signal::Leave,
+            signal: VoiceSignal::Leave,
         },
         client.clock(),
     );
@@ -476,7 +476,7 @@ fn a_frame_we_cannot_read_is_counted_and_leaves_the_call_alone() {
 fn people_who_were_there_before_us_are_listed_with_what_the_server_has_not_said() {
     let client = in_call();
     let alice = person(&client, "alice");
-    assert_eq!(alice.role, Role::Publisher);
+    assert_eq!(alice.role, VoiceRole::Publisher);
     assert_eq!(
         alice.mic, None,
         "the server never says who was unmuted already"
@@ -493,16 +493,16 @@ fn everyone_listening_to_a_stream_is_in_the_roster() {
         "me",
         r#"{"type":"joined","channel":"$stage","members":["alice","bob"],"mode":"stream","role":"viewer","streamers":["alice"]}"#,
     );
-    assert_eq!(person(&client, "alice").role, Role::Publisher);
-    assert_eq!(person(&client, "bob").role, Role::Viewer);
-    assert_eq!(person(&client, "me").role, Role::Viewer);
+    assert_eq!(person(&client, "alice").role, VoiceRole::Publisher);
+    assert_eq!(person(&client, "bob").role, VoiceRole::Viewer);
+    assert_eq!(person(&client, "me").role, VoiceRole::Viewer);
 
     frame(
         &mut client,
         "$stage",
         r#"{"type":"role","member":"bob","role":"streamer","channel":"$stage"}"#,
     );
-    assert_eq!(person(&client, "bob").role, Role::Publisher);
+    assert_eq!(person(&client, "bob").role, VoiceRole::Publisher);
 }
 
 #[test]
@@ -541,8 +541,8 @@ fn a_state_we_do_not_know_keeps_the_person_visible() {
     assert!(heard(&mut client).iter().all(|event| matches!(
         event,
         Event::Voice {
-            signal: Signal::Presence {
-                state: PresenceState::Unknown,
+            signal: VoiceSignal::Presence {
+                state: VoicePresence::Unknown,
                 ..
             },
             ..
@@ -624,7 +624,7 @@ fn turn_urls(urls: &str) -> Option<Vec<String>> {
         .into_iter()
         .find_map(|event| match event {
             Event::Voice {
-                signal: Signal::Joined { turn, .. },
+                signal: VoiceSignal::Joined { turn, .. },
                 ..
             } => Some(turn.map(|turn| turn.urls)),
             _ => None,
@@ -756,10 +756,10 @@ fn a_kill_ends_the_call_with_the_connection_it_cuts() {
 #[test]
 fn leaving_and_quitting_end_the_call_at_once() {
     let mut client = in_call();
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
-            signal: Signal::Leave,
+            signal: VoiceSignal::Leave,
         },
         client.clock(),
     );
@@ -767,7 +767,7 @@ fn leaving_and_quitting_end_the_call_at_once() {
     assert_eq!(frames(&mut client)[0]["type"], "leave");
 
     let mut client = in_call();
-    client.command(Command::Quit { reason: None }, client.clock());
+    client.send(Command::Quit { reason: None }, client.clock());
     assert_eq!(ended(&mut client), CallEnd::Quit);
 }
 
@@ -792,21 +792,21 @@ fn a_call_that_ended_sends_nothing_more() {
     let mut client = in_call();
     feed(&mut client, ":op!u@h KICK ^General me :behave");
     let _ = heard(&mut client);
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
-            signal: Signal::Mic { state: OnOff::On },
+            signal: VoiceSignal::Mic { state: OnOff::On },
         },
         client.clock(),
     );
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
             signal: offer("v=0"),
         },
         client.clock(),
     );
-    client.command(
+    client.send(
         Command::RequestCallOffer {
             channel: ROOM.into(),
         },
@@ -827,26 +827,26 @@ fn asks_for_an_offer(client: &mut Client) -> bool {
 #[test]
 fn one_offer_is_in_flight_at_a_time_and_the_next_waits_for_its_answer() {
     let mut client = in_call();
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
             signal: offer("first"),
         },
         client.clock(),
     );
-    client.command(
+    client.send(
         Command::RequestCallOffer {
             channel: ROOM.into(),
         },
         client.clock(),
     );
-    client.command(
+    client.send(
         Command::RequestCallOffer {
             channel: ROOM.into(),
         },
         client.clock(),
     );
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
             signal: offer("too early"),
@@ -864,13 +864,13 @@ fn one_offer_is_in_flight_at_a_time_and_the_next_waits_for_its_answer() {
         &events[..],
         [
             Event::Voice {
-                signal: Signal::Answer { .. },
+                signal: VoiceSignal::Answer { .. },
                 ..
             },
             Event::CallOfferNeeded { .. }
         ]
     ));
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
             signal: offer("second"),
@@ -880,7 +880,7 @@ fn one_offer_is_in_flight_at_a_time_and_the_next_waits_for_its_answer() {
     assert_eq!(frames(&mut client)[0]["sdp"], "second");
     frame(&mut client, "me", r#"{"type":"answer","sdp":"v=0"}"#);
     assert!(!asks_for_an_offer(&mut client), "nothing else was waiting");
-    client.command(
+    client.send(
         Command::RequestCallOffer {
             channel: ROOM.into(),
         },
@@ -892,7 +892,7 @@ fn one_offer_is_in_flight_at_a_time_and_the_next_waits_for_its_answer() {
 #[test]
 fn when_both_sides_offer_ours_gives_way_and_goes_again() {
     let mut client = in_call();
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
             signal: offer("ours"),
@@ -906,7 +906,7 @@ fn when_both_sides_offer_ours_gives_way_and_goes_again() {
     assert!(matches!(
         &events[..],
         [Event::Voice {
-            signal: Signal::Offer { .. },
+            signal: VoiceSignal::Offer { .. },
             ..
         }]
     ));
@@ -918,7 +918,7 @@ fn when_both_sides_offer_ours_gives_way_and_goes_again() {
     );
     assert_eq!(heard(&mut client), []);
 
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
             signal: answer("our answer"),
@@ -927,7 +927,7 @@ fn when_both_sides_offer_ours_gives_way_and_goes_again() {
     );
     assert_eq!(frames(&mut client)[0]["type"], "answer");
     assert!(asks_for_an_offer(&mut client));
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
             signal: offer("again"),
@@ -941,7 +941,7 @@ fn when_both_sides_offer_ours_gives_way_and_goes_again() {
 fn an_offer_that_arrives_while_the_host_makes_one_goes_first() {
     let mut client = in_call();
     frame(&mut client, "me", r#"{"type":"offer","sdp":"theirs"}"#);
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
             signal: offer("made too late"),
@@ -949,7 +949,7 @@ fn an_offer_that_arrives_while_the_host_makes_one_goes_first() {
         client.clock(),
     );
     assert_eq!(frames(&mut client), [""; 0]);
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
             signal: answer("ours"),
@@ -965,7 +965,7 @@ fn an_answer_nobody_asked_for_goes_nowhere_in_either_direction() {
     let mut client = in_call();
     frame(&mut client, "me", r#"{"type":"answer","sdp":"v=0"}"#);
     assert_eq!(heard(&mut client), []);
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
             signal: answer("v=0"),
@@ -978,14 +978,14 @@ fn an_answer_nobody_asked_for_goes_nowhere_in_either_direction() {
 #[test]
 fn a_refused_offer_is_reported_and_frees_the_next_one() {
     let mut client = in_call();
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
             signal: offer("bad"),
         },
         client.clock(),
     );
-    client.command(
+    client.send(
         Command::RequestCallOffer {
             channel: ROOM.into(),
         },
@@ -1000,7 +1000,7 @@ fn a_refused_offer_is_reported_and_frees_the_next_one() {
         &heard(&mut client)[..],
         [
             Event::Voice {
-                signal: Signal::Error { .. },
+                signal: VoiceSignal::Error { .. },
                 ..
             },
             Event::CallOfferNeeded { .. }
@@ -1011,7 +1011,7 @@ fn a_refused_offer_is_reported_and_frees_the_next_one() {
 #[test]
 fn a_call_the_media_server_forgot_is_over() {
     let mut client = in_call();
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
             signal: offer("v=0"),
@@ -1029,7 +1029,7 @@ fn a_call_the_media_server_forgot_is_over() {
 #[test]
 fn an_offer_nobody_answers_ends_the_call() {
     let mut client = in_call();
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
             signal: offer("v=0"),
@@ -1045,7 +1045,7 @@ fn an_offer_nobody_answers_ends_the_call() {
 #[test]
 fn an_offer_in_many_parts_has_as_long_for_each_of_them() {
     let mut client = in_call();
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
             signal: offer(&"x".repeat(20_000)),
@@ -1062,17 +1062,17 @@ fn an_offer_in_many_parts_has_as_long_for_each_of_them() {
 #[test]
 fn an_error_about_something_else_leaves_our_offer_waiting_for_its_answer() {
     let mut client = in_call();
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
             signal: offer("v=0"),
         },
         client.clock(),
     );
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
-            signal: Signal::Promote {
+            signal: VoiceSignal::Promote {
                 target: "alice".to_string(),
             },
         },
@@ -1088,7 +1088,7 @@ fn an_error_about_something_else_leaves_our_offer_waiting_for_its_answer() {
     assert!(matches!(
         &heard(&mut client)[..],
         [Event::Voice {
-            signal: Signal::Answer { .. },
+            signal: VoiceSignal::Answer { .. },
             ..
         }]
     ));
@@ -1097,13 +1097,13 @@ fn an_error_about_something_else_leaves_our_offer_waiting_for_its_answer() {
 #[test]
 fn candidates_wait_for_the_description_they_belong_to() {
     let candidate = r#"{"type":"ice","cand":"candidate:1","mid":"0","mlineidx":0}"#;
-    let ours = Signal::Ice {
+    let ours = VoiceSignal::Ice {
         cand: "candidate:2".to_string(),
         mid: Some("0".to_string()),
         mlineidx: Some(0),
     };
     let mut client = in_call();
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
             signal: ours,
@@ -1114,7 +1114,7 @@ fn candidates_wait_for_the_description_they_belong_to() {
     assert_eq!(frames(&mut client), [""; 0]);
     assert_eq!(heard(&mut client), []);
 
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
             signal: offer("v=0"),
@@ -1132,11 +1132,11 @@ fn candidates_wait_for_the_description_they_belong_to() {
         &heard(&mut client)[..],
         [
             Event::Voice {
-                signal: Signal::Answer { .. },
+                signal: VoiceSignal::Answer { .. },
                 ..
             },
             Event::Voice {
-                signal: Signal::Ice { .. },
+                signal: VoiceSignal::Ice { .. },
                 ..
             }
         ]
@@ -1149,7 +1149,7 @@ fn candidates_wait_for_the_description_they_belong_to() {
 fn an_offer_larger_than_a_line_crosses_in_lines_the_server_takes() {
     let sdp = "a=fmtp:111 minptime=10; \\useinband \"fec\" 👍\r\n".repeat(900);
     let mut client = in_call();
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
             signal: offer(&sdp),
@@ -1174,7 +1174,7 @@ fn an_offer_larger_than_a_line_crosses_in_lines_the_server_takes() {
 #[test]
 fn a_description_too_large_for_the_server_is_reported_and_never_half_sent() {
     let mut client = in_call();
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.into(),
             signal: offer(&"x".repeat(600_000)),
@@ -1185,7 +1185,7 @@ fn a_description_too_large_for_the_server_is_reported_and_never_half_sent() {
     assert!(matches!(
         &heard(&mut client)[..],
         [Event::Voice {
-            signal: Signal::Error { .. },
+            signal: VoiceSignal::Error { .. },
             ..
         }]
     ));
@@ -1198,7 +1198,7 @@ fn two_runs_never_give_their_parts_the_same_id() {
         .map(|started_at| {
             let mut client = in_call();
             tick(&mut client, started_at);
-            client.command(
+            client.send(
                 Command::SendVoiceSignal {
                     channel: ROOM.into(),
                     signal: offer(&"x".repeat(20_000)),
@@ -1228,7 +1228,7 @@ fn an_offer_in_parts_reaches_the_host_whole() {
     let events = heard(&mut client);
     let [
         Event::Voice {
-            signal: Signal::Offer { sdp, tracks },
+            signal: VoiceSignal::Offer { sdp, tracks },
             ..
         },
     ] = &events[..]
@@ -1263,10 +1263,10 @@ fn parts_die_with_the_call_they_came_in() {
 #[test]
 fn a_command_object_reaches_the_same_call() {
     let mut client = in_call();
-    client.command(
+    client.send(
         Command::SendVoiceSignal {
             channel: ROOM.to_string(),
-            signal: Signal::Mic { state: OnOff::On },
+            signal: VoiceSignal::Mic { state: OnOff::On },
         },
         client.clock(),
     );

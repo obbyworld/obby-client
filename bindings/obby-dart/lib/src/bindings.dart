@@ -135,7 +135,7 @@ external bool restore(Handle client, Pointer<Utf8> saved);
 @Native<Bool Function(Handle, Pointer<Utf8>, Uint64, Uint64)>(
   symbol: 'obby_client_send',
 )
-external bool command(Handle client, Pointer<Utf8> command, int monotonicMs, int unixMs);
+external bool send(Handle client, Pointer<Utf8> command, int monotonicMs, int unixMs);
 
 @Native<Bool Function(Handle, Pointer<Utf8>)>(symbol: 'obby_client_load_keys')
 external bool loadKeys(Handle client, Pointer<Utf8> saved);

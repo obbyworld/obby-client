@@ -7,25 +7,25 @@ use alloc::vec::Vec;
 use obby_proto::{CaseFolded, Casemapping};
 
 use crate::voice::{
-    OnOff, PresenceState, Role, RoomKind, Signal, ToggleKind, TrackHint, TurnCredentials,
+    OnOff, TurnCredentials, VoicePresence, VoiceRole, VoiceRoomKind, VoiceSignal, VoiceToggle,
+    VoiceTrackHint,
 };
 
 const MAX_PARTICIPANTS: usize = 1_000;
 
-/// One participant's state within a [`Room`].
+/// One participant's state within a [`VoiceRoom`].
 ///
 /// A toggle is unset for someone who was in the call before us, until they use it: the media
 /// server announces each change and never says how things stood when we joined.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "ts", ts(rename = "VoiceParticipant"))]
-pub struct Participant {
+pub struct VoiceParticipant {
     /// Their nick as the server spells it, since the map that holds them is keyed by a fold that
     /// throws that spelling away.
     pub nick: String,
     /// Whether they may publish. A viewer in a `$` channel only listens.
-    pub role: Role,
+    pub role: VoiceRole,
     /// Microphone on.
     pub mic: Option<OnOff>,
     /// Camera on.
@@ -40,8 +40,8 @@ pub struct Participant {
     pub speaking: OnOff,
 }
 
-impl Participant {
-    fn new(nick: &str, role: Role, toggles: Option<OnOff>) -> Self {
+impl VoiceParticipant {
+    fn new(nick: &str, role: VoiceRole, toggles: Option<OnOff>) -> Self {
         Self {
             nick: nick.to_string(),
             role,
@@ -54,23 +54,23 @@ impl Participant {
         }
     }
 
-    fn set(&mut self, toggle: ToggleKind, state: OnOff) {
+    fn set(&mut self, toggle: VoiceToggle, state: OnOff) {
         let field = match toggle {
-            ToggleKind::Mic => &mut self.mic,
-            ToggleKind::Video => &mut self.video,
-            ToggleKind::Screen => &mut self.screen,
-            ToggleKind::Hand => &mut self.hand,
-            ToggleKind::Deaf => &mut self.deaf,
+            VoiceToggle::Mic => &mut self.mic,
+            VoiceToggle::Video => &mut self.video,
+            VoiceToggle::Screen => &mut self.screen,
+            VoiceToggle::Hand => &mut self.hand,
+            VoiceToggle::Deaf => &mut self.deaf,
         };
         *field = Some(state);
     }
 
-    fn apply(&mut self, state: PresenceState, kind: Option<ToggleKind>) {
+    fn apply(&mut self, state: VoicePresence, kind: Option<VoiceToggle>) {
         match (state, kind) {
-            (PresenceState::On, Some(kind)) => self.set(kind, OnOff::On),
-            (PresenceState::Off, Some(kind)) => self.set(kind, OnOff::Off),
-            (PresenceState::Speaking, _) => self.speaking = OnOff::On,
-            (PresenceState::Silent, _) => self.speaking = OnOff::Off,
+            (VoicePresence::On, Some(kind)) => self.set(kind, OnOff::On),
+            (VoicePresence::Off, Some(kind)) => self.set(kind, OnOff::Off),
+            (VoicePresence::Speaking, _) => self.speaking = OnOff::On,
+            (VoicePresence::Silent, _) => self.speaking = OnOff::Off,
             _ => {}
         }
     }
@@ -80,28 +80,27 @@ impl Participant {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
-#[cfg_attr(feature = "ts", ts(rename = "VoiceRoom"))]
-pub struct Room {
+pub struct VoiceRoom {
     /// The channel the call is in, as the server spells it.
     pub channel: String,
     /// Whether every member publishes, or only the streamer and whoever they promote.
-    pub kind: RoomKind,
+    pub kind: VoiceRoomKind,
     /// False while we wait for the media server to let us in.
     pub joined: bool,
     /// Everyone in the call and ourselves, keyed by their folded nick.
-    pub participants: BTreeMap<CaseFolded, Participant>,
+    pub participants: BTreeMap<CaseFolded, VoiceParticipant>,
     /// Whose media each incoming track is, as the last offer or answer named them.
-    pub tracks: Vec<TrackHint>,
+    pub tracks: Vec<VoiceTrackHint>,
     /// The TURN credentials for this call, when the server sent any we may use.
     pub turn: Option<TurnCredentials>,
 }
 
-impl Room {
+impl VoiceRoom {
     /// A call we have asked to join, whose kind follows the `^`/`$` prefix.
     pub(crate) fn new(channel: &str) -> Self {
         Self {
             channel: channel.to_string(),
-            kind: RoomKind::of(channel).unwrap_or(RoomKind::Publish),
+            kind: VoiceRoomKind::of(channel).unwrap_or(VoiceRoomKind::Publish),
             joined: false,
             participants: BTreeMap::new(),
             tracks: Vec::new(),
@@ -110,9 +109,9 @@ impl Room {
     }
 
     /// Apply one signal from the server. `me` is our own nick.
-    pub(crate) fn apply(&mut self, me: &str, signal: &Signal, casemap: Casemapping) {
+    pub(crate) fn apply(&mut self, me: &str, signal: &VoiceSignal, casemap: Casemapping) {
         match signal {
-            Signal::Joined {
+            VoiceSignal::Joined {
                 members,
                 mode,
                 role,
@@ -127,36 +126,36 @@ impl Room {
                 self.participants.clear();
                 let streamers = streamers.as_deref().unwrap_or_default();
                 let role_of = |nick: &str| self.role_in(nick, streamers, casemap);
-                let mut present: Vec<Participant> = members
+                let mut present: Vec<VoiceParticipant> = members
                     .iter()
-                    .map(|nick| Participant::new(nick, role_of(nick), None))
+                    .map(|nick| VoiceParticipant::new(nick, role_of(nick), None))
                     .collect();
                 let mine = role.unwrap_or_else(|| role_of(me));
-                present.insert(0, Participant::new(me, mine, Some(OnOff::Off)));
+                present.insert(0, VoiceParticipant::new(me, mine, Some(OnOff::Off)));
                 for person in present {
                     self.person(&person.nick, casemap, || person.clone());
                 }
             }
-            Signal::Presence {
+            VoiceSignal::Presence {
                 member,
-                state: PresenceState::Left,
+                state: VoicePresence::Left,
                 ..
             } => {
                 self.participants.remove(&casemap.fold(member));
             }
-            Signal::Presence {
+            VoiceSignal::Presence {
                 member,
-                state: PresenceState::Joined,
+                state: VoicePresence::Joined,
                 role,
                 ..
             } => {
                 let role = role.unwrap_or_else(|| self.role_in(member, &[], casemap));
                 self.participants.remove(&casemap.fold(member));
                 self.person(member, casemap, || {
-                    Participant::new(member, role, Some(OnOff::Off))
+                    VoiceParticipant::new(member, role, Some(OnOff::Off))
                 });
             }
-            Signal::Presence {
+            VoiceSignal::Presence {
                 member,
                 state,
                 kind,
@@ -166,12 +165,12 @@ impl Room {
                     person.apply(*state, *kind);
                 }
             }
-            Signal::Role { member, role } => {
+            VoiceSignal::Role { member, role } => {
                 if let Some(person) = self.known(member, casemap) {
                     person.role = *role;
                 }
             }
-            Signal::Offer { tracks, .. } | Signal::Answer { tracks, .. } => {
+            VoiceSignal::Offer { tracks, .. } | VoiceSignal::Answer { tracks, .. } => {
                 self.tracks = tracks.clone().unwrap_or_default();
             }
             _ => {}
@@ -179,17 +178,17 @@ impl Room {
     }
 
     /// Someone the server just named, added when we had not heard of them.
-    fn known(&mut self, nick: &str, casemap: Casemapping) -> Option<&mut Participant> {
+    fn known(&mut self, nick: &str, casemap: Casemapping) -> Option<&mut VoiceParticipant> {
         let role = self.role_in(nick, &[], casemap);
-        self.person(nick, casemap, || Participant::new(nick, role, None))
+        self.person(nick, casemap, || VoiceParticipant::new(nick, role, None))
     }
 
     fn person(
         &mut self,
         nick: &str,
         casemap: Casemapping,
-        new: impl FnOnce() -> Participant,
-    ) -> Option<&mut Participant> {
+        new: impl FnOnce() -> VoiceParticipant,
+    ) -> Option<&mut VoiceParticipant> {
         let key = casemap.fold(nick);
         if self.participants.len() >= MAX_PARTICIPANTS && !self.participants.contains_key(&key) {
             return None;
@@ -197,13 +196,13 @@ impl Room {
         Some(self.participants.entry(key).or_insert_with(new))
     }
 
-    fn role_in(&self, nick: &str, streamers: &[String], casemap: Casemapping) -> Role {
-        let publishes = self.kind == RoomKind::Publish
+    fn role_in(&self, nick: &str, streamers: &[String], casemap: Casemapping) -> VoiceRole {
+        let publishes = self.kind == VoiceRoomKind::Publish
             || streamers.iter().any(|streamer| casemap.eq(streamer, nick));
         if publishes {
-            Role::Publisher
+            VoiceRole::Publisher
         } else {
-            Role::Viewer
+            VoiceRole::Viewer
         }
     }
 }

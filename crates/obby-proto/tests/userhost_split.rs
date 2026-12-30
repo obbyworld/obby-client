@@ -4,7 +4,7 @@
 //! <https://raw.githubusercontent.com/ircdocs/parser-tests/master/tests/userhost-split.yaml>
 //! Do not hand edit; regenerate from the upstream file if the vectors change.
 
-use obby_proto::Source;
+use obby_proto::MessageSource;
 
 struct Case {
     source: &'static str,
@@ -61,7 +61,7 @@ const CASES: &[Case] = &[
 #[test]
 fn userhost_split_vectors() {
     for case in CASES {
-        let source = Source::parse(case.source);
+        let source = MessageSource::parse(case.source);
         assert_eq!(
             source.name, case.nick,
             "nick mismatch for {:?}",

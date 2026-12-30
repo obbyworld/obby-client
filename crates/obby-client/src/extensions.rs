@@ -9,7 +9,7 @@
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::{Message as Line, Tag};
+use obby_proto::{MessageTag, RawMessage as Line};
 
 use crate::json::{Json, Object, field_string};
 use crate::secret::Secret;
@@ -557,7 +557,7 @@ pub(crate) fn joined_commands(pieces: Vec<Line>) -> Vec<Line> {
     for piece in pieces.filter(|piece| piece.source == first.source) {
         payload.push_str(piece.tag(BOT_COMMANDS_TAG).unwrap_or_default());
     }
-    first.tags.set(Tag::new(BOT_COMMANDS_TAG, payload));
+    first.tags.set(MessageTag::new(BOT_COMMANDS_TAG, payload));
     alloc::vec![first]
 }
 

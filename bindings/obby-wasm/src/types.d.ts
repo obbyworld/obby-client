@@ -2901,7 +2901,7 @@ metadata: { [key in string]: string }, };
 /**
  * A parsed protocol line.
  *
- * The types are owned rather than borrowed from the input. A borrowed `Message<'a>` would parse
+ * The types are owned rather than borrowed from the input. A borrowed `RawMessage<'a>` would parse
  * faster, but every consumer of this crate reaches it across a language boundary that cannot carry
  * a Rust lifetime, so the copy has to happen somewhere and here is the only place it happens once.
  */

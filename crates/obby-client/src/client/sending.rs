@@ -11,7 +11,9 @@
 use alloc::collections::VecDeque;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::{CaseFolded, Isupport, MAX_CLIENT_TAG_BYTES, MAX_LINE_BYTES, Message, Tag};
+use obby_proto::{
+    CaseFolded, Isupport, MAX_CLIENT_TAG_BYTES, MAX_LINE_BYTES, MessageTag, RawMessage,
+};
 
 use super::abilities::{REACT, UNREACT};
 use super::compose::{BatchLimits, Piece, batches, cut, joined, lines_of};
@@ -116,7 +118,7 @@ struct Part {
     /// The label its reply will carry, when the server labels replies.
     label: Option<String>,
     /// This part as everybody else gets it.
-    echo: Message,
+    echo: RawMessage,
     is_batch: bool,
     is_sent: bool,
     is_done: bool,
@@ -146,8 +148,8 @@ struct Outgoing {
 impl Outgoing {
     /// The `PING` behind this message. A server takes our lines in order, so once it answers this
     /// one it is done with every line before it.
-    fn ping(&self) -> Message {
-        Message::new("PING", [alloc::format!("{PING_PREFIX}{}", self.serial)])
+    fn ping(&self) -> RawMessage {
+        RawMessage::new("PING", [alloc::format!("{PING_PREFIX}{}", self.serial)])
     }
 }
 
@@ -195,8 +197,8 @@ impl Sending {
     ///
     /// A server may take the formatting out of what it relays, so we compare without it. A reaction
     /// is all in its tags.
-    fn echoed(&self, message: &Message, isupport: &Isupport) -> Option<(usize, usize)> {
-        let said = |message: &Message| {
+    fn echoed(&self, message: &RawMessage, isupport: &Isupport) -> Option<(usize, usize)> {
+        let said = |message: &RawMessage| {
             let target = message.param(0).map(|name| isupport.fold(name));
             let text = obby_proto::strip_formatting(message.param(1).unwrap_or_default());
             let tag = |name: &&str| message.tag(name).map(ToString::to_string);
@@ -211,7 +213,7 @@ impl Sending {
     ///
     /// A server that labels its replies still leaves the label off some refusals, so we fall back
     /// to the target it names, and for a refusal that names none to the oldest message.
-    fn refused(&self, message: &Message, isupport: &Isupport) -> Option<(usize, usize)> {
+    fn refused(&self, message: &RawMessage, isupport: &Isupport) -> Option<(usize, usize)> {
         if let Some(label) = message.tag("label") {
             return self.labelled(label);
         }
@@ -253,7 +255,7 @@ fn chat_key(target: &str, isupport: &Isupport) -> CaseFolded {
 }
 
 /// The code and the explanation of a line that says no.
-pub(super) fn refusal(message: &Message) -> Option<(String, String)> {
+pub(super) fn refusal(message: &RawMessage) -> Option<(String, String)> {
     let text = message.trailing().unwrap_or_default().to_string();
     if message.is("FAIL") {
         return Some((message.param(1)?.to_string(), text));
@@ -308,11 +310,11 @@ impl Client {
         target: &str,
         text: &str,
         options: &SendOptions,
-    ) -> Result<Vec<(Vec<Message>, Message)>, SendFailure> {
+    ) -> Result<Vec<(Vec<RawMessage>, RawMessage)>, SendFailure> {
         let invalid = |argument: &str| SendFailure::Invalid {
             argument: argument.to_string(),
         };
-        if self.phase != super::Phase::Registered {
+        if self.phase != super::ConnectionPhase::Registered {
             return Err(SendFailure::Disconnected);
         }
         let lines = lines_of(text);
@@ -345,7 +347,7 @@ impl Client {
         #[cfg(feature = "e2ee")]
         let is_private = self.is_private(target, options);
         #[cfg(feature = "e2ee")]
-        let tags: Vec<Tag> = tags
+        let tags: Vec<MessageTag> = tags
             .into_iter()
             .filter(|tag| !is_private || stays_readable(tag))
             .collect();
@@ -374,7 +376,7 @@ impl Client {
             let tags = tags
                 .iter()
                 .filter(|tag| index == 0 || !REPLY_TAGS.contains(&tag.key.as_str()));
-            let mut echo = Message::new(
+            let mut echo = RawMessage::new(
                 command,
                 [
                     target.to_string(),
@@ -415,7 +417,12 @@ impl Client {
             .max(MIN_TEXT_BYTES)
     }
 
-    fn queue_parts(&mut self, id: Option<u64>, target: &str, parts: Vec<(Vec<Message>, Message)>) {
+    fn queue_parts(
+        &mut self,
+        id: Option<u64>,
+        target: &str,
+        parts: Vec<(Vec<RawMessage>, RawMessage)>,
+    ) {
         let serial = self.sending.next_serial;
         self.sending.next_serial += 1;
         let has_labels = self.caps.has("labeled-response");
@@ -430,7 +437,7 @@ impl Client {
         for (index, (mut lines, echo)) in parts.into_iter().enumerate() {
             let label = self.next_label();
             if let (Some(label), Some(first)) = (&label, lines.first_mut()) {
-                first.tags.set(Tag::new("label", label.clone()));
+                first.tags.set(MessageTag::new("label", label.clone()));
             }
             let is_batch = lines.len() > 1;
             self.pacer.queue(
@@ -522,7 +529,7 @@ impl Client {
 
     /// Fail what this line refuses. True for a message, and then the host hears about it as the end
     /// of that message. It hears the refusal of a reaction or a deletion as the server put it.
-    pub(super) fn settle_refused(&mut self, message: &Message) -> bool {
+    pub(super) fn settle_refused(&mut self, message: &RawMessage) -> bool {
         let Some((code, text)) = refusal(message) else {
             return false;
         };
@@ -545,7 +552,7 @@ impl Client {
     }
 
     /// Fold a line into the model and settle the part of a message it answers.
-    pub(super) fn fold_and_settle(&mut self, message: &Message) {
+    pub(super) fn fold_and_settle(&mut self, message: &RawMessage) {
         let is_echo = ["PRIVMSG", "NOTICE", "TAGMSG", "REDACT"]
             .iter()
             .any(|command| message.is(command))
@@ -610,7 +617,7 @@ impl Client {
         if let Some(part) = send.and_then(|send| send.parts.get(found.1)) {
             let mut echo = part.echo.clone();
             // our nick may have changed since we wrote it
-            echo.source = Some(obby_proto::Source {
+            echo.source = Some(obby_proto::MessageSource {
                 name: self.nick().to_string(),
                 user: None,
                 host: None,
@@ -701,7 +708,7 @@ impl Client {
     /// go as it is.
     fn release_private(
         &mut self,
-        line: &Message,
+        line: &RawMessage,
         ticket: Option<Ticket>,
     ) -> Result<bool, SendFailure> {
         let Some(Ticket::Part { serial, index }) = ticket else {
@@ -765,7 +772,7 @@ impl Sending {
 const REPLY_TAGS: [&str; 1] = ["+draft/reply"];
 
 /// The tags a message goes out with, or `None` when a server would not take them as they are.
-fn client_tags(options: &SendOptions) -> Option<Vec<Tag>> {
+fn client_tags(options: &SendOptions) -> Option<Vec<MessageTag>> {
     let is_client_tag = |name: &str| {
         name.len() > 1
             && name.starts_with('+')
@@ -775,18 +782,18 @@ fn client_tags(options: &SendOptions) -> Option<Vec<Tag>> {
     if !options.tags.keys().all(|name| is_client_tag(name)) {
         return None;
     }
-    let mut tags: Vec<Tag> = options
+    let mut tags: Vec<MessageTag> = options
         .tags
         .iter()
-        .map(|(name, value)| Tag::new(name.clone(), value.clone()))
+        .map(|(name, value)| MessageTag::new(name.clone(), value.clone()))
         .collect();
     if let Some(msgid) = &options.reply_to {
-        tags.push(Tag::new("+draft/reply", msgid.clone()));
+        tags.push(MessageTag::new("+draft/reply", msgid.clone()));
     }
     if let Some(channel) = &options.context {
-        tags.push(Tag::new("+draft/channel-context", channel.clone()));
+        tags.push(MessageTag::new("+draft/channel-context", channel.clone()));
     }
-    let mut line = Message::new("TAGMSG", [""]);
+    let mut line = RawMessage::new("TAGMSG", [""]);
     let untagged = alloc::format!("{line}").len();
     for tag in &tags {
         line.tags.set(tag.clone());
@@ -796,20 +803,20 @@ fn client_tags(options: &SendOptions) -> Option<Vec<Tag>> {
 }
 
 /// The lines of one `draft/multiline` batch. Its tags go on the line that opens it.
-fn batch_of(command: &str, target: &str, pieces: &[Piece], echo: &Message) -> Vec<Message> {
+fn batch_of(command: &str, target: &str, pieces: &[Piece], echo: &RawMessage) -> Vec<RawMessage> {
     // we never have two batches open at once, so one reference is enough
     const REFERENCE: &str = "m";
-    let mut opening = Message::new("BATCH", ["+m", "draft/multiline", target]);
+    let mut opening = RawMessage::new("BATCH", ["+m", "draft/multiline", target]);
     opening.tags = echo.tags.clone();
     let mut lines = alloc::vec![opening];
     for piece in pieces {
-        let mut line = Message::new(command, [target, piece.text.as_str()]);
-        line.tags.set(Tag::new("batch", REFERENCE));
+        let mut line = RawMessage::new(command, [target, piece.text.as_str()]);
+        line.tags.set(MessageTag::new("batch", REFERENCE));
         if piece.continues {
-            line.tags.set(Tag::flag(CONCAT_TAG));
+            line.tags.set(MessageTag::flag(CONCAT_TAG));
         }
         lines.push(line);
     }
-    lines.push(Message::new("BATCH", ["-m"]));
+    lines.push(RawMessage::new("BATCH", ["-m"]));
     lines
 }

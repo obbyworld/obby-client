@@ -4,7 +4,7 @@
 //! <https://raw.githubusercontent.com/ircdocs/parser-tests/master/tests/msg-join.yaml>
 //! Do not hand edit; regenerate from the upstream file if the vectors change.
 
-use obby_proto::{Message, Source, Tag, Tags};
+use obby_proto::{MessageSource, MessageTag, MessageTags, RawMessage};
 
 struct Case {
     desc: &'static str,
@@ -176,19 +176,19 @@ const CASES: &[Case] = &[
 #[test]
 fn msg_join_vectors() {
     for case in CASES {
-        let mut msg = Message::new(case.verb, case.params.iter().copied());
-        msg.source = case.source.map(Source::parse);
+        let mut msg = RawMessage::new(case.verb, case.params.iter().copied());
+        msg.source = case.source.map(MessageSource::parse);
         msg.tags = case
             .tags
             .iter()
             .map(|(key, value)| {
                 if value.is_empty() {
-                    Tag::flag(*key)
+                    MessageTag::flag(*key)
                 } else {
-                    Tag::new(*key, *value)
+                    MessageTag::new(*key, *value)
                 }
             })
-            .collect::<Tags>();
+            .collect::<MessageTags>();
 
         let rendered = msg.to_string();
         assert!(

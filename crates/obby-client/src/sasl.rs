@@ -16,12 +16,11 @@ pub(crate) const CHUNK: usize = 400;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts", optional_fields = nullable))]
-#[cfg_attr(feature = "ts", ts(rename = "SaslCredentials"))]
 #[cfg_attr(
     feature = "serde",
     serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)
 )]
-pub enum Credentials {
+pub enum SaslCredentials {
     /// A username and password, by SCRAM when the server offers it.
     ///
     /// Without SCRAM, or for an account the server has no SCRAM keys for, the password itself goes
@@ -125,7 +124,7 @@ impl Mechanism {
     }
 }
 
-impl Credentials {
+impl SaslCredentials {
     /// The account they name, when they name one.
     pub(crate) fn username(&self) -> Option<&str> {
         match self {
@@ -336,7 +335,7 @@ mod tests {
 
     #[test]
     fn a_password_takes_the_safest_mechanism_on_offer() {
-        let password = Credentials::Password {
+        let password = SaslCredentials::Password {
             username: "alice".into(),
             password: "hunter2".into(),
         };
@@ -354,7 +353,7 @@ mod tests {
 
     #[test]
     fn scram_never_falls_back_to_sending_the_password() {
-        let scram = Credentials::Scram {
+        let scram = SaslCredentials::Scram {
             username: "alice".into(),
             password: "hunter2".into(),
         };
@@ -365,7 +364,7 @@ mod tests {
     fn a_password_never_appears_in_a_debug_rendering() {
         let rendered = alloc::format!(
             "{:?}",
-            Credentials::Password {
+            SaslCredentials::Password {
                 username: "alice".into(),
                 password: "hunter2".into(),
             }

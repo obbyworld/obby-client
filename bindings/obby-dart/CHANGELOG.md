@@ -9,7 +9,8 @@ Change your code for these:
   Write `client.send(const CommandJoin(channel: '#obby'), monotonicMs, unixMs)` for
   `client.join('#obby')`. Its `ArgumentError` says what is wrong with a command.
 - `handleConnected`, `handleBytes`, `send`, `checkLink` and `tick` take the time, as `monotonicMs`
-  and `unixMs`. Call `tick` only when `pollTimeout` says so. `ObbyAsyncClient` does this itself.
+  and `unixMs`, which is 0 when you do not know it. Call `tick` only when `pollTimeout` says so.
+  `ObbyAsyncClient` does this itself.
 - `handleConnected` needs `secure`, which says that the transport is encrypted to a server whose
   certificate was checked.
 - `CommandSend` is what `sendMessage`, `sendNotice` and `sendAction` were. It has an `id` you choose,
@@ -43,6 +44,9 @@ Change your code for these:
 - `MessageKindJoin` has `netjoin` and `MessageKindQuit` has `netsplit`, for people who come and go
   because two servers found or lost each other.
 - `ObbyEventLineRefused` names the `command`, and leaves out the line.
+- `Watched.nick` is the nick the way you wrote it. Watch your nicks again when you log in to another
+  account, because the list starts empty.
+- While you are disconnected, `ClientState.commands` and your own modes are empty.
 - Needs Dart 3.10 or newer.
 
 New:
@@ -65,10 +69,12 @@ New:
   engine remembers it for the next one, such as an away message or a watched nick.
 - `restore` starts from the chats you stored, `ObbyClient.edited` applies an edit to a stored
   message, and `mayKeep` says whether you may store what the user writes to a chat.
-- `ObbyEventHistoryGap` names a stretch of a chat that is missing. `ObbyEventEventsLost` says that
-  you read events too late. Read your chats again when it comes.
+- `ObbyEventHistoryGap` names a stretch of a chat that is missing. An `ObbyEventHistoryPage`
+  closes it, also one without messages. `ObbyEventEventsLost` says that you read events too late.
+  Read your chats again when it comes.
 - `CommandEncryption` starts an encrypted private chat. Call `seedRandom` and `loadKeys` first, and
-  store what `ObbyEventKeysChanged` holds. `encryptFile` and `decryptFile` do the same for files.
+  store what `ObbyEventKeysChanged` holds. It comes after all other events that
+  wait. `encryptFile` and `decryptFile` do the same for files.
 - `CommandRegister`, `CommandAnswerLogin`, `CommandManageTwoFactor` and the commands beside them
   create, recover and protect an account.
 - `CommandKick`, `CommandSetMode`, `CommandListMasks`, `CommandInvite` and `CommandListChannels`.

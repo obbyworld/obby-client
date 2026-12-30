@@ -1,7 +1,9 @@
 //! Where a message, and everything that happens to it, ends up.
 
 use super::{NOW, hear};
-use obby_client::{Change, Channel, ChatMessage, Client, Config, Event, MessageEdit, MessageKind};
+use obby_client::{
+    Channel, ChatMessage, Client, Config, Event, MessageEdit, MessageKind, ModelChange,
+};
 
 /// A client in `#obby` with alice, and with nothing left to read.
 fn joined() -> Client {
@@ -53,7 +55,7 @@ fn edited(events: &[Event]) -> Vec<(&str, &str, &MessageEdit)> {
         .filter_map(|event| match event {
             Event::ModelChanged {
                 change:
-                    Change::MessageEdited {
+                    ModelChange::MessageEdited {
                         target,
                         msgid,
                         edit,
