@@ -9,9 +9,10 @@
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::Message as Line;
+use obby_proto::{Message as Line, Tag};
 
-use crate::json::{Json, field_string};
+use crate::json::{Json, Object, field_string};
+use crate::secret::Secret;
 
 /// A preview of a link someone posted, built by the server and attached to the message.
 ///
@@ -122,15 +123,27 @@ impl Commands {
 pub struct Bot {
     /// The bot's nick.
     pub nick: String,
-    /// The identifier the server gave it.
+    /// The identifier the server gave it, for a bot in the server's own directory.
     pub id: Option<String>,
+    /// True when it serves the whole network, and false when it serves its channels.
+    pub network: bool,
     /// True when an operator configured this bot, rather than it registering itself.
-    ///
-    /// Only a configured bot may claim a privileged command name. A bot that registered itself has
-    /// those names stripped, so it cannot shadow `oper` or `identify`.
     pub from_config: bool,
-    /// The commands it offers.
+    /// What people type before its commands in clients that know nothing of bots, such as `!`.
+    pub prefix: Option<String>,
+    /// The commands it offers, without the ones in [`PRIVILEGED_COMMANDS`].
     pub commands: Vec<BotCommand>,
+}
+
+impl Bot {
+    /// Which bot a name belongs to when several offer it: the lowest one.
+    fn rank(&self) -> u8 {
+        match (self.network, &self.id) {
+            (true, _) => 0,
+            (false, Some(_)) => 1,
+            (false, None) => 2,
+        }
+    }
 }
 
 /// One command a bot offers.
@@ -142,6 +155,196 @@ pub struct BotCommand {
     pub name: String,
     /// What it does.
     pub description: Option<String>,
+    /// True when it runs in a channel, where everybody sees it.
+    pub public: bool,
+    /// True when it runs in a channel, between us and the bot.
+    pub private: bool,
+    /// True when it runs in a private chat with the bot.
+    pub pm: bool,
+    /// What it asks for, in the order to ask for it.
+    pub options: Vec<BotOption>,
+}
+
+/// One thing a bot command asks for.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+pub struct BotOption {
+    /// Its name.
+    pub name: String,
+    /// What it is.
+    pub description: Option<String>,
+    /// What it holds.
+    pub kind: BotOptionKind,
+    /// True when the command does not run without it.
+    pub required: bool,
+    /// The only values it takes, or empty when it takes any.
+    pub choices: Vec<String>,
+}
+
+/// What an option of a bot command holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum BotOptionKind {
+    /// Any text, also for a kind we do not know.
+    #[default]
+    Text,
+    /// A whole number.
+    Integer,
+    /// A number.
+    Number,
+    /// Yes or no, as `true`, `1`, `yes` or `on`, or `false`, `0`, `no` or `off`.
+    Boolean,
+    /// The nick of a person.
+    User,
+    /// The name of a channel.
+    Channel,
+    /// A password. Hide it while the user types, and keep it out of what you store.
+    Password,
+}
+
+/// What is wrong with an option of a bot command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum BotOptionProblem {
+    /// The command needs it.
+    Missing,
+    /// The command has no such option.
+    Unknown,
+    /// It has to be a whole number.
+    NotInteger,
+    /// It has to be a number.
+    NotNumber,
+    /// It has to be yes or no.
+    NotBoolean,
+    /// It has to be one of the choices.
+    NotAChoice,
+}
+
+impl BotOption {
+    fn decode(value: &Json) -> Option<Self> {
+        let is_set = |name| value.field(name) == Some(&Json::Bool(true));
+        let kind = match value.field("type").and_then(Json::as_str) {
+            _ if is_set("password") => BotOptionKind::Password,
+            Some("password") => BotOptionKind::Password,
+            Some("int") => BotOptionKind::Integer,
+            Some("number") => BotOptionKind::Number,
+            Some("bool") => BotOptionKind::Boolean,
+            Some("user") => BotOptionKind::User,
+            Some("channel") => BotOptionKind::Channel,
+            _ => BotOptionKind::Text,
+        };
+        Some(Self {
+            name: field_string(value, "name")?,
+            description: field_string(value, "description"),
+            kind,
+            required: is_set("required"),
+            choices: texts(value, "choices"),
+        })
+    }
+
+    /// Add what the user typed for this option to the ones we send.
+    fn write(&self, typed: &str, to: Object) -> Result<Object, BotOptionProblem> {
+        if !self.choices.is_empty() {
+            let is_it = |choice: &&String| choice.to_lowercase() == typed.to_lowercase();
+            let choice = self.choices.iter().find(is_it);
+            return choice
+                .map(|choice| to.text(&self.name, choice))
+                .ok_or(BotOptionProblem::NotAChoice);
+        }
+        match self.kind {
+            BotOptionKind::Integer => typed
+                .parse::<i64>()
+                .map(|number| to.plain(&self.name, &number))
+                .map_err(|_| BotOptionProblem::NotInteger),
+            BotOptionKind::Number => typed
+                .parse()
+                .ok()
+                .filter(|number: &f64| number.is_finite())
+                .map(|number| to.plain(&self.name, &number))
+                .ok_or(BotOptionProblem::NotNumber),
+            BotOptionKind::Boolean => match typed.to_ascii_lowercase().as_str() {
+                "true" | "1" | "yes" | "on" => Ok(to.plain(&self.name, &true)),
+                "false" | "0" | "no" | "off" => Ok(to.plain(&self.name, &false)),
+                _ => Err(BotOptionProblem::NotBoolean),
+            },
+            BotOptionKind::Text
+            | BotOptionKind::User
+            | BotOptionKind::Channel
+            | BotOptionKind::Password => Ok(to.text(&self.name, typed)),
+        }
+    }
+}
+
+impl BotCommand {
+    fn decode(value: &Json) -> Option<Self> {
+        let contexts = texts(value, "contexts");
+        let has = |name: &str| contexts.iter().any(|context| context == name);
+        let (mut public, mut private, mut pm) = (has("public"), has("private"), has("pm"));
+        if !(public || private || pm) {
+            // older bots say who sees it and where it runs in two fields
+            let scopes = texts(value, "scopes");
+            pm = scopes.iter().any(|scope| scope == "dm");
+            let in_channel = !pm || scopes.iter().any(|scope| scope == "channel");
+            let is_private = value.field("visibility").and_then(Json::as_str) == Some("private");
+            (public, private) = (in_channel && !is_private, in_channel && is_private);
+        }
+        let options = value.field("options").and_then(Json::as_array);
+        Some(Self {
+            name: field_string(value, "name")?,
+            description: field_string(value, "description"),
+            public,
+            private,
+            pm,
+            options: options
+                .unwrap_or_default()
+                .iter()
+                .filter_map(BotOption::decode)
+                .collect(),
+        })
+    }
+
+    /// What the user typed as the JSON the bot reads, or the option that is wrong.
+    pub(crate) fn write_options(
+        &self,
+        typed: &BTreeMap<String, Secret>,
+    ) -> Result<Object, (String, BotOptionProblem)> {
+        let is_known = |name: &&String| self.options.iter().any(|option| option.name == **name);
+        if let Some(name) = typed.keys().find(|name| !is_known(name)) {
+            return Err((name.clone(), BotOptionProblem::Unknown));
+        }
+        let mut written = Object::new();
+        for option in &self.options {
+            let value = typed.get(&option.name).map_or("", Secret::expose).trim();
+            if !value.is_empty() {
+                written = option
+                    .write(value, written)
+                    .map_err(|problem| (option.name.clone(), problem))?;
+            } else if option.required {
+                return Err((option.name.clone(), BotOptionProblem::Missing));
+            }
+        }
+        Ok(written)
+    }
+
+    pub(crate) fn takes_password(&self, name: &str) -> bool {
+        self.options
+            .iter()
+            .any(|option| option.name == name && option.kind == BotOptionKind::Password)
+    }
+}
+
+/// The texts in an array field.
+fn texts(value: &Json, field: &str) -> Vec<String> {
+    let items = value.field(field).and_then(Json::as_array);
+    let texts = items.unwrap_or_default().iter().filter_map(Json::as_text);
+    texts.collect()
 }
 
 /// The bot command a message answers, as whoever sent the message tells it.
@@ -157,6 +360,7 @@ pub struct BotInvocation {
     /// The command, without its leading slash.
     pub command: String,
     /// What they gave with it, by the name of each option. A number and a yes or no are text here.
+    /// We leave out what the bot told us is a password.
     pub options: BTreeMap<String, String>,
 }
 
@@ -180,12 +384,66 @@ impl BotInvocation {
     }
 }
 
-/// Command names a self-registered bot must never be allowed to claim.
+/// Command names that never go to a bot.
 ///
-/// Letting one shadow these lets it collect a password or impersonate a server service. Only a bot
-/// an operator configured may register them.
+/// People type a password after some of these, and the others belong to the server, its operators
+/// and its services. A bot that offers one could collect what they type.
 pub const PRIVILEGED_COMMANDS: &[&str] = &[
-    "oper", "identify", "nickserv", "chanserv", "ns", "cs", "register", "pass", "auth", "login",
+    "oper",
+    "deoper",
+    "ns",
+    "nickserv",
+    "cs",
+    "chanserv",
+    "ms",
+    "memoserv",
+    "os",
+    "operserv",
+    "bs",
+    "botserv",
+    "hs",
+    "hostserv",
+    "identify",
+    "register",
+    "ghost",
+    "recover",
+    "regain",
+    "release",
+    "sajoin",
+    "sapart",
+    "sanick",
+    "samode",
+    "saquit",
+    "kill",
+    "kline",
+    "gline",
+    "zline",
+    "shun",
+    "kick",
+    "mode",
+    "ban",
+    "unban",
+    "akick",
+    "akill",
+    "restart",
+    "rehash",
+    "die",
+    "msg",
+    "query",
+    "sendpass",
+    "setpass",
+    "resetpass",
+    "login",
+    "logout",
+    "auth",
+    "pass",
+    "password",
+    "server",
+    "connect",
+    "squit",
+    "certfp",
+    "tls",
+    "sasl",
 ];
 
 /// How many bots we keep, how many commands of each, and how large a payload we decode. What comes
@@ -208,6 +466,18 @@ pub(crate) const BOT_INFO_TAG: &str = "obby.world/bot-info";
 
 /// The tag a bot answers a command-list query with, on a bodiless `TAGMSG`.
 pub(crate) const BOT_COMMANDS_TAG: &str = "+draft/bot-cmds";
+
+/// The batch a list of commands too long for one tag comes in, a piece on each line.
+pub(crate) const BOT_COMMANDS_BATCH: &str = "draft/bot-cmds";
+
+/// The tag a bot says with that its commands changed.
+pub(crate) const BOT_COMMANDS_CHANGED_TAG: &str = "+draft/bot-cmds-changed";
+
+/// The tag that asks a bot for its commands.
+pub(crate) const BOT_QUERY_TAG: &str = "+draft/bot-cmds-query";
+
+/// The tag that runs a command.
+pub(crate) const BOT_COMMAND_TAG: &str = "+draft/bot-cmd";
 
 /// The tag a bot puts on its reply, to say which command it answers.
 pub(crate) const INVOKED_BY_TAG: &str = "+draft/invoked-by";
@@ -264,7 +534,9 @@ impl BotInfo {
             bot: Bot {
                 nick,
                 id: field_string(&value, "bot_id"),
+                network: field_string(&value, "scope").as_deref() == Some("server"),
                 from_config: value.field("from_config") == Some(&Json::Bool(true)),
+                prefix: field_string(&value, "prefix"),
                 commands: Vec::new(),
             },
             commands: bot_commands(&value),
@@ -274,10 +546,24 @@ impl BotInfo {
 
 /// Read the base64 JSON a `+draft/bot-cmds` tag carries.
 ///
-/// The payload is `{prefix?, commands}` on one line, never batch-wrapped, whatever the published
-/// specification's example shows.
-pub(crate) fn decode_bot_commands(payload: &str) -> Option<Vec<BotCommand>> {
-    Some(bot_commands(&decode_tag_json(payload)?))
+/// The payload is `{prefix?, commands}`.
+pub(crate) fn decode_bot_commands(payload: &str) -> Option<(Option<String>, Vec<BotCommand>)> {
+    let value = decode_tag_json(payload)?;
+    Some((field_string(&value, "prefix"), bot_commands(&value)))
+}
+
+/// Put a list of commands that came in pieces back into one line.
+pub(crate) fn joined_commands(pieces: Vec<Line>) -> Vec<Line> {
+    let mut pieces = pieces.into_iter();
+    let Some(mut first) = pieces.next() else {
+        return Vec::new();
+    };
+    let mut payload = first.tag(BOT_COMMANDS_TAG).unwrap_or_default().to_string();
+    for piece in pieces.filter(|piece| piece.source == first.source) {
+        payload.push_str(piece.tag(BOT_COMMANDS_TAG).unwrap_or_default());
+    }
+    first.tags.set(Tag::new(BOT_COMMANDS_TAG, payload));
+    alloc::vec![first]
 }
 
 fn decode_tag_json(payload: &str) -> Option<Json> {
@@ -299,12 +585,7 @@ fn bot_commands(value: &Json) -> Vec<BotCommand> {
         .unwrap_or_default()
         .iter()
         .take(MAX_BOT_COMMANDS)
-        .filter_map(|command| {
-            Some(BotCommand {
-                name: field_string(command, "name")?,
-                description: field_string(command, "description"),
-            })
-        })
+        .filter_map(BotCommand::decode)
         .collect()
 }
 
@@ -355,6 +636,35 @@ impl Bots {
         self.known.iter()
     }
 
+    /// Every bot, in the order in which they get a command that several of them offer.
+    pub(crate) fn by_rank(&self) -> Vec<&Bot> {
+        let mut bots: Vec<&Bot> = self.known.values().collect();
+        bots.sort_by_key(|bot| bot.rank());
+        bots
+    }
+
+    /// Keep what we know about a bot under its new nick. False when we do not know it.
+    pub(crate) fn rename(&mut self, from: &str, to: String, nick: &str) -> bool {
+        let Some(mut bot) = self.known.remove(from) else {
+            return false;
+        };
+        bot.nick = nick.to_string();
+        self.known.insert(to, bot);
+        true
+    }
+
+    /// Take the passwords out of what a bot says it was asked.
+    pub(crate) fn hide_passwords(&self, key: &str, invoked: &mut BotInvocation) {
+        let commands = self.known.get(key).map_or(&[][..], |bot| &bot.commands);
+        let command = commands
+            .iter()
+            .find(|command| command.name.eq_ignore_ascii_case(&invoked.command));
+        if let Some(command) = command {
+            let options = &mut invoked.options;
+            options.retain(|name, _| !command.takes_password(name));
+        }
+    }
+
     /// How many bots we know about.
     pub fn len(&self) -> usize {
         self.known.len()
@@ -365,7 +675,7 @@ impl Bots {
         self.known.is_empty()
     }
 
-    /// Record the commands a bot offers, dropping any name it is not entitled to.
+    /// Record the commands a bot offers, without the names that never go to a bot.
     ///
     /// A bot we have never been told about is refused outright. Accepting a command list from an
     /// arbitrary nick would let anyone put entries in the command menu, and the reference client
@@ -374,19 +684,15 @@ impl Bots {
         let Some(bot) = self.known.get_mut(key) else {
             return false;
         };
-        bot.commands = if bot.from_config {
-            commands
-        } else {
-            commands
-                .into_iter()
-                .filter(|command| !is_privileged(&command.name))
-                .collect()
-        };
+        bot.commands = commands
+            .into_iter()
+            .filter(|command| !is_privileged(&command.name))
+            .collect();
         true
     }
 }
 
-/// True when this command name may only be claimed by a bot an operator configured.
+/// True when this command name never goes to a bot.
 pub fn is_privileged(name: &str) -> bool {
     PRIVILEGED_COMMANDS
         .iter()
@@ -492,7 +798,7 @@ mod tests {
     }
 
     #[test]
-    fn a_self_registered_bot_cannot_claim_a_privileged_name() {
+    fn a_bot_cannot_claim_a_privileged_name() {
         let mut bots = Bots::new();
         bots.insert(
             "helper".to_string(),
@@ -507,38 +813,17 @@ mod tests {
             alloc::vec![
                 BotCommand {
                     name: "weather".to_string(),
-                    description: None
+                    ..BotCommand::default()
                 },
                 BotCommand {
                     name: "IdentIfy".to_string(),
-                    description: None
+                    ..BotCommand::default()
                 },
             ]
         ));
         let commands = &bots.get("helper").expect("the bot").commands;
         assert_eq!(commands.len(), 1);
         assert_eq!(commands[0].name, "weather");
-    }
-
-    #[test]
-    fn a_configured_bot_may_claim_one() {
-        let mut bots = Bots::new();
-        bots.insert(
-            "services".to_string(),
-            Bot {
-                nick: "services".to_string(),
-                from_config: true,
-                ..Bot::default()
-            },
-        );
-        bots.set_commands(
-            "services",
-            alloc::vec![BotCommand {
-                name: "identify".to_string(),
-                description: None
-            }],
-        );
-        assert_eq!(bots.get("services").expect("the bot").commands.len(), 1);
     }
 
     #[test]
@@ -591,10 +876,11 @@ mod tests {
 
     #[test]
     fn a_command_list_arrives_on_its_own_line() {
-        let commands = decode_bot_commands(&base64(
+        let (prefix, commands) = decode_bot_commands(&base64(
             r#"{"prefix":"/","commands":[{"name":"forecast"}]}"#,
         ))
         .expect("a command list");
+        assert_eq!(prefix.as_deref(), Some("/"));
         assert_eq!(commands.len(), 1);
         assert_eq!(commands[0].name, "forecast");
     }

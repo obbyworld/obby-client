@@ -87,7 +87,7 @@ impl Json {
     }
 }
 
-#[cfg(any(feature = "voice", feature = "e2ee"))]
+#[cfg(any(feature = "obby", feature = "e2ee"))]
 mod write {
     use alloc::string::{String, ToString};
     use core::fmt::Write as _;
@@ -114,13 +114,18 @@ mod write {
             self
         }
 
-        pub(crate) fn number(mut self, key: &str, value: impl Into<u64>) -> Self {
+        #[cfg(any(feature = "voice", feature = "e2ee"))]
+        pub(crate) fn number(self, key: &str, value: impl Into<u64>) -> Self {
+            self.plain(key, &value.into())
+        }
+
+        /// A number or a yes or no.
+        pub(crate) fn plain(mut self, key: &str, value: &impl ToString) -> Self {
             self.key(key);
-            self.0.push_str(&value.into().to_string());
+            self.0.push_str(&value.to_string());
             self
         }
 
-        #[cfg(feature = "e2ee")]
         pub(crate) fn object(mut self, key: &str, value: Object) -> Self {
             self.key(key);
             self.0.push_str(&value.close());
@@ -152,7 +157,7 @@ mod write {
     }
 }
 
-#[cfg(any(feature = "voice", feature = "e2ee"))]
+#[cfg(any(feature = "obby", feature = "e2ee"))]
 pub(crate) use write::Object;
 #[cfg(feature = "voice")]
 pub(crate) use write::write_json_string;

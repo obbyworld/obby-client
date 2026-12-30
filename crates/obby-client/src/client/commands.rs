@@ -81,23 +81,18 @@ impl Client {
             }
             Command::Join { channel, key } => self.send_join(&channel, key.as_ref()),
             Command::AnswerLogin { answer } => self.take_login_answer(answer),
-            Command::SubscribeMetadata { keys } => {
-                for key in &keys {
-                    if !self.metadata_subscriptions.contains(key) {
-                        self.metadata_subscriptions.push(key.clone());
-                    }
-                }
-                let mut params = alloc::vec!["*".to_string(), "SUB".to_string()];
-                params.extend(keys);
-                self.send_line(&Message::new("METADATA", params));
-            }
+            Command::SubscribeMetadata { keys } => self.subscribe_metadata(keys),
             edit @ (Command::AddReaction { .. }
             | Command::RemoveReaction { .. }
-            | Command::RedactMessage { .. }) => {
-                if let Some(line) = Self::wire(edit) {
-                    self.send_edit(line);
-                }
-            }
+            | Command::RedactMessage { .. }) => self.send_edit(edit),
+            #[cfg(feature = "obby")]
+            Command::RunBotCommand {
+                target,
+                bot,
+                name,
+                options,
+                private,
+            } => self.run_bot_command(&target, bot.as_deref(), &name, &options, private),
             Command::MarkRead { target, at_ms } => self.set_marker(&target, at_ms),
             Command::WatchNicks { nicks } => self.set_watching(&nicks, true),
             Command::UnwatchNicks { nicks } => self.set_watching(&nicks, false),
@@ -151,6 +146,17 @@ impl Client {
                 }
             }
         }
+    }
+
+    fn subscribe_metadata(&mut self, keys: Vec<String>) {
+        for key in &keys {
+            if !self.metadata_subscriptions.contains(key) {
+                self.metadata_subscriptions.push(key.clone());
+            }
+        }
+        let mut params = alloc::vec!["*".to_string(), "SUB".to_string()];
+        params.extend(keys);
+        self.send_line(&Message::new("METADATA", params));
     }
 
     fn send_join(&mut self, channel: &str, key: Option<&Secret>) {
@@ -221,7 +227,7 @@ impl Client {
     ///
     /// `None` for a raw line that will not parse, which must not reach the wire half-formed, and for
     /// a command that is more than one line.
-    fn wire(command: Command) -> Option<Message> {
+    pub(super) fn wire(command: Command) -> Option<Message> {
         Some(match command {
             Command::Part { channel, reason } => match reason {
                 Some(reason) => Message::new("PART", [channel, reason]),

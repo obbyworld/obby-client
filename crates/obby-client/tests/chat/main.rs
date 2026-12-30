@@ -1,6 +1,8 @@
 //! Chats, as a host drives them: lines in, lines and events out.
 
 mod abilities;
+#[cfg(feature = "obby")]
+mod bot_commands;
 mod channels;
 mod edits;
 mod history;

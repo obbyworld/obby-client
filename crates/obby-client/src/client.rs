@@ -19,6 +19,8 @@ use crate::timer::{DEAD_LINK_MS, Deadline, Now, Timers};
 
 mod abilities;
 mod account;
+#[cfg(feature = "obby")]
+mod bots;
 mod bouncer;
 #[cfg(feature = "voice")]
 mod calls;
@@ -315,7 +317,7 @@ pub enum Event {
     /// What we know about a bot changed. Read it back from [`Client::bots`].
     #[cfg(feature = "obby")]
     BotsChanged {
-        /// The bot the server told us about.
+        /// The bot.
         nick: String,
     },
     /// The server minted a bearer token for one of its services.
@@ -991,7 +993,7 @@ impl Client {
         &self.commands
     }
 
-    /// The bots the server has told us about, keyed by their folded nick.
+    /// The bots we know, keyed by their folded nick.
     #[cfg(feature = "obby")]
     pub fn bots(&self) -> &crate::extensions::Bots {
         &self.bots
@@ -2752,17 +2754,14 @@ mod bot_tests {
             &tagged(
                 "",
                 "+draft/bot-cmds",
-                r#"{"prefix":"/","commands":[{"name":"identify"}]}"#,
+                r#"{"prefix":"/","commands":[{"name":"identify"},{"name":"forecast"}]}"#,
                 "WeatherBot!u@bot.obby.world",
             ),
             client.clock(),
         );
         let bot = client.bots().get("weatherbot").expect("the bot");
-        assert_eq!(
-            bot.commands.len(),
-            1,
-            "a bot an operator configured may claim a privileged name"
-        );
+        let names: Vec<&str> = bot.commands.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["forecast"], "a privileged name never goes to a bot");
     }
 
     #[test]

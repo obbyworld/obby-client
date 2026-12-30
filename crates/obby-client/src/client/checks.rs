@@ -105,6 +105,8 @@ pub(super) fn name(command: &Command) -> &'static str {
         Command::DeleteInviteLink { .. } => "delete_invite_link",
         Command::RedeemInviteCode { .. } => "redeem_invite_code",
         #[cfg(feature = "obby")]
+        Command::RunBotCommand { .. } => "run_bot_command",
+        #[cfg(feature = "obby")]
         Command::GenerateToken { .. } => "generate_token",
         #[cfg(feature = "obby")]
         Command::RegisterPush { .. } => "register_push",
@@ -260,6 +262,7 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
         #[cfg(feature = "obby")]
         Command::RegisterPush { .. }
         | Command::UnregisterPush { .. }
+        | Command::RunBotCommand { .. }
         | Command::GenerateToken { .. } => return bad_service_argument(command),
         Command::Register { .. }
         | Command::Verify { .. }
@@ -296,6 +299,10 @@ fn bad_service_argument(command: &Command) -> Option<&'static str> {
         ],
         Command::UnregisterPush { endpoint } => &[("endpoint", is_safe_service_url(endpoint))],
         Command::GenerateToken { service } => &[("service", is_name(service))],
+        Command::RunBotCommand { target, bot, .. } => &[
+            ("target", is_name(target)),
+            ("bot", bot.as_deref().is_none_or(is_name)),
+        ],
         _ => &[],
     };
     first_bad(checks)

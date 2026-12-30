@@ -19,7 +19,7 @@ use super::compose::{BatchLimits, Piece, batches, cut, joined, lines_of};
 use super::encryption::{Gate, Private, private_parts, stays_readable};
 use super::pacing::{Lane, Paced, Ticket};
 use super::{Client, Event, checks};
-use crate::command::{SendKind, SendOptions};
+use crate::command::{Command, SendKind, SendOptions};
 use crate::timer::ANSWER_TIMEOUT_MS;
 
 /// Why a message did not arrive, or a page of history did not come.
@@ -286,7 +286,8 @@ impl Client {
 
     /// Send a reaction or a deletion. Where the server will not repeat it to us, we fold it ourselves
     /// once the server took it.
-    pub(super) fn send_edit(&mut self, line: Message) {
+    pub(super) fn send_edit(&mut self, edit: Command) {
+        let Some(line) = Self::wire(edit) else { return };
         if self.caps.has("echo-message") {
             self.send_line(&line);
             return;

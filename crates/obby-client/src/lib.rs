@@ -75,7 +75,8 @@ pub use e2ee::{
 };
 #[cfg(feature = "obby")]
 pub use extensions::{
-    Bot, BotCommand, BotInvocation, Bots, Commands, LinkPreview, PRIVILEGED_COMMANDS, is_privileged,
+    Bot, BotCommand, BotInvocation, BotOption, BotOptionKind, BotOptionProblem, Bots, Commands,
+    LinkPreview, PRIVILEGED_COMMANDS, is_privileged,
 };
 #[cfg(feature = "e2ee")]
 pub use model::MessageEncryption;

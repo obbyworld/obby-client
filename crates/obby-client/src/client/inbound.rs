@@ -23,6 +23,10 @@ const LIVE_ONLY_TAGS: &[&str] = &[
     crate::extensions::BOT_INFO_TAG,
     #[cfg(feature = "obby")]
     crate::extensions::BOT_COMMANDS_TAG,
+    #[cfg(feature = "obby")]
+    crate::extensions::BOT_COMMANDS_CHANGED_TAG,
+    #[cfg(feature = "obby")]
+    crate::extensions::BOT_QUERY_TAG,
 ];
 
 /// The most text one joined multiline message holds. A server states its own limit, and this one
@@ -87,6 +91,13 @@ impl Client {
             self.catch_up_people(&closed);
             return;
         }
+        #[cfg(feature = "obby")]
+        if closed
+            .kind
+            .eq_ignore_ascii_case(crate::extensions::BOT_COMMANDS_BATCH)
+        {
+            closed.messages = crate::extensions::joined_commands(closed.messages);
+        }
         if session::whois::batch(&mut self.context(None), &closed.kind, &closed.messages) {
             return;
         }
@@ -105,6 +116,8 @@ impl Client {
             isupport: &self.isupport,
             latest_ms: &mut self.latest_ms,
             history,
+            #[cfg(feature = "obby")]
+            bots: &self.bots,
             #[cfg(feature = "e2ee")]
             encryption: self.reading.take(),
         }
@@ -134,7 +147,15 @@ impl Client {
             if is_historical && LIVE_ONLY_TAGS.iter().any(|tag| message.tags.contains(tag)) {
                 return;
             }
-            if let Some(chat) = session::chat_of(&self.context(history), message) {
+            let context = self.context(history);
+            // our own invocation can hold a password, and only its bot has a use for it
+            #[cfg(feature = "obby")]
+            if message.tags.contains(crate::extensions::BOT_COMMAND_TAG)
+                && session::is_ours(&context, message)
+            {
+                return;
+            }
+            if let Some(chat) = session::chat_of(&context, message) {
                 self.events.push_back(Event::TagMessage {
                     target: chat.name,
                     sender: message
@@ -196,6 +217,8 @@ impl Client {
                 self.follow_rename(from, to);
             }
         }
+        #[cfg(feature = "obby")]
+        self.meet_bots(message, &changes);
         for change in changes {
             if let Change::MessageAdded {
                 target, message, ..
@@ -223,83 +246,6 @@ impl Client {
         self.pacer
             .queue_once(Lane::Who, Message::new("WHO", params));
         self.release_paced();
-    }
-
-    /// Apply a channel-bots announcement or a bot's command list, if the line carries one.
-    ///
-    /// Both ride on a bodiless TAGMSG, batched on connect and unbatched afterwards, and neither is
-    /// a message: filing one as one would put an empty row in a conversation.
-    #[cfg(feature = "obby")]
-    pub(super) fn handle_bot_tags(&mut self, message: &Message) -> bool {
-        use crate::extensions::{BOT_COMMANDS_TAG, BOT_INFO_TAG, BotInfo, decode_bot_commands};
-
-        if let Some(payload) = message.tag(BOT_INFO_TAG) {
-            // only the server announces bots, and a person's line always carries their username
-            let is_from_a_person = message
-                .source
-                .as_ref()
-                .is_some_and(|source| source.user.is_some());
-            if is_from_a_person {
-                return true;
-            }
-            let Some(info) = BotInfo::decode(payload) else {
-                self.dropped_lines = self.dropped_lines.saturating_add(1);
-                return true;
-            };
-            let nick = info.bot.nick.clone();
-            let key = self.isupport.fold(&nick).into_string();
-            if info.removed {
-                self.bots.remove(&key);
-            } else if self.bots.insert(key.clone(), info.bot) {
-                // the announcement's own list goes through the same gate a bot's does, so a
-                // self-registered bot cannot claim a privileged name by either route
-                self.bots.set_commands(&key, info.commands);
-            }
-            self.events.push_back(Event::BotsChanged { nick });
-            return true;
-        }
-
-        let Some(payload) = message.tag(BOT_COMMANDS_TAG) else {
-            return false;
-        };
-        // anybody can send this tag, so we look at who sent it before we decode what it holds
-        let Some(nick) = self.bot_behind(message) else {
-            return true;
-        };
-        let Some(commands) = decode_bot_commands(payload) else {
-            self.dropped_lines = self.dropped_lines.saturating_add(1);
-            return true;
-        };
-        let key = self.isupport.fold(&nick);
-        if self.bots.get(key.as_str()).is_none() {
-            self.bots.insert(
-                key.as_str().to_string(),
-                crate::extensions::Bot {
-                    nick: nick.clone(),
-                    ..Default::default()
-                },
-            );
-        }
-        if self.bots.set_commands(key.as_str(), commands) {
-            self.events.push_back(Event::BotsChanged { nick });
-        }
-        true
-    }
-
-    /// Who sent this line, when they can be a bot for the chat it is in.
-    ///
-    /// The server announced them as one, or it marks them as one in its user list. In a channel
-    /// they also have to be there.
-    #[cfg(feature = "obby")]
-    fn bot_behind(&mut self, message: &Message) -> Option<String> {
-        let nick = message.source.as_ref()?.name.clone();
-        let who = self.isupport.fold(&nick);
-        let chat = session::chat_of(&self.context(None), message)?;
-        if chat.is_channel && self.model.member(&chat.key, &who).is_none() {
-            return None;
-        }
-        let is_marked = self.model.person(&who).is_some_and(|person| person.bot);
-        (is_marked || self.bots.get(who.as_str()).is_some()).then_some(nick)
     }
 
     /// Apply a `+typing` tag, if the line carries one.

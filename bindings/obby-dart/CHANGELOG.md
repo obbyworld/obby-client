@@ -38,6 +38,9 @@ New:
 - `ClientState.services` has the addresses of the services of the server, such as its file hosts.
 - `ClientState.can` says whether replies, reactions and deletions work on this server.
   A command the server would drop comes back as `ObbyEventCommandRefused`.
+- `CommandRunBotCommand` runs a command of a bot, in public or in private, and checks its options
+  first. `BotCommand` has those `options` and says where it runs. The engine asks the bots for their
+  commands itself, and no bot gets a name that belongs to operators or services.
 - `restore` starts from the chats you stored, `ObbyClient.edited` applies an edit to a stored
   message, and `mayKeep` says whether you may store what the user writes to a chat.
 - `ObbyEventHistoryGap` names a stretch of a chat that is missing. `ObbyEventEventsLost` says that

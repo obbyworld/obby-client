@@ -44,7 +44,8 @@ pub struct State {
     /// The commands the server says we may use.
     #[cfg(feature = "obby")]
     pub commands: Vec<String>,
-    /// The bots the server told us about, with the commands they offer.
+    /// The bots we know, with the commands they offer. When several offer the same one, the first
+    /// that is in the chat runs it, so show that one.
     #[cfg(feature = "obby")]
     pub bots: Vec<crate::extensions::Bot>,
     /// Where the services of this server are, such as the hosts that take files.
@@ -127,7 +128,7 @@ impl Client {
             #[cfg(feature = "obby")]
             commands: self.commands.iter().map(ToString::to_string).collect(),
             #[cfg(feature = "obby")]
-            bots: self.bots.iter().map(|(_, bot)| bot.clone()).collect(),
+            bots: self.bots.by_rank().into_iter().cloned().collect(),
             #[cfg(feature = "obby")]
             services: self.services.clone(),
             watched: self

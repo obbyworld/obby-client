@@ -69,6 +69,8 @@ pub(super) fn needed_tags(command: &Command) -> &'static [&'static str] {
     match command {
         Command::AddReaction { .. } => REACT,
         Command::RemoveReaction { .. } => UNREACT,
+        #[cfg(feature = "obby")]
+        Command::RunBotCommand { .. } => &[crate::extensions::BOT_COMMAND_TAG],
         _ => &[],
     }
 }

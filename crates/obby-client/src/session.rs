@@ -18,6 +18,8 @@ mod messages;
 pub(crate) mod whois;
 
 pub use messages::HistoryEdit;
+#[cfg(feature = "obby")]
+pub(crate) use messages::is_ours;
 pub(crate) use messages::{Page, chat_of, kept_tags};
 
 /// Something that happened to a message after it was sent.
@@ -241,6 +243,9 @@ pub(crate) struct Context<'a> {
     pub(crate) latest_ms: &'a mut u64,
     /// The page of history being read, or `None` for live traffic.
     pub(crate) history: Option<&'a mut Page>,
+    /// The bots we know, which say what of an invocation is a password.
+    #[cfg(feature = "obby")]
+    pub(crate) bots: &'a crate::extensions::Bots,
     /// What encryption had to do with the line, for a private message.
     #[cfg(feature = "e2ee")]
     pub(crate) encryption: Option<crate::model::MessageEncryption>,
@@ -384,6 +389,7 @@ fn join(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
     if account.is_some() {
         person.account = account;
     }
+    person.bot |= line.tags.contains("bot");
     if let Some(channel) = ctx.model.channel_mut(&folded) {
         channel.member_or_insert(key.clone());
     }
@@ -1035,7 +1041,11 @@ mod tests {
 
         pub(super) fn feed(&mut self, raw: &str) -> Vec<Change> {
             let line = Line::parse(raw).expect("the test line should parse");
+            #[cfg(feature = "obby")]
+            let bots = crate::extensions::Bots::new();
             let mut ctx = Context {
+                #[cfg(feature = "obby")]
+                bots: &bots,
                 model: &mut self.model,
                 isupport: &self.isupport,
                 latest_ms: &mut self.latest_ms,

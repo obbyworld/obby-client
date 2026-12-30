@@ -31,6 +31,17 @@ pub enum Refusal {
     },
     /// It does not fit in one line, and half a password or half an address is a wrong one.
     TooLong,
+    /// No bot in this chat offers a command by this name.
+    #[cfg(feature = "obby")]
+    UnknownBotCommand,
+    /// An option of a bot command is not what the bot asks for.
+    #[cfg(feature = "obby")]
+    BotOption {
+        /// The name of the option.
+        option: String,
+        /// What is wrong with it.
+        problem: crate::extensions::BotOptionProblem,
+    },
     /// The stored encryption keys could not be read, so the user has to load others or make a new
     /// identity first.
     #[cfg(feature = "e2ee")]

@@ -69,18 +69,23 @@ export type Bot = {
  */
 nick: string, 
 /**
- * The identifier the server gave it.
+ * The identifier the server gave it, for a bot in the server's own directory.
  */
 id: string | null, 
 /**
+ * True when it serves the whole network, and false when it serves its channels.
+ */
+network: boolean, 
+/**
  * True when an operator configured this bot, rather than it registering itself.
- *
- * Only a configured bot may claim a privileged command name. A bot that registered itself has
- * those names stripped, so it cannot shadow `oper` or `identify`.
  */
 from_config: boolean, 
 /**
- * The commands it offers.
+ * What people type before its commands in clients that know nothing of bots, such as `!`.
+ */
+prefix: string | null, 
+/**
+ * The commands it offers, without the ones in [`PRIVILEGED_COMMANDS`].
  */
 commands: Array<BotCommand>, };
 
@@ -95,7 +100,23 @@ name: string,
 /**
  * What it does.
  */
-description: string | null, };
+description: string | null, 
+/**
+ * True when it runs in a channel, where everybody sees it.
+ */
+public: boolean, 
+/**
+ * True when it runs in a channel, between us and the bot.
+ */
+private: boolean, 
+/**
+ * True when it runs in a private chat with the bot.
+ */
+pm: boolean, 
+/**
+ * What it asks for, in the order to ask for it.
+ */
+options: Array<BotOption>, };
 
 /**
  * The bot command a message answers, as whoever sent the message tells it.
@@ -114,8 +135,44 @@ nick: string,
 command: string, 
 /**
  * What they gave with it, by the name of each option. A number and a yes or no are text here.
+ * We leave out what the bot told us is a password.
  */
 options: { [key in string]?: string }, };
+
+/**
+ * One thing a bot command asks for.
+ */
+export type BotOption = { 
+/**
+ * Its name.
+ */
+name: string, 
+/**
+ * What it is.
+ */
+description: string | null, 
+/**
+ * What it holds.
+ */
+kind: BotOptionKind, 
+/**
+ * True when the command does not run without it.
+ */
+required: boolean, 
+/**
+ * The only values it takes, or empty when it takes any.
+ */
+choices: Array<string>, };
+
+/**
+ * What an option of a bot command holds.
+ */
+export type BotOptionKind = "text" | "integer" | "number" | "boolean" | "user" | "channel" | "password";
+
+/**
+ * What is wrong with an option of a bot command.
+ */
+export type BotOptionProblem = "missing" | "unknown" | "not_integer" | "not_number" | "not_boolean" | "not_a_choice";
 
 /**
  * The bots we know about, keyed by their folded nick.
@@ -395,7 +452,8 @@ isupport: { [key in string]?: string | null },
  */
 commands: Array<string>, 
 /**
- * The bots the server told us about, with the commands they offer.
+ * The bots we know, with the commands they offer. When several offer the same one, the first
+ * that is in the chat runs it, so show that one.
  */
 bots: Array<Bot>, 
 /**
@@ -672,7 +730,29 @@ share_id: string, } | { "type": "redeem_invite_code",
 /**
  * The code, which is the share id of the link that carried it.
  */
-code: string, } | { "type": "generate_token", 
+code: string, } | { "type": "run_bot_command", 
+/**
+ * The channel, or the bot in a private chat with it.
+ */
+target: string, 
+/**
+ * Which bot. Without one, the first of [`State::bots`](crate::State::bots) that is in the
+ * chat and offers the command runs it, unless the server has a command by that name.
+ */
+bot: string | null, 
+/**
+ * The command, without its leading slash.
+ */
+name: string, 
+/**
+ * What the user typed for each option, by its name.
+ */
+options: { [key in string]?: Secret }, 
+/**
+ * Keep it between us and the bot in a channel. A command with a password always is, and so
+ * is one that the bot takes in private only.
+ */
+private: boolean, } | { "type": "generate_token", 
 /**
  * Which service the token is for, such as `FILEHOST`.
  */
@@ -1597,7 +1677,7 @@ change: ModelChange, } | { "type": "link_dead" } | { "type": "reconnect_after",
  */
 after_ms: number, } | { "type": "allowed_commands_changed" } | { "type": "bots_changed", 
 /**
- * The bot the server told us about.
+ * The bot.
  */
 nick: string, } | { "type": "auth_token", 
 /**
@@ -1989,7 +2069,15 @@ capability: string, } | { "type": "insecure_link" } | { "type": "invalid",
 /**
  * Which argument.
  */
-argument: string, } | { "type": "too_long" } | { "type": "keys_unavailable" };
+argument: string, } | { "type": "too_long" } | { "type": "unknown_bot_command" } | { "type": "bot_option", 
+/**
+ * The name of the option.
+ */
+option: string, 
+/**
+ * What is wrong with it.
+ */
+problem: BotOptionProblem, } | { "type": "keys_unavailable" };
 
 /**
  * An account to register before the server lets us in.

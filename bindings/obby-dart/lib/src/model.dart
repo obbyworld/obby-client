@@ -192,36 +192,46 @@ class Bot {
   const Bot({
     required this.nick,
     this.id,
+    required this.network,
     required this.fromConfig,
+    this.prefix,
     required this.commands,
   });
 
   factory Bot.fromJson(Map<String, dynamic> json) => Bot(
     nick: json['nick'] as String,
     id: json['id'] == null ? null : json['id'] as String,
+    network: json['network'] as bool? ?? false,
     fromConfig: json['from_config'] as bool? ?? false,
+    prefix: json['prefix'] == null ? null : json['prefix'] as String,
     commands: (json['commands'] as List? ?? const []).map((e) => BotCommand.fromJson(e as Map<String, dynamic>)).toList(),
   );
 
   Map<String, dynamic> toJson() => {
     'nick': nick,
     'id': id,
+    'network': network,
     'from_config': fromConfig,
+    'prefix': prefix,
     'commands': commands.map((e) => e.toJson()).toList(),
   };
 
   /// The bot's nick.
   final String nick;
 
-  /// The identifier the server gave it.
+  /// The identifier the server gave it, for a bot in the server's own directory.
   final String? id;
 
+  /// True when it serves the whole network, and false when it serves its channels.
+  final bool network;
+
   /// True when an operator configured this bot, rather than it registering itself.
-  /// Only a configured bot may claim a privileged command name. A bot that registered itself has
-  /// those names stripped, so it cannot shadow `oper` or `identify`.
   final bool fromConfig;
 
-  /// The commands it offers.
+  /// What people type before its commands in clients that know nothing of bots, such as `!`.
+  final String? prefix;
+
+  /// The commands it offers, without the ones in [`PRIVILEGED_COMMANDS`].
   final List<BotCommand> commands;
 }
 
@@ -230,16 +240,28 @@ class BotCommand {
   const BotCommand({
     required this.name,
     this.description,
+    required this.public,
+    required this.private,
+    required this.pm,
+    required this.options,
   });
 
   factory BotCommand.fromJson(Map<String, dynamic> json) => BotCommand(
     name: json['name'] as String,
     description: json['description'] == null ? null : json['description'] as String,
+    public: json['public'] as bool? ?? false,
+    private: json['private'] as bool? ?? false,
+    pm: json['pm'] as bool? ?? false,
+    options: (json['options'] as List? ?? const []).map((e) => BotOption.fromJson(e as Map<String, dynamic>)).toList(),
   );
 
   Map<String, dynamic> toJson() => {
     'name': name,
     'description': description,
+    'public': public,
+    'private': private,
+    'pm': pm,
+    'options': options.map((e) => e.toJson()).toList(),
   };
 
   /// What to type, without its leading slash.
@@ -247,6 +269,18 @@ class BotCommand {
 
   /// What it does.
   final String? description;
+
+  /// True when it runs in a channel, where everybody sees it.
+  final bool public;
+
+  /// True when it runs in a channel, between us and the bot.
+  final bool private;
+
+  /// True when it runs in a private chat with the bot.
+  final bool pm;
+
+  /// What it asks for, in the order to ask for it.
+  final List<BotOption> options;
 }
 
 /// The bot command a message answers, as whoever sent the message tells it.
@@ -278,7 +312,85 @@ class BotInvocation {
   final String command;
 
   /// What they gave with it, by the name of each option. A number and a yes or no are text here.
+  /// We leave out what the bot told us is a password.
   final Map<String, String> options;
+}
+
+/// One thing a bot command asks for.
+class BotOption {
+  const BotOption({
+    required this.name,
+    this.description,
+    required this.kind,
+    required this.required,
+    required this.choices,
+  });
+
+  factory BotOption.fromJson(Map<String, dynamic> json) => BotOption(
+    name: json['name'] as String,
+    description: json['description'] == null ? null : json['description'] as String,
+    kind: BotOptionKind.fromWire(json['kind'] as String),
+    required: json['required'] as bool? ?? false,
+    choices: (json['choices'] as List? ?? const []).map((e) => e as String).toList(),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'description': description,
+    'kind': kind.wire,
+    'required': required,
+    'choices': choices.map((e) => e).toList(),
+  };
+
+  /// Its name.
+  final String name;
+
+  /// What it is.
+  final String? description;
+
+  /// What it holds.
+  final BotOptionKind kind;
+
+  /// True when the command does not run without it.
+  final bool required;
+
+  /// The only values it takes, or empty when it takes any.
+  final List<String> choices;
+}
+
+/// What an option of a bot command holds.
+enum BotOptionKind {
+  text('text'),
+  integer('integer'),
+  number('number'),
+  boolean('boolean'),
+  user('user'),
+  channel('channel'),
+  password('password');
+
+  const BotOptionKind(this.wire);
+
+  static BotOptionKind fromWire(String wire) =>
+      values.firstWhere((value) => value.wire == wire);
+
+  final String wire;
+}
+
+/// What is wrong with an option of a bot command.
+enum BotOptionProblem {
+  missing('missing'),
+  unknown('unknown'),
+  notInteger('not_integer'),
+  notNumber('not_number'),
+  notBoolean('not_boolean'),
+  notAChoice('not_a_choice');
+
+  const BotOptionProblem(this.wire);
+
+  static BotOptionProblem fromWire(String wire) =>
+      values.firstWhere((value) => value.wire == wire);
+
+  final String wire;
 }
 
 /// The bots we know about, keyed by their folded nick.
@@ -940,7 +1052,8 @@ class ClientState {
   /// The commands the server says we may use.
   final List<String> commands;
 
-  /// The bots the server told us about, with the commands they offer.
+  /// The bots we know, with the commands they offer. When several offer the same one, the first
+  /// that is in the chat runs it, so show that one.
   final List<Bot> bots;
 
   /// Where the services of this server are, such as the hosts that take files.
@@ -993,6 +1106,7 @@ sealed class Command {
       'list_invite_links' => CommandListInviteLinks.fromJson(json),
       'delete_invite_link' => CommandDeleteInviteLink.fromJson(json),
       'redeem_invite_code' => CommandRedeemInviteCode.fromJson(json),
+      'run_bot_command' => CommandRunBotCommand.fromJson(json),
       'generate_token' => CommandGenerateToken.fromJson(json),
       'register_push' => CommandRegisterPush.fromJson(json),
       'unregister_push' => CommandUnregisterPush.fromJson(json),
@@ -1770,6 +1884,51 @@ class CommandRedeemInviteCode extends Command {
 
   /// The code, which is the share id of the link that carried it.
   final String code;
+}
+
+class CommandRunBotCommand extends Command {
+  const CommandRunBotCommand({
+    required this.target,
+    this.bot,
+    required this.name,
+    required this.options,
+    required this.private,
+  });
+
+  factory CommandRunBotCommand.fromJson(Map<String, dynamic> json) => CommandRunBotCommand(
+    target: json['target'] as String,
+    bot: json['bot'] == null ? null : json['bot'] as String,
+    name: json['name'] as String,
+    options: (json['options'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as Secret)),
+    private: json['private'] as bool? ?? false,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'run_bot_command',
+    'target': target,
+    'bot': bot,
+    'name': name,
+    'options': options.map((k, v) => MapEntry(k, v)),
+    'private': private,
+  };
+
+  /// The channel, or the bot in a private chat with it.
+  final String target;
+
+  /// Which bot. Without one, the first of [`State::bots`](crate::State::bots) that is in the
+  /// chat and offers the command runs it, unless the server has a command by that name.
+  final String? bot;
+
+  /// The command, without its leading slash.
+  final String name;
+
+  /// What the user typed for each option, by its name.
+  final Map<String, Secret> options;
+
+  /// Keep it between us and the bot in a channel. A command with a password always is, and so
+  /// is one that the bot takes in private only.
+  final bool private;
 }
 
 class CommandGenerateToken extends Command {
@@ -4591,7 +4750,7 @@ class ObbyEventBotsChanged extends ObbyEvent {
     'nick': nick,
   };
 
-  /// The bot the server told us about.
+  /// The bot.
   final String nick;
 }
 
@@ -5647,6 +5806,8 @@ sealed class Refusal {
       'insecure_link' => RefusalInsecureLink.fromJson(json),
       'invalid' => RefusalInvalid.fromJson(json),
       'too_long' => RefusalTooLong.fromJson(json),
+      'unknown_bot_command' => RefusalUnknownBotCommand.fromJson(json),
+      'bot_option' => RefusalBotOption.fromJson(json),
       'keys_unavailable' => RefusalKeysUnavailable.fromJson(json),
       _ => throw ArgumentError.value(tag, 'type', 'unknown Refusal variant'),
     };
@@ -5708,6 +5869,40 @@ class RefusalTooLong extends Refusal {
 
   @override
   Map<String, dynamic> toJson() => {'type': 'too_long'};
+}
+
+class RefusalUnknownBotCommand extends Refusal {
+  const RefusalUnknownBotCommand();
+
+  factory RefusalUnknownBotCommand.fromJson(Map<String, dynamic> json) => const RefusalUnknownBotCommand();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'unknown_bot_command'};
+}
+
+class RefusalBotOption extends Refusal {
+  const RefusalBotOption({
+    required this.option,
+    required this.problem,
+  });
+
+  factory RefusalBotOption.fromJson(Map<String, dynamic> json) => RefusalBotOption(
+    option: json['option'] as String,
+    problem: BotOptionProblem.fromWire(json['problem'] as String),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'bot_option',
+    'option': option,
+    'problem': problem.wire,
+  };
+
+  /// The name of the option.
+  final String option;
+
+  /// What is wrong with it.
+  final BotOptionProblem problem;
 }
 
 class RefusalKeysUnavailable extends Refusal {

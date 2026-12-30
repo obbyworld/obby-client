@@ -356,6 +356,25 @@ pub enum Command {
         /// The code, which is the share id of the link that carried it.
         code: String,
     },
+    /// Run a command that a bot in this chat offers.
+    ///
+    /// The bot answers with a message, which says what it answers in
+    /// [`ChatMessage::invoked_by`](crate::ChatMessage::invoked_by).
+    #[cfg(feature = "obby")]
+    RunBotCommand {
+        /// The channel, or the bot in a private chat with it.
+        target: String,
+        /// Which bot. Without one, the first of [`State::bots`](crate::State::bots) that is in the
+        /// chat and offers the command runs it, unless the server has a command by that name.
+        bot: Option<String>,
+        /// The command, without its leading slash.
+        name: String,
+        /// What the user typed for each option, by its name.
+        options: BTreeMap<String, Secret>,
+        /// Keep it between us and the bot in a channel. A command with a password always is, and so
+        /// is one that the bot takes in private only.
+        private: bool,
+    },
     /// Mint a bearer token for one of the network's services, such as its file host. The answer is an
     /// [`Event::AuthToken`](crate::Event::AuthToken).
     #[cfg(feature = "obby")]

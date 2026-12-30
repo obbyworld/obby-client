@@ -98,19 +98,39 @@ class AllowedCommands(TypedDict):
 class Bot(TypedDict):
     nick: str
     id: str | None
+    network: bool
     from_config: bool
+    prefix: str | None
     commands: list[BotCommand]
 
 
 class BotCommand(TypedDict):
     name: str
     description: str | None
+    public: bool
+    private: bool
+    pm: bool
+    options: list[BotOption]
 
 
 class BotInvocation(TypedDict):
     nick: str
     command: str
     options: dict[str, str]
+
+
+class BotOption(TypedDict):
+    name: str
+    description: str | None
+    kind: BotOptionKind
+    required: bool
+    choices: list[str]
+
+
+BotOptionKind = Literal["text", "integer", "number", "boolean", "user", "channel", "password"]
+
+
+BotOptionProblem = Literal["missing", "unknown", "not_integer", "not_number", "not_boolean", "not_a_choice"]
 
 
 class BotRegistry(TypedDict):
@@ -404,6 +424,14 @@ class CommandRedeemInviteCode(TypedDict):
     type: Literal["redeem_invite_code"]
     code: str
 
+class CommandRunBotCommand(TypedDict):
+    type: Literal["run_bot_command"]
+    target: str
+    bot: str | None
+    name: str
+    options: dict[str, Secret]
+    private: bool
+
 class CommandGenerateToken(TypedDict):
     type: Literal["generate_token"]
     service: str
@@ -489,7 +517,7 @@ class CommandSendRawLine(TypedDict):
     type: Literal["send_raw_line"]
     line: Secret
 
-Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandHistory, CommandKick, CommandSetMode, CommandSetNamedMode, CommandRequestModes, CommandListMasks, CommandListChannels, CommandInvite, CommandSetRealname, CommandFetchMetadata, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandEncryption, CommandResetEncryptionIdentity, CommandSendRawLine]
+Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandHistory, CommandKick, CommandSetMode, CommandSetNamedMode, CommandRequestModes, CommandListMasks, CommandListChannels, CommandInvite, CommandSetRealname, CommandFetchMetadata, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandRunBotCommand, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandEncryption, CommandResetEncryptionIdentity, CommandSendRawLine]
 
 
 class _ConfigRequired(TypedDict):
@@ -1193,10 +1221,18 @@ class RefusalInvalid(TypedDict):
 class RefusalTooLong(TypedDict):
     type: Literal["too_long"]
 
+class RefusalUnknownBotCommand(TypedDict):
+    type: Literal["unknown_bot_command"]
+
+class RefusalBotOption(TypedDict):
+    type: Literal["bot_option"]
+    option: str
+    problem: BotOptionProblem
+
 class RefusalKeysUnavailable(TypedDict):
     type: Literal["keys_unavailable"]
 
-Refusal = Union[RefusalNotOffered, RefusalInsecureLink, RefusalInvalid, RefusalTooLong, RefusalKeysUnavailable]
+Refusal = Union[RefusalNotOffered, RefusalInsecureLink, RefusalInvalid, RefusalTooLong, RefusalUnknownBotCommand, RefusalBotOption, RefusalKeysUnavailable]
 
 
 class _RegistrationRequired(TypedDict):

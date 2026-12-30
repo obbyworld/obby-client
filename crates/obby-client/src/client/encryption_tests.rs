@@ -60,6 +60,8 @@ fn speaks_to_a_person(command: &Command) -> bool {
         | Command::Encryption { .. }
         | Command::ResetEncryptionIdentity => false,
         #[cfg(feature = "obby")]
+        Command::RunBotCommand { .. } => true,
+        #[cfg(feature = "obby")]
         Command::GenerateToken { .. }
         | Command::RegisterPush { .. }
         | Command::UnregisterPush { .. } => false,
@@ -111,6 +113,7 @@ fn everything_said_to(nick: &str) -> Vec<Command> {
         raw(alloc::format!("MEMO SEND {nick} :{SECRET}")),
         raw(alloc::format!("REDACT {nick} m1 :{SECRET}")),
         raw(alloc::format!("@+typing=active TAGMSG {nick}")),
+        raw(alloc::format!("@+draft/bot-cmd=c2VjcmV0 TAGMSG {nick}")),
     ]
 }
 

@@ -181,6 +181,10 @@ pub(super) fn message(ctx: &mut Context<'_>, line: &Line, command: &str) -> Opti
     #[cfg(feature = "obby")]
     {
         message.invoked_by = line.tag(INVOKED_BY_TAG).and_then(BotInvocation::decode);
+        if let Some(invoked) = &mut message.invoked_by {
+            let bot = ctx.fold(&message.sender);
+            ctx.bots.hide_passwords(bot.as_str(), invoked);
+        }
     }
     if chat.is_whisper {
         message.context = context_tag(line).map(ToString::to_string);
@@ -269,7 +273,7 @@ fn described(ctx: &mut Context<'_>, line: &Line, kind: MessageKind) -> ChatMessa
 ///
 /// Our nick may have belonged to somebody else back then, so in history an account decides whenever
 /// both sides have one.
-fn is_ours(ctx: &Context<'_>, line: &Line) -> bool {
+pub(crate) fn is_ours(ctx: &Context<'_>, line: &Line) -> bool {
     if ctx.history.is_some()
         && let (Some(theirs), Some(ours)) = (line.tag("account"), ctx.model.me.account.as_deref())
     {

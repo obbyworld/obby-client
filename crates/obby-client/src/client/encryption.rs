@@ -341,6 +341,13 @@ impl Client {
             "CPRIVMSG" | "CNOTICE" => (line.param(0)?, line.param(2)),
             // a multiline message names its target once, in the line that opens the batch
             "BATCH" => (line.param(2)?, None),
+            #[cfg(feature = "obby")]
+            "TAGMSG" if line.tag(crate::extensions::BOT_COMMAND_TAG).is_some() => {
+                let target = line.param(0)?;
+                let reason = WithheldReason::NotEncryptable;
+                return (self.names_encrypted(target))
+                    .then(|| Gate::Withheld(Withheld::new(target, "", reason)));
+            }
             "TAGMSG" => {
                 let is_typing = TYPING_TAGS.iter().any(|tag| line.tag(tag).is_some());
                 return (is_typing && self.names_encrypted(line.param(0)?))
