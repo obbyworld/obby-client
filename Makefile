@@ -5,14 +5,17 @@ FFI_SYSTEM_LIBS := $(if $(filter Darwin,$(shell uname -s)),-framework CoreFounda
 SMOKE = -Wall -Wextra -Werror -D_GNU_SOURCE -Ibindings/obby-ffi/include bindings/obby-ffi/tests/smoke.c
 # a fresh environment for each command, holding the wheel we just built and nothing else
 WITH_WHEEL = uv run --quiet --no-project --isolated --with target/python/*.whl
-.PHONY: help install fix precommit check test live snap snap-accept doc lint fmt-check features wasm-check header msrv deny dupes machete \
-        wasm python dart c-smoke ts-types types ts-check site standalone ci release-patch release-minor release-major
+.PHONY: help install fix precommit check test live snap snap-accept doc fmt-check features portability \
+        header generated msrv deny dupes machete wasm python dart c-smoke ts-types types ts-check \
+        examples site ci release-patch release-minor release-major
 
 help: ## list available targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
 
 install: ## install the dev toolchain and git hooks
-	cargo install cargo-nextest cargo-deny cargo-machete cargo-insta --locked
+	cargo install cargo-nextest cargo-deny cargo-machete cargo-insta cbindgen wasm-pack --locked
+	rustup toolchain install 1.90 --profile minimal
+	rustup target add wasm32-unknown-unknown riscv32imac-unknown-none-elf
 	uv tool install pre-commit
 	pre-commit install
 
@@ -27,7 +30,7 @@ test: ## unit, integration and doc tests
 	cargo nextest run --workspace --all-features -E 'not test(/export_bindings_/)'
 	cargo test --doc --workspace
 
-live: ## smoke test against a real server, needs the network
+live: ## smoke test against the server in OBBY_LIVE_SERVER, over TLS
 	cargo test -p obby-client --test live --all-features -- --ignored --nocapture
 
 snap: ## replay the golden transcripts and show what changed
@@ -42,7 +45,7 @@ fix: ## autofix what is mechanical
 
 precommit: fmt-check check ## hook entry
 
-# --- checks, each mirrors one CI job ---
+# --- checks, which CI runs by the same names ---
 
 fmt-check:
 	cargo fmt --all -- --check
@@ -50,13 +53,9 @@ fmt-check:
 doc:
 	RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
 
-standalone: ## every binding builds on its own, the way CI and a consumer build it
-	cargo build -p obby-wasm --target wasm32-unknown-unknown
-	cargo build -p obby-ffi
-	cargo build -p obby-python
-
-wasm-check: ## the core and its wasm binding must reach the browser; pyo3 never can
+portability: ## the core has to build for the browser and for a target without std
 	cargo check -p obby-proto -p obby-client -p obby-wasm --all-features --target wasm32-unknown-unknown
+	cargo check -p obby-proto -p obby-client --no-default-features --target riscv32imac-unknown-none-elf
 
 features: ## every feature combination has to build, which --all-features hides
 	cargo check -p obby-client --no-default-features
@@ -78,7 +77,9 @@ dupes: ## find copy-pasted code
 machete: ## unused dependencies
 	cargo machete
 
-ci: fmt-check check test doc features wasm-check standalone deny dupes machete ## everything CI runs
+CORE_CHECKS = fmt-check check test doc features portability msrv deny dupes machete generated
+BINDING_CHECKS = wasm ts-check c-smoke python dart examples
+ci: $(CORE_CHECKS) $(BINDING_CHECKS) ## everything CI runs
 
 # --- bindings ---
 
@@ -93,6 +94,14 @@ ts-types: ## regenerate the TypeScript definitions from the Rust types
 
 types: ts-types ## regenerate the Python and Dart model types from the TypeScript definitions
 	python3 scripts/generate-model-types.py
+
+GENERATED = bindings/obby-ffi/include/obby_ffi.h bindings/obby-wasm/src/types.d.ts \
+	bindings/obby-python/obby_client.pyi bindings/obby-dart/lib/src/model.dart
+generated: ## fail when a generated file differs from what the Rust code says
+	mkdir -p target
+	cat $(GENERATED) >target/generated-before
+	$(MAKE) header types
+	cat $(GENERATED) | cmp target/generated-before -
 
 wasm: ## browser and bun package
 	wasm-pack build bindings/obby-wasm --target web --out-dir pkg
@@ -136,7 +145,7 @@ site: ## build the documentation site into target/site
 
 python: ## cpython wheel, and its tests against the built one
 	rm -rf target/python
-	uvx maturin@1 build --manifest-path bindings/obby-python/Cargo.toml --out target/python
+	uvx 'maturin>=1.9,<2' build --manifest-path bindings/obby-python/Cargo.toml --out target/python
 	$(WITH_WHEEL) python bindings/obby-python/tests/test_client.py
 	$(WITH_WHEEL) --with mypy mypy --strict bindings/obby-python/tests/test_client.py
 
@@ -147,11 +156,11 @@ examples: ## run the full example of every README, after the bindings are built
 	cargo build -p obby-client -p obby-ffi
 	uv run --quiet --no-project --with websockets python scripts/check-readmes.py
 
-release-patch: ## bump the patch version, tag it, and push, which publishes everywhere
+release-patch: ## check, wait for CI, then tag the next patch version, which publishes everywhere
 	scripts/release.sh patch
 
-release-minor: ## bump the minor version, tag it, and push, which publishes everywhere
+release-minor: ## the same for the next minor version
 	scripts/release.sh minor
 
-release-major: ## bump the major version, tag it, and push, which publishes everywhere
+release-major: ## the same for the next major version
 	scripts/release.sh major
