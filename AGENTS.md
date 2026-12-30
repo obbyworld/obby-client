@@ -40,6 +40,7 @@ crates/
     src/model/unread.rs  what a read marker leaves unread
     src/session.rs     protocol lines folded into the model
     src/session/messages.rs  which chat a line belongs to, its rows, and edits to a message
+    src/session/whois.rs     what a WHOIS says, for the person and for each connection
     src/batch.rs       batch tracking, nesting, in-batch dedup
     src/timer.rs       deadlines and reconnect backoff, no clock of its own
     src/label.rs       labeled-response correlation

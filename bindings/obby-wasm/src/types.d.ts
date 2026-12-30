@@ -2444,14 +2444,6 @@ server_info: string | null,
  */
 operator: string | null, 
 /**
- * How long they have been idle, from `317`.
- */
-idle_secs: number | null, 
-/**
- * When they connected, in milliseconds since the Unix epoch, from `317`.
- */
-signon_ms: number | null, 
-/**
  * The channels they are in, keeping the prefix each one carries, from `319`.
  */
 channels: Array<string>, 
@@ -2464,14 +2456,63 @@ account: string | null,
  */
 away: string | null, 
 /**
- * Where they are connecting from, as the server words it, from `338` or `378`.
+ * Their user modes, from `379`.
  */
-actual_host: string | null, 
+modes: string | null, 
 /**
- * True when the server said the connection is over TLS, from `671`.
+ * The security groups they are in, one `320` each in a batch.
  */
-secure: boolean, 
+security_groups: Array<string>, 
+/**
+ * What else the server says, line by line, from `307`, `320` and `335`.
+ */
+notes: Array<string>, 
+/**
+ * Each connection we may see. A server that does not tell them apart gives one.
+ */
+sessions: Array<WhoisSession>, 
 /**
  * True once the closing `318` arrived and there is nothing more to come.
  */
 complete: boolean, };
+
+/**
+ * One connection of someone a `WHOIS` is about.
+ */
+export type WhoisSession = { 
+/**
+ * The host it really comes from, often with a username, from `338` or `378`.
+ */
+host: string | null, 
+/**
+ * Its address, from `338` or `378`.
+ */
+ip: string | null, 
+/**
+ * How it is encrypted, as the server words it, from `671`. Nothing when it is not.
+ */
+secure: string | null, 
+/**
+ * The fingerprint of its certificate, from `276`.
+ */
+certificate: string | null, 
+/**
+ * How long it has been idle, from `317`.
+ */
+idle_secs: number | null, 
+/**
+ * When it connected, in milliseconds since the Unix epoch, from `317`.
+ */
+signon_ms: number | null, 
+/**
+ * The two letters of its country, from `344`.
+ */
+country_code: string | null, 
+/**
+ * The name of its country, from `344`.
+ */
+country: string | null, 
+/**
+ * The network it comes from, such as `AS15169 [Google LLC]`, from `569`.
+ */
+network: string | null, };

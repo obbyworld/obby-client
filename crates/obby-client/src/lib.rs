@@ -78,7 +78,7 @@ pub use extensions::{
 };
 pub use model::{
     Channel, ChatMessage, Conversation, DEFAULT_RETENTION, LocalUser, Member, Membership,
-    MessageKey, MessageKind, MessageLog, Model, Person, ReadMarker, Redaction, Whois,
+    MessageKey, MessageKind, MessageLog, Model, Person, ReadMarker, Redaction, Whois, WhoisSession,
 };
 pub use monitor::WatchList;
 pub use random::Random;

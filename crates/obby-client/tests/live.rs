@@ -86,8 +86,8 @@ fn describe_whois(client: &Client, nick: &str) -> Option<String> {
     let whois = client.model().whois(&client.isupport().fold(nick))?;
     whois.host.as_ref()?;
     Some(format!(
-        "whois: host {:?}, server {:?}, secure {}, channels {:?}",
-        whois.host, whois.server, whois.secure, whois.channels
+        "whois: host {:?}, server {:?}, channels {:?}, sessions {:?}",
+        whois.host, whois.server, whois.channels, whois.sessions
     ))
 }
 

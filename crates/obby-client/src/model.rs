@@ -574,23 +574,48 @@ pub struct Whois {
     pub server_info: Option<String>,
     /// How the server describes their operator privileges, from `313`, when they have any.
     pub operator: Option<String>,
-    /// How long they have been idle, from `317`.
-    pub idle_secs: Option<u32>,
-    /// When they connected, in milliseconds since the Unix epoch, from `317`.
-    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
-    pub signon_ms: Option<u64>,
     /// The channels they are in, keeping the prefix each one carries, from `319`.
     pub channels: Vec<String>,
     /// The account they are logged in as, from `330`.
     pub account: Option<String>,
     /// Their away message, from `301`, when they are away.
     pub away: Option<String>,
-    /// Where they are connecting from, as the server words it, from `338` or `378`.
-    pub actual_host: Option<String>,
-    /// True when the server said the connection is over TLS, from `671`.
-    pub secure: bool,
+    /// Their user modes, from `379`.
+    pub modes: Option<String>,
+    /// The security groups they are in, one `320` each in a batch.
+    pub security_groups: Vec<String>,
+    /// What else the server says, line by line, from `307`, `320` and `335`.
+    pub notes: Vec<String>,
+    /// Each connection we may see. A server that does not tell them apart gives one.
+    pub sessions: Vec<WhoisSession>,
     /// True once the closing `318` arrived and there is nothing more to come.
     pub complete: bool,
+}
+
+/// One connection of someone a `WHOIS` is about.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+pub struct WhoisSession {
+    /// The host it really comes from, often with a username, from `338` or `378`.
+    pub host: Option<String>,
+    /// Its address, from `338` or `378`.
+    pub ip: Option<String>,
+    /// How it is encrypted, as the server words it, from `671`. Nothing when it is not.
+    pub secure: Option<String>,
+    /// The fingerprint of its certificate, from `276`.
+    pub certificate: Option<String>,
+    /// How long it has been idle, from `317`.
+    pub idle_secs: Option<u32>,
+    /// When it connected, in milliseconds since the Unix epoch, from `317`.
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub signon_ms: Option<u64>,
+    /// The two letters of its country, from `344`.
+    pub country_code: Option<String>,
+    /// The name of its country, from `344`.
+    pub country: Option<String>,
+    /// The network it comes from, such as `AS15169 [Google LLC]`, from `569`.
+    pub network: Option<String>,
 }
 
 /// A channel we are in.

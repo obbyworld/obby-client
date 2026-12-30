@@ -94,6 +94,9 @@ impl Client {
             self.catch_up_people(&messages);
             return;
         }
+        if session::whois::batch(&mut self.context(None), &closed.kind, &messages) {
+            return;
+        }
         for message in &messages {
             self.dispatch(message);
         }

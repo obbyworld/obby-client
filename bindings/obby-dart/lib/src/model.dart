@@ -6833,13 +6833,13 @@ class Whois {
     this.server,
     this.serverInfo,
     this.operator,
-    this.idleSecs,
-    this.signonMs,
     required this.channels,
     this.account,
     this.away,
-    this.actualHost,
-    required this.secure,
+    this.modes,
+    required this.securityGroups,
+    required this.notes,
+    required this.sessions,
     required this.complete,
   });
 
@@ -6851,13 +6851,13 @@ class Whois {
     server: json['server'] == null ? null : json['server'] as String,
     serverInfo: json['server_info'] == null ? null : json['server_info'] as String,
     operator: json['operator'] == null ? null : json['operator'] as String,
-    idleSecs: json['idle_secs'] == null ? null : json['idle_secs'] as int,
-    signonMs: json['signon_ms'] == null ? null : json['signon_ms'] as int,
     channels: (json['channels'] as List? ?? const []).map((e) => e as String).toList(),
     account: json['account'] == null ? null : json['account'] as String,
     away: json['away'] == null ? null : json['away'] as String,
-    actualHost: json['actual_host'] == null ? null : json['actual_host'] as String,
-    secure: json['secure'] as bool? ?? false,
+    modes: json['modes'] == null ? null : json['modes'] as String,
+    securityGroups: (json['security_groups'] as List? ?? const []).map((e) => e as String).toList(),
+    notes: (json['notes'] as List? ?? const []).map((e) => e as String).toList(),
+    sessions: (json['sessions'] as List? ?? const []).map((e) => WhoisSession.fromJson(e as Map<String, dynamic>)).toList(),
     complete: json['complete'] as bool? ?? false,
   );
 
@@ -6869,13 +6869,13 @@ class Whois {
     'server': server,
     'server_info': serverInfo,
     'operator': operator,
-    'idle_secs': idleSecs,
-    'signon_ms': signonMs,
     'channels': channels.map((e) => e).toList(),
     'account': account,
     'away': away,
-    'actual_host': actualHost,
-    'secure': secure,
+    'modes': modes,
+    'security_groups': securityGroups.map((e) => e).toList(),
+    'notes': notes.map((e) => e).toList(),
+    'sessions': sessions.map((e) => e.toJson()).toList(),
     'complete': complete,
   };
 
@@ -6900,12 +6900,6 @@ class Whois {
   /// How the server describes their operator privileges, from `313`, when they have any.
   final String? operator;
 
-  /// How long they have been idle, from `317`.
-  final int? idleSecs;
-
-  /// When they connected, in milliseconds since the Unix epoch, from `317`.
-  final int? signonMs;
-
   /// The channels they are in, keeping the prefix each one carries, from `319`.
   final List<String> channels;
 
@@ -6915,12 +6909,84 @@ class Whois {
   /// Their away message, from `301`, when they are away.
   final String? away;
 
-  /// Where they are connecting from, as the server words it, from `338` or `378`.
-  final String? actualHost;
+  /// Their user modes, from `379`.
+  final String? modes;
 
-  /// True when the server said the connection is over TLS, from `671`.
-  final bool secure;
+  /// The security groups they are in, one `320` each in a batch.
+  final List<String> securityGroups;
+
+  /// What else the server says, line by line, from `307`, `320` and `335`.
+  final List<String> notes;
+
+  /// Each connection we may see. A server that does not tell them apart gives one.
+  final List<WhoisSession> sessions;
 
   /// True once the closing `318` arrived and there is nothing more to come.
   final bool complete;
+}
+
+/// One connection of someone a `WHOIS` is about.
+class WhoisSession {
+  const WhoisSession({
+    this.host,
+    this.ip,
+    this.secure,
+    this.certificate,
+    this.idleSecs,
+    this.signonMs,
+    this.countryCode,
+    this.country,
+    this.network,
+  });
+
+  factory WhoisSession.fromJson(Map<String, dynamic> json) => WhoisSession(
+    host: json['host'] == null ? null : json['host'] as String,
+    ip: json['ip'] == null ? null : json['ip'] as String,
+    secure: json['secure'] == null ? null : json['secure'] as String,
+    certificate: json['certificate'] == null ? null : json['certificate'] as String,
+    idleSecs: json['idle_secs'] == null ? null : json['idle_secs'] as int,
+    signonMs: json['signon_ms'] == null ? null : json['signon_ms'] as int,
+    countryCode: json['country_code'] == null ? null : json['country_code'] as String,
+    country: json['country'] == null ? null : json['country'] as String,
+    network: json['network'] == null ? null : json['network'] as String,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'host': host,
+    'ip': ip,
+    'secure': secure,
+    'certificate': certificate,
+    'idle_secs': idleSecs,
+    'signon_ms': signonMs,
+    'country_code': countryCode,
+    'country': country,
+    'network': network,
+  };
+
+  /// The host it really comes from, often with a username, from `338` or `378`.
+  final String? host;
+
+  /// Its address, from `338` or `378`.
+  final String? ip;
+
+  /// How it is encrypted, as the server words it, from `671`. Nothing when it is not.
+  final String? secure;
+
+  /// The fingerprint of its certificate, from `276`.
+  final String? certificate;
+
+  /// How long it has been idle, from `317`.
+  final int? idleSecs;
+
+  /// When it connected, in milliseconds since the Unix epoch, from `317`.
+  final int? signonMs;
+
+  /// The two letters of its country, from `344`.
+  final String? countryCode;
+
+  /// The name of its country, from `344`.
+  final String? country;
+
+  /// The network it comes from, such as `AS15169 [Google LLC]`, from `569`.
+  final String? network;
 }

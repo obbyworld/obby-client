@@ -28,7 +28,7 @@ casemapping: Ascii
   member me (key me)
 
 == whois alice ==
-Whois { nick: "alice", username: Some("ident"), host: Some("host.example"), realname: Some("Alice Smith"), server: Some("irc.example.org"), server_info: Some("ObbyIRCd"), operator: None, idle_secs: Some(42), signon_ms: Some(1787477054000), channels: ["~@#obby"], account: Some("alice_acct"), away: None, actual_host: None, secure: true, complete: true }
+Whois { nick: "alice", username: Some("ident"), host: Some("host.example"), realname: Some("Alice Smith"), server: Some("irc.example.org"), server_info: Some("ObbyIRCd"), operator: None, channels: ["~@#obby"], account: Some("alice_acct"), away: None, modes: None, security_groups: [], notes: [], sessions: [WhoisSession { host: None, ip: None, secure: Some("is using a Secure Connection"), certificate: None, idle_secs: Some(42), signon_ms: Some(1787477054000), country_code: None, country: None, network: None }], complete: true }
 
 == bot weatherbot ==
 weatherbot (id Some("b1"), from config false)  commands: forecast radar
@@ -61,6 +61,6 @@ ModelChanged { change: MessageAdded { target: "#obby", key: MessageKey { time_ms
 ModelChanged { change: MessageEdited { target: "#obby", msgid: "p1", edit: Preview { preview: LinkPreview { title: "Example Domain", snippet: Some("A domain for examples"), image: None } } } }
 BotsChanged { nick: "weatherbot" }
 BotsChanged { nick: "weatherbot" }
-ModelChanged { change: WhoisReceived { nick: "alice", whois: Whois { nick: "alice", username: Some("ident"), host: Some("host.example"), realname: Some("Alice Smith"), server: Some("irc.example.org"), server_info: Some("ObbyIRCd"), operator: None, idle_secs: Some(42), signon_ms: Some(1787477054000), channels: ["~@#obby"], account: Some("alice_acct"), away: None, actual_host: None, secure: true, complete: true } } }
+ModelChanged { change: WhoisReceived { nick: "alice", whois: Whois { nick: "alice", username: Some("ident"), host: Some("host.example"), realname: Some("Alice Smith"), server: Some("irc.example.org"), server_info: Some("ObbyIRCd"), operator: None, channels: ["~@#obby"], account: Some("alice_acct"), away: None, modes: None, security_groups: [], notes: [], sessions: [WhoisSession { host: None, ip: None, secure: Some("is using a Secure Connection"), certificate: None, idle_secs: Some(42), signon_ms: Some(1787477054000), country_code: None, country: None, network: None }], complete: true } } }
 ModelChanged { change: ChannelRenamed { from: "#obby", to: "#obby-world" } }
 ModelChanged { change: ChannelJoined { channel: "^general" } }

@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 
 use super::{hear, registered, written};
-use obby_client::{Change, Client, Command, Event, Now, Parted, SavedTarget, TargetSummary};
+use obby_client::{
+    Change, Client, Command, Event, Now, Parted, SavedTarget, TargetSummary, Whois, WhoisSession,
+};
 
 fn changes(events: Vec<Event>) -> Vec<Change> {
     let change = |event| match event {
@@ -252,6 +254,73 @@ fn we_are_away_once_the_server_says_so() {
         &[":s 305 me :You are no longer marked as being away"],
     );
     assert_eq!(client.state().me.away, None);
+}
+
+#[test]
+fn a_whois_keeps_each_connection_apart() {
+    let mut client = registered("message-tags batch obby.world/whois");
+    let events = hear(
+        &mut client,
+        &[
+            ":s BATCH +w obby.world/whois bob",
+            "@batch=w :s 311 me bob ident host.example * :Bob Smith",
+            "@batch=w :s 301 me bob :on holiday",
+            "@batch=w :s BATCH +g obby.world/whois-security-groups 2",
+            "@batch=g :s 320 me bob :known-users",
+            "@batch=g :s 320 me bob :tls-users",
+            "@batch=w :s BATCH -g",
+            "@batch=w :s BATCH +s1 obby.world/whois-session 1 2",
+            "@batch=s1 :s 378 me bob :is connecting from bob@home.example 192.0.2.1",
+            "@batch=s1 :s 276 me bob :has client certificate fingerprint a1b2",
+            "@batch=s1 :s 317 me bob 42 1788688770 :seconds idle, signon time",
+            "@batch=s1 :s 344 me bob GB :is connecting from United Kingdom",
+            "@batch=s1 :s 569 me bob 2856 :is connecting from AS2856 [British Telecom]",
+            "@batch=w :s BATCH -s1",
+            "@batch=w :s BATCH +s2 obby.world/whois-session 2 2",
+            "@batch=s2 :s 378 me bob :is connecting from *@phone.example 192.0.2.2",
+            "@batch=w :s BATCH -s2",
+            "@batch=w :s 320 me bob :is connected from 2 sessions",
+            "@batch=w :s 318 me bob :End of /WHOIS list.",
+            ":s BATCH -w",
+        ],
+    );
+    let text = |text: &str| Some(text.to_string());
+    let expected = Whois {
+        nick: "bob".into(),
+        username: text("ident"),
+        host: text("host.example"),
+        realname: text("Bob Smith"),
+        away: text("on holiday"),
+        security_groups: vec!["known-users".into(), "tls-users".into()],
+        notes: vec!["is connected from 2 sessions".into()],
+        sessions: vec![
+            WhoisSession {
+                host: text("bob@home.example"),
+                ip: text("192.0.2.1"),
+                certificate: text("a1b2"),
+                idle_secs: Some(42),
+                signon_ms: Some(1_788_688_770_000),
+                country_code: text("GB"),
+                country: text("United Kingdom"),
+                network: text("AS2856 [British Telecom]"),
+                ..WhoisSession::default()
+            },
+            WhoisSession {
+                host: text("*@phone.example"),
+                ip: text("192.0.2.2"),
+                ..WhoisSession::default()
+            },
+        ],
+        complete: true,
+        ..Whois::default()
+    };
+    assert_eq!(
+        changes(events),
+        [Change::WhoisReceived {
+            nick: "bob".into(),
+            whois: Box::new(expected),
+        }]
+    );
 }
 
 #[test]

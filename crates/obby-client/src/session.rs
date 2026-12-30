@@ -12,6 +12,7 @@ use obby_proto::{CaseFolded, Casemapping, Isupport, Message as Line, parse_chann
 use crate::model::{Channel, Chat, ChatMessage, Member, Model, Person, ReadMarker, Whois};
 
 mod messages;
+pub(crate) mod whois;
 
 pub use messages::HistoryEdit;
 pub(crate) use messages::{Page, chat_of, kept_tags};
@@ -341,9 +342,8 @@ pub(crate) fn apply(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
         // 760 is WHOIS surfacing metadata inline, with the same shape as a 761 reply
         "760" | "761" | "766" => metadata(ctx, line, 1),
         // one WHOIS reply, numeric by numeric, reported once when 318 closes it
-        "311" | "312" | "313" | "317" | "318" | "319" | "330" | "338" | "378" | "671" => {
-            whois(ctx, line, &command)
-        }
+        "276" | "307" | "311" | "312" | "313" | "317" | "318" | "319" | "320" | "330" | "335"
+        | "338" | "344" | "378" | "379" | "569" | "671" => whois::numeric(ctx, line),
         "353" => names(ctx, line),
         "352" => who_reply(ctx, line),
         "354" => whox_reply(ctx, line),
@@ -508,62 +508,6 @@ fn is_merge(ctx: &Context<'_>, from: &str, to: &str) -> bool {
 fn counts(ctx: &mut Context<'_>, name: &str) -> Option<Change> {
     let chat = ctx.model.chat_mut(&ctx.isupport.fold(name))?;
     Some(read_marker_moved(name.to_string(), &chat))
-}
-
-/// Collect one numeric of a `WHOIS` reply, reporting the record only once `318` closes it.
-///
-/// Every numeric here is `<us> <them> ...`, so the second parameter names who the reply is about.
-/// The vendor `obby.world/whois` batch changes nothing about this: it wraps the same numerics, and
-/// the engine unwraps a batch before anything reaches here.
-fn whois(ctx: &mut Context<'_>, line: &Line, command: &str) -> Option<Vec<Change>> {
-    let nick = line.param(1)?;
-    let key = ctx.fold(nick);
-    if command == "318" {
-        let record = ctx.model.whois_mut(&key)?;
-        record.complete = true;
-        return Some(alloc::vec![Change::WhoisReceived {
-            nick: nick.to_string(),
-            whois: Box::new(record.clone()),
-        }]);
-    }
-
-    let text = line.trailing().map(ToString::to_string);
-    let record = ctx.model.whois_or_insert(key, nick);
-    match command {
-        "311" => {
-            record.username = line.param(2).map(ToString::to_string);
-            record.host = line.param(3).map(ToString::to_string);
-            record.realname = text;
-        }
-        "312" => {
-            record.server = line.param(2).map(ToString::to_string);
-            record.server_info = text;
-        }
-        "313" => record.operator = text,
-        "317" => {
-            record.idle_secs = line.param(2).and_then(|secs| secs.parse().ok());
-            record.signon_ms = time_ms(line, 3);
-        }
-        "319" => {
-            record.channels = line
-                .param(2)
-                .unwrap_or_default()
-                .split_whitespace()
-                .map(ToString::to_string)
-                .collect();
-        }
-        "330" => record.account = line.param(2).map(ToString::to_string),
-        // 338 names the host in its own parameter; 378 only ever describes it in the trailing text
-        "338" | "378" => {
-            record.actual_host = match line.param(3) {
-                Some(_) => line.param(2).map(ToString::to_string),
-                None => text,
-            };
-        }
-        "671" => record.secure = true,
-        _ => {}
-    }
-    Some(Vec::new())
 }
 
 /// The moment a numeric gives in seconds, in milliseconds since the Unix epoch.
@@ -1054,7 +998,7 @@ fn modes_reply(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<Change>> {
 mod tests {
     use super::messages::mentions;
     use super::*;
-    use crate::model::MessageKind;
+    use crate::model::{MessageKind, WhoisSession};
 
     pub(super) struct Harness {
         pub(super) model: Model,
@@ -1135,6 +1079,8 @@ mod tests {
             ":s 313 me bob :is an IRC Operator",
             ":s 378 me bob :is connecting from *@h4ks.local 172.18.0.1",
             ":s 671 me bob :is using a Secure Connection",
+            ":s 379 me bob :is using modes +iwx ",
+            ":s 307 me bob :is identified for this nick",
             ":s 319 me bob :~@#obby +#other",
             ":s 330 me bob bob_acct :is logged in as",
             ":s 317 me bob 42 1787477054 :seconds idle, signon time",
@@ -1159,9 +1105,20 @@ mod tests {
         assert_eq!(whois.operator.as_deref(), Some("is an IRC Operator"));
         assert_eq!(whois.account.as_deref(), Some("bob_acct"));
         assert_eq!(whois.channels, ["~@#obby", "+#other"]);
-        assert_eq!(whois.idle_secs, Some(42));
-        assert_eq!(whois.signon_ms, Some(1_787_477_054_000));
-        assert!(whois.secure);
+        assert_eq!(whois.modes.as_deref(), Some("+iwx"));
+        assert_eq!(whois.notes, ["is identified for this nick"]);
+        let text = |text: &str| Some(text.to_string());
+        assert_eq!(
+            whois.sessions,
+            [WhoisSession {
+                host: text("*@h4ks.local"),
+                ip: text("172.18.0.1"),
+                secure: text("is using a Secure Connection"),
+                idle_secs: Some(42),
+                signon_ms: Some(1_787_477_054_000),
+                ..WhoisSession::default()
+            }]
+        );
         assert!(whois.complete);
     }
 
@@ -1171,8 +1128,7 @@ mod tests {
         h.feed(
             ":s 317 me bob 18446744073709551615 18446744073709551615 :seconds idle, signon time",
         );
-        let whois = h.whois("bob");
-        assert_eq!((whois.idle_secs, whois.signon_ms), (None, None));
+        assert_eq!(h.whois("bob").sessions, [WhoisSession::default()]);
     }
 
     #[test]
@@ -1189,7 +1145,7 @@ mod tests {
             whois.operator, None,
             "a deopered user sends no 313 to say they lost it"
         );
-        assert!(!whois.secure);
+        assert_eq!(whois.sessions, []);
     }
 
     #[test]
@@ -1204,11 +1160,15 @@ mod tests {
     #[test]
     fn a_338_names_the_host_in_its_own_parameter() {
         let mut h = Harness::new();
+        let host = |h: &Harness, nick: &str| {
+            let session = h.whois(nick).sessions.first().cloned().unwrap_or_default();
+            (session.host, session.ip)
+        };
         h.feed(":s 338 me bob real.host.example :actually using host");
-        assert_eq!(
-            h.whois("bob").actual_host.as_deref(),
-            Some("real.host.example")
-        );
+        assert_eq!(host(&h, "bob"), (Some("real.host.example".into()), None));
+        h.feed(":s 338 me amy ~u@a.example 172.21.0.1 :Actual user@host, Actual IP");
+        let both = (Some("~u@a.example".into()), Some("172.21.0.1".into()));
+        assert_eq!(host(&h, "amy"), both);
     }
 
     #[test]

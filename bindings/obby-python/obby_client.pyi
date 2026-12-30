@@ -1463,13 +1463,25 @@ class Whois(TypedDict):
     server: str | None
     server_info: str | None
     operator: str | None
-    idle_secs: int | None
-    signon_ms: int | None
     channels: list[str]
     account: str | None
     away: str | None
-    actual_host: str | None
-    secure: bool
+    modes: str | None
+    security_groups: list[str]
+    notes: list[str]
+    sessions: list[WhoisSession]
     complete: bool
+
+
+class WhoisSession(TypedDict):
+    host: str | None
+    ip: str | None
+    secure: str | None
+    certificate: str | None
+    idle_secs: int | None
+    signon_ms: int | None
+    country_code: str | None
+    country: str | None
+    network: str | None
 
 # --- generated model types: end ---
