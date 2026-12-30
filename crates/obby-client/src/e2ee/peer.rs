@@ -28,7 +28,6 @@ const MAX_AUTOMATIC_ANSWERS: u32 = 5;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
-#[non_exhaustive]
 pub enum EncryptionAction {
     /// Offer to encrypt, or offer again after a session stopped. While an offer of theirs waits
     /// this shows it again, because only [`EncryptionAction::Accept`] names the key it takes.
@@ -72,7 +71,6 @@ pub enum EncryptionAction {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
-#[non_exhaustive]
 pub enum EncryptionState {
     /// The chat is not encrypted and the user has not asked for it.
     #[default]
@@ -109,7 +107,6 @@ pub enum EncryptionState {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-#[non_exhaustive]
 pub enum EncryptionProblem {
     /// The session went with the connection or the last run. The next message offers a new one.
     SessionLost,

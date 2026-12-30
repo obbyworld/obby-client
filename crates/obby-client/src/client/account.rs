@@ -29,7 +29,6 @@ pub struct Registration {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
-#[non_exhaustive]
 pub enum AccountUpdate {
     /// The account exists.
     ///
@@ -70,7 +69,6 @@ pub enum AccountUpdate {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-#[non_exhaustive]
 pub enum TwoFactorKind {
     /// A code from an authenticator app.
     Totp,
@@ -106,7 +104,6 @@ impl TwoFactorKind {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
-#[non_exhaustive]
 pub enum TwoFactorRequest {
     /// Ask whether a login needs a second factor.
     Status,
@@ -167,7 +164,6 @@ pub enum TwoFactorRequest {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
-#[non_exhaustive]
 pub enum TwoFactorUpdate {
     /// Whether a login needs a second factor.
     Status {

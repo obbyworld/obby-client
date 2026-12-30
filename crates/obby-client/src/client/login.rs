@@ -23,7 +23,6 @@ const MAX_CHALLENGE: usize = 8 * 1024;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
-#[non_exhaustive]
 pub enum LoginStep {
     /// The password was right and the account has a second factor. Answer with a
     /// [`LoginAnswer::Code`], or with a [`LoginAnswer::Bearer`] when the factor is a linked login.
@@ -40,7 +39,6 @@ pub enum LoginStep {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts", optional_fields = nullable))]
 #[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
-#[non_exhaustive]
 pub enum LoginAnswer {
     /// The code an authenticator app shows.
     Code {

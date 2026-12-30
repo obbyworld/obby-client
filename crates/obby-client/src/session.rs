@@ -27,7 +27,6 @@ pub(crate) use messages::{Page, chat_of, kept_tags};
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
-#[non_exhaustive]
 pub enum MessageEdit {
     /// Someone reacted to it.
     React {
@@ -67,7 +66,6 @@ pub enum MessageEdit {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "ts", ts(rename = "ModelChange"))]
 #[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
-#[non_exhaustive]
 pub enum Change {
     /// A message landed in a channel or a conversation.
     ///
@@ -204,7 +202,6 @@ pub enum Change {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
-#[non_exhaustive]
 pub enum Parted {
     /// We left it.
     Left,

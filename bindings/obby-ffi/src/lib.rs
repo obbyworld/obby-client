@@ -963,9 +963,6 @@ fn server_reply_out(
 }
 
 /// Flatten the outcome of something the host asked for, leaving any other event unknown.
-///
-/// `Event` is non-exhaustive, so a version of the engine newer than this ABI reaches a C caller as
-/// an unknown kind with its JSON intact rather than as a build failure.
 fn outcome_out(out: &mut ObbyEvent, event: &Event) {
     match event {
         Event::SendConfirmed { id, .. } => {
@@ -1059,7 +1056,6 @@ fn send_failure_out(out: &mut ObbyEvent, reason: &SendFailure) {
             out.text(ObbyEventField::Code, reason.as_str().unwrap_or_default());
             "withheld"
         }
-        _ => "unknown",
     };
     out.text(ObbyEventField::Reason, word);
 }

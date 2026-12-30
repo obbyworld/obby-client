@@ -21,7 +21,6 @@ pub(crate) const CHUNK: usize = 400;
     feature = "serde",
     serde(tag = "mechanism", rename_all = "snake_case", deny_unknown_fields)
 )]
-#[non_exhaustive]
 pub enum Credentials {
     /// A username and password, by SCRAM when the server offers it.
     ///
@@ -69,7 +68,6 @@ pub enum Credentials {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-#[non_exhaustive]
 pub enum TokenKind {
     /// A signed token the server checks on its own.
     Jwt,
@@ -230,7 +228,6 @@ pub(crate) fn decode_challenge(encoded: &str) -> Option<Vec<u8>> {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-#[non_exhaustive]
 pub enum SaslFailure {
     /// The server refused the account or its password, token or certificate.
     Rejected,

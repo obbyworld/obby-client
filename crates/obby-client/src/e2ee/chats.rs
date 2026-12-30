@@ -108,7 +108,6 @@ pub(crate) enum Body<'a> {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-#[non_exhaustive]
 pub enum WithheldReason {
     /// The chat is encrypted and has no working session. We offered a new one.
     NotReady,

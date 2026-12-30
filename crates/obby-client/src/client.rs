@@ -245,7 +245,6 @@ impl Config {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 #[cfg_attr(feature = "ts", ts(rename = "ObbyEvent"))]
 #[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
-#[non_exhaustive]
 pub enum Event {
     /// A capability was acknowledged, and whatever it enables is now live.
     CapabilitiesAcknowledged {

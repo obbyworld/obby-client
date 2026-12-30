@@ -4,10 +4,7 @@ use obby_client::{Event, LoginStep};
 
 use crate::{ObbyEvent, ObbyEventField, ObbyEventKind};
 
-/// Flatten an event about the account onto the C view of it.
-///
-/// `Event` is non-exhaustive, so a version of the engine newer than this ABI reaches a C caller as
-/// an unknown kind with its JSON intact.
+/// Flatten an event about the account onto the C view of it, leaving any other event unknown.
 pub(crate) fn event_out(out: &mut ObbyEvent, event: &Event) {
     match event {
         Event::LoggedOut => out.kind = ObbyEventKind::LoggedOut,
@@ -19,7 +16,6 @@ pub(crate) fn event_out(out: &mut ObbyEvent, event: &Event) {
                     out.text(ObbyEventField::Step, "passkey");
                     out.text(ObbyEventField::Challenge, challenge);
                 }
-                _ => {}
             }
         }
         Event::StsPolicy { port, duration_s } => {
