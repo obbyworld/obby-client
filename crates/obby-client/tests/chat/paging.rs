@@ -179,7 +179,12 @@ fn read_all(server: &Server, limit: u16, way: &str) -> BTreeSet<usize> {
     };
     let ids = server.log.iter().map(|(id, time)| (time, id));
     let (first, last) = (ids.clone().min().expect("one"), ids.max().expect("one"));
-    let (mut from, to) = (named(*first.1), named(*last.1));
+    // a gap is between two moments, and names no message
+    let place = |at: HistoryPoint| HistoryPoint {
+        msgid: at.msgid.filter(|_| way != "MOMENTS"),
+        ..at
+    };
+    let (mut from, to) = (place(named(*first.1)), place(named(*last.1)));
     let mut found = BTreeSet::new();
     let mut range = HistoryRange::Latest;
     if way != "BEFORE" {
@@ -189,7 +194,7 @@ fn read_all(server: &Server, limit: u16, way: &str) -> BTreeSet<usize> {
     for _ in 0..=server.log.len() {
         match way {
             "AFTER" => range = HistoryRange::After { at: from.clone() },
-            "BETWEEN" => {
+            "BETWEEN" | "MOMENTS" => {
                 range = HistoryRange::Between {
                     from: from.clone(),
                     to: to.clone(),
@@ -202,12 +207,12 @@ fn read_all(server: &Server, limit: u16, way: &str) -> BTreeSet<usize> {
             HistoryRange::Before { at } => at.msgid.clone(),
             _ => from.msgid.clone().filter(|_| way != "BEFORE"),
         };
-        assert!(messages.iter().all(|message| message.msgid != known));
+        assert!(known.is_none() || messages.iter().all(|message| message.msgid != known));
         found.extend(messages.iter().map(|message| {
             let id = message.msgid.as_ref().expect("an id");
             id[1..].parse::<usize>().expect("an id we gave")
         }));
-        if is_end || (way == "BETWEEN" && from.time_ms >= to.time_ms) {
+        if is_end || (["BETWEEN", "MOMENTS"].contains(&way) && from.time_ms >= to.time_ms) {
             return found;
         }
         if way == "BEFORE" {
@@ -217,7 +222,7 @@ fn read_all(server: &Server, limit: u16, way: &str) -> BTreeSet<usize> {
             };
         } else {
             let newest = messages.iter().max_by_key(|message| message.key.time_ms);
-            from = point(newest.expect("one"));
+            from = place(point(newest.expect("one")));
         }
     }
     panic!("the history never ends")
@@ -258,7 +263,7 @@ proptest! {
         log in log(),
         limit in prop::sample::select(vec![1, 2, 3, 7, 50]),
         kind in prop::sample::select(KINDS.to_vec()),
-        way in prop::sample::select(vec!["BEFORE", "AFTER", "BETWEEN"]),
+        way in prop::sample::select(vec!["BEFORE", "AFTER", "BETWEEN", "MOMENTS"]),
     ) {
         let all: BTreeSet<usize> = log.iter().map(|(id, _)| *id).collect();
         let found = read_all(&Server::new(kind, log), limit, way);

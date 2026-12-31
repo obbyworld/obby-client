@@ -6,7 +6,8 @@
 //!
 //! Servers take the id of a message for its time, and then leave out what others said at that moment.
 //! Some also keep messages in the order they arrived, which is not always the order of their times. So
-//! we ask by time from a little past the message, and by its id only when that brings nothing further.
+//! we ask by time from a little past the place, and from the place itself only when that brings nothing
+//! further.
 //!
 //! Each chat remembers since when we may have missed something, until a page says what that was. The
 //! host hears of the gap right before the first message behind it, so whenever it stops, its store
@@ -52,7 +53,7 @@ enum Start {
 struct Ask {
     selector: &'static str,
     points: Vec<HistoryPoint>,
-    /// The messages the host named, when we ask from a little past them.
+    /// The places the host named, when we ask from a little past them.
     named: Vec<HistoryPoint>,
     start: Start,
     after_ms: u64,
@@ -66,7 +67,7 @@ impl Ask {
     fn since(heard_ms: u64) -> Self {
         let after_ms = heard_ms.saturating_sub(1);
         Self {
-            points: alloc::vec![moment(after_ms)],
+            points: alloc::vec![earlier(&moment(heard_ms))],
             after_ms,
             ..Self::from(&HistoryRange::Latest)
         }
@@ -78,6 +79,8 @@ impl Ask {
         let to = moment(now_ms.saturating_add(CLOCK_SKEW_MS));
         Self {
             selector: "TARGETS",
+            // a list can be full of chats of one moment, and from before it we would get it again
+            points: alloc::vec![from.clone(), to.clone()],
             ..Self::from(&HistoryRange::Between { from, to })
         }
     }
@@ -183,19 +186,19 @@ impl From<&HistoryRange> for Ask {
     }
 }
 
-/// A moment before this message, or the moment the host asked from.
+/// A moment a little before this place.
 fn earlier(at: &HistoryPoint) -> HistoryPoint {
-    match at.msgid {
-        Some(_) if at.time_ms > 0 => moment(at.time_ms.saturating_sub(OUT_OF_ORDER_MS + 1)),
-        _ => at.clone(),
+    match at.time_ms {
+        0 => at.clone(),
+        time_ms => moment(time_ms.saturating_sub(OUT_OF_ORDER_MS + 1)),
     }
 }
 
-/// A moment after this message, or the moment the host asked from.
+/// A moment a little after this place.
 fn later(at: &HistoryPoint) -> HistoryPoint {
-    match at.msgid {
-        Some(_) if at.time_ms > 0 => moment(at.time_ms.saturating_add(OUT_OF_ORDER_MS + 1)),
-        _ => at.clone(),
+    match at.time_ms {
+        0 => at.clone(),
+        time_ms => moment(time_ms.saturating_add(OUT_OF_ORDER_MS + 1)),
     }
 }
 
@@ -428,7 +431,7 @@ impl Client {
         // only the server knows who else wrote to us
         let heard_ms = self.model.heard_ms();
         let since_ms = *self.history.away_since_ms.get_or_insert(heard_ms);
-        self.ask_people(since_ms);
+        self.ask_people(since_ms.saturating_sub(OUT_OF_ORDER_MS));
     }
 
     fn ask_people(&mut self, since_ms: u64) {

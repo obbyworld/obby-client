@@ -147,7 +147,7 @@ fn each_range_asks_for_its_side_of_a_message_or_a_moment() {
         ),
         (
             HistoryRange::After { at: noon() },
-            "AFTER #obby timestamp=2026-01-01T12:00:00.000Z",
+            "AFTER #obby timestamp=2026-01-01T11:59:59.989Z",
         ),
         (HistoryRange::Around { at: m1() }, "AROUND #obby msgid=m1"),
         (
@@ -155,14 +155,14 @@ fn each_range_asks_for_its_side_of_a_message_or_a_moment() {
                 from: noon(),
                 to: m1(),
             },
-            "BETWEEN #obby timestamp=2026-01-01T12:00:00.000Z timestamp=2026-01-01T12:30:00.011Z",
+            "BETWEEN #obby timestamp=2026-01-01T11:59:59.989Z timestamp=2026-01-01T12:30:00.011Z",
         ),
         (
             HistoryRange::Between {
                 from: m1(),
                 to: noon(),
             },
-            "BETWEEN #obby timestamp=2026-01-01T12:30:00.011Z timestamp=2026-01-01T12:00:00.000Z",
+            "BETWEEN #obby timestamp=2026-01-01T12:30:00.011Z timestamp=2026-01-01T11:59:59.989Z",
         ),
     ];
     for (range, wire) in ranges {
@@ -571,10 +571,10 @@ fn a_reconnect_asks_each_channel_what_it_missed_and_the_server_who_wrote_to_us()
     let lines = asked(&mut client);
     assert_eq!(
         lines[0],
-        "CHATHISTORY LATEST #obby timestamp=2026-01-01T11:59:59.999Z 100"
+        "CHATHISTORY LATEST #obby timestamp=2026-01-01T11:59:59.989Z 100"
     );
     assert!(
-        lines[1].starts_with("CHATHISTORY TARGETS timestamp=2026-01-01T12:04:59.999Z timestamp="),
+        lines[1].starts_with("CHATHISTORY TARGETS timestamp=2026-01-01T12:04:59.989Z timestamp="),
         "{lines:?}"
     );
     assert_eq!(
@@ -596,8 +596,8 @@ fn a_reconnect_asks_each_channel_what_it_missed_and_the_server_who_wrote_to_us()
     assert_eq!(
         asked(&mut client),
         [
-            "CHATHISTORY LATEST bob timestamp=2026-01-01T12:04:59.999Z 100",
-            "CHATHISTORY LATEST amy timestamp=2026-01-01T12:04:59.999Z 100"
+            "CHATHISTORY LATEST bob timestamp=2026-01-01T12:04:59.989Z 100",
+            "CHATHISTORY LATEST amy timestamp=2026-01-01T12:04:59.989Z 100"
         ]
     );
     let events = hear_page(&mut client, "amy", 0, 1);
@@ -643,7 +643,7 @@ fn we_catch_up_by_the_clock_of_the_server() {
     reconnect(&mut client, CAPS);
     assert_eq!(
         asked(&mut client)[0],
-        "CHATHISTORY LATEST #obby timestamp=2026-01-01T11:59:59.999Z 100"
+        "CHATHISTORY LATEST #obby timestamp=2026-01-01T11:59:59.989Z 100"
     );
 }
 
@@ -696,7 +696,7 @@ fn a_person_whose_page_never_came_is_found_again_on_the_next_connection() {
     written(&mut client);
     reconnect(&mut client, CAPS);
     let lines = asked(&mut client);
-    let since = "CHATHISTORY TARGETS timestamp=2026-01-01T11:59:59.999Z ";
+    let since = "CHATHISTORY TARGETS timestamp=2026-01-01T11:59:59.989Z ";
     assert!(
         lines.iter().any(|line| line.starts_with(since)),
         "{lines:?}"
@@ -1120,7 +1120,7 @@ fn a_catch_up_that_fails_leaves_a_gap_and_one_cut_short_starts_over() {
     reconnect(&mut client, CAPS);
     assert_eq!(
         asked(&mut client)[0],
-        "CHATHISTORY LATEST #obby timestamp=2026-01-01T11:59:59.999Z 100",
+        "CHATHISTORY LATEST #obby timestamp=2026-01-01T11:59:59.989Z 100",
         "the page before never came, so we still miss what it held"
     );
     let events = hear(
@@ -1193,7 +1193,7 @@ fn a_restored_client_shows_its_chats_and_catches_up_from_them() {
     assert!(lines.contains(&"JOIN ^room".to_string()), "{lines:?}");
     assert!(
         lines.contains(
-            &"CHATHISTORY LATEST #a[1] timestamp=2026-01-01T12:00:59.999Z 100".to_string()
+            &"CHATHISTORY LATEST #a[1] timestamp=2026-01-01T12:00:59.989Z 100".to_string()
         )
     );
 

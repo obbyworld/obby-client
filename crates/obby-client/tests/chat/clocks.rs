@@ -29,8 +29,8 @@ const HEARD: &[&str] = &[
 ];
 
 const ASKED: [&str; 2] = [
-    "CHATHISTORY LATEST #obby timestamp=2026-01-01T10:59:59.999Z 100",
-    "CHATHISTORY TARGETS timestamp=2026-01-01T10:59:59.999Z timestamp=2026-01-02T12:00:00.000Z 100",
+    "CHATHISTORY LATEST #obby timestamp=2026-01-01T10:59:59.989Z 100",
+    "CHATHISTORY TARGETS timestamp=2026-01-01T10:59:59.989Z timestamp=2026-01-02T12:00:00.000Z 100",
 ];
 
 #[test]
