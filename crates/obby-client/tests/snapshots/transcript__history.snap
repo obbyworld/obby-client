@@ -6,6 +6,7 @@ expression: "replay(include_str!(\"transcripts/history.irc\"))"
 CAP LS 302
 NICK me
 USER me 0 * me
+PING obby-caught-up-1
 WHO #obby
 
 == connection ==

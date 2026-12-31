@@ -836,6 +836,7 @@ mod tests {
                 0,
             );
         }
+        assert_eq!(drain(client), "PING obby-caught-up-1\r\n");
 
         let mut timeout = 0u64;
         assert!(unsafe { obby_client_poll_timeout(client, &raw mut timeout) });

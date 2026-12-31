@@ -3012,6 +3012,20 @@ after_ms: number,
  */
 before_ms: number, } | 
 /**
+ * The server is done with everything we asked for by ourselves after it let us in: the channels we
+ * joined, what we missed in the chats, and how far we have read. It comes once per connection, on
+ * every server, and never when the link drops first.
+ *
+ * Something can still be missing: the server can have refused some of it or left it without an
+ * answer, and an `"history_gap"` stays open until its page comes. What you ask for with
+ * `"history"` is not part of it, since each of those ends in an event of its own. Who is in
+ * the channels, and what these people say about themselves, can come later.
+ *
+ * Behind a bouncer that passes a join on to its network, we wait up to 30 seconds for the answer.
+ * When we log in to an account only later, we ask for more after this and say nothing at the end.
+ */
+{ "type": "caught_up" } | 
+/**
  * The answer to `"list_masks"`, once it is complete.
  */
 { "type": "masks_listed", 

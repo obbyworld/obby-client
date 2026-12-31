@@ -33,6 +33,8 @@ impl Client {
     ///     unix_ms: 1_788_688_770_000,
     /// };
     /// client.handle_bytes(b":irc.example.org 001 mynick :Welcome\r\n", now);
+    /// while client.poll_transmit().is_some() {}
+    ///
     /// let join = Command::Join {
     ///     channel: "#obby".into(),
     ///     key: None,

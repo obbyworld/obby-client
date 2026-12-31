@@ -8,6 +8,7 @@ NICK me
 USER me 0 * me
 CAP REQ :message-tags server-time batch echo-message draft/read-marker
 CAP END
+PING obby-caught-up-1
 WHO #obby
 
 == connection ==

@@ -591,6 +591,12 @@ impl PendingJoins {
         self.0.get(channel).is_some_and(|join| join.unanswered > 0)
     }
 
+    /// True while the server has to answer one, or we have to send one again.
+    pub(super) fn is_any_open(&self) -> bool {
+        let mut joins = self.0.values();
+        joins.any(|join| join.unanswered > 0 || join.is_retry)
+    }
+
     pub(super) fn is_leaving(&self, channel: &CaseFolded) -> bool {
         self.0.get(channel).is_some_and(|join| join.is_leaving)
     }

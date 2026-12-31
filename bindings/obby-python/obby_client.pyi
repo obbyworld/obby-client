@@ -2191,6 +2191,21 @@ class ObbyEventHistoryGap(TypedDict):
     before_ms: int
     """The time of the first message after it."""
 
+class ObbyEventCaughtUp(TypedDict):
+    """The server is done with everything we asked for by ourselves after it let us in: the channels we
+    joined, what we missed in the chats, and how far we have read. It comes once per connection, on
+    every server, and never when the link drops first.
+
+    Something can still be missing: the server can have refused some of it or left it without an
+    answer, and an `ObbyEventHistoryGap` stays open until its page comes. What you ask for with
+    `CommandHistory` is not part of it, since each of those ends in an event of its own. Who is in
+    the channels, and what these people say about themselves, can come later.
+
+    Behind a bouncer that passes a join on to its network, we wait up to 30 seconds for the answer.
+    When we log in to an account only later, we ask for more after this and say nothing at the end.
+    """
+    type: Literal["caught_up"]
+
 class ObbyEventMasksListed(TypedDict):
     """The answer to `CommandListMasks`, once it is complete."""
     type: Literal["masks_listed"]
@@ -2303,7 +2318,7 @@ class ObbyEventEventsLost(TypedDict):
 # Events are drained with `poll_event` rather than delivered through a callback, because
 # a callback needs a different lifetime, threading and re-entrancy contract in every language this
 # engine is bound into.
-ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventPersistenceChanged, ObbyEventBouncerNetworkChanged, ObbyEventBouncerNetworkRemoved, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventServicesChanged, ObbyEventPushRegistered, ObbyEventPushUnregistered, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventEncryptionChanged, ObbyEventKeysChanged, ObbyEventKeysRejected, ObbyEventMessageWithheld, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventHistoryPage, ObbyEventHistoryFailed, ObbyEventHistoryGap, ObbyEventMasksListed, ObbyEventChannelsListed, ObbyEventChannelListFailed, ObbyEventMessageOfTheDay, ObbyEventInviteLinks, ObbyEventNamedModesOffered, ObbyEventInvited, ObbyEventCommandRefused, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage, ObbyEventEventsLost]
+ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventPersistenceChanged, ObbyEventBouncerNetworkChanged, ObbyEventBouncerNetworkRemoved, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventServicesChanged, ObbyEventPushRegistered, ObbyEventPushUnregistered, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventEncryptionChanged, ObbyEventKeysChanged, ObbyEventKeysRejected, ObbyEventMessageWithheld, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventHistoryPage, ObbyEventHistoryFailed, ObbyEventHistoryGap, ObbyEventCaughtUp, ObbyEventMasksListed, ObbyEventChannelsListed, ObbyEventChannelListFailed, ObbyEventMessageOfTheDay, ObbyEventInviteLinks, ObbyEventNamedModesOffered, ObbyEventInvited, ObbyEventCommandRefused, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage, ObbyEventEventsLost]
 
 
 # The two states an intent frame like `mic` or `hand` toggles between.

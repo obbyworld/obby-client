@@ -100,6 +100,7 @@ impl Client {
         }
         self.pacer
             .queue_once(Lane::Marker, RawMessage::new("MARKREAD", [nick]));
+        self.catching_up.ask_more();
         self.release_paced();
     }
 

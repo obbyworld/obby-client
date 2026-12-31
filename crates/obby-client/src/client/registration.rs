@@ -4,6 +4,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use obby_proto::RawMessage;
 
+use super::caught_up::CatchingUp;
 use super::link::{AfterLoss, Transport};
 use super::{Client, ConnectionPhase, Event, Refusal, checks};
 use crate::command::Command;
@@ -117,6 +118,7 @@ impl Client {
 
     /// Go back to where we were, and join what the host asked for in the meantime.
     pub(super) fn enter_channels(&mut self) {
+        self.catching_up = CatchingUp::START;
         self.resume();
         for (channel, key) in core::mem::take(&mut self.held_joins) {
             self.send(Command::Join { channel, key }, self.clock());

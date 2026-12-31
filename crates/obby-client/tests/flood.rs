@@ -325,6 +325,8 @@ struct World {
     is_encrypted: bool,
     /// When we last wrote something.
     wrote_at_ms: u64,
+    /// When we caught up on the last connection.
+    caught_up_at_ms: Option<u64>,
 }
 
 impl World {
@@ -353,6 +355,7 @@ impl World {
             waiting: BTreeSet::new(),
             is_encrypted: false,
             wrote_at_ms: 0,
+            caught_up_at_ms: None,
         };
         let now = world.now();
         world.us.handle_connected(true, now);
@@ -431,6 +434,7 @@ impl World {
             }
         });
         self.us.restore(saved.collect());
+        self.caught_up_at_ms = None;
         self.server.is_registered = false;
         let now = self.now();
         self.us.handle_connected(true, now);
@@ -576,6 +580,10 @@ impl World {
                 }
                 Event::SendFailed { id, reason } => {
                     panic!("{:?}: {id} failed: {reason:?}", self.server.kind);
+                }
+                Event::CaughtUp => {
+                    assert_eq!(self.caught_up_at_ms, None, "it comes once");
+                    self.caught_up_at_ms = Some(self.now_ms);
                 }
                 Event::LinkDead => panic!("{:?}: the link is dead", self.server.kind),
                 Event::EncryptionChanged { state, .. } => {
@@ -741,6 +749,8 @@ fn no_server_disconnects_us_when_we_come_back_to_many_chats() {
             world.pass(5_000);
             world.say(0, words(30));
             world.finish();
+            world.run_until(600_000, |world| world.caught_up_at_ms.is_some());
+            assert!(world.caught_up_at_ms.is_some(), "{kind:?} is never done");
             world.pass(600_000);
         }
     }
@@ -752,6 +762,7 @@ fn a_channel_we_leave_before_its_join_goes_out_stays_left() {
     world.take(Step::Join { channels: 100 });
     world.pass(300_000);
     world.us.handle_disconnected();
+    world.caught_up_at_ms = None;
     world.server.is_registered = false;
     let now = world.now();
     world.us.handle_connected(true, now);

@@ -6282,6 +6282,7 @@ sealed class ObbyEvent {
       'history_page' => ObbyEventHistoryPage.fromJson(json),
       'history_failed' => ObbyEventHistoryFailed.fromJson(json),
       'history_gap' => ObbyEventHistoryGap.fromJson(json),
+      'caught_up' => ObbyEventCaughtUp.fromJson(json),
       'masks_listed' => ObbyEventMasksListed.fromJson(json),
       'channels_listed' => ObbyEventChannelsListed.fromJson(json),
       'channel_list_failed' => ObbyEventChannelListFailed.fromJson(json),
@@ -7579,6 +7580,26 @@ class ObbyEventHistoryGap extends ObbyEvent {
 
   /// The time of the first message after it.
   final int beforeMs;
+}
+
+/// The server is done with everything we asked for by ourselves after it let us in: the channels we
+/// joined, what we missed in the chats, and how far we have read. It comes once per connection, on
+/// every server, and never when the link drops first.
+///
+/// Something can still be missing: the server can have refused some of it or left it without an
+/// answer, and an `ObbyEventHistoryGap` stays open until its page comes. What you ask for with
+/// `CommandHistory` is not part of it, since each of those ends in an event of its own. Who is in
+/// the channels, and what these people say about themselves, can come later.
+///
+/// Behind a bouncer that passes a join on to its network, we wait up to 30 seconds for the answer.
+/// When we log in to an account only later, we ask for more after this and say nothing at the end.
+class ObbyEventCaughtUp extends ObbyEvent {
+  const ObbyEventCaughtUp();
+
+  factory ObbyEventCaughtUp.fromJson(Map<String, dynamic> json) => const ObbyEventCaughtUp();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'caught_up'};
 }
 
 /// The answer to `CommandListMasks`, once it is complete.

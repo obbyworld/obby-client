@@ -25,6 +25,7 @@ mod bots;
 mod bouncer;
 #[cfg(feature = "voice")]
 mod calls;
+mod caught_up;
 mod checks;
 mod commands;
 mod compose;
@@ -42,6 +43,17 @@ mod login;
 mod markers;
 mod named_modes;
 mod nick;
+
+#[cfg(feature = "serde")]
+fn nick<'de, D: serde::Deserializer<'de>>(value: D) -> Result<String, D::Error> {
+    use serde::{Deserialize as _, de::Error as _};
+    let nick = String::deserialize(value)?;
+    if checks::is_name(&nick) {
+        Ok(nick)
+    } else {
+        Err(D::Error::custom("not a nick"))
+    }
+}
 mod pacing;
 mod persistence;
 #[cfg(feature = "obby")]
@@ -61,6 +73,7 @@ pub use abilities::Abilities;
 use account::AccountRequests;
 pub use account::{AccountUpdate, Registration, TwoFactorKind, TwoFactorRequest, TwoFactorUpdate};
 pub use bouncer::{BouncerNetwork, BouncerRequest};
+use caught_up::CatchingUp;
 use events::Events;
 pub use extended_bans::ExtendedBans;
 use history::History;
@@ -177,17 +190,6 @@ fn default_retention() -> usize {
 fn retention_or_default<'de, D: serde::Deserializer<'de>>(value: D) -> Result<usize, D::Error> {
     use serde::Deserialize as _;
     Ok(Option::deserialize(value)?.unwrap_or_else(default_retention))
-}
-
-#[cfg(feature = "serde")]
-fn nick<'de, D: serde::Deserializer<'de>>(value: D) -> Result<String, D::Error> {
-    use serde::{Deserialize as _, de::Error as _};
-    let nick = String::deserialize(value)?;
-    if checks::is_name(&nick) {
-        Ok(nick)
-    } else {
-        Err(D::Error::custom("not a nick"))
-    }
 }
 
 impl Config {
@@ -561,6 +563,18 @@ pub enum Event {
         #[cfg_attr(feature = "ts", ts(type = "number"))]
         before_ms: u64,
     },
+    /// The server is done with everything we asked for by ourselves after it let us in: the channels we
+    /// joined, what we missed in the chats, and how far we have read. It comes once per connection, on
+    /// every server, and never when the link drops first.
+    ///
+    /// Something can still be missing: the server can have refused some of it or left it without an
+    /// answer, and an [`Event::HistoryGap`] stays open until its page comes. What you ask for with
+    /// [`Command::History`] is not part of it, since each of those ends in an event of its own. Who is in
+    /// the channels, and what these people say about themselves, can come later.
+    ///
+    /// Behind a bouncer that passes a join on to its network, we wait up to 30 seconds for the answer.
+    /// When we log in to an account only later, we ask for more after this and say nothing at the end.
+    CaughtUp,
     /// The answer to [`Command::ListMasks`], once it is complete.
     MasksListed {
         /// The channel.
@@ -669,6 +683,7 @@ pub struct Client {
     channel_keys: alloc::collections::BTreeMap<obby_proto::CaseFolded, Secret>,
     history: History,
     pending_joins: PendingJoins,
+    catching_up: CatchingUp,
     listings: Listings,
     named_modes: NamedModes,
     /// Joins the host asked for before the server let us in.
@@ -766,6 +781,7 @@ impl Client {
             channel_keys: alloc::collections::BTreeMap::new(),
             history: History::default(),
             pending_joins: PendingJoins::default(),
+            catching_up: CatchingUp::default(),
             listings: Listings::default(),
             named_modes: NamedModes::default(),
             metadata_subscriptions: Vec::new(),
@@ -855,6 +871,7 @@ impl Client {
         self.chase_sends();
         self.expire_history();
         self.release_paced();
+        self.chase_catch_up();
     }
 
     /// When [`Client::tick`] next has something to do, as a monotonic instant.
@@ -945,6 +962,7 @@ impl Client {
             self.partial = unfinished.to_vec();
         }
         self.release_paced();
+        self.chase_catch_up();
     }
 
     /// How many inbound lines were dropped, either unparseable or more than we will hold.
@@ -1715,6 +1733,7 @@ mod tests {
         let mut client = Client::new(Config::new("me"));
         client.handle_bytes(b":s 001 me :Welcome\r\n", client.clock());
         events(&mut client);
+        drain(&mut client);
         client.handle_bytes(
             b":s 433 me taken :Nickname is already in use\r\n",
             client.clock(),
@@ -2628,7 +2647,11 @@ mod resume_tests {
         client.handle_connected(true, client.clock());
         sent(&mut client);
         client.handle_bytes(b":s 001 me :Welcome\r\n", client.clock());
-        assert_eq!(sent(&mut client), "", "there is nothing to resume into");
+        assert_eq!(
+            sent(&mut client),
+            "PING obby-caught-up-1\r\n",
+            "there is nothing to resume into, so we only ask when the server is done"
+        );
     }
 
     #[test]

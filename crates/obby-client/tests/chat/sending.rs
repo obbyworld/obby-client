@@ -583,9 +583,9 @@ fn a_dropped_connection_ends_every_message_and_the_next_link_starts_clean() {
     client.handle_disconnected();
     let ended = ends(&hear(&mut client, &[]));
     assert_eq!(ended.len(), 29);
-    // a burst of ten left, joining among them
+    // a burst of ten left, joining and asking when the server is done among them
     for (id, reason) in ended {
-        let expected = if id < 10 {
+        let expected = if id < 9 {
             SendFailure::Unanswered
         } else {
             SendFailure::Disconnected
@@ -734,7 +734,11 @@ fn without_multiline_each_line_goes_alone_and_fits() {
 fn a_part_refused_midway_stops_the_rest() {
     let mut client = connected("echo-message");
     let many = vec!["line"; 40].join("\n");
-    assert_eq!(say(&mut client, 1, &many).len(), 10 - 1, "joining took one");
+    assert_eq!(
+        say(&mut client, 1, &many).len(),
+        10 - 2,
+        "joining took one, and asking when the server is done"
+    );
     let events = hear(&mut client, &[":s 404 me #obby :Muted"]);
     assert_eq!(ends(&events).len(), 1);
     client.tick(at(60_000));

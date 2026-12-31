@@ -1,3 +1,13 @@
+## 0.8.0
+
+A `switch` that names every event needs `ObbyEventCaughtUp`.
+
+- `ObbyEventCaughtUp` says once per connection, on every server, that the server is done with what the engine asks
+  for by itself after the login: the channels it joins, what you missed in the chats, and how far you have read.
+  Something can still be missing, since a server can have refused some of it. What you ask for with
+  `CommandHistory` ends in its own events.
+- How far you have read your private chats arrives before the member details of your channels.
+
 ## 0.7.1
 
 - A command with an id also ends on a server without `labeled-response`: a kick, an invitation, a topic, a

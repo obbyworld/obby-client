@@ -284,6 +284,12 @@ impl History {
             .min()
     }
 
+    /// True while a request of our own may still get its answer.
+    pub(super) fn is_catching_up(&self) -> bool {
+        let mut requests = self.requests.iter();
+        requests.any(|request| request.id.is_none() && !request.is_given_up)
+    }
+
     pub(super) fn went_out(&mut self, serial: u64, deadline_ms: u64) {
         let at = self.requests.iter().position(|it| it.serial == serial);
         if let Some(mut request) = at.and_then(|at| self.requests.remove(at)) {
@@ -373,6 +379,9 @@ impl Client {
         }
         if let (Some(_), Some(target)) = (id, &target) {
             self.join_before(target);
+        }
+        if id.is_none() {
+            self.catching_up.ask_more();
         }
         let serial = self.history.next_serial;
         self.history.next_serial += 1;

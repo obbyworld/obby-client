@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use obby_proto::RawMessage;
 
 use super::account::AccountRequests;
+use super::caught_up::CatchingUp;
 use super::listings::Listings;
 use super::markers::Markers;
 use super::named_modes::NamedModes;
@@ -296,6 +297,7 @@ impl Client {
 
     /// End every message and history request, because nothing can answer them any more.
     fn abandon_requests(&mut self) {
+        self.catching_up = CatchingUp::Idle;
         self.pacer.clear();
         self.abandon_sends();
         self.abandon_history();

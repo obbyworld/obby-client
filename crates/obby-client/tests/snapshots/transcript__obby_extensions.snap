@@ -8,6 +8,7 @@ NICK me
 USER me 0 * me
 CAP REQ :message-tags server-time batch draft/named-modes obsidianirc/cmdslist obby.world/channel-bots draft/bot-cmds obby.world/whois obsidianirc/voice
 CAP END
+PING obby-caught-up-1
 WHO #obby %tcuhnfar,332
 WHO ^general %tcuhnfar,332
 

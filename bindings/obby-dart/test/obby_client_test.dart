@@ -76,6 +76,7 @@ void main() {
     final client = open();
     addTearDown(client.close);
     client.handleBytes(Uint8List.fromList(utf8.encode(':s 001 me :Welcome\r\n')), 0, 0);
+    expect(utf8.decode(client.pollTransmit()!), 'PING obby-caught-up-1\r\n');
     client.seedRandom(seed());
     client.loadKeys(jsonEncode(const SavedKeys(version: 1, peers: []).toJson()));
     client.send(const CommandEncryption(nick: 'bob', action: EncryptionActionStart()), 0, 0);
@@ -218,6 +219,7 @@ void main() {
     addTearDown(client.close);
 
     client.handleBytes(utf8.encode(':s 001 me :Welcome\r\n'), 0, 0);
+    expect(utf8.decode(client.pollTransmit()!), 'PING obby-caught-up-1\r\n');
     client.send(const CommandJoin(channel: '#obby'), 0, 0);
     expect(utf8.decode(client.pollTransmit()!), 'JOIN #obby\r\n');
   });

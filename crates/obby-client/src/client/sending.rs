@@ -960,6 +960,7 @@ impl Client {
 
     /// The server answered the `PING` behind a message, so it is done with everything before it.
     pub(super) fn settle_pong(&mut self, token: &str) {
+        self.settle_catch_up(token);
         let numbers = token.strip_prefix(PING_PREFIX);
         let Some((serial, parts)) = numbers.and_then(|numbers| numbers.split_once('-')) else {
             return;

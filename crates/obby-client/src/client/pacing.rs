@@ -187,6 +187,11 @@ impl Pacer {
             && caught_up_at_ms < now_ms.saturating_add(DIRECT_MS)
     }
 
+    /// True while we did not ask yet how far we have read some conversation.
+    pub(super) fn is_asking_markers(&self) -> bool {
+        self.waiting_in(Lane::Marker).next().is_some()
+    }
+
     /// True while a line for this chat waits among what the user said.
     pub(super) fn is_sending(&self, is_it: impl Fn(&str) -> bool) -> bool {
         let lines = self
