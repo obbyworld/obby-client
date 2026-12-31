@@ -120,11 +120,15 @@ impl World {
     }
 
     fn tell_marker(&mut self, seat: usize, chat: Chat) {
+        self.tell(seat, self.marker_line(seat, chat));
+    }
+
+    pub(crate) fn marker_line(&self, seat: usize, chat: Chat) -> String {
         let marker = self.markers.get(&(seat, chat)).map_or_else(
             || "*".to_string(),
             |at_ms| format!("timestamp={}", format_server_time(*at_ms)),
         );
-        self.tell(seat, format!(":s MARKREAD {} {marker}", NAMES[chat]));
+        format!(":s MARKREAD {} {marker}", NAMES[chat])
     }
 
     pub(crate) fn move_marker(&mut self, seat: usize, chat: Chat, at_ms: u64) {

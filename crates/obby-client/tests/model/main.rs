@@ -117,6 +117,7 @@ fn step() -> impl Strategy<Value = Step> {
             .prop_map(|(seat, from, lines)| Step::PushOnReturn { seat, from, lines }),
         1 => at().prop_map(|(seat, chat)| Step::Read { seat, chat }),
         1 => at().prop_map(|(seat, chat)| Step::ReadElsewhere { seat, chat }),
+        1 => at().prop_map(|(seat, chat)| Step::PushMarker { seat, chat }),
         1 => (at(), limit).prop_map(|((seat, chat), limit)| Step::Ask { seat, chat, limit }),
         2 => seat.clone().prop_map(|seat| Step::Fill { seat }),
         1 => channel.prop_map(|channel| Step::Mute { channel }),

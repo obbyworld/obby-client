@@ -10,6 +10,9 @@ use super::{Client, ConnectionPhase, Event, MAX_INBOUND_LINE, checks};
 use crate::model::{Channel, MessageLog, ReadMarker};
 use crate::session::{self, ModelChange};
 
+/// How far our clock can be behind the server's before we cut a marker that is right.
+const SLOW_CLOCK_MS: u64 = 60_000;
+
 impl Client {
     pub(super) fn read_pushed(&mut self, line: &str) {
         let Some(mut line) = parsed(line) else {
@@ -38,7 +41,12 @@ impl Client {
         self.isupport.casemapping().eq(nick, self.nick())
     }
 
-    /// Move our marker, but not past what we hold, because what comes later would never count.
+    fn is_person(&self, name: &str) -> bool {
+        let mut ends = name.char_indices().filter_map(|(at, _)| name.get(at..));
+        checks::is_name(name) && !ends.any(|end| self.isupport.is_channel(end))
+    }
+
+    /// Move our marker, but not past now, because what comes later would never count.
     fn read_pushed_marker(&mut self, line: &RawMessage) {
         let target = line.param(0).unwrap_or_default();
         let time = line
@@ -46,16 +54,29 @@ impl Client {
             .and_then(|at| at.strip_prefix("timestamp="))
             .and_then(parse_server_time);
         let log = self.model.log(&self.isupport.fold(target));
-        let newest = log.and_then(MessageLog::last);
-        let time = time.filter(|at_ms| *at_ms <= self.wall_clock.horizon_ms());
-        let (Some(at_ms), Some(newest)) = (time, newest) else {
+        let newest_ms = log.and_then(MessageLog::last).map(|it| it.key.time_ms);
+        let now_ms = self.wall_clock.latest_ms().max(newest_ms.unwrap_or(0));
+        let time = time.filter(|at_ms| now_ms > 0 && *at_ms <= self.wall_clock.horizon_ms());
+        let Some(at_ms) = time else {
             return;
         };
-        let marker = ReadMarker::At {
-            time_ms: at_ms.min(newest.key.time_ms),
+        let read_marker = ReadMarker::At {
+            time_ms: at_ms.min(now_ms.saturating_add(SLOW_CLOCK_MS)),
         };
-        let moved = session::move_marker(&mut self.context(None), target, marker);
-        let moved = moved.unwrap_or_default().into_iter();
+        let moved = session::move_marker(&mut self.context(None), target, read_marker);
+        let moved = moved.unwrap_or_else(|| {
+            // the host can hold messages of theirs, and show one, that we do not have
+            let unheld = self
+                .is_person(target)
+                .then(|| ModelChange::ReadMarkerMoved {
+                    target: target.into(),
+                    read_marker,
+                    unread: 0,
+                    mentions: 0,
+                });
+            unheld.into_iter().collect()
+        });
+        let moved = moved.into_iter();
         self.events
             .extend(moved.map(|change| Event::ModelChanged { change }));
     }
@@ -64,9 +85,7 @@ impl Client {
         let horizon_ms = self.wall_clock.horizon_ms();
         let time = line.tag("time").and_then(parse_server_time);
         let target = line.param(0).unwrap_or_default();
-        let mut ends = target.char_indices().filter_map(|(at, _)| target.get(at..));
-        let is_for_us = self.isupport.is_channel(target)
-            || checks::is_name(target) && !ends.any(|end| self.isupport.is_channel(end));
+        let is_for_us = self.isupport.is_channel(target) || self.is_person(target);
         let Some(at_ms) = time.filter(|at_ms| is_for_us && *at_ms <= horizon_ms) else {
             return;
         };

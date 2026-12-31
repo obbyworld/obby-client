@@ -1,3 +1,12 @@
+## 0.8.1
+
+- A pushed `MARKREAD` arrives in `ModelChangeReadMarkerMoved` also where the engine holds no message, so take away
+  the notification of that chat up to that time. That includes a person who is not in `targets()`.
+- A message whose push comes after the `MARKREAD` that covers it no longer counts as unread in a chat the engine
+  holds.
+- An encrypted chat is encrypted again after both people lost their connection, also when one of them comes back 17
+  to 20 seconds after the other. It stayed open until the next message.
+
 ## 0.8.0
 
 What an app has to change:

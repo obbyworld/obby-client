@@ -86,6 +86,11 @@ pub(crate) enum Step {
         seat: usize,
         chat: Chat,
     },
+    /// A push says how far the person read on another device.
+    PushMarker {
+        seat: usize,
+        chat: Chat,
+    },
     /// The app asks for the newest messages.
     Ask {
         seat: usize,
@@ -241,7 +246,8 @@ impl World {
             Step::Drop { seat } => self.drop_link(seat),
             Step::Connect { seat } => self.connect(seat),
             Step::Restart { seat } => self.restart(seat),
-            Step::Push { seat, back } => self.push(seat, back),
+            Step::Push { seat, back } => self.push(seat, self.pushed(seat, back)),
+            Step::PushMarker { seat, chat } => self.push(seat, Some(self.marker_line(seat, chat))),
             Step::PushOnReturn { seat, from, lines } => {
                 self.drop_link(seat);
                 for _ in 0..3 {
@@ -254,7 +260,7 @@ impl World {
                     self.up(seat);
                     self.down(seat);
                 }
-                self.push(seat, 0);
+                self.push(seat, self.pushed(seat, 0));
             }
             Step::Read { seat, chat } => self.read(seat, chat),
             Step::ReadElsewhere { seat, chat } => {
@@ -334,9 +340,9 @@ impl World {
         );
     }
 
-    fn push(&mut self, seat: usize, back: usize) {
+    fn push(&mut self, seat: usize, line: Option<String>) {
         let now = self.now();
-        if let Some(line) = self.pushed(seat, back) {
+        if let Some(line) = line {
             let line = line.into();
             let client = &mut self.seats[seat].client;
             client.send(Command::ReadPushed { line }, now);

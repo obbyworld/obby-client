@@ -147,8 +147,10 @@ impl World {
                 // the engine decides which messages of one moment are among the newest
                 held = kept;
             } else if let Some(oldest) = kept.first() {
-                // the engine counts nothing of a page from before what it holds
-                held.retain(|held| held.key >= oldest.key);
+                // the engine counts nothing of a page from before what it holds, and a message that
+                // came in two pages has another key in each
+                let from = held.iter().position(|held| held.text == oldest.text);
+                held.drain(..from.expect("the host holds what the engine holds"));
             }
             let is_unread = |held: &&&ChatMessage| !held.own && held.key.time_ms > read_ms;
             let unread: Vec<_> = held.iter().filter(is_unread).collect();

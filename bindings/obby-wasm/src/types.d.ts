@@ -1257,9 +1257,12 @@ newest: MessageKey | null, } |
  *   text, also with the keys loaded, because the session that opens it ends with the connection.
  *   The text comes with the server's copy, when that can be opened. A long one can be several
  *   pushes, and one that comes after the server's copy is announced and counted once more.
- * - `MARKREAD` moves our marker up to the newest message we hold there, because we read the chat
- *   elsewhere, and `INVITE` arrives in `"invited"` unless we are
- *   connected, since the server says it there too.
+ * - `MARKREAD` arrives in
+ *   `"read_marker_moved"`, because we read the
+ *   chat elsewhere. It also comes for a person we hold no conversation with, so take away what
+ *   you show of them up to that time. The counts are of the messages we hold.
+ * - `INVITE` arrives in `"invited"` unless we are connected, since
+ *   the server says it there too.
  *
  * We drop every other line, one that is broken or too long, one about a channel we are not in,
  * a message without a `time` that can be true and one that is older than what we hold.

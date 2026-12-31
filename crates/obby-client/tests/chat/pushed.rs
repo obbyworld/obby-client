@@ -268,6 +268,8 @@ fn a_pushed_line_that_is_none_for_us_changes_nothing() {
         "MARKREAD #obby timestamp=never",
         "MARKREAD #obby timestamp=2099-01-01T00:00:00.000Z",
         "MARKREAD #elsewhere timestamp=2026-01-01T13:00:00.000Z",
+        "MARKREAD @#obby timestamp=2026-01-01T13:00:00.000Z",
+        "MARKREAD me,amy timestamp=2026-01-01T13:00:00.000Z",
         "@time=2026-01-01T13:00:00.000Z :bob!u@h PRIVMSG @#obby :to the operators",
         "@time=2026-01-01T13:00:00.000Z :bob!u@h PRIVMSG me,amy :to two",
         ":bob!u@h INVITE amy #new",
@@ -482,16 +484,22 @@ fn a_pushed_message_moves_to_the_time_the_server_has_for_it() {
     );
 }
 
-#[test]
-fn a_pushed_marker_reads_no_further_than_what_we_hold() {
-    let mut client = restored(stored());
-    push(
-        &mut client,
-        "MARKREAD #obby timestamp=2026-01-02T13:00:00.000Z",
-    );
-    let line = "@time=2026-01-01T13:00:00.000Z;msgid=c9 :bob!u@h PRIVMSG #obby :me";
-    push(&mut client, line);
-    assert_eq!(mentions(&client, "#obby"), Some(1));
+fn marker_moved(target: &str, time_ms: u64) -> [Event; 1] {
+    let change = ModelChange::ReadMarkerMoved {
+        target: target.into(),
+        read_marker: ReadMarker::At { time_ms },
+        unread: 0,
+        mentions: 0,
+    };
+    [Event::ModelChanged { change }]
+}
+
+/// The same chats for a host that keeps no messages.
+fn without_messages(mut saved: Vec<SavedTarget>) -> Vec<SavedTarget> {
+    for target in &mut saved {
+        target.messages.clear();
+    }
+    saved
 }
 
 #[test]
@@ -505,15 +513,62 @@ fn a_pushed_marker_reads_a_chat_that_we_hold() {
         &mut client,
         "MARKREAD #obby timestamp=2026-01-01T13:00:00.000Z",
     );
-    let moved = ModelChange::ReadMarkerMoved {
-        target: "#obby".into(),
-        read_marker: ReadMarker::At {
-            time_ms: time("13:00"),
-        },
-        unread: 0,
-        mentions: 0,
-    };
-    assert_eq!(heard, [Event::ModelChanged { change: moved }]);
+    assert_eq!(heard, marker_moved("#obby", time("13:00")));
+}
+
+#[test]
+fn a_pushed_marker_says_what_was_read_where_we_hold_no_message() {
+    let mut client = restored(without_messages(stored()));
+    for (name, target) in [("#OBBY", "#obby"), ("Bob", "bob"), ("carol", "carol")] {
+        let line = format!("MARKREAD {name} timestamp=2026-01-01T13:00:00.000Z");
+        let heard = push(&mut client, &line);
+        assert_eq!(heard, marker_moved(target, time("13:00")));
+    }
+    let held: Vec<_> = client.targets().into_iter().map(|it| it.name).collect();
+    assert_eq!(held, ["#obby", "bob"]);
+}
+
+#[test]
+fn a_message_pushed_after_the_marker_that_covers_it_is_read() {
+    for saved in [stored(), without_messages(stored())] {
+        let mut client = restored(saved);
+        for (chat, target) in [("#obby", "#obby"), ("bob", "me")] {
+            let marker = format!("MARKREAD {chat} timestamp=2026-01-01T13:00:00.000Z");
+            push(&mut client, &marker);
+            for (clock, mentioned) in [("13:00", 0), ("13:01", 1)] {
+                let line = format!(
+                    "@time=2026-01-01T{clock}:00.000Z;msgid={chat}{clock} \
+                     :bob!u@h PRIVMSG {target} :me"
+                );
+                assert_eq!(added(&push(&mut client, &line)).len(), 1);
+                assert_eq!(mentions(&client, chat), Some(mentioned), "{line}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_pushed_marker_from_the_future_reads_nothing_that_is_said_later() {
+    for saved in [stored(), without_messages(stored())] {
+        let mut client = restored(saved);
+        push(
+            &mut client,
+            "MARKREAD #obby timestamp=2026-01-02T13:00:00.000Z",
+        );
+        let line = "@time=2026-01-01T14:02:00.000Z;msgid=c9 :bob!u@h PRIVMSG #obby :me";
+        push(&mut client, line);
+        assert_eq!(mentions(&client, "#obby"), Some(1));
+    }
+}
+
+#[test]
+fn a_pushed_marker_counts_whole_when_our_clock_is_a_little_behind() {
+    let mut client = restored(without_messages(stored()));
+    let heard = push(
+        &mut client,
+        "MARKREAD bob timestamp=2026-01-01T14:00:30.000Z",
+    );
+    assert_eq!(heard, marker_moved("bob", AFTERNOON.unix_ms + 30_000));
 }
 
 #[test]
