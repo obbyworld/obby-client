@@ -524,6 +524,19 @@ pub enum Command {
         /// The answer.
         answer: crate::LoginAnswer,
     },
+    /// Log in as an operator of the server.
+    ///
+    /// It ends in an [`Event::SendConfirmed`](crate::Event::SendConfirmed) once you are one, and in an
+    /// [`Event::SendFailed`](crate::Event::SendFailed) with what the server says when it refuses.
+    LogInAsOperator {
+        /// Your own id for it, as in [`Command::Send`].
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        id: u64,
+        /// The name of the operator, which is one word.
+        name: String,
+        /// Their password.
+        password: Secret,
+    },
     /// Register an account.
     ///
     /// The answer is an [`Event::Account`](crate::Event::Account), or an

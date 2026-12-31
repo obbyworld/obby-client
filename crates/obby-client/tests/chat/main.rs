@@ -13,6 +13,7 @@ mod history;
 mod limits;
 mod messages;
 mod moderation;
+mod operators;
 mod paging;
 mod rights;
 mod sending;

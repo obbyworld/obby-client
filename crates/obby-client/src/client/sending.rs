@@ -32,7 +32,8 @@ use crate::timer::{ANSWER_TIMEOUT_MS, Deadline};
 pub enum SendFailure {
     /// The server said no.
     Refused {
-        /// Its code, a numeric such as `404` or a word such as `MULTILINE_MAX_LINES`.
+        /// Its code, a numeric such as `404` or a word such as `MULTILINE_MAX_LINES`. It is `NOTICE`
+        /// when the server only wrote us a sentence.
         code: String,
         /// Its explanation.
         text: String,
@@ -48,6 +49,8 @@ pub enum SendFailure {
         /// Which argument.
         argument: String,
     },
+    /// It carries a password, and the link is not encrypted.
+    InsecureLink,
     /// We wrote it and never heard what became of it. A message may have arrived, so ask before
     /// you send it again.
     Unanswered,
@@ -73,7 +76,7 @@ impl TryFrom<Refusal> for SendFailure {
             Refusal::NotOffered { capability } => Ok(Self::MissingCapability { capability }),
             Refusal::Invalid { argument } => Ok(Self::Invalid { argument }),
             Refusal::TooLong => Ok(Self::TooLong),
-            refusal @ Refusal::InsecureLink => Err(refusal),
+            Refusal::InsecureLink => Ok(Self::InsecureLink),
             #[cfg(feature = "obby")]
             refusal @ (Refusal::UnknownBotCommand | Refusal::BotOption { .. }) => Err(refusal),
             #[cfg(feature = "e2ee")]
@@ -122,6 +125,14 @@ const NAMED_REFUSALS: [&str; 18] = [
 /// Only operators may do that, which is about a message when it was for a rank such as `@#channel`.
 const NOT_OPERATOR: &str = "482";
 
+/// Our login as an operator, and the numeric that says it worked.
+const OPERATOR_LOGIN: &str = "OPER";
+const NOW_OPERATOR: &str = "381";
+
+/// The refusals of an operator login that name nothing: a wrong password, and nobody by this name who
+/// may log in from here.
+const OPERATOR_REFUSALS: [&str; 2] = ["464", "491"];
+
 /// What tells us that the server took a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Proof {
@@ -147,6 +158,8 @@ struct Part {
     /// How long it was on the wire.
     bytes: usize,
     is_done: bool,
+    /// What the server wrote in the place of the line that says a command is done.
+    notice: Option<String>,
 }
 
 impl Part {
@@ -158,6 +171,16 @@ impl Part {
             is_sent: false,
             bytes: 0,
             is_done: false,
+            notice: None,
+        }
+    }
+
+    /// Whether this line of a reply says that the server did our command. Nothing for a command that
+    /// is done with any reply that holds no refusal.
+    fn is_done_by(&self, line: &RawMessage) -> Option<bool> {
+        match self.echo.command.as_str() {
+            OPERATOR_LOGIN => Some(line.is(NOW_OPERATOR)),
+            _ => None,
         }
     }
 }
@@ -276,6 +299,10 @@ impl Sending {
         self.waiting(|_, part| part.label.as_deref() == Some(label))
     }
 
+    fn operator_login(&self) -> Option<(usize, usize)> {
+        self.waiting(|_, part| part.echo.is(OPERATOR_LOGIN))
+    }
+
     /// The part an unlabelled echo answers, which is the oldest one that says the same.
     ///
     /// A server may take the formatting out of what it relays, so we compare without it. A reaction
@@ -301,6 +328,14 @@ impl Sending {
             return self.labelled(label);
         }
         let code = message.command.as_str();
+        let subject = match code {
+            "FAIL" => message.param(0),
+            "461" => message.param(1),
+            _ => None,
+        };
+        if OPERATOR_REFUSALS.contains(&code) || subject == Some(OPERATOR_LOGIN) {
+            return self.operator_login();
+        }
         if message.is("FAIL") {
             let command = message.param(0)?;
             let is_ours = |part: &Part| match command {
@@ -565,23 +600,28 @@ impl Client {
 
     /// Send a command, and wait for its answer when the host gave it an id.
     pub(super) fn send_wanted(&mut self, id: Option<u64>, mut line: RawMessage) {
-        let Some(label) = id.and_then(|_| self.next_label()) else {
+        let Some(id) = id else {
             self.send_line(&line);
             return;
         };
-        if let Some(id) = id.filter(|_| !self.fits(&line)) {
+        if !self.fits(&line) {
             let reason = SendFailure::TooLong;
             self.events.push_back(Event::SendFailed { id, reason });
             return;
         }
-        line.tags.set(MessageTag::new("label", label.clone()));
+        let label = self.next_label();
+        if let Some(label) = &label {
+            line.tags.set(MessageTag::new("label", label.clone()));
+        }
+        // the rest of the line can hold a password
+        let kept = RawMessage::new(&line.command, line.params.first().cloned());
         let serial = self.sending.next_serial;
         self.sending.next_serial += 1;
         self.sending.outgoing.push_back(Outgoing {
-            id,
+            id: Some(id),
             serial,
             target: chat_key(line.param(0).unwrap_or_default(), &self.isupport),
-            parts: alloc::vec![Part::new(Some(label), line.clone(), false)],
+            parts: alloc::vec![Part::new(label, kept, false)],
             proof: Proof::Reply,
             #[cfg(feature = "e2ee")]
             private: None,
@@ -754,11 +794,40 @@ impl Client {
         }
     }
 
+    /// Settle a command by the one line that says it is done, and keep what the server writes in its
+    /// place.
+    pub(super) fn note_reply(&mut self, line: &RawMessage) {
+        let label = line.tag("label");
+        let found = match label {
+            Some(label) => self.sending.labelled(label),
+            None => self.sending.operator_login(),
+        };
+        let Some(found) = found else { return };
+        let send = self.sending.outgoing.get_mut(found.0);
+        let Some(part) = send.and_then(|send| send.parts.get_mut(found.1)) else {
+            return;
+        };
+        match part.is_done_by(line) {
+            Some(true) => self.finish_part(found),
+            Some(false) if label.is_some() && line.is("NOTICE") => {
+                let text = line.trailing().unwrap_or_default();
+                part.notice.get_or_insert_with(|| text.to_string());
+            }
+            _ => {}
+        }
+    }
+
     /// The reply to a command with an id is complete, and it held no refusal.
     pub(super) fn settle_command(&mut self, label: &str) {
         let proof = |at: usize| self.sending.outgoing.get(at).map(|send| send.proof);
         let found = self.sending.labelled(label);
         if let Some(found) = found.filter(|found| proof(found.0) == Some(Proof::Reply)) {
+            let send = self.sending.outgoing.get(found.0);
+            let part = send.and_then(|send| send.parts.get(found.1));
+            if let Some(text) = part.and_then(|part| part.notice.clone()) {
+                let code = "NOTICE".to_string();
+                self.give_up(found.0, SendFailure::Refused { code, text });
+            }
             self.finish_part(found);
         }
     }

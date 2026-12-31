@@ -21,6 +21,10 @@ list that it has none. In Rust a `Bot` literal needs its new fields.
 - `named_modes_offered` comes on every server that lists its modes, and `offered_modes` holds the same. Without
   `draft/named-modes` we take them from `PREFIX` and `CHANMODES`, with the names that extension has. A mode whose
   letter means something else on another server has its letter as its name. `set_named_mode` works there too.
+- `log_in_as_operator` logs you in as an operator, also on a server without labels. It ends in `send_confirmed`,
+  or in `send_failed` with what the server says. The code is `NOTICE` when the server only wrote a sentence.
+- A command with an id that carries a password ends in `send_failed` with `insecure_link` when the link is not
+  encrypted.
 
 ## 0.6.0
 

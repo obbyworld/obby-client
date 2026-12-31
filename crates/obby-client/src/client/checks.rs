@@ -126,6 +126,7 @@ pub(super) fn name(command: &Command) -> &'static str {
         #[cfg(feature = "voice")]
         Command::RequestCallOffer { .. } => "request_call_offer",
         Command::AnswerLogin { .. } => "answer_login",
+        Command::LogInAsOperator { .. } => "log_in_as_operator",
         Command::Register { .. } => "register",
         Command::Verify { .. } => "verify",
         Command::RequestRecovery { .. } => "request_recovery",
@@ -187,7 +188,8 @@ pub(super) fn wanted_id(command: &Command) -> Option<u64> {
 /// True for a command that carries a secret, or that the server answers with one.
 pub(super) fn is_secret(command: &Command) -> bool {
     match command {
-        Command::Register { .. }
+        Command::LogInAsOperator { .. }
+        | Command::Register { .. }
         | Command::Verify { .. }
         | Command::ConfirmRecovery { .. }
         | Command::SetPassword { .. } => true,
@@ -286,7 +288,8 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
         | Command::UnregisterPush { .. }
         | Command::RunBotCommand { .. }
         | Command::GenerateToken { .. } => return bad_service_argument(command),
-        Command::Register { .. }
+        Command::LogInAsOperator { .. }
+        | Command::Register { .. }
         | Command::Verify { .. }
         | Command::RequestRecovery { .. }
         | Command::ConfirmRecovery { .. }
@@ -393,6 +396,10 @@ fn bad_moderation_argument(command: &Command) -> Option<&'static str> {
 
 fn bad_account_argument(command: &Command) -> Option<&'static str> {
     let checks: &[(&'static str, bool)] = match command {
+        Command::LogInAsOperator { name, password, .. } => &[
+            ("name", is_name(name)),
+            ("password", is_secret_text(password)),
+        ],
         Command::Register { registration } => &[
             (
                 "account",

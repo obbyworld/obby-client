@@ -1394,6 +1394,7 @@ sealed class Command {
       'send_voice_signal' => CommandSendVoiceSignal.fromJson(json),
       'request_call_offer' => CommandRequestCallOffer.fromJson(json),
       'answer_login' => CommandAnswerLogin.fromJson(json),
+      'log_in_as_operator' => CommandLogInAsOperator.fromJson(json),
       'register' => CommandRegister.fromJson(json),
       'verify' => CommandVerify.fromJson(json),
       'request_recovery' => CommandRequestRecovery.fromJson(json),
@@ -2993,6 +2994,52 @@ class CommandAnswerLogin extends Command {
 
   /// The answer.
   final LoginAnswer answer;
+}
+
+/// Log in as an operator of the server.
+///
+/// It ends in an `ObbyEventSendConfirmed` once you are one, and in an
+/// `ObbyEventSendFailed` with what the server says when it refuses.
+class CommandLogInAsOperator extends Command {
+  const CommandLogInAsOperator({
+    required this.id,
+    required this.name,
+    required this.password,
+  });
+
+  factory CommandLogInAsOperator.fromJson(Map<String, dynamic> json) => CommandLogInAsOperator(
+    id: json['id'] as int,
+    name: json['name'] as String,
+    password: json['password'] as Secret,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'log_in_as_operator',
+    'id': id,
+    'name': name,
+    'password': password,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandLogInAsOperator &&
+      id == other.id &&
+      name == other.name &&
+      password == other.password;
+
+  @override
+  int get hashCode => Object.hashAll([id, name, password]);
+
+  /// Your own id for it, as in `CommandSend`.
+  final int id;
+
+  /// The name of the operator, which is one word.
+  final String name;
+
+  /// Their password.
+  final Secret password;
 }
 
 /// Register an account.
@@ -8973,6 +9020,7 @@ sealed class SendFailure {
       'refused' => SendFailureRefused.fromJson(json),
       'missing_capability' => SendFailureMissingCapability.fromJson(json),
       'invalid' => SendFailureInvalid.fromJson(json),
+      'insecure_link' => SendFailureInsecureLink.fromJson(json),
       'unanswered' => SendFailureUnanswered.fromJson(json),
       'disconnected' => SendFailureDisconnected.fromJson(json),
       'too_long' => SendFailureTooLong.fromJson(json),
@@ -9011,7 +9059,8 @@ class SendFailureRefused extends SendFailure {
   @override
   int get hashCode => Object.hashAll([code, text]);
 
-  /// Its code, a numeric such as `404` or a word such as `MULTILINE_MAX_LINES`.
+  /// Its code, a numeric such as `404` or a word such as `MULTILINE_MAX_LINES`. It is `NOTICE`
+  /// when the server only wrote us a sentence.
   final String code;
 
   /// Its explanation.
@@ -9075,6 +9124,16 @@ class SendFailureInvalid extends SendFailure {
 
   /// Which argument.
   final String argument;
+}
+
+/// It carries a password, and the link is not encrypted.
+class SendFailureInsecureLink extends SendFailure {
+  const SendFailureInsecureLink();
+
+  factory SendFailureInsecureLink.fromJson(Map<String, dynamic> json) => const SendFailureInsecureLink();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'insecure_link'};
 }
 
 /// We wrote it and never heard what became of it. A message may have arrived, so ask before

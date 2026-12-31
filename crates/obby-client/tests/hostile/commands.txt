@@ -81,6 +81,7 @@
 {"type":"answer_login","answer":{"type":"code","code":"HUSH"}}
 {"type":"answer_login","answer":{"type":"bearer","token":"HUSH","kind":"jwt"}}
 {"type":"answer_login","answer":{"type":"cancel"}}
+{"type":"log_in_as_operator","id":<id>,"name":"<n>","password":"HUSH"}
 {"type":"register","registration":{"password":"HUSH"}}
 {"type":"verify","account":"<a>","code":"HUSH"}
 {"type":"request_recovery","account":"<a>"}

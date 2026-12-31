@@ -1,0 +1,150 @@
+//! Logging in as an operator, and what only an operator can do.
+
+use super::{NOW, hear, hear_at, registered, written};
+use obby_client::{Client, Command, Config, Event, Now, SendFailure};
+
+const LABELS: &str = "message-tags batch labeled-response";
+const PASSWORD: &str = "correct horse";
+
+fn log_in(client: &mut Client, name: &str, password: &str) -> Vec<String> {
+    let command = Command::LogInAsOperator {
+        id: 7,
+        name: name.into(),
+        password: password.into(),
+    };
+    assert!(!format!("{command:?}").contains(PASSWORD));
+    client.send(command, NOW);
+    written(client)
+}
+
+fn refused(code: &str, text: &str) -> Event {
+    failed(SendFailure::Refused {
+        code: code.into(),
+        text: text.into(),
+    })
+}
+
+fn failed(reason: SendFailure) -> Event {
+    Event::SendFailed { id: 7, reason }
+}
+
+/// How the command with our id ended.
+fn ends(events: Vec<Event>) -> Vec<Event> {
+    let is_end = |event: &Event| {
+        matches!(
+            event,
+            Event::SendConfirmed { .. } | Event::SendFailed { .. } | Event::CommandRefused { .. }
+        )
+    };
+    events.into_iter().filter(is_end).collect()
+}
+
+/// The lines of a reply, in a batch when there are several, as a server with labels sends them.
+fn labelled(label: &str, lines: &[&str]) -> Vec<String> {
+    if let [line] = lines {
+        return vec![format!("@label={label} {line}")];
+    }
+    let mut reply = vec![format!("@label={label} :s BATCH +r labeled-response")];
+    reply.extend(lines.iter().map(|line| format!("@batch=r {line}")));
+    reply.push(":s BATCH -r".into());
+    reply
+}
+
+fn hear_all(client: &mut Client, lines: &[String]) -> Vec<Event> {
+    hear(
+        client,
+        &lines.iter().map(String::as_str).collect::<Vec<_>>(),
+    )
+}
+
+#[test]
+fn a_login_as_operator_ends_with_what_the_server_says() {
+    let worked = Event::SendConfirmed { id: 7 };
+    let policy = ":s NOTICE me :You need TLS";
+    for (reply, end) in [
+        (&[":me MODE me :+o", ":s 381 me :Hello"][..], worked.clone()),
+        (&[":s 381 me :Hello", policy], worked),
+        (
+            &[":s 464 me :Wrong", ":s NOTICE me :Logged"],
+            refused("464", "Wrong"),
+        ),
+        (&[":s 491 me :No"], refused("491", "No")),
+        (&[":s 461 me OPER :More"], refused("461", "More")),
+        (&[":s 400 me OPER :Odd"], refused("400", "Odd")),
+        (&[":s FAIL OPER BAD_LOGIN :No"], refused("BAD_LOGIN", "No")),
+        (&[policy], refused("NOTICE", "You need TLS")),
+        (
+            &[policy, ":s NOTICE me :Really"],
+            refused("NOTICE", "You need TLS"),
+        ),
+    ] {
+        let mut client = registered(LABELS);
+        let line = log_in(&mut client, "root", PASSWORD).concat();
+        assert_eq!(line, "@label=l1 OPER root :correct horse");
+        let events = hear_all(&mut client, &labelled("l1", reply));
+        assert!(!format!("{events:?} {client:?}").contains(PASSWORD));
+        assert_eq!(ends(events), [end], "{reply:?}");
+        assert_eq!(ends(hear(&mut client, &[":s 381 me :Hello"])), []);
+    }
+}
+
+#[test]
+fn a_server_without_labels_tells_us_how_the_login_as_operator_ended_too() {
+    for (line, end) in [
+        (":s 381 me :Hello", Event::SendConfirmed { id: 7 }),
+        (":s 464 me :Wrong", refused("464", "Wrong")),
+        (":s 491 me :No", refused("491", "No")),
+        (":s 461 me OPER :More", refused("461", "More")),
+        (":s FAIL OPER BAD_LOGIN :No", refused("BAD_LOGIN", "No")),
+    ] {
+        let mut client = registered("");
+        assert_eq!(log_in(&mut client, "root", "key"), ["OPER root key"]);
+        let other = [":s 461 me MODE :More", ":s 481 me :No", ":s NOTICE me :Hm"];
+        assert_eq!(ends(hear(&mut client, &other)), []);
+        assert_eq!(ends(hear(&mut client, &[line])), [end], "{line}");
+    }
+}
+
+#[test]
+fn a_login_as_operator_without_an_answer_fails_after_the_server_answers_what_we_said_later() {
+    let mut client = registered("");
+    log_in(&mut client, "root", "key");
+    let late = Now {
+        monotonic_ms: 60_000,
+        unix_ms: 0,
+    };
+    client.tick(late);
+    let ping = written(&mut client).concat();
+    let token = ping.strip_prefix("PING ").expect("a ping");
+    let events = hear_at(&mut client, late, &[&format!(":s PONG s {token}")]);
+    assert_eq!(ends(events), [failed(SendFailure::Unanswered)]);
+}
+
+#[test]
+fn a_login_as_operator_that_cannot_work_never_leaves() {
+    let invalid = |argument: &str| SendFailure::Invalid {
+        argument: argument.into(),
+    };
+    for (name, password, reason) in [
+        ("two words", "key", invalid("name")),
+        ("root\r\nQUIT", "key", invalid("name")),
+        ("", "key", invalid("name")),
+        ("root", "key\nQUIT", invalid("password")),
+        ("root", &"x".repeat(600), SendFailure::TooLong),
+    ] {
+        let mut client = registered(LABELS);
+        assert_eq!(log_in(&mut client, name, password), [] as [&str; 0]);
+        assert_eq!(ends(hear(&mut client, &[])), [failed(reason)]);
+    }
+    let mut client = Client::new(Config::new("me"));
+    log_in(&mut client, "root", "key");
+    let ended = ends(hear(&mut client, &[]));
+    assert_eq!(ended, [failed(SendFailure::Disconnected)]);
+
+    client.handle_connected(false, NOW);
+    hear(&mut client, &[":s CAP * LS :", ":s 001 me :Welcome"]);
+    written(&mut client);
+    assert_eq!(log_in(&mut client, "root", "key"), [] as [&str; 0]);
+    let ended = ends(hear(&mut client, &[]));
+    assert_eq!(ended, [failed(SendFailure::InsecureLink)]);
+}

@@ -133,6 +133,10 @@ impl Client {
                 let line = self.named_mode_line(channel, &name, set, value);
                 self.send_wanted(id, line);
             }
+            Command::LogInAsOperator { id, name, password } => {
+                let line = RawMessage::new("OPER", [name.as_str(), password.expose()]);
+                self.send_wanted(Some(id), line);
+            }
             Command::FetchMetadata { targets } => {
                 for target in targets {
                     let line = RawMessage::new("METADATA", [target, "LIST".to_string()]);
@@ -257,7 +261,9 @@ impl Client {
             reason,
         };
         let id = match command {
-            Command::Send { id, .. } | Command::History { id, .. } => Some(*id),
+            Command::Send { id, .. }
+            | Command::History { id, .. }
+            | Command::LogInAsOperator { id, .. } => Some(*id),
             _ => checks::wanted_id(command),
         };
         let Some(id) = id else {

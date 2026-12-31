@@ -1122,6 +1122,7 @@ impl Client {
     /// Act on one line that is happening now.
     fn dispatch(&mut self, message: &RawMessage) {
         self.act_on(message);
+        self.note_reply(message);
         // a reply of several lines settles when its batch closes
         let label = message.tag("label");
         if let Some(label) = label.filter(|_| !message.tags.contains("batch")) {

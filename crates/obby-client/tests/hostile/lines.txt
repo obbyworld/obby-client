@@ -92,6 +92,8 @@
 :s 907 <me> :x
 :s 908 <me> PLAIN,EXTERNAL :x
 :s 464 <me> :x
+:s 491 <me> :<t>
+:s 381 <me> :<t>
 AUTHENTICATE +
 AUTHENTICATE <b64>
 AUTHENTICATE

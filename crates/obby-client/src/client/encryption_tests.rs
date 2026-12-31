@@ -51,6 +51,7 @@ fn speaks_to_a_person(command: &Command) -> bool {
         | Command::SetHighlights { .. }
         | Command::SetIgnored { .. }
         | Command::AnswerLogin { .. }
+        | Command::LogInAsOperator { .. }
         | Command::Register { .. }
         | Command::Verify { .. }
         | Command::RequestRecovery { .. }

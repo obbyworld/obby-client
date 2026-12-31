@@ -935,6 +935,20 @@ class CommandAnswerLogin(TypedDict):
     answer: LoginAnswer
     """The answer."""
 
+class CommandLogInAsOperator(TypedDict):
+    """Log in as an operator of the server.
+
+    It ends in an `ObbyEventSendConfirmed` once you are one, and in an
+    `ObbyEventSendFailed` with what the server says when it refuses.
+    """
+    type: Literal["log_in_as_operator"]
+    id: int
+    """Your own id for it, as in `CommandSend`."""
+    name: str
+    """The name of the operator, which is one word."""
+    password: Secret
+    """Their password."""
+
 class CommandRegister(TypedDict):
     """Register an account.
 
@@ -1050,7 +1064,7 @@ class CommandSendRawLine(TypedDict):
 #
 # One that has an id always ends in an event with that id. Any other that still waits its turn when
 # the connection goes is dropped without one.
-Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandHistory, CommandKick, CommandSetMode, CommandSetNamedMode, CommandRequestModes, CommandListMasks, CommandListChannels, CommandInvite, CommandSetRealname, CommandFetchMetadata, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandRunBotCommand, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandForgetConversation, CommandSetHighlights, CommandSetIgnored, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandEncryption, CommandResetEncryptionIdentity, CommandSendRawLine]
+Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandHistory, CommandKick, CommandSetMode, CommandSetNamedMode, CommandRequestModes, CommandListMasks, CommandListChannels, CommandInvite, CommandSetRealname, CommandFetchMetadata, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandRunBotCommand, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandForgetConversation, CommandSetHighlights, CommandSetIgnored, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandLogInAsOperator, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandEncryption, CommandResetEncryptionIdentity, CommandSendRawLine]
 
 
 class Config(TypedDict):
@@ -2577,7 +2591,9 @@ class SendFailureRefused(TypedDict):
     """The server said no."""
     type: Literal["refused"]
     code: str
-    """Its code, a numeric such as `404` or a word such as `MULTILINE_MAX_LINES`."""
+    """Its code, a numeric such as `404` or a word such as `MULTILINE_MAX_LINES`. It is `NOTICE`
+    when the server only wrote us a sentence.
+    """
     text: str
     """Its explanation."""
 
@@ -2594,6 +2610,10 @@ class SendFailureInvalid(TypedDict):
     type: Literal["invalid"]
     argument: str
     """Which argument."""
+
+class SendFailureInsecureLink(TypedDict):
+    """It carries a password, and the link is not encrypted."""
+    type: Literal["insecure_link"]
 
 class SendFailureUnanswered(TypedDict):
     """We wrote it and never heard what became of it. A message may have arrived, so ask before
@@ -2616,7 +2636,7 @@ class SendFailureWithheld(TypedDict):
     """Why."""
 
 # Why a message did not arrive, or a page of history or a list of channels did not come.
-SendFailure = Union[SendFailureRefused, SendFailureMissingCapability, SendFailureInvalid, SendFailureUnanswered, SendFailureDisconnected, SendFailureTooLong, SendFailureWithheld]
+SendFailure = Union[SendFailureRefused, SendFailureMissingCapability, SendFailureInvalid, SendFailureInsecureLink, SendFailureUnanswered, SendFailureDisconnected, SendFailureTooLong, SendFailureWithheld]
 
 
 # How a message reads to the people who get it.

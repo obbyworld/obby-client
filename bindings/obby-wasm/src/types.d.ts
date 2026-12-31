@@ -1257,6 +1257,25 @@ channel: string, } |
  */
 answer: LoginAnswer, } | 
 /**
+ * Log in as an operator of the server.
+ *
+ * It ends in an `"send_confirmed"` once you are one, and in an
+ * `"send_failed"` with what the server says when it refuses.
+ */
+{ "type": "log_in_as_operator", 
+/**
+ * Your own id for it, as in `"send"`.
+ */
+id: number, 
+/**
+ * The name of the operator, which is one word.
+ */
+name: string, 
+/**
+ * Their password.
+ */
+password: Secret, } | 
+/**
  * Register an account.
  *
  * The answer is an `"account"`, or an
@@ -3582,7 +3601,8 @@ export type SendFailure =
  */
 { "type": "refused", 
 /**
- * Its code, a numeric such as `404` or a word such as `MULTILINE_MAX_LINES`.
+ * Its code, a numeric such as `404` or a word such as `MULTILINE_MAX_LINES`. It is `NOTICE`
+ * when the server only wrote us a sentence.
  */
 code: string, 
 /**
@@ -3606,6 +3626,10 @@ capability: string, } |
  * Which argument.
  */
 argument: string, } | 
+/**
+ * It carries a password, and the link is not encrypted.
+ */
+{ "type": "insecure_link" } | 
 /**
  * We wrote it and never heard what became of it. A message may have arrived, so ask before
  * you send it again.

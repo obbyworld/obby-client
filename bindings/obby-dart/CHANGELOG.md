@@ -18,6 +18,11 @@ has none.
   the same. Without `draft/named-modes` we take them from `PREFIX` and `CHANMODES`, with the names that extension
   has. A mode whose letter means something else on another server has its letter as its name.
   `CommandSetNamedMode` works there too.
+- `CommandLogInAsOperator` logs you in as an operator, also on a server without labels. It ends in
+  `ObbyEventSendConfirmed`, or in `ObbyEventSendFailed` with what the server says. The code is `NOTICE` when the
+  server only wrote a sentence.
+- A command with an id that carries a password ends in `SendFailureInsecureLink` when the link is not encrypted.
+  A `switch` over a `SendFailure` needs a case for it.
 
 ## 0.6.0
 
