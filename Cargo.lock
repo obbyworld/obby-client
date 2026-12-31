@@ -400,7 +400,7 @@ dependencies = [
 
 [[package]]
 name = "obby-client"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "base64",
  "chacha20poly1305",
@@ -423,7 +423,7 @@ dependencies = [
 
 [[package]]
 name = "obby-ffi"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "obby-client",
  "serde",
@@ -432,7 +432,7 @@ dependencies = [
 
 [[package]]
 name = "obby-proto"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "proptest",
  "serde",
@@ -442,7 +442,7 @@ dependencies = [
 
 [[package]]
 name = "obby-python"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "obby-client",
  "pyo3",
@@ -452,7 +452,7 @@ dependencies = [
 
 [[package]]
 name = "obby-wasm"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "obby-client",
  "serde",
