@@ -82,6 +82,23 @@ account: string, } |
 { "type": "password_changed" };
 
 /**
+ * Whether the server lets us do something, as far as the ranks tell.
+ */
+export type Allowed = 
+/**
+ * It does. It can still refuse for a reason of its own, such as a list of bans that is full.
+ */
+"yes" | 
+/**
+ * It does not.
+ */
+"no" | 
+/**
+ * Servers differ here, and this one does not say. Offer it, and show what the server answers.
+ */
+"unknown";
+
+/**
  * What the server knows about a bot in a channel.
  */
 export type Bot = { 
@@ -1747,6 +1764,27 @@ person: Person,
 prefixes: string, };
 
 /**
+ * One person in one channel, and what we may do with them there.
+ */
+export type MemberDetails = { 
+/**
+ * Who they are, and the ranks they have.
+ */
+member: Member, 
+/**
+ * Kick them.
+ */
+may_kick: Allowed, 
+/**
+ * Ban them. It is a no as well when we may not kick them, because a ban leaves them in.
+ */
+may_ban: Allowed, 
+/**
+ * Every rank of this server, the highest first.
+ */
+ranks: Array<RankRight>, };
+
+/**
  * Something that happened to a message after it was sent.
  */
 export type MessageEdit = 
@@ -2917,6 +2955,23 @@ operator: boolean,
 metadata: { [key in string]: string }, };
 
 /**
+ * A rank, and whether we may give it to somebody and take it from them.
+ */
+export type RankRight = { 
+/**
+ * The mode that gives it, such as `o`.
+ */
+mode: string, 
+/**
+ * What stands in front of the nick of who has it, such as `@`.
+ */
+prefix: string, 
+/**
+ * Whether we may give and take it.
+ */
+may_change: Allowed, };
+
+/**
  * A parsed protocol line.
  *
  * The types are owned rather than borrowed from the input. A borrowed `RawMessage<'a>` would parse
@@ -3414,6 +3469,22 @@ named_modes: { [key in string]: string | null },
  * somebody with a rank may. A server can still refuse a message, for example because of a ban.
  */
 may_write: boolean, 
+/**
+ * Whether we may set the topic. A no, like the ones below, in a private chat.
+ */
+may_set_topic: Allowed, 
+/**
+ * Whether we may change the modes, which ban somebody and hold the other lists of masks too.
+ */
+may_change_modes: Allowed, 
+/**
+ * Whether we may invite somebody.
+ */
+may_invite: Allowed, 
+/**
+ * Whether we may delete what others said.
+ */
+may_delete_others: Allowed, 
 /**
  * Metadata the server holds about the channel. What it holds about a person is in `person`.
  */

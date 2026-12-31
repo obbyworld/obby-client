@@ -108,6 +108,8 @@ const page = client.messages("#obby", null, 50);
 const kept: boolean = client.mayKeep("#obby");
 console.log(kept);
 console.log(client.messages("#obby", page[0]?.key, 50).length, client.person("alice")?.account);
+const allowed: string | undefined = client.member("#obby", "alice")?.may_kick;
+console.log(allowed);
 for (const message of page) {
   const edited = ObbyClient.edited(message, { type: "react", by: "bob", emoji: "👍" }, "ascii");
   console.log(edited.reactions["👍"]);

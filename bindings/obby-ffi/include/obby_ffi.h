@@ -360,6 +360,19 @@ bool obby_client_may_keep(struct obby_client_t *client, const char *target);
 char *obby_client_person_json(struct obby_client_t *client, const char *nick);
 
 /**
+ * Read who somebody is in a channel, and what we may do with them there, as JSON.
+ *
+ * Returns null when they are not in the channel, `client` is null, or `channel` or `nick` is null or
+ * not valid UTF-8. Freed with [`obby_client_free_string`].
+ *
+ * # Safety
+ * As [`obby_client_send`].
+ */
+char *obby_client_member_json(struct obby_client_t *client,
+                              const char *channel,
+                              const char *nick);
+
+/**
  * Apply an edit to a message the caller stored, and return the edited message as JSON.
  *
  * `message_json` is a message as this library wrote it, `edit_json` the `edit` of a

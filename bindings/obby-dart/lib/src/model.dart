@@ -237,6 +237,23 @@ class AccountUpdatePasswordChanged extends AccountUpdate {
   Map<String, dynamic> toJson() => {'type': 'password_changed'};
 }
 
+/// Whether the server lets us do something, as far as the ranks tell.
+enum Allowed {
+  /// It does. It can still refuse for a reason of its own, such as a list of bans that is full.
+  yes('yes'),
+  /// It does not.
+  no('no'),
+  /// Servers differ here, and this one does not say. Offer it, and show what the server answers.
+  unknown('unknown');
+
+  const Allowed(this.wire);
+
+  static Allowed fromWire(String wire) =>
+      values.firstWhere((value) => value.wire == wire);
+
+  final String wire;
+}
+
 /// What the server knows about a bot in a channel.
 class Bot {
   const Bot({
@@ -4321,6 +4338,54 @@ class Member {
   final String prefixes;
 }
 
+/// One person in one channel, and what we may do with them there.
+class MemberDetails {
+  const MemberDetails({
+    required this.member,
+    required this.mayKick,
+    required this.mayBan,
+    required this.ranks,
+  });
+
+  factory MemberDetails.fromJson(Map<String, dynamic> json) => MemberDetails(
+    member: Member.fromJson(json['member'] as Map<String, dynamic>),
+    mayKick: Allowed.fromWire(json['may_kick'] as String),
+    mayBan: Allowed.fromWire(json['may_ban'] as String),
+    ranks: (json['ranks'] as List? ?? const []).map((e) => RankRight.fromJson(e as Map<String, dynamic>)).toList(),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'member': member.toJson(),
+    'may_kick': mayKick.wire,
+    'may_ban': mayBan.wire,
+    'ranks': ranks.map((e) => e.toJson()).toList(),
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MemberDetails &&
+      member == other.member &&
+      mayKick == other.mayKick &&
+      mayBan == other.mayBan &&
+      _isSame(ranks, other.ranks);
+
+  @override
+  int get hashCode => Object.hashAll([member, mayKick, mayBan, _hashOf(ranks)]);
+
+  /// Who they are, and the ranks they have.
+  final Member member;
+
+  /// Kick them.
+  final Allowed mayKick;
+
+  /// Ban them. It is a no as well when we may not kick them, because a ban leaves them in.
+  final Allowed mayBan;
+
+  /// Every rank of this server, the highest first.
+  final List<RankRight> ranks;
+}
+
 /// Something that happened to a message after it was sent.
 sealed class MessageEdit {
   const MessageEdit();
@@ -7545,6 +7610,47 @@ class Person {
   final Map<String, String> metadata;
 }
 
+/// A rank, and whether we may give it to somebody and take it from them.
+class RankRight {
+  const RankRight({
+    required this.mode,
+    required this.prefix,
+    required this.mayChange,
+  });
+
+  factory RankRight.fromJson(Map<String, dynamic> json) => RankRight(
+    mode: json['mode'] as String,
+    prefix: json['prefix'] as String,
+    mayChange: Allowed.fromWire(json['may_change'] as String),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'mode': mode,
+    'prefix': prefix,
+    'may_change': mayChange.wire,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RankRight &&
+      mode == other.mode &&
+      prefix == other.prefix &&
+      mayChange == other.mayChange;
+
+  @override
+  int get hashCode => Object.hashAll([mode, prefix, mayChange]);
+
+  /// The mode that gives it, such as `o`.
+  final String mode;
+
+  /// What stands in front of the nick of who has it, such as `@`.
+  final String prefix;
+
+  /// Whether we may give and take it.
+  final Allowed mayChange;
+}
+
 /// A parsed protocol line.
 ///
 /// The types are owned rather than borrowed from the input. A borrowed `RawMessage<'a>` would parse
@@ -8591,6 +8697,10 @@ class TargetSummary {
     required this.modes,
     required this.namedModes,
     required this.mayWrite,
+    required this.maySetTopic,
+    required this.mayChangeModes,
+    required this.mayInvite,
+    required this.mayDeleteOthers,
     required this.channelMetadata,
     this.person,
     this.online,
@@ -8614,6 +8724,10 @@ class TargetSummary {
     modes: (json['modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
     namedModes: (json['named_modes'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
     mayWrite: json['may_write'] as bool? ?? false,
+    maySetTopic: Allowed.fromWire(json['may_set_topic'] as String),
+    mayChangeModes: Allowed.fromWire(json['may_change_modes'] as String),
+    mayInvite: Allowed.fromWire(json['may_invite'] as String),
+    mayDeleteOthers: Allowed.fromWire(json['may_delete_others'] as String),
     channelMetadata: (json['channel_metadata'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
     person: json['person'] == null ? null : Person.fromJson(json['person'] as Map<String, dynamic>),
     online: json['online'] == null ? null : json['online'] as bool? ?? false,
@@ -8637,6 +8751,10 @@ class TargetSummary {
     'modes': modes.map((k, v) => MapEntry(k, v)),
     'named_modes': namedModes.map((k, v) => MapEntry(k, v)),
     'may_write': mayWrite,
+    'may_set_topic': maySetTopic.wire,
+    'may_change_modes': mayChangeModes.wire,
+    'may_invite': mayInvite.wire,
+    'may_delete_others': mayDeleteOthers.wire,
     'channel_metadata': channelMetadata.map((k, v) => MapEntry(k, v)),
     'person': person?.toJson(),
     'online': online,
@@ -8663,6 +8781,10 @@ class TargetSummary {
       _isSame(modes, other.modes) &&
       _isSame(namedModes, other.namedModes) &&
       mayWrite == other.mayWrite &&
+      maySetTopic == other.maySetTopic &&
+      mayChangeModes == other.mayChangeModes &&
+      mayInvite == other.mayInvite &&
+      mayDeleteOthers == other.mayDeleteOthers &&
       _isSame(channelMetadata, other.channelMetadata) &&
       person == other.person &&
       online == other.online &&
@@ -8676,7 +8798,7 @@ class TargetSummary {
       safetyNumber == other.safetyNumber;
 
   @override
-  int get hashCode => Object.hashAll([name, isChannel, callKind, topic, topicBy, topicAtMs, _hashOf(modes), _hashOf(namedModes), mayWrite, _hashOf(channelMetadata), person, online, memberCount, unread, mentions, readMarker, _hashOf(typing), newest, encryption, safetyNumber]);
+  int get hashCode => Object.hashAll([name, isChannel, callKind, topic, topicBy, topicAtMs, _hashOf(modes), _hashOf(namedModes), mayWrite, maySetTopic, mayChangeModes, mayInvite, mayDeleteOthers, _hashOf(channelMetadata), person, online, memberCount, unread, mentions, readMarker, _hashOf(typing), newest, encryption, safetyNumber]);
 
   /// The channel name or the nick, as the server spells it.
   final String name;
@@ -8705,6 +8827,18 @@ class TargetSummary {
   /// Whether we may write here, as far as we know: in a channel with the mode `moderated` only
   /// somebody with a rank may. A server can still refuse a message, for example because of a ban.
   final bool mayWrite;
+
+  /// Whether we may set the topic. A no, like the ones below, in a private chat.
+  final Allowed maySetTopic;
+
+  /// Whether we may change the modes, which ban somebody and hold the other lists of masks too.
+  final Allowed mayChangeModes;
+
+  /// Whether we may invite somebody.
+  final Allowed mayInvite;
+
+  /// Whether we may delete what others said.
+  final Allowed mayDeleteOthers;
 
   /// Metadata the server holds about the channel. What it holds about a person is in `person`.
   final Map<String, String> channelMetadata;

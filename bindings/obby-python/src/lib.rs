@@ -276,6 +276,14 @@ impl Client {
         self.read(py, |inner| serde_json::to_string(&inner.person(nick)))
     }
 
+    /// Who somebody is in a channel, and what we may do with them there, or `None` when they are not
+    /// there.
+    fn member(&self, py: Python<'_>, channel: &str, nick: &str) -> PyResult<Py<PyAny>> {
+        self.read(py, |inner| {
+            serde_json::to_string(&inner.member(channel, nick))
+        })
+    }
+
     /// A message you stored, with the `edit` of a `message_edited` change applied to it.
     ///
     /// `casemapping` is the server's `CASEMAPPING` token, which decides which reactions are by the

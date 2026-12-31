@@ -102,6 +102,11 @@ external bool mayKeep(Handle client, Pointer<Utf8> target);
 @Native<Pointer<Utf8> Function(Handle, Pointer<Utf8>)>(symbol: 'obby_client_person_json')
 external Pointer<Utf8> personJson(Handle client, Pointer<Utf8> nick);
 
+@Native<Pointer<Utf8> Function(Handle, Pointer<Utf8>, Pointer<Utf8>)>(
+  symbol: 'obby_client_member_json',
+)
+external Pointer<Utf8> memberJson(Handle client, Pointer<Utf8> channel, Pointer<Utf8> nick);
+
 @Native<Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>)>(
   symbol: 'obby_client_edited_json',
 )

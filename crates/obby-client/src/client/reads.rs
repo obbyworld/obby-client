@@ -7,7 +7,8 @@ use alloc::vec::Vec;
 use obby_proto::{CaseFolded, Casemapping};
 
 use super::{
-    Abilities, BouncerNetwork, Client, ConnectionPhase, LoginStep, NamedMode, PersistenceStatus,
+    Abilities, Allowed, BouncerNetwork, Client, ConnectionPhase, LoginStep, NamedMode,
+    PersistenceStatus,
 };
 use crate::caps::Capability;
 use crate::model::{
@@ -97,6 +98,14 @@ pub struct TargetSummary {
     /// Whether we may write here, as far as we know: in a channel with the mode `moderated` only
     /// somebody with a rank may. A server can still refuse a message, for example because of a ban.
     pub may_write: bool,
+    /// Whether we may set the topic. A no, like the ones below, in a private chat.
+    pub may_set_topic: Allowed,
+    /// Whether we may change the modes, which ban somebody and hold the other lists of masks too.
+    pub may_change_modes: Allowed,
+    /// Whether we may invite somebody.
+    pub may_invite: Allowed,
+    /// Whether we may delete what others said.
+    pub may_delete_others: Allowed,
     /// Metadata the server holds about the channel. What it holds about a person is in `person`.
     pub channel_metadata: BTreeMap<String, String>,
     /// Who a private chat is with, with their metadata, as far as we know them.
@@ -176,7 +185,7 @@ impl Client {
         let channels = self
             .model
             .channels()
-            .map(|(_, channel)| channel_summary(channel, &self.our_key()));
+            .map(|(_, channel)| self.channel_summary(channel));
         let mut people: BTreeMap<CaseFolded, TargetSummary> = self
             .model
             .conversations()
@@ -206,6 +215,44 @@ impl Client {
             }
         }
         channels.chain(people.into_values()).collect()
+    }
+
+    fn channel_summary(&self, channel: &Channel) -> TargetSummary {
+        let us = self.standing_in(channel);
+        let may_delete_others = if self.abilities().delete {
+            us.may_delete_others()
+        } else {
+            Allowed::No
+        };
+        TargetSummary {
+            name: channel.name.clone(),
+            is_channel: true,
+            #[cfg(feature = "voice")]
+            call_kind: crate::voice::VoiceRoomKind::of(&channel.name),
+            topic: channel.topic.clone(),
+            topic_by: channel.topic_by.clone(),
+            topic_at_ms: channel.topic_at_ms,
+            modes: channel.modes.clone(),
+            named_modes: channel.named_modes.clone(),
+            may_write: us.may_write(channel),
+            may_set_topic: us.may_set_topic(channel),
+            may_change_modes: us.may_change_modes(),
+            may_invite: us.may_invite(channel),
+            may_delete_others,
+            channel_metadata: channel.metadata.clone(),
+            person: None,
+            online: None,
+            member_count: channel.members.len(),
+            unread: channel.unread,
+            mentions: channel.mentions,
+            read_marker: channel.read_marker,
+            typing: names(&channel.typing),
+            newest: channel.log.last().map(|message| message.key),
+            #[cfg(feature = "e2ee")]
+            encryption: crate::e2ee::EncryptionState::None,
+            #[cfg(feature = "e2ee")]
+            safety_number: None,
+        }
     }
 
     /// Everyone in a channel we are in.
@@ -320,37 +367,6 @@ impl Client {
 /// with a comma.
 pub(super) fn names_in(targets: &str) -> impl Iterator<Item = &str> {
     targets.split(',').chain([targets])
-}
-
-fn channel_summary(channel: &Channel, me: &CaseFolded) -> TargetSummary {
-    let is_moderated =
-        channel.modes.contains_key(&'m') || channel.named_modes.contains_key("moderated");
-    let have_rank = (channel.members.get(me)).is_some_and(|member| !member.prefixes.is_empty());
-    TargetSummary {
-        name: channel.name.clone(),
-        is_channel: true,
-        #[cfg(feature = "voice")]
-        call_kind: crate::voice::VoiceRoomKind::of(&channel.name),
-        topic: channel.topic.clone(),
-        topic_by: channel.topic_by.clone(),
-        topic_at_ms: channel.topic_at_ms,
-        modes: channel.modes.clone(),
-        named_modes: channel.named_modes.clone(),
-        may_write: !is_moderated || have_rank,
-        channel_metadata: channel.metadata.clone(),
-        person: None,
-        online: None,
-        member_count: channel.members.len(),
-        unread: channel.unread,
-        mentions: channel.mentions,
-        read_marker: channel.read_marker,
-        typing: names(&channel.typing),
-        newest: channel.log.last().map(|message| message.key),
-        #[cfg(feature = "e2ee")]
-        encryption: crate::e2ee::EncryptionState::None,
-        #[cfg(feature = "e2ee")]
-        safety_number: None,
-    }
 }
 
 fn conversation_summary(query: &Conversation) -> TargetSummary {

@@ -37,6 +37,7 @@ class Client:
     ) -> list[ChatMessage]: ...
     def may_keep(self, target: str) -> bool: ...
     def person(self, nick: str) -> Person | None: ...
+    def member(self, channel: str, nick: str) -> MemberDetails | None: ...
     @staticmethod
     def edited(
         message: ChatMessage, edit: MessageEdit, casemapping: str = ""
@@ -118,6 +119,13 @@ class AccountUpdatePasswordChanged(TypedDict):
 
 # A step the server confirmed.
 AccountUpdate = Union[AccountUpdateRegistered, AccountUpdateVerificationRequired, AccountUpdateVerified, AccountUpdateRecoveryCodeSent, AccountUpdateRecoveryVerified, AccountUpdatePasswordChanged]
+
+
+# Whether the server lets us do something, as far as the ranks tell.
+# - "yes": It does. It can still refuse for a reason of its own, such as a list of bans that is full.
+# - "no": It does not.
+# - "unknown": Servers differ here, and this one does not say. Offer it, and show what the server answers.
+Allowed = Literal["yes", "no", "unknown"]
 
 
 class Bot(TypedDict):
@@ -1282,6 +1290,18 @@ class Member(TypedDict):
     """The prefix characters they hold here, highest rank first."""
 
 
+class MemberDetails(TypedDict):
+    """One person in one channel, and what we may do with them there."""
+    member: Member
+    """Who they are, and the ranks they have."""
+    may_kick: Allowed
+    """Kick them."""
+    may_ban: Allowed
+    """Ban them. It is a no as well when we may not kick them, because a ban leaves them in."""
+    ranks: list[RankRight]
+    """Every rank of this server, the highest first."""
+
+
 class MessageEditReact(TypedDict):
     """Someone reacted to it."""
     type: Literal["react"]
@@ -2113,6 +2133,16 @@ class Person(TypedDict):
     """
 
 
+class RankRight(TypedDict):
+    """A rank, and whether we may give it to somebody and take it from them."""
+    mode: str
+    """The mode that gives it, such as `o`."""
+    prefix: str
+    """What stands in front of the nick of who has it, such as `@`."""
+    may_change: Allowed
+    """Whether we may give and take it."""
+
+
 class RawMessage(TypedDict):
     """A parsed protocol line.
 
@@ -2437,6 +2467,14 @@ class TargetSummary(TypedDict):
     """Whether we may write here, as far as we know: in a channel with the mode `moderated` only
     somebody with a rank may. A server can still refuse a message, for example because of a ban.
     """
+    may_set_topic: Allowed
+    """Whether we may set the topic. A no, like the ones below, in a private chat."""
+    may_change_modes: Allowed
+    """Whether we may change the modes, which ban somebody and hold the other lists of masks too."""
+    may_invite: Allowed
+    """Whether we may invite somebody."""
+    may_delete_others: Allowed
+    """Whether we may delete what others said."""
     channel_metadata: dict[str, str]
     """Metadata the server holds about the channel. What it holds about a person is in `person`."""
     person: Person | None

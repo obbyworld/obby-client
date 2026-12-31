@@ -65,11 +65,11 @@ pub use caps::{Capabilities, Capability, WANTED_CAPS};
 #[cfg(feature = "obby")]
 pub use client::Services;
 pub use client::{
-    Abilities, AccountUpdate, BouncerNetwork, BouncerRequest, Client, ClientState, Config,
+    Abilities, AccountUpdate, Allowed, BouncerNetwork, BouncerRequest, Client, ClientState, Config,
     ConnectionPhase, Event, Invitation, ListedChannel, ListedMask, LoginAnswer, LoginStep,
-    NamedMode, NamedModeKind, Persistence, PersistenceStatus, Refusal, Registration, SavedTarget,
-    SendFailure, Severity, TargetSummary, TwoFactorKind, TwoFactorRequest, TwoFactorUpdate,
-    Watched,
+    MemberDetails, NamedMode, NamedModeKind, Persistence, PersistenceStatus, RankRight, Refusal,
+    Registration, SavedTarget, SendFailure, Severity, TargetSummary, TwoFactorKind,
+    TwoFactorRequest, TwoFactorUpdate, Watched,
 };
 pub use command::{Command, HistoryPoint, HistoryRange, SendKind, SendOptions, TypingState};
 #[cfg(feature = "e2ee")]

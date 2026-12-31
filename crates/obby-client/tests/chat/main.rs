@@ -13,6 +13,7 @@ mod limits;
 mod messages;
 mod moderation;
 mod paging;
+mod rights;
 mod sending;
 mod typing;
 mod unread;

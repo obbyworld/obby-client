@@ -296,6 +296,25 @@ class ObbyClient implements Finalizable {
     });
   }
 
+  /// Who somebody is in a channel, and what we may do with them there, or null when they are not
+  /// there.
+  ///
+  /// It changes with their ranks and ours, so read it again after a [ModelChangeMemberChanged], a
+  /// [ModelChangeMembersReset] and an [ObbyEventIsupportToken].
+  MemberDetails? member(String channel, String nick) {
+    _alive();
+    return using((arena) {
+      final json = _takeJson(
+        native.memberJson(
+          _handle,
+          channel.toNativeUtf8(allocator: arena),
+          nick.toNativeUtf8(allocator: arena),
+        ),
+      );
+      return json == null ? null : MemberDetails.fromJson(json as Map<String, dynamic>);
+    });
+  }
+
   /// A message you stored, with the edit of an [ModelChangeMessageEdited] applied to it.
   ///
   /// [casemapping] is the server's `CASEMAPPING` token, which decides which reactions are by the

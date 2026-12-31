@@ -156,9 +156,7 @@ fn a_forwarded_join_names_the_channel_we_come_to() {
 
     client.send(join("#old"), NOW);
     let events = hear(&mut client, &[forward, ":me!u@h JOIN #new"]);
-    let is_in = |change: &ModelChange| {
-        matches!(change, ModelChange::ChannelJoined { channel, .. } if channel == "#new")
-    };
+    let is_in = |change: &ModelChange| matches!(change, ModelChange::ChannelJoined { channel, .. } if channel == "#new");
     assert!(changes(events).iter().any(is_in));
     assert_eq!(client.targets().len(), 1);
 }

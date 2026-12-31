@@ -169,6 +169,8 @@ void main() {
     expect(client.messages('#c', before: newest.key).single.text, 'one');
     expect(client.person('BOB')?.nick, 'bob');
     expect(client.person('nobody'), isNull);
+    expect(client.member('#C', 'BOB')?.mayKick, Allowed.no);
+    expect(client.member('#c', 'nobody'), isNull);
     expect(client.mayKeep('#obby'), isTrue);
     expect(client.mayKeep('NickServ'), isFalse);
   });

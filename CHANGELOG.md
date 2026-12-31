@@ -3,6 +3,17 @@
 This is for Rust, TypeScript, Python and C. The Dart package has
 [its own](bindings/obby-dart/CHANGELOG.md), which also lists what is new in the engine.
 
+## 0.6.0
+
+- When a server forwards a join to another channel, the refusal names that channel in `forwarded_to`. The
+  `channel_joined` of it follows as the answer to your join.
+- A message has the `username` of its sender beside the `host`. Your own message has neither where the
+  server does not echo it, and messages you stored before have no `username`.
+- `member` reads one person in a channel, and says whether you may kick or ban them and which ranks you
+  may give and take. `targets` says whether you may set the topic, change the modes, invite and delete
+  what others said. The answer is `yes`, `no`, or `unknown` where servers differ and yours does not say.
+  Offer what is unknown, and show the refusal when one comes.
+
 ## 0.5.1
 
 - What you send goes out as soon as the server can take it. Long lines, and with them every encrypted

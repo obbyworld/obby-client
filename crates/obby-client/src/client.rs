@@ -49,6 +49,7 @@ mod reads;
 mod registration;
 mod request;
 mod resume;
+mod rights;
 mod sending;
 #[cfg(feature = "obby")]
 mod services;
@@ -75,6 +76,7 @@ pub use persistence::{Persistence, PersistenceStatus};
 pub use reads::{ClientState, TargetSummary, Watched};
 pub use request::Refusal;
 pub use resume::SavedTarget;
+pub use rights::{Allowed, MemberDetails, RankRight};
 pub use sending::SendFailure;
 use sending::Sending;
 #[cfg(feature = "obby")]

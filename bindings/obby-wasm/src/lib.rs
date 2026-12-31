@@ -69,6 +69,10 @@ unsafe extern "C" {
     #[wasm_bindgen(typescript_type = "Person | null")]
     pub type PersonValue;
 
+    /// A [`obby_client::MemberDetails`] who may not be there, as TypeScript sees them.
+    #[wasm_bindgen(typescript_type = "MemberDetails | null")]
+    pub type MemberDetailsValue;
+
     /// [`SavedKeys`], as TypeScript sees them.
     #[wasm_bindgen(typescript_type = "SavedKeys")]
     pub type SavedKeysValue;
@@ -395,6 +399,12 @@ impl ObbyClient {
     /// What we know about someone, or `null` when we know nothing.
     pub fn person(&self, nick: &str) -> Result<PersonValue, JsError> {
         Ok(to_js(&self.inner.person(nick))?.unchecked_into())
+    }
+
+    /// Who somebody is in a channel, and what we may do with them there, or `null` when they are not
+    /// there.
+    pub fn member(&self, channel: &str, nick: &str) -> Result<MemberDetailsValue, JsError> {
+        Ok(to_js(&self.inner.member(channel, nick))?.unchecked_into())
     }
 
     /// A message you stored, with the `edit` of a `message_edited` change applied to it.

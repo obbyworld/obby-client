@@ -632,6 +632,30 @@ pub unsafe extern "C" fn obby_client_person_json(
     })
 }
 
+/// Read who somebody is in a channel, and what we may do with them there, as JSON.
+///
+/// Returns null when they are not in the channel, `client` is null, or `channel` or `nick` is null or
+/// not valid UTF-8. Freed with [`obby_client_free_string`].
+///
+/// # Safety
+/// As [`obby_client_send`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_member_json(
+    client: *mut ObbyClient,
+    channel: *const c_char,
+    nick: *const c_char,
+) -> *mut c_char {
+    let member = || {
+        let client = unsafe { as_client(client) }?;
+        client.member(unsafe { str_from_ptr(channel) }?, unsafe {
+            str_from_ptr(nick)
+        }?)
+    };
+    member().map_or(ptr::null_mut(), |member| {
+        json_out(serde_json::to_string(&member))
+    })
+}
+
 /// Apply an edit to a message the caller stored, and return the edited message as JSON.
 ///
 /// `message_json` is a message as this library wrote it, `edit_json` the `edit` of a
@@ -828,6 +852,8 @@ mod tests {
                     .is_null()
             );
             assert!(obby_client_person_json(ptr::null_mut(), c"a".as_ptr()).is_null());
+            let nobody = obby_client_member_json(ptr::null_mut(), c"#c".as_ptr(), c"a".as_ptr());
+            assert!(nobody.is_null());
             assert!(!obby_client_may_keep(ptr::null_mut(), c"#a".as_ptr()));
         }
     }
@@ -915,6 +941,10 @@ mod tests {
             "bob"
         );
         assert!(unsafe { obby_client_person_json(client, c"nobody".as_ptr()) }.is_null());
+        let member =
+            |nick: &CStr| unsafe { obby_client_member_json(client, c"#c".as_ptr(), nick.as_ptr()) };
+        assert_eq!(json(member(c"BOB"))["may_kick"], "no");
+        assert!(member(c"nobody").is_null());
         assert!(unsafe { obby_client_may_keep(client, c"#c".as_ptr()) });
         assert!(!unsafe { obby_client_may_keep(client, c"NickServ".as_ptr()) });
         assert!(!unsafe { obby_client_may_keep(client, ptr::null()) });

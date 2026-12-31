@@ -62,6 +62,11 @@ impl Prefix {
         self.modes.contains(&mode)
     }
 
+    /// The mode letter and the prefix character of every rank, highest first.
+    pub fn ranks(&self) -> impl Iterator<Item = (char, char)> + '_ {
+        self.modes.iter().copied().zip(self.chars.iter().copied())
+    }
+
     /// How highly a prefix ranks, counting from zero for the highest. Used to sort a member list.
     pub fn rank(&self, prefix: char) -> Option<usize> {
         self.chars.iter().position(|c| *c == prefix)
