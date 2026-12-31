@@ -917,6 +917,23 @@ fn mode(id: u64, modes: &str, args: &[&str]) -> Command {
     }
 }
 
+fn topic(id: u64, text: &str) -> Command {
+    Command::SetTopic {
+        id: Some(id),
+        channel: "#obby".into(),
+        topic: Some(text.into()),
+    }
+}
+
+fn kick_for(id: u64, reason: &str) -> Command {
+    Command::Kick {
+        id: Some(id),
+        channel: "#obby".into(),
+        nick: "bob".into(),
+        reason: Some(reason.into()),
+    }
+}
+
 fn invite(id: u64) -> Command {
     Command::Invite {
         id: Some(id),
@@ -933,12 +950,12 @@ fn pong(serial: usize) -> String {
 #[test]
 fn without_labels_a_command_ends_once_the_server_answers_what_we_sent_behind_it() {
     let mut client = registered("");
-    let topic = Command::SetTopic {
-        id: Some(3),
-        channel: "#obby".into(),
-        topic: Some("tea".into()),
-    };
-    for command in [kick(1), mode(2, "+oz-l", &["amy"]), topic, kick(4)] {
+    for command in [
+        kick(1),
+        mode(2, "+oz-l", &["amy"]),
+        topic(3, "tea"),
+        kick(4),
+    ] {
         client.send(command, NOW);
     }
     assert_eq!(
@@ -994,6 +1011,14 @@ fn without_labels_a_refusal_is_of_the_command_whose_command_channel_or_person_it
         (mode(1, "+k", &["x"]), "696 me #obby k * :No", true),
         (mode(1, "+b", &["x!*@*"]), "478 me #obby b :Full", true),
         (mode(1, "+z", &[]), "974 me z :No", true),
+        (topic(1, "bob"), "482 me #obby :Not an operator", true),
+        (
+            kick_for(1, "amy"),
+            "441 me bob #obby :They are not there",
+            true,
+        ),
+        (topic(1, "bob"), "401 me bob :No such nick", false),
+        (kick_for(1, "amy"), "401 me amy :No such nick", false),
         (kick(1), "404 me #obby :Cannot send", false),
         (kick(1), "473 me #obby :Cannot join", false),
         (kick(1), "471 me #obby :Cannot join", false),
@@ -1016,6 +1041,20 @@ fn without_labels_a_refusal_is_of_the_command_whose_command_channel_or_person_it
             panic!("{line}: {ended:?}");
         };
         assert_eq!(reason.is_some(), is_refused, "{line}");
+    }
+}
+
+#[test]
+fn without_labels_a_name_we_cannot_take_is_no_refusal_of_what_we_do_with_its_owner() {
+    for code in ["432", "433", "436", "437"] {
+        let mut client = registered("");
+        client.send(kick(1), NOW);
+        client.send(Command::SetNick { nick: "bob".into() }, NOW);
+        let events = hear(&mut client, &[&format!(":s {code} me bob :No"), &pong(0)]);
+        assert_eq!(endings(&events), [(1, None)], "{code}");
+        let is_told =
+            |event: &Event| matches!(event, Event::RawLine { message } if message.is(code));
+        assert!(events.iter().any(is_told), "{events:?}");
     }
 }
 
@@ -1077,17 +1116,6 @@ fn a_command_with_an_id_that_never_leaves_ends_with_its_id() {
     let missing = |capability: &str| SendFailure::MissingCapability {
         capability: capability.into(),
     };
-    let kick_for = |reason: String| Command::Kick {
-        id: Some(1),
-        channel: "#obby".into(),
-        nick: "bob".into(),
-        reason: Some(reason),
-    };
-    let topic = |topic: String| Command::SetTopic {
-        id: Some(1),
-        channel: "#obby".into(),
-        topic: Some(topic),
-    };
     let named = Command::SetNamedMode {
         id: Some(1),
         channel: "#obby".into(),
@@ -1104,10 +1132,10 @@ fn a_command_with_an_id_that_never_leaves_ends_with_its_id() {
     for (caps, command, reason) in [
         (labels, named, missing("draft/named-modes")),
         (labels, nobody, invalid("nick")),
-        (labels, kick_for("a\nb".into()), invalid("reason")),
-        (labels, topic("a\0b".into()), invalid("topic")),
-        (labels, kick_for("x".repeat(600)), SendFailure::TooLong),
-        (labels, topic("x".repeat(600)), SendFailure::TooLong),
+        (labels, kick_for(1, "a\nb"), invalid("reason")),
+        (labels, topic(1, "a\0b"), invalid("topic")),
+        (labels, kick_for(1, &"x".repeat(600)), SendFailure::TooLong),
+        (labels, topic(1, &"x".repeat(600)), SendFailure::TooLong),
     ] {
         let mut client = registered(caps);
         client.send(command.clone(), NOW);

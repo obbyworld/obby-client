@@ -1222,7 +1222,7 @@ impl Client {
         {
             return;
         }
-        if matches!(message.command.as_str(), "432" | "433" | "436" | "437") {
+        if nick::NICK_REFUSALS.contains(&message.command.as_str()) {
             self.handle_nick_refused(message);
             return;
         }

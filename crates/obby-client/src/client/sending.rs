@@ -23,6 +23,7 @@ use super::compose::{BatchLimits, Piece, batches, cut, joined, lines_of};
 #[cfg(feature = "e2ee")]
 use super::encryption::{Gate, Private, private_parts, stays_readable};
 use super::inbound::refused_join;
+use super::nick::NICK_REFUSALS;
 use super::pacing::{Lane, Paced, Ticket};
 use super::{Client, Event, Refusal, checks};
 use crate::command::{Command, SendKind, SendOptions};
@@ -201,6 +202,7 @@ impl Part {
     /// channel, the person or the mode the command is about, and no other channel.
     fn is_command_refused_by(&self, message: &RawMessage, isupport: &Isupport) -> bool {
         let is_of_a_message = message.is("404");
+        let is_of_a_nick = NICK_REFUSALS.contains(&message.command.as_str());
         let is_of_a_join = refused_join(message).is_some() && !message.is("403");
         // the last one is the text for people
         let Some((_, params)) = message.params.split_last() else {
@@ -217,6 +219,7 @@ impl Part {
         let is_elsewhere = |name: &String| isupport.is_channel(name) && !self.names(name, isupport);
         is_about_us
             && !is_of_a_message
+            && !is_of_a_nick
             && !is_of_a_join
             && !names.unwrap_or_default().iter().any(is_elsewhere)
     }
@@ -225,7 +228,13 @@ impl Part {
         let modes = self.echo.param(1).filter(|_| self.echo.is("MODE"));
         let is_mode = name.len() == 1 && modes.is_some_and(|modes| modes.contains(name));
         let name = isupport.fold(name);
-        let mut params = self.echo.params.iter();
+        // a word in a topic or in the reason of a kick names nobody, so we stop before it
+        let before_text = match self.echo.command.as_str() {
+            "TOPIC" => 1,
+            "KICK" => 2,
+            _ => usize::MAX,
+        };
+        let mut params = self.echo.params.iter().take(before_text);
         is_mode
             || isupport.fold(&self.echo.command) == name
             || params.any(|param| isupport.fold(param) == name)

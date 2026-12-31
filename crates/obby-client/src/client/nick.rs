@@ -27,8 +27,11 @@ fn fallback(wanted: &str, listed: &[String], refusals: usize) -> Option<String> 
     (number <= NUMBERED).then(|| alloc::format!("{short}{number}"))
 }
 
+/// The server does not let us have a nick.
+pub(super) const NICK_REFUSALS: [&str; 4] = ["432", "433", "436", "437"];
+
 impl Client {
-    /// `432`, `433`, `436` and `437`: the server does not let us have a nick.
+    /// One of the [`NICK_REFUSALS`].
     pub(super) fn handle_nick_refused(&mut self, message: &RawMessage) {
         let refused = message.param(1).unwrap_or(self.nick()).to_string();
         if self.phase == ConnectionPhase::Registered {
