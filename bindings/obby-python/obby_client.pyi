@@ -341,6 +341,10 @@ class ChatMessage(TypedDict):
     """The body, empty for events that have none."""
     account: str | None
     """The account the sender was logged in as, from `account-tag`."""
+    username: str | None
+    """The username of the sender, when the line carried one. Like the host, it is missing on our
+    own message where the server does not echo it.
+    """
     host: str | None
     """The host the sender connected from, when the line carried one."""
     context: str | None

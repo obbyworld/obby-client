@@ -942,6 +942,7 @@ class ChatMessage {
     required this.kind,
     required this.text,
     this.account,
+    this.username,
     this.host,
     this.context,
     this.recipient,
@@ -964,6 +965,7 @@ class ChatMessage {
     kind: MessageKind.fromJson(json['kind'] as Map<String, dynamic>),
     text: json['text'] as String,
     account: json['account'] == null ? null : json['account'] as String,
+    username: json['username'] == null ? null : json['username'] as String,
     host: json['host'] == null ? null : json['host'] as String,
     context: json['context'] == null ? null : json['context'] as String,
     recipient: json['recipient'] == null ? null : json['recipient'] as String,
@@ -986,6 +988,7 @@ class ChatMessage {
     'kind': kind.toJson(),
     'text': text,
     'account': account,
+    'username': username,
     'host': host,
     'context': context,
     'recipient': recipient,
@@ -1011,6 +1014,7 @@ class ChatMessage {
       kind == other.kind &&
       text == other.text &&
       account == other.account &&
+      username == other.username &&
       host == other.host &&
       context == other.context &&
       recipient == other.recipient &&
@@ -1026,7 +1030,7 @@ class ChatMessage {
       redacted == other.redacted;
 
   @override
-  int get hashCode => Object.hashAll([key, msgid, sender, kind, text, account, host, context, recipient, mentionsMe, _hashOf(tags), historical, own, replyTo, _hashOf(reactions), invokedBy, linkPreview, encryption, redacted]);
+  int get hashCode => Object.hashAll([key, msgid, sender, kind, text, account, username, host, context, recipient, mentionsMe, _hashOf(tags), historical, own, replyTo, _hashOf(reactions), invokedBy, linkPreview, encryption, redacted]);
 
   /// Where it sits in the log.
   final MessageKey key;
@@ -1045,6 +1049,10 @@ class ChatMessage {
 
   /// The account the sender was logged in as, from `account-tag`.
   final String? account;
+
+  /// The username of the sender, when the line carried one. Like the host, it is missing on our
+  /// own message where the server does not echo it.
+  final String? username;
 
   /// The host the sender connected from, when the line carried one.
   final String? host;

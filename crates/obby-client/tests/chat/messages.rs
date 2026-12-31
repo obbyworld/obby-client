@@ -1,6 +1,6 @@
 //! Where a message, and everything that happens to it, ends up.
 
-use super::{NOW, hear};
+use super::{NOW, hear, registered};
 use obby_client::{
     Channel, ChatMessage, Client, Config, Event, MessageEdit, MessageKind, ModelChange,
 };
@@ -680,4 +680,36 @@ mod bots {
         hear(&mut client, &[&line]);
         assert_eq!(client.state().bots, []);
     }
+}
+
+#[test]
+fn a_message_says_the_username_and_the_host_of_its_sender() {
+    let mut client = registered("message-tags batch");
+    hear(&mut client, &[":me!u@h JOIN #obby"]);
+    hear(
+        &mut client,
+        &[
+            ":bob!~b@home.example PRIVMSG #obby :live",
+            ":irc.example.org NOTICE #obby :from the server",
+        ],
+    );
+    let address = |message: &ChatMessage| (message.username.clone(), message.host.clone());
+    let bob = (Some("~b".to_string()), Some("home.example".to_string()));
+    let held = client.messages("#obby", None, 9);
+    let held: Vec<_> = held.into_iter().map(address).collect();
+    assert_eq!(held, [bob.clone(), (None, None)]);
+
+    let page = hear(
+        &mut client,
+        &[
+            ":s BATCH +h chathistory #obby",
+            "@batch=h;msgid=1;time=2026-09-06T10:00:00.000Z :bob!~b@home.example PRIVMSG #obby :old",
+            ":s BATCH -h",
+        ],
+    );
+    let paged = page.iter().find_map(|event| match event {
+        Event::HistoryPage { messages, .. } => messages.first(),
+        _ => None,
+    });
+    assert_eq!(paged.map(address), Some(bob));
 }

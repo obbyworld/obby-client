@@ -427,6 +427,11 @@ text: string,
  */
 account: string | null, 
 /**
+ * The username of the sender, when the line carried one. Like the host, it is missing on our
+ * own message where the server does not echo it.
+ */
+username: string | null, 
+/**
  * The host the sender connected from, when the line carried one.
  */
 host: string | null, 

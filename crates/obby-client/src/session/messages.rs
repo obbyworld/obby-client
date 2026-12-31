@@ -274,7 +274,9 @@ fn described(ctx: &mut Context<'_>, line: &Line, kind: MessageKind) -> ChatMessa
     let mut message = ChatMessage::new(key, Context::sender(line), kind);
     message.msgid = line.tag("msgid").map(ToString::to_string);
     message.account = line.tag("account").map(ToString::to_string);
-    message.host = line.source.as_ref().and_then(|source| source.host.clone());
+    let source = line.source.as_ref();
+    message.username = source.and_then(|source| source.user.clone());
+    message.host = source.and_then(|source| source.host.clone());
     message.tags = kept_tags(line, MODELLED_TAGS);
     message.historical = ctx.history.is_some();
     message.own = is_ours(ctx, line);

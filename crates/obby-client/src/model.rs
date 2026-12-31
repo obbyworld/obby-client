@@ -206,6 +206,9 @@ pub struct ChatMessage {
     pub text: String,
     /// The account the sender was logged in as, from `account-tag`.
     pub account: Option<String>,
+    /// The username of the sender, when the line carried one. Like the host, it is missing on our
+    /// own message where the server does not echo it.
+    pub username: Option<String>,
     /// The host the sender connected from, when the line carried one.
     pub host: Option<String>,
     /// The channel a private message was sent in, when it is a whisper there rather than part of a
@@ -264,6 +267,7 @@ impl fmt::Debug for ChatMessage {
             kind,
             text,
             account,
+            username,
             host,
             context,
             recipient,
@@ -294,6 +298,7 @@ impl fmt::Debug for ChatMessage {
             .field("kind", kind)
             .field("text", &text)
             .field("account", account)
+            .field("username", username)
             .field("host", host)
             .field("context", context)
             .field("recipient", recipient)
@@ -323,6 +328,7 @@ impl ChatMessage {
             kind,
             text: String::new(),
             account: None,
+            username: None,
             host: None,
             context: None,
             recipient: None,
