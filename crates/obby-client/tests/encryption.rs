@@ -574,6 +574,14 @@ fn in_every_state() -> Vec<Person> {
     };
     let live = || pair(ECHO).0;
 
+    let mut renamed = started(ECHO);
+    renamed.wait(20_000);
+    let mut rob = Person::new("rob", 2, SavedKeys::default());
+    rob.connect(ECHO);
+    rob.act("alice", EncryptionAction::Start);
+    relay(&mut renamed, &mut rob, ECHO);
+    renamed.feed(":rob!u@h NICK bob");
+
     let mut without_keys = Person::unloaded("alice", 1);
     without_keys.connect(ECHO);
     let mut rejecting = offered();
@@ -618,6 +626,7 @@ fn in_every_state() -> Vec<Person> {
 
     vec![
         new(ECHO),
+        renamed,
         without_keys,
         offered(),
         rejecting,
@@ -635,6 +644,23 @@ fn in_every_state() -> Vec<Person> {
         closed,
         changed,
     ]
+}
+
+#[test]
+fn the_chat_list_says_in_every_state_whether_a_text_leaves_as_it_is() {
+    for mut alice in in_every_state() {
+        let state = chat(&alice).unwrap_or_default();
+        alice.take_lines();
+        alice.sent.clear();
+        alice.say("bob", SECRET);
+        alice.take_lines();
+        let is_in_the_open = alice.sent.iter().any(|line| line.contains(SECRET));
+        let is_said_to_be = matches!(
+            state,
+            EncryptionState::None | EncryptionState::OfferReceived
+        );
+        assert_eq!(is_in_the_open, is_said_to_be, "{state:?}");
+    }
 }
 
 fn encrypted_only() -> SendOptions {

@@ -12,6 +12,10 @@
 - `targets()` keeps the old name of an encrypted chat after a change of nick, as `EncryptionStateStopped`. A text
   to it was held back before as well, since somebody else can take the name. End encryption there to let go of it.
   A list of chats that shows only those with messages can leave out the ones whose `newest` is null.
+- `TargetSummary.encryption` says for each name whether a text to it leaves as it is: with `EncryptionStateNone`
+  and `EncryptionStateOfferReceived`, and to somebody who is not in the list. That includes services, for which
+  `mayKeep` is false. After `ObbyEventKeysRejected` no private text leaves.
+- An offer to encrypt from somebody who then takes the name of a chat you encrypt is answered at once.
 
 ## 0.7.0
 

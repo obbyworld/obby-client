@@ -140,6 +140,11 @@ pub struct TargetSummary {
     /// Where the newest message we hold sits.
     pub newest: Option<MessageKey>,
     /// How far a private chat has got towards being encrypted. A channel is never encrypted.
+    ///
+    /// A text leaves as it is with [`None`](crate::EncryptionState::None) and
+    /// [`OfferReceived`](crate::EncryptionState::OfferReceived), and to somebody who is not in the
+    /// list. In every other state it leaves encrypted or not at all, and after an
+    /// [`Event::KeysRejected`](crate::Event::KeysRejected) that goes for everybody.
     #[cfg(feature = "e2ee")]
     pub encryption: crate::e2ee::EncryptionState,
     /// The number of the key they use, for the user to compare with them.

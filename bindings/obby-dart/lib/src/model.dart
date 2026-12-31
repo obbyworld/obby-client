@@ -9554,6 +9554,11 @@ class TargetSummary {
   final MessageKey? newest;
 
   /// How far a private chat has got towards being encrypted. A channel is never encrypted.
+  ///
+  /// A text leaves as it is with `None` and
+  /// `OfferReceived`, and to somebody who is not in the
+  /// list. In every other state it leaves encrypted or not at all, and after an
+  /// `ObbyEventKeysRejected` that goes for everybody.
   final EncryptionState encryption;
 
   /// The number of the key they use, for the user to compare with them.

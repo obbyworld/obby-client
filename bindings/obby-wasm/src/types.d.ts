@@ -3866,6 +3866,11 @@ typing: Array<string>,
 newest: MessageKey | null, 
 /**
  * How far a private chat has got towards being encrypted. A channel is never encrypted.
+ *
+ * A text leaves as it is with `None` and
+ * `OfferReceived`, and to somebody who is not in the
+ * list. In every other state it leaves encrypted or not at all, and after an
+ * `"keys_rejected"` that goes for everybody.
  */
 encryption: EncryptionState, 
 /**

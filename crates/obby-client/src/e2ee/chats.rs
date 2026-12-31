@@ -496,7 +496,7 @@ impl Chats {
     ///
     /// The old nick keeps its key and stays encrypted, because whoever takes it next must not get
     /// the plain text that was meant for its last owner.
-    pub(crate) fn renamed(&mut self, from: &str, to: &str, env: &Env<'_>) {
+    pub(crate) fn renamed(&mut self, from: &str, to: &str, env: &mut Env<'_>) {
         // the next connection may tell the two spellings apart, so we keep the one the user chose
         if env.casemapping.eq(from, to) {
             return;
@@ -528,6 +528,10 @@ impl Chats {
             }
         }
         new.protected |= protected;
+        // an offer under a name the user encrypts already leaves nothing to decide
+        if let Some(incoming) = new.link.incoming.take_if(|_| new.protected) {
+            self.answer_or_offer(&mut new, incoming, env);
+        }
         self.put(new);
     }
 }
