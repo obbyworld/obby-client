@@ -1,7 +1,9 @@
 //! Letting go of a private conversation, and what brings it back.
 
-use super::{NOW, hear, register, registered, written};
-use obby_client::{Client, Command, Event, HistoryRange, ModelChange, SendFailure, SendOptions};
+use super::{NOW, hear, hear_at, register, registered, written};
+use obby_client::{
+    Client, Command, Event, HistoryRange, ModelChange, Now, SendFailure, SendOptions,
+};
 
 const CAPS: &str = "server-time message-tags batch draft/chathistory";
 const LABELS: &str = "message-tags batch echo-message labeled-response";
@@ -25,13 +27,17 @@ fn forget(client: &mut Client, nick: &str) -> Vec<Event> {
 }
 
 fn say(client: &mut Client, id: u64) {
+    say_at(client, id, NOW);
+}
+
+fn say_at(client: &mut Client, id: u64, now: Now) {
     let say = Command::Send {
         id,
         target: "bob".into(),
         text: "bye".into(),
         options: SendOptions::default(),
     };
-    client.send(say, NOW);
+    client.send(say, now);
 }
 
 fn chats(client: &Client) -> Vec<String> {
@@ -192,4 +198,111 @@ fn a_page_brings_it_back_only_when_the_host_asks_after_that() {
     ask(&mut client);
     assert!(is_whole(&page(&mut client, &["12:00"])));
     assert_eq!(chats(&client), ["bob"]);
+}
+
+const AT_NOON: u64 = 1_767_268_800_000;
+
+/// A client that comes back, hears that the server has something from bob, and gets it.
+fn come_back(client: &mut Client, caps: &str, bob: &str, said: &[(&str, &str)]) {
+    client.handle_disconnected();
+    register(client, caps);
+    let last = said.last().map_or("12:00", |(time, _)| time);
+    let listed = format!("@batch=t :s CHATHISTORY TARGETS {bob} 2026-01-01T{last}:00.000Z");
+    let mut lines = vec![
+        ":s BATCH +t draft/chathistory-targets".to_string(),
+        listed,
+        ":s BATCH -t".to_string(),
+        format!(":s BATCH +h chathistory {bob}"),
+    ];
+    for (time, line) in said {
+        lines.push(format!("@batch=h;time=2026-01-01T{time}:00.000Z {line}"));
+    }
+    lines.push(":s BATCH -h".to_string());
+    let lines: Vec<_> = lines.iter().map(String::as_str).collect();
+    hear(client, &lines);
+}
+
+#[test]
+fn what_we_said_before_we_let_go_never_brings_it_back() {
+    let ours = ":me!u@h PRIVMSG bob :bye";
+    let caps = format!("{CAPS} echo-message");
+    let answers = [
+        Some("@time=2026-01-01T12:05:00.000Z :me!u@h PRIVMSG bob :bye"),
+        None,
+    ];
+    for answer in answers {
+        for mut client in [with_bob(&caps), registered(&caps)] {
+            let at_five = Now {
+                monotonic_ms: 0,
+                unix_ms: AT_NOON + if answer.is_some() { 0 } else { 5 * 60_000 },
+            };
+            say_at(&mut client, 7, at_five);
+            assert_eq!(written(&mut client).len(), 1);
+            client.send(Command::ForgetConversation { nick: "bob".into() }, at_five);
+            hear_at(&mut client, at_five, answer.as_slice());
+
+            come_back(&mut client, &caps, "bob", &[("12:05", ours)]);
+            assert_eq!(chats(&client), [] as [&str; 0], "{answer:?}");
+            let bob = ":bob!u@h PRIVMSG me :still there?";
+            come_back(
+                &mut client,
+                &caps,
+                "bob",
+                &[("12:05", ours), ("12:06", bob)],
+            );
+            assert_eq!(client.messages("bob", None, 9).len(), 1, "{answer:?}");
+        }
+    }
+}
+
+#[test]
+fn a_part_that_leaves_after_we_let_go_never_brings_it_back() {
+    let mut client = with_bob(CAPS);
+    (0..40).for_each(|id| say(&mut client, id));
+    assert!(written(&mut client).len() < 40);
+    client.send(Command::ForgetConversation { nick: "bob".into() }, NOW);
+    let later = Now {
+        monotonic_ms: 60_000,
+        unix_ms: AT_NOON + 5 * 60_000,
+    };
+    client.tick(later);
+    assert!(!written(&mut client).is_empty());
+
+    let ours = ":me!u@h PRIVMSG bob :bye";
+    come_back(&mut client, CAPS, "bob", &[("12:05", ours)]);
+    assert_eq!(chats(&client), [] as [&str; 0]);
+}
+
+#[test]
+fn a_conversation_stays_forgotten_under_the_next_nick_and_the_next_casemapping() {
+    let old = ":bob[]!u@h PRIVMSG me :hello";
+    let mut client = with_bob(CAPS);
+    forget(&mut client, "bob");
+    hear(&mut client, &[":bob!u@h NICK bob[]"]);
+    come_back(&mut client, CAPS, "bob[]", &[("12:00", old)]);
+    assert_eq!(chats(&client), [] as [&str; 0]);
+
+    hear(&mut client, &[":s 005 me CASEMAPPING=ascii :are supported"]);
+    come_back(&mut client, CAPS, "bob[]", &[("12:00", old)]);
+    assert_eq!(chats(&client), [] as [&str; 0]);
+}
+
+#[test]
+fn of_too_many_forgotten_conversations_the_oldest_come_back_first() {
+    let mut client = registered(CAPS);
+    for number in 0..1_001 {
+        let nick = format!("n{}", 2_000 - number);
+        let (minute, second) = (number / 60, number % 60);
+        let line = format!(
+            "@time=2026-01-01T11:{minute:02}:{second:02}.000Z :{nick}!u@h PRIVMSG me :hello"
+        );
+        hear(&mut client, &[&line]);
+        client.send(Command::ForgetConversation { nick }, NOW);
+    }
+    hear(&mut client, &[]);
+    for (nick, time, is_back) in [("n1001", "11:16", false), ("n2000", "11:00", true)] {
+        let line = format!(":{nick}!u@h PRIVMSG me :hello");
+        come_back(&mut client, CAPS, nick, &[(time, &line)]);
+        assert_eq!(!chats(&client).is_empty(), is_back, "{nick}");
+    }
 }

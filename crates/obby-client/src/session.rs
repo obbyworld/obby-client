@@ -283,7 +283,7 @@ impl Context<'_> {
     ///
     /// `server-time` is authoritative. Without it we reuse the latest instant already seen rather
     /// than reading a clock, which keeps ordering stable and keeps this whole layer free of time.
-    fn stamp(&mut self, line: &Line) -> u64 {
+    pub(crate) fn stamp(&mut self, line: &Line) -> u64 {
         let stamped = line
             .tag("time")
             .and_then(obby_proto::parse_server_time)

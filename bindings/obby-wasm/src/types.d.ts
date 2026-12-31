@@ -1209,7 +1209,8 @@ nicks: Array<string>, } |
  * Let go of a private conversation, with its messages. It sends nothing, and
  * `"conversation_forgotten"` says that it
  * is gone. A new message brings a new conversation, and so does a page of history you ask for
- * after this. A change of their nick, or old messages the server repeats, do not.
+ * after this. A change of their nick, or old messages the server repeats, do not. This holds as
+ * long as this client lives, and what you store says nothing about it.
  *
  * A message to them that has no answer yet still goes out and ends in its
  * `"send_confirmed"` or

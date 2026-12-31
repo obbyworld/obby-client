@@ -250,7 +250,10 @@ impl Client {
     /// Drop a private conversation, and leave what we said there and have no answer for out of it.
     fn forget_conversation(&mut self, nick: &str) {
         let key = self.isupport.fold(nick);
-        self.sending.forget(&key);
+        if self.sending.forget(&key) {
+            // the server can have a message that the connection ends before we hear about
+            (self.model).forget_until(key.clone(), nick, self.wall_clock.latest_ms());
+        }
         if let Some(query) = self.model.forget_conversation(&key) {
             let change = ModelChange::ConversationForgotten { nick: query.nick };
             self.events.push_back(Event::ModelChanged { change });

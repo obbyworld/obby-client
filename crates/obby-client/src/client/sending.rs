@@ -289,16 +289,16 @@ impl Sending {
         send.id.filter(|_| !send.is_over)
     }
 
-    /// Keep what we said to somebody so far out of a conversation the host let go of.
-    pub(super) fn forget(&mut self, target: &CaseFolded) {
+    /// Keep what we said to somebody so far out of a conversation the host let go of. True when any
+    /// of it still waits for its answer.
+    pub(super) fn forget(&mut self, target: &CaseFolded) -> bool {
         let sends = self.outgoing.iter_mut();
+        let mut is_waiting = false;
         for send in sends.filter(|send| send.target == *target) {
             send.is_forgotten = true;
+            is_waiting = true;
         }
-    }
-
-    fn is_forgotten(&self, (at, _): (usize, usize)) -> bool {
-        self.outgoing.get(at).is_some_and(|send| send.is_forgotten)
+        is_waiting
     }
 
     fn labelled(&self, label: &str) -> Option<(usize, usize)> {
@@ -748,6 +748,8 @@ impl Client {
             if let Some(part) = send.parts.get_mut(index) {
                 part.is_sent = true;
                 part.bytes = bytes;
+                let line = part.echo.clone();
+                self.keep_forgotten((at, index), &line);
             }
         }
     }
@@ -797,7 +799,7 @@ impl Client {
             None => self.sending.echoed(message, &self.isupport),
         };
         if let Some(found) = echoed {
-            if !self.sending.is_forgotten(found) {
+            if !self.keep_forgotten(found, message) {
                 self.fold(message, self.sending.id_at(found));
             }
             self.finish_part(found);
@@ -884,12 +886,27 @@ impl Client {
         self.isupport.fold(self.nick())
     }
 
+    /// Leave a message that arrived out of the conversation the host let go of. False when the host
+    /// still has the conversation.
+    fn keep_forgotten(&mut self, (at, _): (usize, usize), echo: &RawMessage) -> bool {
+        let send = self.sending.outgoing.get(at);
+        let Some(target) = send.and_then(|send| send.is_forgotten.then(|| send.target.clone()))
+        else {
+            return false;
+        };
+        let said_ms = self.context(None).stamp(echo);
+        let nick = echo.param(0).unwrap_or_default();
+        self.model.forget_until(target, nick, said_ms);
+        true
+    }
+
     /// Put a part that arrived in its chat ourselves, because no echo will.
     fn record_part(&mut self, found: (usize, usize)) {
         let send = self.sending.outgoing.get(found.0);
-        let send = send.filter(|send| !send.is_forgotten);
-        if let Some(part) = send.and_then(|send| send.parts.get(found.1)) {
-            let mut echo = part.echo.clone();
+        let part = send.and_then(|send| send.parts.get(found.1));
+        if let Some(mut echo) = part.map(|part| part.echo.clone())
+            && !self.keep_forgotten(found, &echo)
+        {
             // our nick may have changed since we wrote it
             echo.source = Some(obby_proto::MessageSource {
                 name: self.nick().to_string(),
@@ -898,6 +915,7 @@ impl Client {
             });
             #[cfg(feature = "e2ee")]
             {
+                let send = self.sending.outgoing.get(found.0);
                 self.reading = send
                     .and_then(|send| send.private.as_ref())
                     .map(|private| private.encryption_of(found.1));
