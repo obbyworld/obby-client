@@ -591,6 +591,9 @@ call: VoiceRoom | null, };
 
 /**
  * Something to do on this connection.
+ *
+ * One that has an id always ends in an event with that id. Any other that still waits its turn when
+ * the connection goes is dropped without one.
  */
 export type Command = 
 /**
@@ -673,7 +676,7 @@ nick: string, } |
 /**
  * Your own id for it, as in `"kick"`.
  */
-id: number | null, 
+id?: number | null, 
 /**
  * The channel.
  */
@@ -794,11 +797,11 @@ limit: number, } |
 /**
  * Your own id for it, to hear how it ends in exactly one
  * `"send_confirmed"` or
- * `"send_failed"`. Where
- * `ClientState.confirms_commands` is false an id
- * is refused. Messages and commands share their ids.
+ * `"send_failed"`, also when we do not send it. Where
+ * `ClientState.confirms_commands` is false every
+ * command with an id fails. Messages and commands share their ids.
  */
-id: number | null, 
+id?: number | null, 
 /**
  * The channel.
  */
@@ -818,7 +821,7 @@ reason?: string | null, } |
 /**
  * Your own id for it, as in `"kick"`.
  */
-id: number | null, 
+id?: number | null, 
 /**
  * The channel, or our nick.
  */
@@ -839,7 +842,7 @@ args: Array<string>, } |
 /**
  * Your own id for it, as in `"kick"`.
  */
-id: number | null, 
+id?: number | null, 
 /**
  * The channel.
  */
@@ -899,7 +902,7 @@ filters: Array<string>, } |
 /**
  * Your own id for it, as in `"kick"`.
  */
-id: number | null, 
+id?: number | null, 
 /**
  * Who.
  */
@@ -1908,7 +1911,15 @@ by: string,
 /**
  * The emoji.
  */
-emoji: string, } | 
+emoji: string, 
+/**
+ * Their username, when the server says.
+ */
+username?: string | null, 
+/**
+ * Their host, when the server says.
+ */
+host?: string | null, } | 
 /**
  * Someone took their reaction back.
  */
@@ -2901,9 +2912,17 @@ nick: string,
 /**
  * Who invited them.
  */
-by: string, } | 
+by: string, 
 /**
- * We did not send a command.
+ * Their username, when the server says.
+ */
+username: string | null, 
+/**
+ * Their host, when the server says.
+ */
+host: string | null, } | 
+/**
+ * We did not send a command that has no id. One with an id ends in the event it always ends in.
  */
 { "type": "command_refused", 
 /**
@@ -3060,6 +3079,7 @@ nick: string,
 /**
  * The account they are logged in as. This, their username, host, realname and whether they are an
  * operator go when we no longer share a channel, so somebody else with the nick never has them.
+ * All but the nick goes when they leave.
  */
 account: string | null, 
 /**
@@ -3503,6 +3523,10 @@ argument: string, } |
  */
 { "type": "disconnected" } | 
 /**
+ * The command does not fit in one line. A long message goes out in several.
+ */
+{ "type": "too_long" } | 
+/**
  * The chat is encrypted and this could not be, so none of it left as plain text.
  */
 { "type": "withheld", 
@@ -3610,7 +3634,9 @@ named_modes: { [key in string]: string | null },
  */
 may_write: boolean, 
 /**
- * Whether we may set the topic. A no, like the ones below, in a private chat.
+ * Whether we may set the topic. A no, like the ones below, in a private chat. Where our rank does
+ * not settle it, it stays unknown until `"request_modes"`
+ * brought the modes.
  */
 may_set_topic: Allowed, 
 /**

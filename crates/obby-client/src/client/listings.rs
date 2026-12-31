@@ -5,12 +5,15 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use obby_proto::RawMessage;
 
+use super::sending::refusal;
 use super::{Client, Event, SendFailure};
 use crate::session::time_ms;
 use crate::timer::{ANSWER_TIMEOUT_MS, Deadline};
 
 /// The most entries we keep of one list. The rest of a longer one is dropped.
 const MAX_LISTED: usize = 50_000;
+/// The most lines we keep of the message of the day.
+const MAX_MOTD_LINES: usize = 1_000;
 
 /// The numerics of each mask list: its mode, one entry, and the end.
 const MASK_LISTS: [(char, &str, &str); 3] = [
@@ -101,8 +104,8 @@ pub(super) struct Listings {
     motd: Vec<String>,
 }
 
-fn keep<T>(list: &mut Vec<T>, entries: impl IntoIterator<Item = T>) {
-    let room = MAX_LISTED.saturating_sub(list.len());
+fn keep<T>(list: &mut Vec<T>, most: usize, entries: impl IntoIterator<Item = T>) {
+    let room = most.saturating_sub(list.len());
     list.extend(entries.into_iter().take(room));
 }
 
@@ -115,19 +118,27 @@ impl Client {
                 return true;
             }
             if message.is("321") || message.is("322") {
-                self.await_channel_list();
+                self.await_channel_list(self.monotonic_ms);
             }
         }
         match message.command.to_ascii_uppercase().as_str() {
             "321" => self.listings.channels.clear(),
-            "322" => keep(&mut self.listings.channels, listed_channel(message)),
+            "322" => keep(
+                &mut self.listings.channels,
+                MAX_LISTED,
+                listed_channel(message),
+            ),
             "323" => {
                 self.timers.clear(&Deadline::ChannelList);
                 let channels = core::mem::take(&mut self.listings.channels);
                 self.events.push_back(Event::ChannelsListed { channels });
             }
             "375" => self.listings.motd.clear(),
-            "372" => keep(&mut self.listings.motd, message.trailing().map(motd_line)),
+            "372" => keep(
+                &mut self.listings.motd,
+                MAX_MOTD_LINES,
+                message.trailing().map(motd_line),
+            ),
             "376" => {
                 let text = core::mem::take(&mut self.listings.motd).join("\n");
                 self.events
@@ -137,16 +148,20 @@ impl Client {
                 self.listings.motd.clear();
                 self.events.push_back(Event::MessageOfTheDay { text: None });
             }
-            "INVITELINK" => keep(&mut self.listings.links, Invitation::parse_entry(message)),
+            "INVITELINK" => keep(
+                &mut self.listings.links,
+                MAX_LISTED,
+                Invitation::parse_entry(message),
+            ),
             "NOTE" => return self.handle_invite_note(message),
             command => return self.take_mask(command, message),
         }
         true
     }
 
-    /// Give the server this long for the next line of the list.
-    pub(super) fn await_channel_list(&mut self) {
-        let due_ms = self.monotonic_ms.saturating_add(ANSWER_TIMEOUT_MS);
+    /// Give the server its time for the next line of the list, from this moment on.
+    pub(super) fn await_channel_list(&mut self, from_ms: u64) {
+        let due_ms = from_ms.saturating_add(ANSWER_TIMEOUT_MS);
         self.timers.set(Deadline::ChannelList, due_ms);
     }
 
@@ -159,7 +174,7 @@ impl Client {
     fn take_mask(&mut self, command: &str, message: &RawMessage) -> bool {
         for (mode, entry, end) in MASK_LISTS {
             if command == entry {
-                keep(&mut self.listings.masks, listed_mask(message));
+                keep(&mut self.listings.masks, MAX_LISTED, listed_mask(message));
                 return true;
             }
             if command == end {
@@ -185,7 +200,7 @@ impl Client {
                 self.events.push_back(Event::InviteLinks { links });
             }
             Some("CREATED" | "DELETED") => {
-                self.send_line(&RawMessage::new("INVITELINK", ["LIST"]));
+                self.ask_for_ourselves(RawMessage::new("INVITELINK", ["LIST"]));
             }
             _ => return false,
         }
@@ -199,10 +214,10 @@ impl Client {
             return false;
         }
         let first = usize::from(is_ours);
-        let by = match &message.source {
-            Some(source) if !is_ours => source.name.clone(),
-            _ => self.nick().to_string(),
-        };
+        let inviter = message.source.as_ref().filter(|_| !is_ours);
+        let by = inviter
+            .map_or(self.nick(), |source| &source.name)
+            .to_string();
         let (Some(nick), Some(channel)) = (message.param(first), message.param(first + 1)) else {
             return false;
         };
@@ -212,23 +227,18 @@ impl Client {
                 channel: channel.to_string(),
                 nick: nick.to_string(),
                 by,
+                username: inviter.and_then(|source| source.user.clone()),
+                host: inviter.and_then(|source| source.host.clone()),
             });
         }
         true
     }
 }
 
-/// The code and the text of a server that does not answer our `LIST`: `263` from one that has had too
-/// many, `421` from one that keeps it from us, or a `FAIL`.
+/// The code and the text of a server that does not answer our `LIST`.
 fn refused_list(line: &RawMessage) -> Option<(String, String)> {
-    let is_named = |index| line.param(index) == Some("LIST");
-    let code = match line.command.as_str() {
-        code @ ("263" | "421") if is_named(1) => code,
-        "FAIL" if is_named(0) => line.param(1)?,
-        _ => return None,
-    };
-    let text = line.trailing().unwrap_or_default();
-    Some((code.to_string(), text.to_string()))
+    let named = line.param(usize::from(!line.is("FAIL")));
+    refusal(line).filter(|_| named == Some("LIST"))
 }
 
 /// A line without the `- ` that servers write in front of each.

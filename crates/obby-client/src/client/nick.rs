@@ -87,7 +87,7 @@ impl Client {
             return;
         }
         self.asked_nick_back = true;
-        self.send_line(&RawMessage::new("NICK", [self.config.nick.clone()]));
+        self.ask_for_ourselves(RawMessage::new("NICK", [self.config.nick.clone()]));
         self.plan_nick_reclaim();
     }
 

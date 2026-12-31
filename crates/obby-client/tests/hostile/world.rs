@@ -310,10 +310,6 @@ impl World {
                 | Event::SendFailed { id, .. }
                 | Event::HistoryPage { id: Some(id), .. }
                 | Event::HistoryFailed { id, .. } => seat.end(id),
-                // the command we just took, and its id with it
-                Event::CommandRefused { .. } if seat.ends.get(&self.ids) == Some(&0) => {
-                    seat.end(self.ids);
-                }
                 Event::ModelChanged { change } => seat.hear_change(change),
                 Event::KeysChanged { saved } => seat.saved = saved,
                 Event::EncryptionChanged {

@@ -198,7 +198,7 @@ impl Client {
         self.stop_when_unbound(command);
     }
 
-    fn fits(&self, line: &RawMessage) -> bool {
+    pub(super) fn fits(&self, line: &RawMessage) -> bool {
         let limit = self.isupport.number("LINELEN").map_or(MAX_LINE_BYTES, |n| {
             usize::try_from(n).unwrap_or(MAX_LINE_BYTES)
         });

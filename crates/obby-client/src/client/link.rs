@@ -276,6 +276,7 @@ impl Client {
             channel.members.clear();
             channel.modes.clear();
             channel.named_modes.clear();
+            channel.has_all_modes = false;
         }
         self.model.forget_identities();
         #[cfg(feature = "e2ee")]

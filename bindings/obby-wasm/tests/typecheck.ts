@@ -29,6 +29,7 @@ client.handleConnected(true, 0, 0);
 const join: Command = { type: "join", channel: "#obby" };
 client.send(join, 0, 0);
 client.send({ type: "send", id: 1, target: "#obby", text: "hello" }, 0, 0);
+client.send({ type: "kick", channel: "#obby", nick: "bob" }, 0, 0);
 client.send({ type: "set_typing", target: "#obby", state: "active" }, 0, 0);
 client.send({
   type: "history",

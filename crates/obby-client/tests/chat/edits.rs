@@ -82,6 +82,8 @@ fn what_we_do_to_a_message_shows_once_the_server_took_it() {
             MessageEdit::React {
                 by: by(),
                 emoji: emoji(),
+                username: None,
+                host: None,
             },
         ),
         (
@@ -182,4 +184,17 @@ fn an_edit_the_link_took_with_it_says_nothing_about_a_message() {
             .iter()
             .any(|event| matches!(event, Event::SendFailed { .. }))
     );
+}
+
+#[test]
+fn a_reaction_says_where_the_person_is_from() {
+    let mut client = connected("");
+    let line = "@+draft/react=x;+draft/reply=m1 :eve!e@spam.example TAGMSG #obby";
+    let reaction = MessageEdit::React {
+        by: "eve".into(),
+        emoji: "x".into(),
+        username: Some("e".into()),
+        host: Some("spam.example".into()),
+    };
+    assert_eq!(edits(&hear(&mut client, &[line])), [("m1", &reaction)]);
 }

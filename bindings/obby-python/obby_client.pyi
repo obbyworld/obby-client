@@ -506,7 +506,7 @@ class CommandSetNick(TypedDict):
 class CommandSetTopic(TypedDict):
     """Set or clear a channel topic."""
     type: Literal["set_topic"]
-    id: int | None
+    id: NotRequired[int | None]
     """Your own id for it, as in `CommandKick`."""
     channel: str
     """The channel."""
@@ -588,12 +588,12 @@ class CommandHistory(TypedDict):
 class CommandKick(TypedDict):
     """Remove someone from a channel."""
     type: Literal["kick"]
-    id: int | None
+    id: NotRequired[int | None]
     """Your own id for it, to hear how it ends in exactly one
     `ObbyEventSendConfirmed` or
-    `ObbyEventSendFailed`. Where
-    `ClientState.confirms_commands` is false an id
-    is refused. Messages and commands share their ids.
+    `ObbyEventSendFailed`, also when we do not send it. Where
+    `ClientState.confirms_commands` is false every
+    command with an id fails. Messages and commands share their ids.
     """
     channel: str
     """The channel."""
@@ -605,7 +605,7 @@ class CommandKick(TypedDict):
 class CommandSetMode(TypedDict):
     """Change the modes of a channel, or our own."""
     type: Literal["set_mode"]
-    id: int | None
+    id: NotRequired[int | None]
     """Your own id for it, as in `CommandKick`."""
     target: str
     """The channel, or our nick."""
@@ -619,7 +619,7 @@ class CommandSetNamedMode(TypedDict):
     `ObbyEventNamedModesOffered` spells it.
     """
     type: Literal["set_named_mode"]
-    id: int | None
+    id: NotRequired[int | None]
     """Your own id for it, as in `CommandKick`."""
     channel: str
     """The channel."""
@@ -665,7 +665,7 @@ class CommandListChannels(TypedDict):
 class CommandInvite(TypedDict):
     """Invite someone to a channel."""
     type: Literal["invite"]
-    id: int | None
+    id: NotRequired[int | None]
     """Your own id for it, as in `CommandKick`."""
     nick: str
     """Who."""
@@ -998,6 +998,9 @@ class CommandSendRawLine(TypedDict):
     """The line, without its terminator."""
 
 # Something to do on this connection.
+#
+# One that has an id always ends in an event with that id. Any other that still waits its turn when
+# the connection goes is dropped without one.
 Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandHistory, CommandKick, CommandSetMode, CommandSetNamedMode, CommandRequestModes, CommandListMasks, CommandListChannels, CommandInvite, CommandSetRealname, CommandFetchMetadata, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandRunBotCommand, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandSetHighlights, CommandSetIgnored, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandEncryption, CommandResetEncryptionIdentity, CommandSendRawLine]
 
 
@@ -1407,6 +1410,10 @@ class MessageEditReact(TypedDict):
     """Who, as they spell their nick."""
     emoji: str
     """The emoji."""
+    username: NotRequired[str | None]
+    """Their username, when the server says."""
+    host: NotRequired[str | None]
+    """Their host, when the server says."""
 
 class MessageEditUnreact(TypedDict):
     """Someone took their reaction back."""
@@ -2121,9 +2128,13 @@ class ObbyEventInvited(TypedDict):
     """Who is invited."""
     by: str
     """Who invited them."""
+    username: str | None
+    """Their username, when the server says."""
+    host: str | None
+    """Their host, when the server says."""
 
 class ObbyEventCommandRefused(TypedDict):
-    """We did not send a command."""
+    """We did not send a command that has no id. One with an id ends in the event it always ends in."""
     type: Literal["command_refused"]
     command: str
     """The `type` of the `Command`, such as `redact_message`, or `bouncer_network` for that
@@ -2237,6 +2248,7 @@ class Person(TypedDict):
     account: str | None
     """The account they are logged in as. This, their username, host, realname and whether they are an
     operator go when we no longer share a channel, so somebody else with the nick never has them.
+    All but the nick goes when they leave.
     """
     away: str | None
     """Their away message, when they are away."""
@@ -2531,6 +2543,10 @@ class SendFailureDisconnected(TypedDict):
     """The connection is down. A message never left, so it is safe to send again."""
     type: Literal["disconnected"]
 
+class SendFailureTooLong(TypedDict):
+    """The command does not fit in one line. A long message goes out in several."""
+    type: Literal["too_long"]
+
 class SendFailureWithheld(TypedDict):
     """The chat is encrypted and this could not be, so none of it left as plain text."""
     type: Literal["withheld"]
@@ -2538,7 +2554,7 @@ class SendFailureWithheld(TypedDict):
     """Why."""
 
 # Why a message did not arrive, or a page of history or a list of channels did not come.
-SendFailure = Union[SendFailureRefused, SendFailureMissingCapability, SendFailureInvalid, SendFailureUnanswered, SendFailureDisconnected, SendFailureWithheld]
+SendFailure = Union[SendFailureRefused, SendFailureMissingCapability, SendFailureInvalid, SendFailureUnanswered, SendFailureDisconnected, SendFailureTooLong, SendFailureWithheld]
 
 
 # How a message reads to the people who get it.
@@ -2593,7 +2609,10 @@ class TargetSummary(TypedDict):
     somebody with a rank may. A server can still refuse a message, for example because of a ban.
     """
     may_set_topic: Allowed
-    """Whether we may set the topic. A no, like the ones below, in a private chat."""
+    """Whether we may set the topic. A no, like the ones below, in a private chat. Where our rank does
+    not settle it, it stays unknown until `CommandRequestModes`
+    brought the modes.
+    """
     may_change_modes: Allowed
     """Whether we may change the modes, which ban somebody and hold the other lists of masks too."""
     may_invite: Allowed

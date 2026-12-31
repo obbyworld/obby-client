@@ -282,7 +282,7 @@ fn described(ctx: &mut Context<'_>, line: &Line, kind: MessageKind) -> ChatMessa
     message.historical = ctx.history.is_some();
     message.own = is_ours(ctx, line);
     let casemapping = ctx.casemapping();
-    ctx.model.attention.mark(casemapping, &mut message);
+    ctx.model.attention.ignored(casemapping).mark(&mut message);
     message
 }
 
@@ -401,7 +401,13 @@ fn reaction(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<ModelChange>> {
     }
     let by = Context::sender(line);
     let edit = if adding {
-        MessageEdit::React { by, emoji }
+        let source = line.source.as_ref();
+        MessageEdit::React {
+            by,
+            emoji,
+            username: source.and_then(|source| source.user.clone()),
+            host: source.and_then(|source| source.host.clone()),
+        }
     } else {
         MessageEdit::Unreact { by, emoji }
     };

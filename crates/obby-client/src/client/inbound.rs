@@ -1,6 +1,5 @@
 //! What a registered connection hears: batches, tag-only messages, presence and standard replies.
 
-use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -271,7 +270,7 @@ impl Client {
         let casemapping = self.isupport.casemapping();
         // the server echoes what we type back to us, and to our other sessions
         if folded_who == self.our_key()
-            || (self.model.attention).ignores(casemapping, &who, username, host)
+            || (self.model.attention.ignored(casemapping)).matches(&who, username, host)
         {
             return true;
         }
@@ -346,15 +345,19 @@ impl Client {
                 self.monitor.mark_online(folded, nick.clone());
             } else {
                 self.monitor.mark_offline(&folded);
-                let is_changed = self.model.forget_stranger(&folded);
-                if let Some(person) = self.model.person(&folded).filter(|_| is_changed) {
-                    let person = Box::new(person.clone());
-                    let change = ModelChange::PersonChanged { person };
-                    self.events.push_back(Event::ModelChanged { change });
-                }
+                self.forget_gone(&folded);
             }
             self.events
                 .push_back(Event::PresenceChanged { nick, online });
+        }
+    }
+
+    /// Nobody has this nick now, so whoever takes it is somebody else.
+    pub(super) fn forget_gone(&mut self, who: &CaseFolded) {
+        if self.model.forget_stranger(who) {
+            let changes = self.context(None).person_changed(who).into_iter();
+            let changes = changes.map(|change| Event::ModelChanged { change });
+            self.events.extend(changes);
         }
     }
 
@@ -400,7 +403,9 @@ impl Client {
         if held.is_some() && message.is(TOO_MANY_JOINS) {
             self.pending_joins.retry(key, self.monotonic_ms);
         }
-        let forwarded_to = message.param(2).filter(|_| message.is(FORWARDED));
+        let forwarded_to = message
+            .param(2)
+            .filter(|next| message.is(FORWARDED) && self.isupport.is_channel(next));
         if let Some(next) = forwarded_to {
             let next = self.isupport.fold(next);
             if !self.is_member(&next) {

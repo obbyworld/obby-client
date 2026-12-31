@@ -37,6 +37,8 @@ pub(super) enum Lane {
     Command,
     /// What we missed while we were away.
     CatchUp,
+    /// What we ask for ourselves when the server says that something changed.
+    Own,
     /// Who is in a channel.
     Who,
     /// How far we have read a private conversation.
@@ -183,6 +185,14 @@ impl Pacer {
         let caught_up_at_ms = self.commands_caught_up_at_ms(unanswered);
         self.waiting_in(Lane::Command).next().is_none()
             && caught_up_at_ms < now_ms.saturating_add(DIRECT_MS)
+    }
+
+    /// True while a line for this chat waits among what the user said.
+    pub(super) fn is_sending(&self, is_it: impl Fn(&str) -> bool) -> bool {
+        let lines = self
+            .waiting_in(Lane::Send)
+            .flat_map(|(_, paced)| &paced.lines);
+        lines.filter_map(|line| line.param(0)).any(is_it)
     }
 
     /// Put the `JOIN` of a channel in front of what we have to say there, when it still waits, and

@@ -20,7 +20,7 @@ use super::compose::{BatchLimits, Piece, batches, cut, joined, lines_of};
 #[cfg(feature = "e2ee")]
 use super::encryption::{Gate, Private, private_parts, stays_readable};
 use super::pacing::{Lane, Paced, Ticket};
-use super::{Client, Event, checks};
+use super::{Client, Event, Refusal, checks};
 use crate::command::{Command, SendKind, SendOptions};
 use crate::timer::{ANSWER_TIMEOUT_MS, Deadline};
 
@@ -53,12 +53,33 @@ pub enum SendFailure {
     Unanswered,
     /// The connection is down. A message never left, so it is safe to send again.
     Disconnected,
+    /// The command does not fit in one line. A long message goes out in several.
+    TooLong,
     /// The chat is encrypted and this could not be, so none of it left as plain text.
     #[cfg(feature = "e2ee")]
     Withheld {
         /// Why.
         reason: crate::e2ee::WithheldReason,
     },
+}
+
+/// Why a command with an id never left. The rest of the reasons are of commands that have none.
+impl TryFrom<Refusal> for SendFailure {
+    type Error = Refusal;
+
+    fn try_from(refusal: Refusal) -> Result<Self, Refusal> {
+        match refusal {
+            Refusal::Disconnected => Ok(Self::Disconnected),
+            Refusal::NotOffered { capability } => Ok(Self::MissingCapability { capability }),
+            Refusal::Invalid { argument } => Ok(Self::Invalid { argument }),
+            Refusal::TooLong => Ok(Self::TooLong),
+            refusal @ Refusal::InsecureLink => Err(refusal),
+            #[cfg(feature = "obby")]
+            refusal @ (Refusal::UnknownBotCommand | Refusal::BotOption { .. }) => Err(refusal),
+            #[cfg(feature = "e2ee")]
+            refusal @ Refusal::KeysUnavailable => Err(refusal),
+        }
+    }
 }
 
 /// How long names may be when the server does not say: a username, and a host by RFC 1123.
@@ -302,15 +323,21 @@ fn chat_key(target: &str, isupport: &Isupport) -> CaseFolded {
     isupport.fold(target.trim_start_matches(|c| isupport.is_statusmsg(c)))
 }
 
+/// The numerics that say no outside of the errors, which are the 400s and the 500s. One that finds a
+/// mask on its list already, or gone from it, is no refusal, because the user has what they want.
+const MORE_REFUSALS: [&str; 6] = ["263", "696", "716", "742", "972", "974"];
+
 /// The code and the explanation of a line that says no.
 pub(super) fn refusal(message: &RawMessage) -> Option<(String, String)> {
     let text = message.trailing().unwrap_or_default().to_string();
     if message.is("FAIL") {
         return Some((message.param(1)?.to_string(), text));
     }
-    let is_error = message.command.len() == 3
-        && (message.command.starts_with(['4', '5']) || message.is("716"))
-        && message.command.bytes().all(|b| b.is_ascii_digit());
+    let code = message.command.as_str();
+    let is_error = MORE_REFUSALS.contains(&code)
+        || code.len() == 3
+            && code.starts_with(['4', '5'])
+            && code.bytes().all(|b| b.is_ascii_digit());
     is_error.then(|| (message.command.clone(), text))
 }
 
@@ -527,6 +554,11 @@ impl Client {
             self.send_line(&line);
             return;
         };
+        if let Some(id) = id.filter(|_| !self.fits(&line)) {
+            let reason = SendFailure::TooLong;
+            self.events.push_back(Event::SendFailed { id, reason });
+            return;
+        }
         line.tags.set(MessageTag::new("label", label.clone()));
         let serial = self.sending.next_serial;
         self.sending.next_serial += 1;
@@ -590,7 +622,7 @@ impl Client {
                 (self.pending_joins).went_out(&channel, line.is("JOIN"), self.monotonic_ms);
             }
         } else if line.is("LIST") && self.timers.is_set(&Deadline::ChannelList) {
-            self.await_channel_list();
+            self.await_channel_list(self.monotonic_ms);
         }
     }
 
@@ -599,6 +631,13 @@ impl Client {
         let key = chat_key(target, &self.isupport);
         self.pacer
             .join_first(|channel| self.isupport.fold(channel) == key);
+    }
+
+    /// True while something we say in a chat waits its turn.
+    pub(super) fn has_more_to_say(&self, target: &str) -> bool {
+        let key = chat_key(target, &self.isupport);
+        self.pacer
+            .is_sending(|target| chat_key(target, &self.isupport) == key)
     }
 
     /// Write lines that waited their turn, up to the first one that cannot go.

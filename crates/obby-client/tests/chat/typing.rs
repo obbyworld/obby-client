@@ -77,3 +77,24 @@ fn nobody_sees_somebody_type_whom_they_ignore() {
     assert_eq!(events.len(), 1, "{events:?}");
     assert_eq!(typing(&client), [("#obby".to_string(), 1)]);
 }
+
+#[test]
+fn somebody_who_types_stops_when_the_reader_ignores_them() {
+    let mut client = registered("message-tags");
+    let lines = [
+        ":me!u@h JOIN #obby",
+        ":eve!e@spam.example JOIN #obby",
+        ":bob!b@home.example JOIN #obby",
+        "@+typing=active :eve!e@spam.example TAGMSG #obby",
+        "@+typing=active :bob!b@home.example TAGMSG #obby",
+    ];
+    hear(&mut client, &lines);
+    client.send(
+        Command::SetIgnored {
+            masks: vec!["*!*@spam.example".into()],
+        },
+        NOW,
+    );
+    assert_eq!(stopped(&hear(&mut client, &[])), [("#obby", "eve")]);
+    assert_eq!(typing(&client), [("#obby".to_string(), 1)]);
+}

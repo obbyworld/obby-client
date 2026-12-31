@@ -1,24 +1,31 @@
 ## 0.6.0
 
+`ChatMessage` needs `ignored` where you make one yourself. Pass `false`, or what `ObbyClient.matchesMask`
+says of its sender.
+
 - When a server forwards a join to another channel, `PartedRefused.forwardedTo` names that channel. Its
   `ModelChangeChannelJoined` follows as the answer to your join.
 - `ChatMessage` has the `username` of its sender beside the `host`. Your own message has neither where the
   server does not echo it, and messages you stored before have no `username`.
 - The `username` and `host` of a person are known from their join and from the member list, without a
   question to the server. They go when you no longer share a channel, and the `account`, `realname` and
-  `operator` with them, so somebody else who takes the nick never has them.
+  `operator` with them, so somebody else who takes the nick never has them. When somebody you have a
+  private chat with leaves, their picture, `away` and `bot` go too, until the server sends them again.
 - A `whois` of a nick that nobody has is answered: `ModelChangeWhoisReceived.whois` is null. A `whois` also
   no longer brings back what an earlier one said about somebody who is gone.
 - `ObbyClient.member` reads one person in a channel, and says whether you may kick or ban them and which
   ranks you may give and take. `TargetSummary` says whether you may set the topic, change the modes, invite
   and delete what others said. The answer is `Allowed.yes`, `Allowed.no`, or `Allowed.unknown` where servers
-  differ and yours does not say. Offer what is unknown, and show the refusal when one comes.
+  differ and yours does not say. Offer what is unknown, and show the refusal when one comes. Send
+  `CommandRequestModes` to know about the topic.
 - `ClientState.extendedBans` holds how the server writes a ban that ends by itself, one that only mutes,
   and one for an account, and null for what it does not have.
 - `CommandSetHighlights` takes the reader's own words. A message with one of them has `mentionsMe`, as
   one with their nick does, and counts as a mention.
 - `CommandSetIgnored` takes masks such as `*!*@spam.example`. What those people write arrives with
-  `ignored` set and counts neither as unread nor as a mention, and nobody sees them typing.
+  `ignored` set and counts neither as unread nor as a mention, and nobody sees them typing. A `MessageEditReact` and
+  `ObbyEventInvited` have the `username` and `host` of the person where the server says them, to hold against the
+  same masks.
 - `ObbyClient.mentions` and `ObbyClient.matchesMask` are the two rules themselves, beside
   `ObbyClient.fold`, for the messages you stored.
 - Your nick mentions you right behind a colour code, in a `||spoiler||` and next to Chinese, Japanese,
@@ -28,15 +35,18 @@
 - A `WhoisSession` says in `encryption` whether it is encrypted, plain or unknown, where it had `secure`.
   A server can keep that from you, so say nothing about an unknown one. `Whois.sessionCount` is how many
   connections somebody has, also where you may not see them.
-- `EventChannelListFailed` comes when the server refuses your `CommandListChannels`, stops in the middle of
+- `ObbyEventChannelListFailed` comes when the server refuses your `CommandListChannels`, stops in the middle of
   it for half a minute, or hangs up. The refusal is in it, and no other event brings it.
-- `EventMessageOfTheDay` brings the whole message at once, or null when the server has none. Its lines no
+- `ObbyEventMessageOfTheDay` brings the whole message at once, or null when the server has none. Its lines no
   longer come as raw lines.
 - Many joins, reactions, deletions or raw lines at once no longer make a server disconnect you. The first
-  ones go out right away and the rest one after another, and your messages go out between them.
+  ones go out right away and the rest one after another, and your messages go out between them. The rest
+  needs `tick`, which `ObbyAsyncClient` calls for you. When the connection goes, a command without an `id` that still waits is dropped
+  without an event.
 - Give a `CommandKick`, `CommandInvite`, `CommandSetTopic`, `CommandSetMode` or `CommandSetNamedMode` an
-  `id`, and `EventSendConfirmed` or `EventSendFailed` with that id says how it ended.
-  `ClientState.confirmsCommands` says whether the server can do this.
+  `id`, and `ObbyEventSendConfirmed` or `ObbyEventSendFailed` with that id says how it ended, also when it
+  never left. `ClientState.confirmsCommands` says whether the server can do this.
+- `SendFailureTooLong` is a new reason, for a command with an `id` that does not fit in one line.
 - A join right after you leave the same channel is answered like any other, so a refusal comes as
   `ModelChangeChannelParted`, and joining again while you leave always reaches the server.
 - A nick that the server refuses reaches you also while the engine tries to take your own nick back.

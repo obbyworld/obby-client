@@ -20,22 +20,9 @@ impl Attention {
         words.any(|word| mentions(text, word, casemapping))
     }
 
-    pub(crate) fn ignores(
-        &self,
-        casemapping: Casemapping,
-        nick: &str,
-        username: Option<&str>,
-        host: Option<&str>,
-    ) -> bool {
-        let mut masks = self.ignored.iter();
-        masks.any(|mask| matches_mask(mask, nick, username, host, casemapping))
-    }
-
-    /// Say on a message whether the reader ignores who wrote it. Nobody ignores themselves.
-    pub(crate) fn mark(&self, casemapping: Casemapping, message: &mut ChatMessage) {
-        let (username, host) = (message.username.as_deref(), message.host.as_deref());
-        message.ignored =
-            !message.own && self.ignores(casemapping, &message.sender, username, host);
+    /// Whom the reader ignores, by the way this server folds names.
+    pub(crate) fn ignored(&self, casemapping: Casemapping) -> Masks {
+        Masks::new(self.ignored.iter().map(String::as_str), casemapping)
     }
 }
 
@@ -93,20 +80,16 @@ pub(crate) fn mentions(text: &str, word: &str, casemapping: Casemapping) -> bool
     // the digits of a colour stand right in front of what it colours
     let text = fold(&strip_formatting(text));
     let bars = fold("||");
-    let mut from = 0;
-    while let Some(offset) = text.get(from..).and_then(|rest| rest.find(&word)) {
-        let at = from + offset;
-        let before = text.get(..at).unwrap_or_default();
-        let after = text.get(at + word.len()..).unwrap_or_default();
+    text.char_indices().any(|(at, _)| {
+        let (before, found) = text.split_at(at);
+        let Some(after) = found.strip_prefix(&word) else {
+            return false;
+        };
         let previous = before.chars().next_back();
         let next = after.chars().next();
         let is_free = before.ends_with(&bars) || !previous.is_some_and(|c| comes_from(c, start));
-        if is_free && (after.starts_with(&bars) || !next.is_some_and(|c| goes_on(end, c))) {
-            return true;
-        }
-        from = at + start.len_utf8();
-    }
-    false
+        is_free && (after.starts_with(&bars) || !next.is_some_and(|c| goes_on(end, c)))
+    })
 }
 
 /// True when a mask such as `*!*@spam.example` is about this person. A nick alone is everybody who
@@ -120,21 +103,53 @@ pub(crate) fn matches_mask(
     host: Option<&str>,
     casemapping: Casemapping,
 ) -> bool {
-    let mask = mask.trim();
-    let (nick_mask, address) = match mask.split_once('!') {
-        Some(parts) => parts,
-        None if mask.contains('@') => ("*", mask),
-        None => (mask, "*"),
-    };
-    let (user_mask, host_mask) = address.split_once('@').unwrap_or((address, "*"));
-    let is_it = |mask: &str, value: Option<&str>| match value {
-        Some(value) => matches_glob(
-            casemapping.fold(mask).as_str(),
-            casemapping.fold(value).as_str(),
-        ),
-        None => !mask.is_empty() && mask.chars().all(|c| c == '*'),
-    };
-    is_it(nick_mask, Some(nick)) && is_it(user_mask, username) && is_it(host_mask, host)
+    Masks::new([mask], casemapping).matches(nick, username, host)
+}
+
+/// Masks of people, folded once however many people we hold against them.
+pub(crate) struct Masks {
+    casemapping: Casemapping,
+    /// The nick, the username and the host of each.
+    masks: Vec<[String; 3]>,
+}
+
+impl Masks {
+    fn new<'a>(masks: impl IntoIterator<Item = &'a str>, casemapping: Casemapping) -> Self {
+        let parts = |mask: &'a str| {
+            let mask = mask.trim();
+            let (nick, address) = match mask.split_once('!') {
+                Some(parts) => parts,
+                None if mask.contains('@') => ("*", mask),
+                None => (mask, "*"),
+            };
+            let (user, host) = address.split_once('@').unwrap_or((address, "*"));
+            [nick, user, host].map(|part| casemapping.fold(part).into_string())
+        };
+        Self {
+            casemapping,
+            masks: masks.into_iter().map(parts).collect(),
+        }
+    }
+
+    pub(crate) fn matches(&self, nick: &str, username: Option<&str>, host: Option<&str>) -> bool {
+        if self.masks.is_empty() {
+            return false;
+        }
+        let person = [Some(nick), username, host]
+            .map(|part| part.map(|part| self.casemapping.fold(part).into_string()));
+        let is_it = |(mask, part): (&String, &Option<String>)| match part {
+            Some(part) => matches_glob(mask, part),
+            None => !mask.is_empty() && mask.chars().all(|c| c == '*'),
+        };
+        let mut masks = self.masks.iter();
+        masks.any(|mask| mask.iter().zip(&person).all(is_it))
+    }
+
+    /// Say on a message whether the reader ignores who wrote it. Nobody ignores themselves.
+    pub(crate) fn mark(&self, message: &mut ChatMessage) {
+        let (username, host) = (message.username.as_deref(), message.host.as_deref());
+        message.ignored = !message.own && self.matches(&message.sender, username, host);
+    }
 }
 
 /// `*` is any text, and `?` any one character.
@@ -266,6 +281,13 @@ mod tests {
         ] {
             assert!(!hits(mask, nick), "{mask} {nick}");
         }
+    }
+
+    #[test]
+    fn a_word_as_long_as_the_text_takes_no_longer_to_find_than_any_other() {
+        let text = "a".repeat(64_000);
+        assert!(!mentions(&text, &"a".repeat(4_000), MAP));
+        assert!(mentions(&text, &text, MAP));
     }
 
     #[test]

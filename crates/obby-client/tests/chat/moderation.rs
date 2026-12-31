@@ -2,8 +2,8 @@
 
 use super::{NOW, hear, registered, written};
 use obby_client::{
-    Client, Command, Event, ExtendedBans, Invitation, ListedChannel, ListedMask, ModelChange,
-    NamedMode, NamedModeKind, Now, Refusal, SendFailure,
+    Client, Command, Config, Event, ExtendedBans, Invitation, ListedChannel, ListedMask,
+    ModelChange, NamedMode, NamedModeKind, Now, Refusal, SendFailure,
 };
 
 const EVERYTHING: &str = "message-tags batch labeled-response setname draft/named-modes \
@@ -466,6 +466,8 @@ fn an_invitation_says_who_invited_whom() {
         channel: "#obby".into(),
         nick: nick.into(),
         by: by.into(),
+        username: (by == "amy").then(|| "u".into()),
+        host: (by == "amy").then(|| "h".into()),
     };
     assert_eq!(
         events,
@@ -784,16 +786,181 @@ fn a_command_with_an_id_ends_when_the_connection_does() {
 }
 
 #[test]
-fn an_id_is_refused_where_nothing_ties_an_answer_to_a_command() {
-    let mut client = registered("echo-message message-tags");
-    assert!(!client.state().confirms_commands);
-    client.send(kick(1), NOW);
-    let not_offered = Event::CommandRefused {
-        command: "kick".into(),
-        reason: Refusal::NotOffered {
-            capability: "labeled-response".into(),
-        },
+fn every_no_of_a_server_fails_the_command_it_answers() {
+    let mut client = registered("labeled-response batch");
+    for (code, is_no) in [
+        ("263", true),
+        ("482", true),
+        ("696", true),
+        ("742", true),
+        ("972", true),
+        ("974", true),
+        // the mask is on the list, or gone from it, as the user wants
+        ("697", false),
+        ("698", false),
+    ] {
+        client.send(kick(1), NOW);
+        let line = written(&mut client).remove(0);
+        let label = line.split(' ').next().unwrap_or_default();
+        let answer = format!("{label} :s {code} me #obby :No");
+        let expected = is_no.then(|| no(code, "No"));
+        assert_eq!(
+            endings(&hear(&mut client, &[&answer])),
+            [(1, expected)],
+            "{code}"
+        );
+    }
+}
+
+#[test]
+fn a_command_with_an_id_that_never_leaves_ends_with_its_id() {
+    let invalid = |argument: &str| SendFailure::Invalid {
+        argument: argument.into(),
     };
-    assert_eq!(hear(&mut client, &[]), [not_offered]);
-    assert_eq!(written(&mut client), [] as [&str; 0]);
+    let missing = |capability: &str| SendFailure::MissingCapability {
+        capability: capability.into(),
+    };
+    let kick_for = |reason: String| Command::Kick {
+        id: Some(1),
+        channel: "#obby".into(),
+        nick: "bob".into(),
+        reason: Some(reason),
+    };
+    let topic = |topic: String| Command::SetTopic {
+        id: Some(1),
+        channel: "#obby".into(),
+        topic: Some(topic),
+    };
+    let named = Command::SetNamedMode {
+        id: Some(1),
+        channel: "#obby".into(),
+        name: "limit".into(),
+        set: true,
+        value: None,
+    };
+    let nobody = Command::Invite {
+        id: Some(1),
+        nick: "a b".into(),
+        channel: "#obby".into(),
+    };
+    let labels = "labeled-response batch";
+    for (caps, command, reason) in [
+        ("", kick(1), missing("labeled-response")),
+        (labels, named, missing("draft/named-modes")),
+        (labels, nobody, invalid("nick")),
+        (labels, kick_for("a\nb".into()), invalid("reason")),
+        (labels, topic("a\0b".into()), invalid("topic")),
+        (labels, kick_for("x".repeat(600)), SendFailure::TooLong),
+        (labels, topic("x".repeat(600)), SendFailure::TooLong),
+    ] {
+        let mut client = registered(caps);
+        client.send(command.clone(), NOW);
+        let failed = Event::SendFailed { id: 1, reason };
+        assert_eq!(hear(&mut client, &[]), [failed], "{command:?}");
+        assert_eq!(written(&mut client), [] as [&str; 0]);
+    }
+    let mut client = registered(labels);
+    client.handle_disconnected();
+    hear(&mut client, &[]);
+    client.send(kick(1), NOW);
+    let ended = endings(&hear(&mut client, &[]));
+    assert_eq!(ended, [(1, Some(SendFailure::Disconnected))]);
+}
+
+fn after(seconds: u64) -> Now {
+    Now {
+        monotonic_ms: seconds * 1_000,
+        unix_ms: 0,
+    }
+}
+
+/// Let time pass, second by second, and collect what goes out.
+fn wait(client: &mut Client, seconds: core::ops::Range<u64>) -> Vec<String> {
+    let mut lines = Vec::new();
+    for second in seconds {
+        client.tick(after(second));
+        lines.extend(written(client));
+    }
+    lines
+}
+
+fn join_many(client: &mut Client, count: usize) {
+    for at in 0..count {
+        let channel = format!("#many{at}");
+        client.send(Command::Join { channel, key: None }, NOW);
+    }
+}
+
+#[test]
+fn a_channel_list_has_its_time_from_when_we_ask_the_server() {
+    let mut client = registered("");
+    join_many(&mut client, 60);
+    client.send(Command::ListChannels { filters: vec![] }, NOW);
+    let mut second = 0;
+    while !written(&mut client).contains(&"LIST".to_string()) {
+        second += 1;
+        client.tick(after(second));
+    }
+    assert!(second > 30, "it waited {second} s");
+    let failures = |client: &mut Client| {
+        let events = core::iter::from_fn(|| client.poll_event());
+        let failed = |event: &Event| matches!(event, Event::ChannelListFailed { .. });
+        events.filter(failed).count()
+    };
+    client.tick(after(second + 29));
+    assert_eq!(failures(&mut client), 0);
+    client.tick(after(second + 31));
+    assert_eq!(failures(&mut client), 1);
+}
+
+#[test]
+fn a_server_cannot_fill_the_queue_of_the_user() {
+    let mut config = Config::new("me");
+    config.alt_nicks = vec!["other".into()];
+    let mut client = Client::new(config);
+    client.handle_connected(true, NOW);
+    let caps = "obby.world/invitation soju.im/bouncer-networks batch";
+    let greeting = [
+        &format!(":s CAP * LS :{caps}"),
+        &format!(":s CAP * ACK :{caps}"),
+        ":s 433 * me :Taken",
+        ":s 001 other :Welcome",
+    ];
+    hear(&mut client, &greeting);
+    written(&mut client);
+    for line in [
+        ":s NOTE INVITELINK CREATED abc #obby :Made",
+        ":s BOUNCER ADDNETWORK 5",
+        ":me!u@h QUIT :bye",
+    ] {
+        hear(&mut client, &[line; 500]);
+    }
+    let channel = "#wanted".to_string();
+    client.send(Command::Join { channel, key: None }, NOW);
+    let lines = wait(&mut client, 1..60);
+    assert!(lines.contains(&"JOIN #wanted".to_string()), "{lines:?}");
+}
+
+#[test]
+fn a_host_without_a_timer_still_sends_everything_while_the_server_talks() {
+    let mut client = registered("");
+    join_many(&mut client, 30);
+    let mut sent = written(&mut client).len();
+    for second in 1..60 {
+        client.handle_bytes(b":s NOTICE me :hello\r\n", after(second));
+        sent += written(&mut client).len();
+    }
+    assert_eq!(sent, 30);
+}
+
+#[test]
+fn a_long_message_of_the_day_ends_where_we_stop_reading_it() {
+    let mut client = registered("");
+    let line = ":s 372 me :- text";
+    hear(&mut client, &vec![line; 5_000]);
+    let events = hear(&mut client, &[":s 376 me :End"]);
+    let [Event::MessageOfTheDay { text: Some(text) }] = &events[..] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(text.lines().count(), 1_000);
 }

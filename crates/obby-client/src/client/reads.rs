@@ -105,7 +105,9 @@ pub struct TargetSummary {
     /// Whether we may write here, as far as we know: in a channel with the mode `moderated` only
     /// somebody with a rank may. A server can still refuse a message, for example because of a ban.
     pub may_write: bool,
-    /// Whether we may set the topic. A no, like the ones below, in a private chat.
+    /// Whether we may set the topic. A no, like the ones below, in a private chat. Where our rank does
+    /// not settle it, it stays unknown until [`Command::RequestModes`](crate::Command::RequestModes)
+    /// brought the modes.
     pub may_set_topic: Allowed,
     /// Whether we may change the modes, which ban somebody and hold the other lists of masks too.
     pub may_change_modes: Allowed,

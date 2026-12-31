@@ -3,7 +3,7 @@
 //! Everything the connection knows: who we are, the channels we are in and who is in them, the
 //! private conversations, and the messages. An app renders this and keeps no second copy.
 
-use alloc::collections::{BTreeMap, btree_map};
+use alloc::collections::{BTreeMap, BTreeSet, btree_map};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
@@ -382,7 +382,7 @@ impl ChatMessage {
     /// casemapping.
     pub(crate) fn apply(&mut self, edit: &MessageEdit, casemapping: Casemapping) -> bool {
         match edit {
-            MessageEdit::React { by, emoji } => {
+            MessageEdit::React { by, emoji, .. } => {
                 if self.reactions.len() >= MAX_EMOJI && !self.reactions.contains_key(emoji) {
                     return false;
                 }
@@ -787,6 +787,7 @@ pub struct Person {
     pub nick: String,
     /// The account they are logged in as. This, their username, host, realname and whether they are an
     /// operator go when we no longer share a channel, so somebody else with the nick never has them.
+    /// All but the nick goes when they leave.
     pub account: Option<String>,
     /// Their away message, when they are away.
     pub away: Option<String>,
@@ -808,15 +809,21 @@ pub struct Person {
 }
 
 impl Person {
-    /// Forget what makes this nick theirs. Returns whether we knew any of it.
-    fn forget_identity(&mut self) -> bool {
-        let known = [
-            self.username.take(),
-            self.host.take(),
-            self.realname.take(),
-            self.account.take(),
-        ];
-        core::mem::take(&mut self.operator) || known.iter().any(Option::is_some)
+    /// Forget everything about who has this nick. Returns whether we knew any of it.
+    fn forget(&mut self) -> bool {
+        let nick = core::mem::take(&mut self.nick);
+        let known = core::mem::take(self) != Self::default();
+        self.nick = nick;
+        known
+    }
+
+    /// Forget what makes this nick theirs, and keep how the reader knows them.
+    fn forget_identity(&mut self) {
+        self.username = None;
+        self.host = None;
+        self.realname = None;
+        self.account = None;
+        self.operator = false;
     }
 }
 
@@ -959,13 +966,15 @@ pub struct Channel {
     /// How far we have read.
     pub read_marker: ReadMarker,
     /// Who is composing a message here right now.
-    pub typing: alloc::collections::BTreeSet<CaseFolded>,
+    pub typing: BTreeSet<CaseFolded>,
     /// Modes by their name rather than their letter, from `draft/named-modes`.
     ///
     /// A letter means nothing without the server telling you what it does, and two servers spell
     /// the same feature differently. The names are stable, so this is what a user interface should
     /// show and what a setting should be keyed by.
     pub named_modes: BTreeMap<String, Option<String>>,
+    /// True once the server listed the modes, so one we do not hold is not set.
+    pub(crate) has_all_modes: bool,
 }
 
 impl Channel {
@@ -992,7 +1001,7 @@ pub struct Conversation {
     /// How far we have read.
     pub read_marker: ReadMarker,
     /// Who is composing a message here right now.
-    pub typing: alloc::collections::BTreeSet<CaseFolded>,
+    pub typing: BTreeSet<CaseFolded>,
 }
 
 /// Who we are on this connection.
@@ -1059,16 +1068,38 @@ impl Model {
         let channels = channels.map(|channel| (channel.name.clone(), Chat::from(channel)));
         let conversations = self.conversations.values_mut();
         let conversations = conversations.map(|query| (query.nick.clone(), Chat::from(query)));
+        let ignored = self.attention.ignored(casemapping);
         let mut changed = Vec::new();
         for (name, mut chat) in channels.chain(conversations) {
             for message in chat.log.messages.values_mut() {
-                self.attention.mark(casemapping, message);
+                ignored.mark(message);
             }
             if chat.recount() {
                 changed.push((name, chat));
             }
         }
         changed
+    }
+
+    /// Who is typing and ignored, with the chat they type in.
+    pub(crate) fn ignored_typing(&self, casemapping: Casemapping) -> Vec<(CaseFolded, CaseFolded)> {
+        let ignored = self.attention.ignored(casemapping);
+        let is_ignored = |who: &&CaseFolded| {
+            let person = self.people.get(*who);
+            let username = person.and_then(|person| person.username.as_deref());
+            let host = person.and_then(|person| person.host.as_deref());
+            ignored.matches(who.as_str(), username, host)
+        };
+        let channels = self.channels.iter().map(|(key, chat)| (key, &chat.typing));
+        let people = self
+            .conversations
+            .iter()
+            .map(|(key, chat)| (key, &chat.typing));
+        let typing = channels.chain(people).flat_map(|(chat, typing)| {
+            let ignored = typing.iter().filter(is_ignored);
+            ignored.map(move |who| (chat.clone(), who.clone()))
+        });
+        typing.collect()
     }
 
     /// Change how many messages every target keeps, dropping the oldest where one holds more.
@@ -1220,7 +1251,7 @@ impl Model {
     pub(crate) fn take_typing(
         &mut self,
         chat: &CaseFolded,
-    ) -> Option<(String, alloc::collections::BTreeSet<CaseFolded>)> {
+    ) -> Option<(String, BTreeSet<CaseFolded>)> {
         if let Some(channel) = self.channels.get_mut(chat) {
             return Some((channel.name.clone(), core::mem::take(&mut channel.typing)));
         }
@@ -1308,6 +1339,11 @@ impl Model {
             .is_some_and(|record| !record.complete)
     }
 
+    fn forget_answered_whois(&mut self, who: &CaseFolded) -> Option<Whois> {
+        let is_answered = self.whois.get(who).is_some_and(|record| record.complete);
+        is_answered.then(|| self.whois.remove(who)).flatten()
+    }
+
     /// The record a `WHOIS` reply is filling in.
     ///
     /// A record whose `318` already arrived is replaced rather than added to, because the numerics a
@@ -1376,11 +1412,12 @@ impl Model {
             person.nick = to.to_string();
             self.people.insert(new.clone(), person);
         }
-        let whois = self.whois.remove(&old);
-        self.whois.remove(&new);
+        // one that still waits is about the nick, whoever has it
+        let whois = self.forget_answered_whois(&old);
+        self.forget_answered_whois(&new);
         if let Some(mut whois) = whois {
             whois.nick = to.to_string();
-            self.whois.insert(new, whois);
+            self.whois.entry(new).or_insert(whois);
         }
         if casemapping.eq(&self.me.nick, from) {
             self.me.nick = to.to_string();
@@ -1405,17 +1442,18 @@ impl Model {
         true
     }
 
-    /// Forget someone who left, unless we share a channel. Of somebody we have a conversation with
-    /// only what makes the nick theirs goes. Returns whether we still know them and any of it did.
+    /// Forget someone who left, unless we share a channel, so nobody else with the nick looks like
+    /// them. Of somebody we have a conversation with the nick stays. Returns whether we still know
+    /// them and anything else went.
     pub(crate) fn forget_stranger(&mut self, who: &CaseFolded) -> bool {
         let is_member = |channel: &Channel| channel.members.contains_key(who);
         let is_me = |person: &Person| person.nick == self.me.nick;
         if self.people.get(who).is_some_and(is_me) || self.channels.values().any(is_member) {
             return false;
         }
-        self.whois.remove(who);
+        self.forget_answered_whois(who);
         if self.conversations.contains_key(who) {
-            return (self.people.get_mut(who)).is_some_and(Person::forget_identity);
+            return self.people.get_mut(who).is_some_and(Person::forget);
         }
         self.people.remove(who);
         false
@@ -1424,9 +1462,9 @@ impl Model {
     /// Forget who has each nick we share no channel with, because the server no longer tells us when
     /// somebody else takes it.
     pub(crate) fn forget_identities(&mut self) {
+        let members = members_of(&self.channels);
         for (who, person) in &mut self.people {
-            let is_member = |channel: &Channel| channel.members.contains_key(who);
-            if person.nick != self.me.nick && !self.channels.values().any(is_member) {
+            if person.nick != self.me.nick && !members.contains(who) {
                 person.forget_identity();
             }
         }
@@ -1434,14 +1472,10 @@ impl Model {
 
     /// Forget everyone we share neither a channel nor a conversation with.
     fn forget_strangers(&mut self) {
-        let mut keep: alloc::collections::BTreeSet<CaseFolded> =
-            self.conversations.keys().cloned().collect();
-        for channel in self.channels.values() {
-            keep.extend(channel.members.keys().cloned());
-        }
-        let me = self.me.nick.clone();
+        let mut keep = members_of(&self.channels);
+        keep.extend(self.conversations.keys());
         self.people
-            .retain(|key, person| keep.contains(key) || person.nick == me);
+            .retain(|key, person| keep.contains(key) || person.nick == self.me.nick);
     }
 
     /// Forget every WHOIS record.
@@ -1462,6 +1496,14 @@ impl Model {
         }
         left
     }
+}
+
+/// Everyone in any of these channels.
+fn members_of(channels: &BTreeMap<CaseFolded, Channel>) -> BTreeSet<&CaseFolded> {
+    channels
+        .values()
+        .flat_map(|channel| channel.members.keys())
+        .collect()
 }
 
 #[cfg(test)]
@@ -1539,6 +1581,8 @@ mod tests {
         let react = |by: usize, emoji: usize| MessageEdit::React {
             by: alloc::format!("n{by}"),
             emoji: alloc::format!("e{emoji}"),
+            username: None,
+            host: None,
         };
         for n in 0..1000 {
             held.apply(&react(0, n), Casemapping::Ascii);

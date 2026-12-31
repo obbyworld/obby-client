@@ -300,7 +300,7 @@ class ObbyClient implements Finalizable {
   /// there.
   ///
   /// It changes with their ranks and ours, so read it again after a [ModelChangeMemberChanged], a
-  /// [ModelChangeMembersReset] and an [ObbyEventIsupportToken].
+  /// [ModelChangeMembersReset], a [ModelChangeOurModesChanged] and an [ObbyEventIsupportToken].
   MemberDetails? member(String channel, String nick) {
     _alive();
     return using((arena) {

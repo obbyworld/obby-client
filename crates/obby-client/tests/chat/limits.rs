@@ -210,6 +210,7 @@ fn somebody_who_leaves_takes_only_what_we_know_of_them() {
         [
             ":bob!u@h JOIN #obby".into(),
             ":s 311 me bob u h * :Bob".into(),
+            ":s 318 me bob :End".into(),
             ":s 311 me carol u h * :Carol".into(),
             ":carol!u@h AWAY :lunch".into(),
             ":bob!u@h QUIT :bye".into(),

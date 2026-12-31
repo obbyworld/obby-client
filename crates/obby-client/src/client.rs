@@ -598,8 +598,12 @@ pub enum Event {
         nick: String,
         /// Who invited them.
         by: String,
+        /// Their username, when the server says.
+        username: Option<String>,
+        /// Their host, when the server says.
+        host: Option<String>,
     },
-    /// We did not send a command.
+    /// We did not send a command that has no id. One with an id ends in the event it always ends in.
     CommandRefused {
         /// The `type` of the [`Command`], such as `redact_message`, or `bouncer_network` for that
         /// part of the settings.
@@ -932,6 +936,7 @@ impl Client {
         } else {
             self.partial = unfinished.to_vec();
         }
+        self.release_paced();
     }
 
     /// How many inbound lines were dropped, either unparseable or more than we will hold.
@@ -1008,13 +1013,31 @@ impl Client {
         if message.is("PART") {
             self.note_leaving(message);
         }
-        // the host closes the connection right after a QUIT
-        let is_paced = self.phase == ConnectionPhase::Registered && !message.is("QUIT");
-        if is_paced && !self.takes_command() {
-            self.pacer.queue(Lane::Command, message.clone().into());
+        if let Some(lane) = self.lane_of(message) {
+            self.pacer.queue(lane, message.clone().into());
             return true;
         }
         self.write_counted(message, false)
+    }
+
+    /// Where a line has to wait before it goes out, or nothing for one that goes now.
+    fn lane_of(&self, message: &RawMessage) -> Option<Lane> {
+        // the host closes the connection right after a QUIT
+        if self.phase != ConnectionPhase::Registered || message.is("QUIT") {
+            return None;
+        }
+        // we leave a channel behind what we said there, and come back behind that
+        let moves_us = message.is("PART") || message.is("JOIN");
+        if moves_us && self.has_more_to_say(message.param(0).unwrap_or_default()) {
+            return Some(Lane::Send);
+        }
+        (!self.takes_command()).then_some(Lane::Command)
+    }
+
+    /// Ask the server for something nobody asked us for, once however often it gives us a reason.
+    fn ask_for_ourselves(&mut self, line: RawMessage) {
+        self.pacer.queue_once(Lane::Own, line);
+        self.release_paced();
     }
 
     fn takes_command(&self) -> bool {
@@ -1106,6 +1129,9 @@ impl Client {
     }
 
     fn act_on(&mut self, message: &RawMessage) {
+        if let Some(nick) = message.param(1).filter(|_| message.is("401")) {
+            self.forget_gone(&self.isupport.fold(nick));
+        }
         // what a label answers is the command that has it, and our JOIN and WHOIS have none
         let is_labelled = message.tag("label").is_some();
         if !is_labelled && (self.handle_absent(message) || self.handle_refused_join(message))

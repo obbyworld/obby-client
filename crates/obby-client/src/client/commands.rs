@@ -7,7 +7,7 @@ use obby_proto::{CaseFolded, RawMessage};
 use super::abilities::TYPING;
 use super::link::AfterLoss;
 use super::pacing::Lane;
-use super::{Client, ConnectionPhase, Event, Refusal, SendFailure, checks};
+use super::{Client, ConnectionPhase, Event, SendFailure, checks};
 use crate::command::Command;
 use crate::monitor;
 use crate::secret::Secret;
@@ -99,10 +99,7 @@ impl Client {
             Command::WatchNicks { nicks } => self.set_watching(&nicks, true),
             Command::UnwatchNicks { nicks } => self.set_watching(&nicks, false),
             Command::SetHighlights { words } => self.model.attention.highlights = words,
-            Command::SetIgnored { masks } => {
-                self.model.attention.ignored = masks;
-                self.mark_ignored();
-            }
+            Command::SetIgnored { masks } => self.ignore(masks),
             Command::History {
                 id,
                 target,
@@ -121,8 +118,9 @@ impl Client {
             // a large network has channels
             Command::ListChannels { filters } => {
                 let filters = (!filters.is_empty()).then(|| filters.join(","));
-                self.send_line(&RawMessage::new("LIST", filters));
-                self.await_channel_list();
+                let line = RawMessage::new("LIST", filters);
+                self.await_channel_list(self.goes_out_ms(&line));
+                self.send_line(&line);
             }
             Command::SetNamedMode {
                 id,
@@ -190,34 +188,26 @@ impl Client {
         if same_key && is_pending && !is_leaving {
             return;
         }
+        let line = join_line(channel, key);
         // a server answers a JOIN for a channel we are already in with nothing at all
         if is_pending || is_leaving || !self.is_member(&folded) {
-            self.await_join(folded.clone());
+            (self.pending_joins).start(folded.clone(), self.goes_out_ms(&line));
         }
         match key {
             Some(key) => self.channel_keys.insert(folded, key.clone()),
             None => self.channel_keys.remove(&folded),
         };
-        self.send_line(&join_line(channel, key));
+        self.send_line(&line);
     }
 
-    /// Wait for the answer to the `JOIN` we send next. It has no deadline before it goes out.
-    pub(super) fn await_join(&mut self, channel: CaseFolded) {
-        let goes_out_ms = self.goes_out_ms();
-        self.pending_joins.start(channel, goes_out_ms);
-    }
-
-    fn goes_out_ms(&self) -> u64 {
-        if self.takes_command() {
-            self.monotonic_ms
-        } else {
-            u64::MAX
-        }
+    /// When a line goes out if we send it now. One that has to wait has no deadline before it does.
+    pub(super) fn goes_out_ms(&self, line: &RawMessage) -> u64 {
+        self.lane_of(line).map_or(self.monotonic_ms, |_| u64::MAX)
     }
 
     /// Note the channels of a `PART` we send next.
     pub(super) fn note_leaving(&mut self, part: &RawMessage) {
-        let goes_out_ms = self.goes_out_ms();
+        let goes_out_ms = self.goes_out_ms(part);
         for channel in part.param(0).unwrap_or_default().split(',') {
             let channel = self.isupport.fold(channel);
             self.pending_joins.leave(channel, goes_out_ms);
@@ -250,22 +240,26 @@ impl Client {
 
     /// What stops us from sending a command at all, as the event that says so.
     fn objection(&self, command: &Command) -> Option<Event> {
-        Some(match (command, self.refusal(command)?) {
-            (Command::Send { id, .. }, Refusal::Invalid { argument }) => Event::SendFailed {
-                id: *id,
-                reason: SendFailure::Invalid { argument },
-            },
-            (Command::History { id, target, .. }, Refusal::Invalid { argument }) => {
-                Event::HistoryFailed {
-                    id: *id,
-                    target: target.clone(),
-                    reason: SendFailure::Invalid { argument },
-                }
-            }
-            (command, reason) => Event::CommandRefused {
-                command: checks::name(command).to_string(),
+        let refusal = self.refusal(command)?;
+        let refused = |reason| Event::CommandRefused {
+            command: checks::name(command).to_string(),
+            reason,
+        };
+        let id = match command {
+            Command::Send { id, .. } | Command::History { id, .. } => Some(*id),
+            _ => checks::wanted_id(command),
+        };
+        let Some(id) = id else {
+            return Some(refused(refusal));
+        };
+        Some(match (command, SendFailure::try_from(refusal)) {
+            (Command::History { target, .. }, Ok(reason)) => Event::HistoryFailed {
+                id,
+                target: target.clone(),
                 reason,
             },
+            (_, Ok(reason)) => Event::SendFailed { id, reason },
+            (_, Err(refusal)) => refused(refusal),
         })
     }
 
@@ -366,6 +360,14 @@ impl Client {
                 .unwrap_or_else(|_| RawMessage::new("", [] as [&str; 0])),
             _ => return None,
         })
+    }
+
+    fn ignore(&mut self, masks: Vec<String>) {
+        self.model.attention.ignored = masks;
+        self.mark_ignored();
+        for (chat, who) in self.model.ignored_typing(self.isupport.casemapping()) {
+            self.expire_typing(chat.as_str(), who.as_str());
+        }
     }
 
     /// Mark the messages we hold by the masks we have now, and tell the host which counts that

@@ -403,6 +403,9 @@ impl ObbyClient {
 
     /// Who somebody is in a channel, and what we may do with them there, or `null` when they are not
     /// there.
+    ///
+    /// It changes with their ranks and ours, so read it again after `member_changed`, `members_reset`,
+    /// `our_modes_changed` and `isupport_token`.
     pub fn member(&self, channel: &str, nick: &str) -> Result<MemberDetailsValue, JsError> {
         Ok(to_js(&self.inner.member(channel, nick))?.unchecked_into())
     }

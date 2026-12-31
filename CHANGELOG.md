@@ -5,25 +5,32 @@ This is for Rust, TypeScript, Python and C. The Dart package has
 
 ## 0.6.0
 
+In Rust these have new fields, so a literal or a pattern without `..` needs them: `ChatMessage`
+(`username`, `ignored`), `Parted::Refused` (`forwarded_to`), `MessageEdit::React` and `Event::Invited`
+(`username`, `host`), and `Command::Kick`, `Invite`, `SetTopic`, `SetMode` and `SetNamedMode` (`id`).
+
 - When a server forwards a join to another channel, the refusal names that channel in `forwarded_to`. The
   `channel_joined` of it follows as the answer to your join.
 - A message has the `username` of its sender beside the `host`. Your own message has neither where the
   server does not echo it, and messages you stored before have no `username`.
 - The `username` and `host` of a person are known from their join and from the member list, without a
   question to the server. They go when you no longer share a channel, and the `account`, `realname` and
-  `operator` with them, so somebody else who takes the nick never has them.
+  `operator` with them, so somebody else who takes the nick never has them. When somebody you have a
+  private chat with leaves, their picture, `away` and `bot` go too, until the server sends them again.
 - A `whois` of a nick that nobody has is answered: `whois` is empty in `whois_received`. A `whois` also
   no longer brings back what an earlier one said about somebody who is gone.
 - `member` reads one person in a channel, and says whether you may kick or ban them and which ranks you
   may give and take. `targets` says whether you may set the topic, change the modes, invite and delete
   what others said. The answer is `yes`, `no`, or `unknown` where servers differ and yours does not say.
-  Offer what is unknown, and show the refusal when one comes.
+  Offer what is unknown, and show the refusal when one comes. Send `request_modes` to know about the topic.
 - `extended_bans` in the state holds how the server writes a ban that ends by itself, one that only
   mutes, and one for an account, and nothing for what it does not have.
 - `set_highlights` takes the reader's own words. A message with one of them has `mentions_me`, as one
   with their nick does, and counts as a mention.
 - `set_ignored` takes masks such as `*!*@spam.example`. What those people write arrives with `ignored`
-  set and counts neither as unread nor as a mention, and nobody sees them typing.
+  set and counts neither as unread nor as a mention, and nobody sees them typing. A `react` edit and
+  `invited` have the `username` and `host` of the person where the server says them, to hold against the
+  same masks.
 - `mentions` and `matches_mask` are the two rules themselves, beside `fold`, for the messages you stored.
 - Your nick mentions you right behind a colour code, in a `||spoiler||` and next to Chinese, Japanese,
   Thai or Korean too, and in any case of its letters.
@@ -37,10 +44,13 @@ This is for Rust, TypeScript, Python and C. The Dart package has
 - `message_of_the_day` brings the whole message at once, or nothing when the server has none. Its lines no
   longer come as raw lines.
 - Many joins, reactions, deletions or raw lines at once no longer make a server disconnect you. The first
-  ones go out right away and the rest one after another, and your messages go out between them.
+  ones go out right away and the rest one after another, and your messages go out between them. The rest
+  needs `tick`. When the connection goes, a command without an `id` that still waits is dropped
+  without an event.
 - Give a `kick`, `invite`, `set_topic`, `set_mode` or `set_named_mode` an `id`, and `send_confirmed` or
-  `send_failed` with that id says how it ended. `confirms_commands` in the state says whether the server
-  can do this. Leave `id` out, or null, to send it as before. Rust has a new field in these commands.
+  `send_failed` with that id says how it ended, also when it never left. `confirms_commands` in the state
+  says whether the server can do this. Leave `id` out, or null, to send it as before.
+- `send_failed` has a new reason, `too_long`, for a command with an `id` that does not fit in one line.
 - A join right after you leave the same channel is answered like any other, so a refusal comes as
   `channel_parted`, and joining again while you leave always reaches the server.
 - A nick that the server refuses reaches you also while the engine tries to take your own nick back.

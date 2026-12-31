@@ -492,30 +492,48 @@ fn a_new_person_never_has_the_name_and_login_of_an_old_one() {
     let known = [
         ":me!u@h JOIN #obby",
         ":bob!u@h JOIN #obby",
-        ":s 354 me 332 #obby u old.example bob H* bobby :Bob Smith",
+        ":s 354 me 332 #obby u old.example bob H*B bobby :Bob Smith",
         ":s 315 me #obby :End",
+        ":bob!u@h AWAY :lunch",
+        ":s 761 me bob avatar * :https://old.example/a.png",
         ":bob!u@h PRIVMSG me :hi",
         ":s 311 me bob u old.example * :Bob",
         ":s 330 me bob bobby :is logged in as",
         ":s 318 me bob :End",
     ];
-    for gone in [
-        &[":bob!u@h QUIT :bye"][..],
-        &[":bob!u@h PART #obby"],
-        &[":me!u@h PART #obby"],
-        &[":me!u@h PART #obby", ":s 731 me :bob"],
+    let left = ":me!u@h PART #obby";
+    for (gone, has_picture) in [
+        (&[":bob!u@h QUIT :bye"][..], false),
+        (&[":bob!u@h PART #obby"], false),
+        (&[left], true),
+        (&[left, ":s 731 me :bob"], false),
+        (&[left, ":s 401 me bob :No such nick"], false),
     ] {
         let mut client = registered("extended-join");
         hear(&mut client, &known);
         let bob = client.person("bob").expect("a person").clone();
         assert_eq!(bob.account.as_deref(), Some("bobby"));
-        hear(&mut client, gone);
-        let bob = client.person("bob").expect("our conversation").clone();
-        let kept = Person {
+        assert!(bob.bot && bob.away.is_some() && bob.metadata.len() == 1);
+        let changes = changes(hear(&mut client, gone));
+        let forgotten = Person {
             nick: "bob".into(),
             ..Person::default()
         };
-        assert_eq!(bob, kept, "after {gone:?}");
+        let kept = Person {
+            username: None,
+            host: None,
+            account: None,
+            realname: None,
+            operator: false,
+            ..bob
+        };
+        let expected = if has_picture { kept } else { forgotten };
+        let bob = client.person("bob").expect("our conversation");
+        assert_eq!(*bob, expected, "after {gone:?}");
+        let told = changes
+            .iter()
+            .any(|it| matches!(it, ModelChange::PersonChanged { person } if **person == expected));
+        assert!(told || has_picture, "after {gone:?}");
     }
 
     let mut client = registered("extended-join");
@@ -627,4 +645,82 @@ fn a_refused_part_leaves_us_in_the_channel_whatever_the_server_says_of_it() {
     leave(&mut client);
     join(&mut client);
     assert_eq!(answers(&mut client, &[LEFT, NO]), (0, 1));
+}
+
+#[test]
+fn a_whois_waits_for_the_nick_it_asks_about_whatever_that_person_does() {
+    for leaves in [":bob!u@h QUIT :bye", ":bob!u@h NICK alice"] {
+        let mut client = registered("message-tags");
+        let there = [":me!u@h JOIN #obby", ":bob!u@h JOIN #obby"];
+        hear(&mut client, &there);
+        let lines = [leaves, ":s 401 me bob :No such nick", ":s 318 me bob :End"];
+        assert_eq!(whois_hosts(&whois(&mut client, "bob", &lines)), [None]);
+        let events = hear(&mut client, &[":s 401 me alice :No such nick"]);
+        assert_eq!(whois_hosts(&events), [] as [Option<String>; 0]);
+    }
+    // nor does somebody who takes the nick answer for the one we ask about
+    let mut client = registered("message-tags");
+    hear(&mut client, &[":me!u@h JOIN #obby", ":eve!u@h JOIN #obby"]);
+    let lines = [":eve!u@h NICK bob", ":s 318 me bob :End"];
+    assert_eq!(whois_hosts(&whois(&mut client, "bob", &lines)), [None]);
+}
+
+#[test]
+fn a_forward_names_a_channel_or_nothing() {
+    for (named, expected) in [("#lobby", Some("#lobby")), ("Forwarding", None)] {
+        let mut client = registered("message-tags");
+        join(&mut client);
+        let line = format!(":s 470 me #obby {named} :Forwarding to another channel");
+        let changes = changes(hear(&mut client, &[&line]));
+        let [
+            ModelChange::ChannelParted {
+                why: Parted::Refused { forwarded_to, .. },
+                ..
+            },
+        ] = &changes[..]
+        else {
+            panic!("{changes:?}");
+        };
+        assert_eq!(forwarded_to.as_deref(), expected);
+    }
+}
+
+#[test]
+fn we_leave_a_channel_after_what_we_said_there() {
+    let mut client = in_channel();
+    written(&mut client);
+    let text = vec!["words ".repeat(60); 12].join("\n");
+    let say = |target: &str, id| Command::Send {
+        id,
+        target: target.into(),
+        text: text.clone().into(),
+        options: SendOptions::default(),
+    };
+    client.send(say("#obby", 1), NOW);
+    leave(&mut client);
+    join(&mut client);
+    let mut lines = written(&mut client);
+    for second in 1..120 {
+        client.tick(Now {
+            monotonic_ms: second * 1_000,
+            unix_ms: 0,
+        });
+        // the keepalive and the question behind the message want an answer
+        for ping in written(&mut client) {
+            if let Some(token) = ping.strip_prefix("PING ") {
+                client.handle_bytes(format!(":s PONG s :{token}\r\n").as_bytes(), NOW);
+            }
+            lines.push(ping);
+        }
+    }
+    let words: Vec<_> = lines
+        .iter()
+        .filter_map(|line| line.split(' ').next())
+        .collect();
+    let said = words.iter().rposition(|word| *word == "PRIVMSG");
+    let (left, came) = (
+        words.iter().position(|word| *word == "PART"),
+        words.iter().position(|word| *word == "JOIN"),
+    );
+    assert!(said.is_some() && said < left && left < came, "{words:?}");
 }

@@ -129,6 +129,9 @@ pub enum HistoryRange {
 }
 
 /// Something to do on this connection.
+///
+/// One that has an id always ends in an event with that id. Any other that still waits its turn when
+/// the connection goes is dropped without one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts", optional_fields = nullable))]
@@ -173,7 +176,7 @@ pub enum Command {
     /// Set or clear a channel topic.
     SetTopic {
         /// Your own id for it, as in [`Command::Kick`].
-        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        #[cfg_attr(feature = "ts", ts(optional = nullable, type = "number | null"))]
         id: Option<u64>,
         /// The channel.
         channel: String,
@@ -248,10 +251,10 @@ pub enum Command {
     Kick {
         /// Your own id for it, to hear how it ends in exactly one
         /// [`Event::SendConfirmed`](crate::Event::SendConfirmed) or
-        /// [`Event::SendFailed`](crate::Event::SendFailed). Where
-        /// [`ClientState::confirms_commands`](crate::ClientState::confirms_commands) is false an id
-        /// is refused. Messages and commands share their ids.
-        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        /// [`Event::SendFailed`](crate::Event::SendFailed), also when we do not send it. Where
+        /// [`ClientState::confirms_commands`](crate::ClientState::confirms_commands) is false every
+        /// command with an id fails. Messages and commands share their ids.
+        #[cfg_attr(feature = "ts", ts(optional = nullable, type = "number | null"))]
         id: Option<u64>,
         /// The channel.
         channel: String,
@@ -263,7 +266,7 @@ pub enum Command {
     /// Change the modes of a channel, or our own.
     SetMode {
         /// Your own id for it, as in [`Command::Kick`].
-        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        #[cfg_attr(feature = "ts", ts(optional = nullable, type = "number | null"))]
         id: Option<u64>,
         /// The channel, or our nick.
         target: String,
@@ -276,7 +279,7 @@ pub enum Command {
     /// [`Event::NamedModesOffered`](crate::Event::NamedModesOffered) spells it.
     SetNamedMode {
         /// Your own id for it, as in [`Command::Kick`].
-        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        #[cfg_attr(feature = "ts", ts(optional = nullable, type = "number | null"))]
         id: Option<u64>,
         /// The channel.
         channel: String,
@@ -315,7 +318,7 @@ pub enum Command {
     /// Invite someone to a channel.
     Invite {
         /// Your own id for it, as in [`Command::Kick`].
-        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        #[cfg_attr(feature = "ts", ts(optional = nullable, type = "number | null"))]
         id: Option<u64>,
         /// Who.
         nick: String,

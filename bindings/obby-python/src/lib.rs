@@ -278,6 +278,9 @@ impl Client {
 
     /// Who somebody is in a channel, and what we may do with them there, or `None` when they are not
     /// there.
+    ///
+    /// It changes with their ranks and ours, so read it again after `member_changed`, `members_reset`,
+    /// `our_modes_changed` and `isupport_token`.
     fn member(&self, py: Python<'_>, channel: &str, nick: &str) -> PyResult<Py<PyAny>> {
         self.read(py, |inner| {
             serde_json::to_string(&inner.member(channel, nick))

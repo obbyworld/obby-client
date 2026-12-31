@@ -14,6 +14,7 @@ fn ranked(ours: &str, theirs: &str) -> Client {
             ":s 005 me PREFIX=(Yqaohv)!~&@%+ CHANMODES=beI,k,l,imnpst :are supported",
             ":me!u@h JOIN #obby",
             &format!(":s 353 me = #obby :{ours}me {theirs}bob"),
+            ":s 324 me #obby +",
         ],
     );
     client
@@ -130,4 +131,35 @@ fn nobody_acts_on_themselves_or_in_a_channel_they_left() {
     client.handle_disconnected();
     assert!(client.member("#obby", "bob").is_none());
     assert_eq!(obby(&client).may_set_topic, No);
+}
+
+#[test]
+fn a_topic_is_ours_to_set_only_when_we_know_the_modes_or_our_rank_is_enough() {
+    let joined = |ours: &str| {
+        let mut client = registered("draft/named-modes");
+        hear(
+            &mut client,
+            &[
+                ":s 005 me PREFIX=(Yqaohv)!~&@%+ CHANMODES=beI,k,l,imnpst :are supported",
+                ":me!u@h JOIN #obby",
+                &format!(":s 353 me = #obby :{ours}me bob"),
+            ],
+        );
+        client
+    };
+    for (ours, untold) in [("", Unknown), ("+", Unknown), ("%", Yes), ("!", Unknown)] {
+        let mut client = joined(ours);
+        assert_eq!(obby(&client).may_set_topic, untold, "{ours}");
+        // one mode that changes says nothing of the others
+        hear(&mut client, &[":s MODE #obby +n"]);
+        assert_eq!(obby(&client).may_set_topic, untold, "{ours}");
+        hear(&mut client, &[":s 324 me #obby +n"]);
+        assert_eq!(obby(&client).may_set_topic, Yes, "{ours}");
+    }
+    let mut client = joined("");
+    hear(&mut client, &[":s 324 me #obby +n"]);
+    client.handle_disconnected();
+    super::register(&mut client, "");
+    hear(&mut client, &[":me!u@h JOIN #obby"]);
+    assert_eq!(obby(&client).may_set_topic, Unknown);
 }

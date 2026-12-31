@@ -1266,6 +1266,9 @@ class ClientState {
 }
 
 /// Something to do on this connection.
+///
+/// One that has an id always ends in an event with that id. Any other that still waits its turn when
+/// the connection goes is dropped without one.
 sealed class Command {
   const Command();
 
@@ -1882,9 +1885,9 @@ class CommandKick extends Command {
 
   /// Your own id for it, to hear how it ends in exactly one
   /// `ObbyEventSendConfirmed` or
-  /// `ObbyEventSendFailed`. Where
-  /// `ClientState.confirms_commands` is false an id
-  /// is refused. Messages and commands share their ids.
+  /// `ObbyEventSendFailed`, also when we do not send it. Where
+  /// `ClientState.confirms_commands` is false every
+  /// command with an id fails. Messages and commands share their ids.
   final int? id;
 
   /// The channel.
@@ -4655,11 +4658,15 @@ class MessageEditReact extends MessageEdit {
   const MessageEditReact({
     required this.by,
     required this.emoji,
+    this.username,
+    this.host,
   });
 
   factory MessageEditReact.fromJson(Map<String, dynamic> json) => MessageEditReact(
     by: json['by'] as String,
     emoji: json['emoji'] as String,
+    username: json['username'] == null ? null : json['username'] as String,
+    host: json['host'] == null ? null : json['host'] as String,
   );
 
   @override
@@ -4667,6 +4674,8 @@ class MessageEditReact extends MessageEdit {
     'type': 'react',
     'by': by,
     'emoji': emoji,
+    'username': username,
+    'host': host,
   };
 
   @override
@@ -4674,16 +4683,24 @@ class MessageEditReact extends MessageEdit {
       identical(this, other) ||
       other is MessageEditReact &&
       by == other.by &&
-      emoji == other.emoji;
+      emoji == other.emoji &&
+      username == other.username &&
+      host == other.host;
 
   @override
-  int get hashCode => Object.hashAll([by, emoji]);
+  int get hashCode => Object.hashAll([by, emoji, username, host]);
 
   /// Who, as they spell their nick.
   final String by;
 
   /// The emoji.
   final String emoji;
+
+  /// Their username, when the server says.
+  final String? username;
+
+  /// Their host, when the server says.
+  final String? host;
 }
 
 /// Someone took their reaction back.
@@ -7474,12 +7491,16 @@ class ObbyEventInvited extends ObbyEvent {
     required this.channel,
     required this.nick,
     required this.by,
+    this.username,
+    this.host,
   });
 
   factory ObbyEventInvited.fromJson(Map<String, dynamic> json) => ObbyEventInvited(
     channel: json['channel'] as String,
     nick: json['nick'] as String,
     by: json['by'] as String,
+    username: json['username'] == null ? null : json['username'] as String,
+    host: json['host'] == null ? null : json['host'] as String,
   );
 
   @override
@@ -7488,6 +7509,8 @@ class ObbyEventInvited extends ObbyEvent {
     'channel': channel,
     'nick': nick,
     'by': by,
+    'username': username,
+    'host': host,
   };
 
   @override
@@ -7496,10 +7519,12 @@ class ObbyEventInvited extends ObbyEvent {
       other is ObbyEventInvited &&
       channel == other.channel &&
       nick == other.nick &&
-      by == other.by;
+      by == other.by &&
+      username == other.username &&
+      host == other.host;
 
   @override
-  int get hashCode => Object.hashAll([channel, nick, by]);
+  int get hashCode => Object.hashAll([channel, nick, by, username, host]);
 
   /// The channel.
   final String channel;
@@ -7509,9 +7534,15 @@ class ObbyEventInvited extends ObbyEvent {
 
   /// Who invited them.
   final String by;
+
+  /// Their username, when the server says.
+  final String? username;
+
+  /// Their host, when the server says.
+  final String? host;
 }
 
-/// We did not send a command.
+/// We did not send a command that has no id. One with an id ends in the event it always ends in.
 class ObbyEventCommandRefused extends ObbyEvent {
   const ObbyEventCommandRefused({
     required this.command,
@@ -7926,6 +7957,7 @@ class Person {
 
   /// The account they are logged in as. This, their username, host, realname and whether they are an
   /// operator go when we no longer share a channel, so somebody else with the nick never has them.
+  /// All but the nick goes when they leave.
   final String? account;
 
   /// Their away message, when they are away.
@@ -8793,6 +8825,7 @@ sealed class SendFailure {
       'invalid' => SendFailureInvalid.fromJson(json),
       'unanswered' => SendFailureUnanswered.fromJson(json),
       'disconnected' => SendFailureDisconnected.fromJson(json),
+      'too_long' => SendFailureTooLong.fromJson(json),
       'withheld' => SendFailureWithheld.fromJson(json),
       _ => throw ArgumentError.value(tag, 'type', 'unknown SendFailure variant'),
     };
@@ -8913,6 +8946,16 @@ class SendFailureDisconnected extends SendFailure {
 
   @override
   Map<String, dynamic> toJson() => {'type': 'disconnected'};
+}
+
+/// The command does not fit in one line. A long message goes out in several.
+class SendFailureTooLong extends SendFailure {
+  const SendFailureTooLong();
+
+  factory SendFailureTooLong.fromJson(Map<String, dynamic> json) => const SendFailureTooLong();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'too_long'};
 }
 
 /// The chat is encrypted and this could not be, so none of it left as plain text.
@@ -9171,7 +9214,9 @@ class TargetSummary {
   /// somebody with a rank may. A server can still refuse a message, for example because of a ban.
   final bool mayWrite;
 
-  /// Whether we may set the topic. A no, like the ones below, in a private chat.
+  /// Whether we may set the topic. A no, like the ones below, in a private chat. Where our rank does
+  /// not settle it, it stays unknown until `CommandRequestModes`
+  /// brought the modes.
   final Allowed maySetTopic;
 
   /// Whether we may change the modes, which ban somebody and hold the other lists of masks too.

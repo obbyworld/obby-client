@@ -35,6 +35,12 @@ pub enum MessageEdit {
         by: String,
         /// The emoji.
         emoji: String,
+        /// Their username, when the server says.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        username: Option<String>,
+        /// Their host, when the server says.
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        host: Option<String>,
     },
     /// Someone took their reaction back.
     Unreact {
@@ -300,7 +306,7 @@ impl Context<'_> {
 
     /// Everywhere a change to one person shows: each channel we share, our conversation, and our own
     /// profile.
-    fn person_changed(&self, who: &CaseFolded) -> Vec<ModelChange> {
+    pub(crate) fn person_changed(&self, who: &CaseFolded) -> Vec<ModelChange> {
         let mut changes: Vec<ModelChange> = self
             .model
             .channels()
@@ -1038,7 +1044,9 @@ fn modes_reply(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<ModelChange>> {
         .map(|change| (change.mode, change.arg))
         .take(MAX_MODES)
         .collect();
-    ctx.model.channel_mut(&folded)?.modes = modes;
+    let channel = ctx.model.channel_mut(&folded)?;
+    channel.modes = modes;
+    channel.has_all_modes = true;
     Some(ctx.modes_changed(&folded).into_iter().collect())
 }
 
@@ -1692,6 +1700,8 @@ mod tests {
                 edit: MessageEdit::React {
                     by: "carol".to_string(),
                     emoji: "👍".to_string(),
+                    username: Some("u".to_string()),
+                    host: Some("h".to_string()),
                 },
             }]
         );
@@ -2184,6 +2194,8 @@ mod tests {
                 MessageEdit::React {
                     by: "carol".to_string(),
                     emoji: "👍".to_string(),
+                    username: Some("u".to_string()),
+                    host: Some("h".to_string()),
                 },
             ),
             (

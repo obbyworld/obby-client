@@ -46,7 +46,11 @@ fn all_names(names: &[String]) -> bool {
 
 /// True for text that can end a line, such as a password with spaces in it.
 fn is_text(text: &str) -> bool {
-    !text.is_empty() && !text.contains(['\r', '\n', '\0'])
+    !text.is_empty() && is_one_line(text)
+}
+
+fn is_one_line(text: &str) -> bool {
+    !text.contains(['\r', '\n', '\0'])
 }
 
 fn is_secret_text(secret: &Secret) -> bool {
@@ -210,9 +214,9 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
             ("channel", is_channel_name(channel)),
             ("key", key.as_ref().is_none_or(|key| is_name(key.expose()))),
         ],
-        Command::Part { channel, .. }
-        | Command::SetTopic { channel, .. }
-        | Command::RequestModes { channel } => &[("channel", is_channel_name(channel))],
+        Command::Part { channel, .. } | Command::RequestModes { channel } => {
+            &[("channel", is_channel_name(channel))]
+        }
         #[cfg(feature = "voice")]
         Command::SendVoiceSignal { channel, .. } | Command::RequestCallOffer { channel } => {
             &[("channel", is_channel_name(channel))]
@@ -255,7 +259,8 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
             ("key", is_name(key)),
         ],
         Command::FetchMetadata { targets } => &[("targets", all_names(targets))],
-        Command::Kick { .. }
+        Command::SetTopic { .. }
+        | Command::Kick { .. }
         | Command::Invite { .. }
         | Command::RenameChannel { .. }
         | Command::SetMode { .. }
@@ -326,7 +331,25 @@ fn bad_service_argument(command: &Command) -> Option<&'static str> {
 
 fn bad_moderation_argument(command: &Command) -> Option<&'static str> {
     let checks: &[(&'static str, bool)] = match command {
-        Command::Kick { channel, nick, .. } | Command::Invite { nick, channel, .. } => &[
+        // we write the lines of a topic as one
+        Command::SetTopic { channel, topic, .. } => &[
+            ("channel", is_channel_name(channel)),
+            (
+                "topic",
+                topic.as_ref().is_none_or(|topic| !topic.contains('\0')),
+            ),
+        ],
+        Command::Kick {
+            channel,
+            nick,
+            reason,
+            ..
+        } => &[
+            ("channel", is_channel_name(channel)),
+            ("nick", is_name(nick)),
+            ("reason", reason.as_deref().is_none_or(is_one_line)),
+        ],
+        Command::Invite { nick, channel, .. } => &[
             ("channel", is_channel_name(channel)),
             ("nick", is_name(nick)),
         ],

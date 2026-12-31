@@ -97,10 +97,11 @@ impl Standing {
     }
 
     pub(super) fn may_set_topic(&self, channel: &Channel) -> Allowed {
+        let is_locked = has_mode(channel, 't', "topiclock");
         self.may(match self.rank {
-            _ if !has_mode(channel, 't', "topiclock") => Allowed::Yes,
-            None | Some('v') => Allowed::No,
             Some('q' | 'a' | 'o' | 'h') => Allowed::Yes,
+            _ if !is_locked && channel.has_all_modes => Allowed::Yes,
+            None | Some('v') if is_locked => Allowed::No,
             _ => Allowed::Unknown,
         })
     }

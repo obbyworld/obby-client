@@ -47,10 +47,10 @@ impl Client {
     /// assert_eq!(client.targets()[0].name, "#obby");
     /// ```
     pub fn restore(&mut self, saved: Vec<SavedTarget>) {
-        let casemapping = self.isupport.casemapping();
+        let ignored = self.model.attention.ignored(self.isupport.casemapping());
         for mut target in saved {
             for message in &mut target.messages {
-                self.model.attention.mark(casemapping, message);
+                ignored.mark(message);
             }
             let key = self.isupport.fold(&target.name);
             let newest = target.messages.iter().map(|message| message.key).max();
@@ -114,7 +114,7 @@ impl Client {
     pub(super) fn rejoin(&mut self, channel: CaseFolded) {
         if let Some(held) = self.model.channel(&channel) {
             let join = join_line(&held.name, self.channel_keys.get(&channel));
-            self.await_join(channel);
+            (self.pending_joins).start(channel, self.goes_out_ms(&join));
             self.send_line(&join);
         }
     }
