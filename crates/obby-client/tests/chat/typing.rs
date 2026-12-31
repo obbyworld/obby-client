@@ -1,7 +1,7 @@
 //! Who is composing a message, in chats that change their name.
 
 use super::{NOW, hear, registered};
-use obby_client::{Client, Event, Now};
+use obby_client::{Client, Command, Event, Now};
 
 fn typing(client: &Client) -> Vec<(String, usize)> {
     let chats = client.targets().into_iter();
@@ -55,4 +55,25 @@ fn nobody_types_in_a_chat_under_its_new_name_until_they_say_so() {
         let is_typing = |(_, count): &(String, usize)| *count > 0;
         assert!(!typing(&client).iter().any(is_typing), "{rename}");
     }
+}
+
+#[test]
+fn nobody_sees_somebody_type_whom_they_ignore() {
+    let mut client = registered("message-tags");
+    hear(&mut client, &[":me!u@h JOIN #obby"]);
+    client.send(
+        Command::SetIgnored {
+            masks: vec!["*!*@spam.example".into()],
+        },
+        NOW,
+    );
+    let events = hear(
+        &mut client,
+        &[
+            "@+typing=active :eve!e@spam.example TAGMSG #obby",
+            "@+typing=active :bob!b@home.example TAGMSG #obby",
+        ],
+    );
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(typing(&client), [("#obby".to_string(), 1)]);
 }

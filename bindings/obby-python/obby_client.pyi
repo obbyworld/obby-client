@@ -44,6 +44,16 @@ class Client:
     ) -> ChatMessage: ...
     @staticmethod
     def fold(name: str, casemapping: str = "") -> str: ...
+    @staticmethod
+    def mentions(text: str, word: str, casemapping: str = "") -> bool: ...
+    @staticmethod
+    def matches_mask(
+        mask: str,
+        nick: str,
+        username: str | None = None,
+        host: str | None = None,
+        casemapping: str = "",
+    ) -> bool: ...
     def send(self, command: Command, monotonic_ms: int, unix_ms: int) -> None: ...
     def restore(self, saved: list[SavedTarget]) -> None: ...
 
@@ -364,7 +374,14 @@ class ChatMessage(TypedDict):
     `@#channel` for the operators of a channel.
     """
     mentions_me: bool
-    """True when it names us or replies to something we said. Never true of our own messages."""
+    """True when it names us, has one of the words of
+    `CommandSetHighlights` or replies to something we said.
+    Never true of our own messages.
+    """
+    ignored: bool
+    """True when the masks of `CommandSetIgnored` match who wrote it.
+    It counts neither as unread nor as a mention then.
+    """
     tags: dict[str, str]
     """The tags it carried that have no field of their own, bounded in number and size."""
     historical: bool
@@ -774,6 +791,28 @@ class CommandUnwatchNicks(TypedDict):
     nicks: list[str]
     """The nicks to stop watching."""
 
+class CommandSetHighlights(TypedDict):
+    """Take these as the words of the reader, in place of the ones before. A message with one of them
+    mentions us, as one with our nick does. It holds for messages that come from now on, over
+    reconnects too, and sends nothing.
+    """
+    type: Literal["set_highlights"]
+    words: list[str]
+    """The words. One can have spaces in it, and stands alone in a message, whatever the case."""
+
+class CommandSetIgnored(TypedDict):
+    """Ignore the people these masks match, and nobody else. Their messages still arrive, with
+    `ignored` set, and count neither as unread nor as a mention. We mark the messages we hold
+    again, and say which counts that changed with
+    `ModelChangeReadMarkerMoved`. It holds over reconnects
+    too, and sends nothing.
+    """
+    type: Literal["set_ignored"]
+    masks: list[str]
+    """Masks such as `*!*@spam.example`, with `*` for any text and `?` for any one character. A
+    nick alone is everybody who uses it.
+    """
+
 class CommandSendVoiceSignal(TypedDict):
     """Send a voice signalling frame. `VoiceSignalJoin` starts a call and
     `VoiceSignalLeave` ends it.
@@ -939,7 +978,7 @@ class CommandSendRawLine(TypedDict):
     """The line, without its terminator."""
 
 # Something to do on this connection.
-Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandHistory, CommandKick, CommandSetMode, CommandSetNamedMode, CommandRequestModes, CommandListMasks, CommandListChannels, CommandInvite, CommandSetRealname, CommandFetchMetadata, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandRunBotCommand, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandEncryption, CommandResetEncryptionIdentity, CommandSendRawLine]
+Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandHistory, CommandKick, CommandSetMode, CommandSetNamedMode, CommandRequestModes, CommandListMasks, CommandListChannels, CommandInvite, CommandSetRealname, CommandFetchMetadata, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandRunBotCommand, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandSetHighlights, CommandSetIgnored, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandEncryption, CommandResetEncryptionIdentity, CommandSendRawLine]
 
 
 class Config(TypedDict):

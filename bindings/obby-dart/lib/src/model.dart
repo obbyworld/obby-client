@@ -964,6 +964,7 @@ class ChatMessage {
     this.context,
     this.recipient,
     required this.mentionsMe,
+    required this.ignored,
     required this.tags,
     required this.historical,
     required this.own,
@@ -987,6 +988,7 @@ class ChatMessage {
     context: json['context'] == null ? null : json['context'] as String,
     recipient: json['recipient'] == null ? null : json['recipient'] as String,
     mentionsMe: json['mentions_me'] as bool? ?? false,
+    ignored: json['ignored'] as bool? ?? false,
     tags: (json['tags'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
     historical: json['historical'] as bool? ?? false,
     own: json['own'] as bool? ?? false,
@@ -1010,6 +1012,7 @@ class ChatMessage {
     'context': context,
     'recipient': recipient,
     'mentions_me': mentionsMe,
+    'ignored': ignored,
     'tags': tags.map((k, v) => MapEntry(k, v)),
     'historical': historical,
     'own': own,
@@ -1036,6 +1039,7 @@ class ChatMessage {
       context == other.context &&
       recipient == other.recipient &&
       mentionsMe == other.mentionsMe &&
+      ignored == other.ignored &&
       _isSame(tags, other.tags) &&
       historical == other.historical &&
       own == other.own &&
@@ -1047,7 +1051,7 @@ class ChatMessage {
       redacted == other.redacted;
 
   @override
-  int get hashCode => Object.hashAll([key, msgid, sender, kind, text, account, username, host, context, recipient, mentionsMe, _hashOf(tags), historical, own, replyTo, _hashOf(reactions), invokedBy, linkPreview, encryption, redacted]);
+  int get hashCode => Object.hashAll([key, msgid, sender, kind, text, account, username, host, context, recipient, mentionsMe, ignored, _hashOf(tags), historical, own, replyTo, _hashOf(reactions), invokedBy, linkPreview, encryption, redacted]);
 
   /// Where it sits in the log.
   final MessageKey key;
@@ -1082,8 +1086,14 @@ class ChatMessage {
   /// `@#channel` for the operators of a channel.
   final String? recipient;
 
-  /// True when it names us or replies to something we said. Never true of our own messages.
+  /// True when it names us, has one of the words of
+  /// `CommandSetHighlights` or replies to something we said.
+  /// Never true of our own messages.
   final bool mentionsMe;
+
+  /// True when the masks of `CommandSetIgnored` match who wrote it.
+  /// It counts neither as unread nor as a mention then.
+  final bool ignored;
 
   /// The tags it carried that have no field of their own, bounded in number and size.
   final Map<String, String> tags;
@@ -1291,6 +1301,8 @@ sealed class Command {
       'unregister_push' => CommandUnregisterPush.fromJson(json),
       'watch_nicks' => CommandWatchNicks.fromJson(json),
       'unwatch_nicks' => CommandUnwatchNicks.fromJson(json),
+      'set_highlights' => CommandSetHighlights.fromJson(json),
+      'set_ignored' => CommandSetIgnored.fromJson(json),
       'send_voice_signal' => CommandSendVoiceSignal.fromJson(json),
       'request_call_offer' => CommandRequestCallOffer.fromJson(json),
       'answer_login' => CommandAnswerLogin.fromJson(json),
@@ -2625,6 +2637,71 @@ class CommandUnwatchNicks extends Command {
 
   /// The nicks to stop watching.
   final List<String> nicks;
+}
+
+/// Take these as the words of the reader, in place of the ones before. A message with one of them
+/// mentions us, as one with our nick does. It holds for messages that come from now on, over
+/// reconnects too, and sends nothing.
+class CommandSetHighlights extends Command {
+  const CommandSetHighlights({
+    required this.words,
+  });
+
+  factory CommandSetHighlights.fromJson(Map<String, dynamic> json) => CommandSetHighlights(
+    words: (json['words'] as List? ?? const []).map((e) => e as String).toList(),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'set_highlights',
+    'words': words.map((e) => e).toList(),
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandSetHighlights &&
+      _isSame(words, other.words);
+
+  @override
+  int get hashCode => Object.hashAll([_hashOf(words)]);
+
+  /// The words. One can have spaces in it, and stands alone in a message, whatever the case.
+  final List<String> words;
+}
+
+/// Ignore the people these masks match, and nobody else. Their messages still arrive, with
+/// `ignored` set, and count neither as unread nor as a mention. We mark the messages we hold
+/// again, and say which counts that changed with
+/// `ModelChangeReadMarkerMoved`. It holds over reconnects
+/// too, and sends nothing.
+class CommandSetIgnored extends Command {
+  const CommandSetIgnored({
+    required this.masks,
+  });
+
+  factory CommandSetIgnored.fromJson(Map<String, dynamic> json) => CommandSetIgnored(
+    masks: (json['masks'] as List? ?? const []).map((e) => e as String).toList(),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'set_ignored',
+    'masks': masks.map((e) => e).toList(),
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandSetIgnored &&
+      _isSame(masks, other.masks);
+
+  @override
+  int get hashCode => Object.hashAll([_hashOf(masks)]);
+
+  /// Masks such as `*!*@spam.example`, with `*` for any text and `?` for any one character. A
+  /// nick alone is everybody who uses it.
+  final List<String> masks;
 }
 
 /// Send a voice signalling frame. `VoiceSignalJoin` starts a call and

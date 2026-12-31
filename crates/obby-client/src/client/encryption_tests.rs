@@ -47,6 +47,8 @@ fn speaks_to_a_person(command: &Command) -> bool {
         | Command::RedeemInviteCode { .. }
         | Command::WatchNicks { .. }
         | Command::UnwatchNicks { .. }
+        | Command::SetHighlights { .. }
+        | Command::SetIgnored { .. }
         | Command::AnswerLogin { .. }
         | Command::Register { .. }
         | Command::Verify { .. }

@@ -11,6 +11,7 @@ fn a_stored_message_loads_in_every_later_version() {
     assert_eq!(messages[0].reactions["👍"], ["bob"]);
     assert!(messages[0].redacted.is_none());
     assert_eq!(messages[0].username, None);
+    assert!(!messages[0].ignored);
 
     assert_eq!(messages[1].context.as_deref(), Some("#obby"));
     assert_eq!(messages[1].recipient.as_deref(), Some("me"));

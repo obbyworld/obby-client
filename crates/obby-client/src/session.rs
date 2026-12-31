@@ -1018,7 +1018,6 @@ fn modes_reply(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<ModelChange>> {
 
 #[cfg(test)]
 mod tests {
-    use super::messages::mentions;
     use super::*;
     use crate::model::{MessageKind, WhoisSession};
 
@@ -1532,34 +1531,6 @@ mod tests {
         h.feed("@msgid=x1 :bob!u@h PRIVMSG #obby :hello");
         h.feed("@msgid=x1 :bob!u@h PRIVMSG #obby :hello");
         assert_eq!(h.channel("#obby").log.len(), 1);
-    }
-
-    #[test]
-    fn a_mention_needs_a_whole_nick_not_a_substring() {
-        let map = Casemapping::Rfc1459;
-        assert!(mentions(map, "hey me, look", "me"));
-        assert!(mentions(map, "me: look", "me"));
-        assert!(mentions(map, "me", "me"));
-        assert!(
-            !mentions(map, "spameda", "me"),
-            "a nick inside a word is not a mention"
-        );
-        assert!(!mentions(map, "me-too", "me"), "a dash is a nick character");
-        assert!(!mentions(map, "", "me"));
-        assert!(!mentions(map, "anything", ""));
-    }
-
-    #[test]
-    fn a_mention_folds_the_way_the_server_does() {
-        assert!(
-            mentions(Casemapping::Rfc1459, "hey {NICK} there", "[nick]"),
-            "rfc1459 folds braces onto brackets, so this addresses us"
-        );
-        assert!(
-            !mentions(Casemapping::Ascii, "hey {NICK} there", "[nick]"),
-            "an ascii server treats them as different people"
-        );
-        assert!(mentions(Casemapping::Ascii, "hey NICK there", "nick"));
     }
 
     #[test]

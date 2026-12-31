@@ -420,6 +420,23 @@ pub enum Command {
         /// The nicks to stop watching.
         nicks: alloc::vec::Vec<String>,
     },
+    /// Take these as the words of the reader, in place of the ones before. A message with one of them
+    /// mentions us, as one with our nick does. It holds for messages that come from now on, over
+    /// reconnects too, and sends nothing.
+    SetHighlights {
+        /// The words. One can have spaces in it, and stands alone in a message, whatever the case.
+        words: alloc::vec::Vec<String>,
+    },
+    /// Ignore the people these masks match, and nobody else. Their messages still arrive, with
+    /// `ignored` set, and count neither as unread nor as a mention. We mark the messages we hold
+    /// again, and say which counts that changed with
+    /// [`ModelChange::ReadMarkerMoved`](crate::ModelChange::ReadMarkerMoved). It holds over reconnects
+    /// too, and sends nothing.
+    SetIgnored {
+        /// Masks such as `*!*@spam.example`, with `*` for any text and `?` for any one character. A
+        /// nick alone is everybody who uses it.
+        masks: alloc::vec::Vec<String>,
+    },
     /// Send a voice signalling frame. [`VoiceSignal::Join`](crate::VoiceSignal::Join) starts a call and
     /// [`VoiceSignal::Leave`](crate::VoiceSignal::Leave) ends it.
     ///

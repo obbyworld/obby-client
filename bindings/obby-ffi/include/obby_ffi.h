@@ -401,6 +401,36 @@ char *obby_client_edited_json(const char *message_json,
 char *obby_client_fold(const char *name, const char *casemapping);
 
 /**
+ * Whether a text has this word standing alone, whatever the case, which is how this library finds the
+ * nick of the user and the words of the `set_highlights` command.
+ *
+ * `casemapping` is the server's `CASEMAPPING` token, or null when it sent none. False when `text` or
+ * `word` is null.
+ *
+ * # Safety
+ * As [`obby_client_fold`].
+ */
+bool obby_client_mentions(const char *text,
+                          const char *word,
+                          const char *casemapping);
+
+/**
+ * Whether a mask of the `set_ignored` command is about this person.
+ *
+ * `username` and `host` are null when you do not know them, and then only a mask that takes any
+ * matches. `casemapping` is the server's `CASEMAPPING` token, or null when it sent none. False when
+ * `mask` or `nick` is null.
+ *
+ * # Safety
+ * As [`obby_client_fold`].
+ */
+bool obby_client_matches_mask(const char *mask,
+                              const char *nick,
+                              const char *username,
+                              const char *host,
+                              const char *casemapping);
+
+/**
  * The crate version, as a static, NUL-terminated string.
  *
  * This pointer is owned by the library and lives for the process's lifetime: never pass it to

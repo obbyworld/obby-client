@@ -463,9 +463,16 @@ context: string | null,
  */
 recipient: string | null, 
 /**
- * True when it names us or replies to something we said. Never true of our own messages.
+ * True when it names us, has one of the words of
+ * `"set_highlights"` or replies to something we said.
+ * Never true of our own messages.
  */
 mentions_me: boolean, 
+/**
+ * True when the masks of `"set_ignored"` match who wrote it.
+ * It counts neither as unread nor as a mention then.
+ */
+ignored: boolean, 
 /**
  * The tags it carried that have no field of their own, bounded in number and size.
  */
@@ -1054,6 +1061,29 @@ nicks: Array<string>, } |
  * The nicks to stop watching.
  */
 nicks: Array<string>, } | 
+/**
+ * Take these as the words of the reader, in place of the ones before. A message with one of them
+ * mentions us, as one with our nick does. It holds for messages that come from now on, over
+ * reconnects too, and sends nothing.
+ */
+{ "type": "set_highlights", 
+/**
+ * The words. One can have spaces in it, and stands alone in a message, whatever the case.
+ */
+words: Array<string>, } | 
+/**
+ * Ignore the people these masks match, and nobody else. Their messages still arrive, with
+ * `ignored` set, and count neither as unread nor as a mention. We mark the messages we hold
+ * again, and say which counts that changed with
+ * `"read_marker_moved"`. It holds over reconnects
+ * too, and sends nothing.
+ */
+{ "type": "set_ignored", 
+/**
+ * Masks such as `*!*@spam.example`, with `*` for any text and `?` for any one character. A
+ * nick alone is everybody who uses it.
+ */
+masks: Array<string>, } | 
 /**
  * Send a voice signalling frame. `"join"` starts a call and
  * `"leave"` ends it.

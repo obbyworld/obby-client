@@ -121,7 +121,7 @@ impl Chat<'_> {
     }
 
     fn is_unread(&self, message: &ChatMessage) -> bool {
-        if !message.is_said() || message.own || message.redacted.is_some() {
+        if !message.is_said() || message.own || message.ignored || message.redacted.is_some() {
             return false;
         }
         match *self.marker {

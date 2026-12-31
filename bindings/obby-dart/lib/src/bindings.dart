@@ -122,6 +122,20 @@ external Pointer<Utf8> lastError();
 @Native<Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>)>(symbol: 'obby_client_fold')
 external Pointer<Utf8> fold(Pointer<Utf8> name, Pointer<Utf8> casemapping);
 
+@Native<Bool Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>)>(symbol: 'obby_client_mentions')
+external bool mentions(Pointer<Utf8> text, Pointer<Utf8> word, Pointer<Utf8> casemapping);
+
+@Native<
+  Bool Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>)
+>(symbol: 'obby_client_matches_mask')
+external bool matchesMask(
+  Pointer<Utf8> mask,
+  Pointer<Utf8> nick,
+  Pointer<Utf8> username,
+  Pointer<Utf8> host,
+  Pointer<Utf8> casemapping,
+);
+
 @Native<Void Function(Pointer<Utf8>)>(symbol: 'obby_client_free_string')
 external void freeString(Pointer<Utf8> string);
 

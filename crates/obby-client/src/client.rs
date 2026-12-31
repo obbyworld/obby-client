@@ -1218,6 +1218,7 @@ impl Client {
                     self.events.push_back(Event::ModelChanged { change });
                 }
             }
+            self.mark_ignored();
         }
     }
 }

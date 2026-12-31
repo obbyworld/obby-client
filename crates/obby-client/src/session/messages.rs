@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 use obby_proto::{CaseFolded, Casemapping, RawMessage as Line};
 
 use super::{Context, MessageEdit, ModelChange, read_marker_moved};
+use crate::attention::mentions;
 use crate::batch::{NETJOIN, NETSPLIT, NETWORK_BATCH_TAG};
 #[cfg(feature = "obby")]
 use crate::extensions::{BotInvocation, INVOKED_BY_TAG};
@@ -280,6 +281,8 @@ fn described(ctx: &mut Context<'_>, line: &Line, kind: MessageKind) -> ChatMessa
     message.tags = kept_tags(line, MODELLED_TAGS);
     message.historical = ctx.history.is_some();
     message.own = is_ours(ctx, line);
+    let casemapping = ctx.casemapping();
+    ctx.model.attention.mark(casemapping, &mut message);
     message
 }
 
@@ -316,9 +319,11 @@ pub(crate) fn kept_tags(line: &Line, without: &[&str]) -> BTreeMap<String, Strin
     kept
 }
 
-/// True when a message names us or answers something we said.
+/// True when a message names us, has a word of the reader or answers something we said.
 fn addresses_us(ctx: &Context<'_>, chat: &Chat, message: &ChatMessage) -> bool {
-    mentions(ctx.casemapping(), &message.text, &ctx.model.me.nick)
+    let (attention, casemapping) = (&ctx.model.attention, ctx.casemapping());
+    mentions(&message.text, &ctx.model.me.nick, casemapping)
+        || attention.is_highlight(casemapping, &message.text)
         || message
             .reply_to
             .as_deref()
@@ -479,39 +484,4 @@ fn edited_chat(ctx: &Context<'_>, line: &Line, msgid: &str) -> Option<Chat> {
         .find(|(key, _)| is_held(key))
         .map(|(_, query)| named(ctx, &query.nick));
     Some(holder.unwrap_or(chat))
-}
-
-/// True when this character may appear in a nick.
-///
-/// Letters and digits, plus the punctuation RFC 1459 allows. It decides where a nick ends, so that
-/// `bob` does not match inside `bobby`.
-fn is_nick_char(c: char) -> bool {
-    c.is_alphanumeric() || "[]\\`_^{|}-".contains(c)
-}
-
-/// True when this text addresses `nick`, under the server's casemapping.
-///
-/// The fold is the whole point. A server folding the bracket alphabet treats `[nick]` and `{NICK}`
-/// as one person, and an ASCII lowercase misses that, which is why highlights are unreliable in the
-/// reference client.
-pub(super) fn mentions(casemapping: Casemapping, text: &str, nick: &str) -> bool {
-    if nick.is_empty() {
-        return false;
-    }
-    let folded_nick = casemapping.fold(nick);
-    let needle = folded_nick.as_str();
-    let folded: String = text.chars().map(|c| casemapping.fold_char(c)).collect();
-
-    let mut from = 0;
-    while let Some(offset) = folded.get(from..).and_then(|rest| rest.find(needle)) {
-        let start = from + offset;
-        let end = start + needle.len();
-        let before = folded.get(..start).and_then(|s| s.chars().next_back());
-        let after = folded.get(end..).and_then(|s| s.chars().next());
-        if !before.is_some_and(is_nick_char) && !after.is_some_and(is_nick_char) {
-            return true;
-        }
-        from = end;
-    }
-    false
 }

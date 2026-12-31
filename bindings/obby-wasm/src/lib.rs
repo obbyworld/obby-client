@@ -431,6 +431,29 @@ impl ObbyClient {
             .fold(name)
             .into_string()
     }
+
+    /// Whether a text has this word standing alone, whatever the case, which is how we find the nick of
+    /// the user and the words of `set_highlights`. `casemapping` is the server's `CASEMAPPING` token.
+    pub fn mentions(text: &str, word: &str, casemapping: Option<String>) -> bool {
+        let casemapping = Casemapping::parse(&casemapping.unwrap_or_default());
+        Client::mentions(text, word, casemapping)
+    }
+
+    /// Whether a mask of `set_ignored` is about this person. Without a username or a host, only a mask
+    /// that takes any matches. `casemapping` is the server's `CASEMAPPING` token.
+    #[wasm_bindgen(js_name = matchesMask)]
+    pub fn matches_mask(
+        mask: &str,
+        nick: &str,
+        username: Option<String>,
+        host: Option<String>,
+        casemapping: Option<String>,
+    ) -> bool {
+        let address = [username, host];
+        let [username, host] = address.each_ref().map(Option::as_deref);
+        let casemapping = Casemapping::parse(&casemapping.unwrap_or_default());
+        Client::matches_mask(mask, nick, username, host, casemapping)
+    }
 }
 
 impl ObbyClient {

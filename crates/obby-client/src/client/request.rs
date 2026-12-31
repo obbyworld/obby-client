@@ -96,6 +96,8 @@ impl Client {
             | Command::SubscribeMetadata { .. }
             | Command::WatchNicks { .. }
             | Command::UnwatchNicks { .. }
+            | Command::SetHighlights { .. }
+            | Command::SetIgnored { .. }
             | Command::Quit { .. } => true,
             Command::Part { channel, .. } => {
                 let channel = self.isupport.fold(channel);

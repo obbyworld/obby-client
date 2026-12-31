@@ -10,6 +10,14 @@
   differ and yours does not say. Offer what is unknown, and show the refusal when one comes.
 - `ClientState.extendedBans` holds how the server writes a ban that ends by itself, one that only mutes,
   and one for an account, and null for what it does not have.
+- `CommandSetHighlights` takes the reader's own words. A message with one of them has `mentionsMe`, as
+  one with their nick does, and counts as a mention.
+- `CommandSetIgnored` takes masks such as `*!*@spam.example`. What those people write arrives with
+  `ignored` set and counts neither as unread nor as a mention, and nobody sees them typing.
+- `ObbyClient.mentions` and `ObbyClient.matchesMask` are the two rules themselves, beside
+  `ObbyClient.fold`, for the messages you stored.
+- Your nick mentions you right behind a colour code, in a `||spoiler||` and next to Chinese, Japanese,
+  Thai or Korean too, and in any case of its letters.
 
 ## 0.5.1
 

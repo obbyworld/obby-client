@@ -260,12 +260,17 @@ impl Client {
             return false;
         };
         let typing = state == "active";
-        let Some(who) = message.source.as_ref().map(|source| source.name.clone()) else {
+        let Some(source) = message.source.as_ref() else {
             return false;
         };
+        let who = source.name.clone();
         let folded_who = self.isupport.fold(&who);
+        let (username, host) = (source.user.as_deref(), source.host.as_deref());
+        let casemapping = self.isupport.casemapping();
         // the server echoes what we type back to us, and to our other sessions
-        if folded_who == self.our_key() {
+        if folded_who == self.our_key()
+            || (self.model.attention).ignores(casemapping, &who, username, host)
+        {
             return true;
         }
         let Some(chat) = session::chat_of(&self.context(None), message) else {

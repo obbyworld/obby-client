@@ -114,6 +114,8 @@ pub(super) fn name(command: &Command) -> &'static str {
         Command::UnregisterPush { .. } => "unregister_push",
         Command::WatchNicks { .. } => "watch_nicks",
         Command::UnwatchNicks { .. } => "unwatch_nicks",
+        Command::SetHighlights { .. } => "set_highlights",
+        Command::SetIgnored { .. } => "set_ignored",
         #[cfg(feature = "voice")]
         Command::SendVoiceSignal { .. } => "send_voice_signal",
         #[cfg(feature = "voice")]
@@ -275,7 +277,9 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
         Command::Encryption { nick, .. } => &[("nick", is_name(nick))],
         #[cfg(feature = "e2ee")]
         Command::ResetEncryptionIdentity => &[],
+        Command::SetIgnored { masks } => &[("masks", all_names(masks))],
         Command::SetAway { .. }
+        | Command::SetHighlights { .. }
         | Command::ListInviteLinks
         | Command::AnswerLogin { .. }
         | Command::SetPersistence { .. }

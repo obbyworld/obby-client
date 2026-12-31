@@ -11,7 +11,7 @@ use super::{Client, ConnectionPhase, Event, Refusal, SendFailure, checks};
 use crate::command::Command;
 use crate::monitor;
 use crate::secret::Secret;
-use crate::session::{ModelChange, Parted};
+use crate::session::{ModelChange, Parted, read_marker_moved};
 use crate::timer::Now;
 
 impl Client {
@@ -98,6 +98,11 @@ impl Client {
             Command::MarkRead { target, at_ms } => self.set_marker(&target, at_ms),
             Command::WatchNicks { nicks } => self.set_watching(&nicks, true),
             Command::UnwatchNicks { nicks } => self.set_watching(&nicks, false),
+            Command::SetHighlights { words } => self.model.attention.highlights = words,
+            Command::SetIgnored { masks } => {
+                self.model.attention.ignored = masks;
+                self.mark_ignored();
+            }
             Command::History {
                 id,
                 target,
@@ -320,6 +325,16 @@ impl Client {
                 .unwrap_or_else(|_| RawMessage::new("", [] as [&str; 0])),
             _ => return None,
         })
+    }
+
+    /// Mark the messages we hold by the masks we have now, and tell the host which counts that
+    /// changed.
+    pub(super) fn mark_ignored(&mut self) {
+        let changed = self.model.mark_ignored(self.isupport.casemapping());
+        let moved = changed.into_iter().map(|(name, chat)| Event::ModelChanged {
+            change: read_marker_moved(name, &chat),
+        });
+        self.events.extend(moved);
     }
 
     /// Start or stop watching a set of nicks, in requests the server will accept whole.

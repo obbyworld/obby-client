@@ -313,6 +313,28 @@ impl Client {
     fn fold(name: &str, casemapping: &str) -> String {
         Casemapping::parse(casemapping).fold(name).into_string()
     }
+
+    /// Whether a text has this word standing alone, whatever the case, which is how we find the nick of
+    /// the user and the words of `set_highlights`. `casemapping` is the server's `CASEMAPPING` token.
+    #[staticmethod]
+    #[pyo3(signature = (text, word, casemapping=""))]
+    fn mentions(text: &str, word: &str, casemapping: &str) -> bool {
+        CoreClient::mentions(text, word, Casemapping::parse(casemapping))
+    }
+
+    /// Whether a mask of `set_ignored` is about this person. Without a username or a host, only a mask
+    /// that takes any matches. `casemapping` is the server's `CASEMAPPING` token.
+    #[staticmethod]
+    #[pyo3(signature = (mask, nick, username=None, host=None, casemapping=""))]
+    fn matches_mask(
+        mask: &str,
+        nick: &str,
+        username: Option<&str>,
+        host: Option<&str>,
+        casemapping: &str,
+    ) -> bool {
+        CoreClient::matches_mask(mask, nick, username, host, Casemapping::parse(casemapping))
+    }
 }
 
 impl Client {

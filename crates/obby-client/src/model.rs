@@ -10,6 +10,7 @@ use core::fmt;
 use core::ops::Bound;
 use obby_proto::{CaseFolded, Casemapping, Prefix};
 
+use crate::attention::Attention;
 use crate::session::MessageEdit;
 
 mod unread;
@@ -217,8 +218,14 @@ pub struct ChatMessage {
     /// Who saw it, when that is not everybody in the chat: the nick a whisper was sent to, or
     /// `@#channel` for the operators of a channel.
     pub recipient: Option<String>,
-    /// True when it names us or replies to something we said. Never true of our own messages.
+    /// True when it names us, has one of the words of
+    /// [`Command::SetHighlights`](crate::Command::SetHighlights) or replies to something we said.
+    /// Never true of our own messages.
     pub mentions_me: bool,
+    /// True when the masks of [`Command::SetIgnored`](crate::Command::SetIgnored) match who wrote it.
+    /// It counts neither as unread nor as a mention then.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub ignored: bool,
     /// The tags it carried that have no field of their own, bounded in number and size.
     pub tags: BTreeMap<String, String>,
     /// True when this arrived inside a history batch rather than live.
@@ -272,6 +279,7 @@ impl fmt::Debug for ChatMessage {
             context,
             recipient,
             mentions_me,
+            ignored,
             tags,
             historical,
             own,
@@ -303,6 +311,7 @@ impl fmt::Debug for ChatMessage {
             .field("context", context)
             .field("recipient", recipient)
             .field("mentions_me", mentions_me)
+            .field("ignored", ignored)
             .field("tags", tags)
             .field("historical", historical)
             .field("own", own)
@@ -333,6 +342,7 @@ impl ChatMessage {
             context: None,
             recipient: None,
             mentions_me: false,
+            ignored: false,
             tags: BTreeMap::new(),
             historical: false,
             own: false,
@@ -964,6 +974,7 @@ pub struct LocalUser {
 pub struct Model {
     /// Who we are.
     pub me: LocalUser,
+    pub(crate) attention: Attention,
     channels: BTreeMap<CaseFolded, Channel>,
     conversations: BTreeMap<CaseFolded, Conversation>,
     people: BTreeMap<CaseFolded, Person>,
@@ -985,6 +996,7 @@ impl Model {
     pub fn with_retention(retention: usize) -> Self {
         Self {
             me: LocalUser::default(),
+            attention: Attention::default(),
             channels: BTreeMap::new(),
             conversations: BTreeMap::new(),
             people: BTreeMap::new(),
@@ -993,6 +1005,24 @@ impl Model {
             retention: retention.max(1),
             next_seq: 0,
         }
+    }
+
+    /// Mark every message we hold again, and give the chats whose counts that changes.
+    pub(crate) fn mark_ignored(&mut self, casemapping: Casemapping) -> Vec<(String, Chat<'_>)> {
+        let channels = self.channels.values_mut();
+        let channels = channels.map(|channel| (channel.name.clone(), Chat::from(channel)));
+        let conversations = self.conversations.values_mut();
+        let conversations = conversations.map(|query| (query.nick.clone(), Chat::from(query)));
+        let mut changed = Vec::new();
+        for (name, mut chat) in channels.chain(conversations) {
+            for message in chat.log.messages.values_mut() {
+                self.attention.mark(casemapping, message);
+            }
+            if chat.recount() {
+                changed.push((name, chat));
+            }
+        }
+        changed
     }
 
     /// Change how many messages every target keeps, dropping the oldest where one holds more.

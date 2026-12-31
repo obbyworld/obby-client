@@ -108,6 +108,12 @@ const page = client.messages("#obby", null, 50);
 const kept: boolean = client.mayKeep("#obby");
 console.log(kept);
 console.log(client.messages("#obby", page[0]?.key, 50).length, client.person("alice")?.account);
+const seen: boolean = page.some(
+  (it) =>
+    ObbyClient.mentions(it.text, "rust", "ascii") &&
+    !ObbyClient.matchesMask("*!*@spam.example", it.sender, it.username, it.host, "ascii"),
+);
+console.log(seen);
 const allowed: string | undefined = client.member("#obby", "alice")?.may_kick;
 console.log(allowed);
 for (const message of page) {

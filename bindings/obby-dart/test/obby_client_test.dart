@@ -207,6 +207,10 @@ void main() {
   test('a name folds the way the server says', () {
     expect(ObbyClient.fold('#Obby[1]'), '#obby{1}');
     expect(ObbyClient.fold('#Obby[1]', casemapping: 'ascii'), '#obby[1]');
+    expect(ObbyClient.mentions('Rust!', 'rust'), isTrue);
+    expect(ObbyClient.mentions('trust', 'rust'), isFalse);
+    expect(ObbyClient.matchesMask('*!*@spam.example', 'bob', host: 'spam.example'), isTrue);
+    expect(ObbyClient.matchesMask('*!*@spam.example', 'bob'), isFalse);
   });
 
   test('join sends a JOIN', () {

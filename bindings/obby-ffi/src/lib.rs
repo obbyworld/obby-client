@@ -706,6 +706,49 @@ pub unsafe extern "C" fn obby_client_fold(
     })
 }
 
+/// Whether a text has this word standing alone, whatever the case, which is how this library finds the
+/// nick of the user and the words of the `set_highlights` command.
+///
+/// `casemapping` is the server's `CASEMAPPING` token, or null when it sent none. False when `text` or
+/// `word` is null.
+///
+/// # Safety
+/// As [`obby_client_fold`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_mentions(
+    text: *const c_char,
+    word: *const c_char,
+    casemapping: *const c_char,
+) -> bool {
+    let casemapping = Casemapping::parse(unsafe { str_from_ptr(casemapping) }.unwrap_or_default());
+    let (text, word) = unsafe { (str_from_ptr(text), str_from_ptr(word)) };
+    text.zip(word)
+        .is_some_and(|(text, word)| Client::mentions(text, word, casemapping))
+}
+
+/// Whether a mask of the `set_ignored` command is about this person.
+///
+/// `username` and `host` are null when you do not know them, and then only a mask that takes any
+/// matches. `casemapping` is the server's `CASEMAPPING` token, or null when it sent none. False when
+/// `mask` or `nick` is null.
+///
+/// # Safety
+/// As [`obby_client_fold`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn obby_client_matches_mask(
+    mask: *const c_char,
+    nick: *const c_char,
+    username: *const c_char,
+    host: *const c_char,
+    casemapping: *const c_char,
+) -> bool {
+    let casemapping = Casemapping::parse(unsafe { str_from_ptr(casemapping) }.unwrap_or_default());
+    let (mask, nick) = unsafe { (str_from_ptr(mask), str_from_ptr(nick)) };
+    let (username, host) = unsafe { (str_from_ptr(username), str_from_ptr(host)) };
+    mask.zip(nick)
+        .is_some_and(|(mask, nick)| Client::matches_mask(mask, nick, username, host, casemapping))
+}
+
 /// The crate version, as a static, NUL-terminated string.
 ///
 /// This pointer is owned by the library and lives for the process's lifetime: never pass it to
@@ -889,6 +932,16 @@ mod tests {
             let ascii = obby_client_fold(c"[Bob]".as_ptr(), c"ascii".as_ptr());
             assert_eq!(text(ascii), "[bob]");
             assert!(obby_client_fold(ptr::null(), ptr::null()).is_null());
+
+            let mentions =
+                |text: &CStr| obby_client_mentions(text.as_ptr(), c"rust".as_ptr(), ptr::null());
+            assert!(mentions(c"Rust!") && !mentions(c"trust"));
+            assert!(!obby_client_mentions(ptr::null(), ptr::null(), ptr::null()));
+            let is_ignored = |host| {
+                let (mask, nick) = (c"*!*@spam.example".as_ptr(), c"bob".as_ptr());
+                obby_client_matches_mask(mask, nick, ptr::null(), host, ptr::null())
+            };
+            assert!(is_ignored(c"spam.example".as_ptr()) && !is_ignored(ptr::null()));
         }
     }
 

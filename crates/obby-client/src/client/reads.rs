@@ -10,6 +10,7 @@ use super::{
     Abilities, Allowed, BouncerNetwork, Client, ConnectionPhase, ExtendedBans, LoginStep,
     NamedMode, PersistenceStatus,
 };
+use crate::attention;
 use crate::caps::Capability;
 use crate::model::{
     Channel, ChatMessage, Conversation, LocalUser, Member, MessageKey, Person, ReadMarker,
@@ -350,6 +351,41 @@ impl Client {
             return None;
         }
         nick_in(bare)
+    }
+
+    /// Whether a text has this word standing alone, whatever the case. This is how we find our nick
+    /// and the words of [`Command::SetHighlights`](crate::Command::SetHighlights), for a host that
+    /// marks the messages it stored again.
+    ///
+    /// ```
+    /// # use obby_client::{Client, proto::Casemapping};
+    /// let mentions = |text| Client::mentions(text, "rust", Casemapping::Rfc1459);
+    /// assert!(mentions("Rust, again") && !mentions("trust me"));
+    /// ```
+    pub fn mentions(text: &str, word: &str, casemapping: Casemapping) -> bool {
+        attention::mentions(text, word, casemapping)
+    }
+
+    /// Whether a mask of [`Command::SetIgnored`](crate::Command::SetIgnored) is about this person,
+    /// for a host that marks the messages it stored again. Without a username or a host, only a mask
+    /// that takes any matches.
+    ///
+    /// ```
+    /// # use obby_client::{Client, proto::Casemapping};
+    /// let is_ignored = |host| {
+    ///     let mask = "*!*@spam.example";
+    ///     Client::matches_mask(mask, "bob", None, host, Casemapping::Rfc1459)
+    /// };
+    /// assert!(is_ignored(Some("spam.example")) && !is_ignored(None));
+    /// ```
+    pub fn matches_mask(
+        mask: &str,
+        nick: &str,
+        username: Option<&str>,
+        host: Option<&str>,
+        casemapping: Casemapping,
+    ) -> bool {
+        attention::matches_mask(mask, nick, username, host, casemapping)
     }
 
     /// A message a host stored, with an edit applied the way we apply it to the ones we hold.

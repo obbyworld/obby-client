@@ -558,3 +558,101 @@ fn a_join_tells_the_host_what_history_has_since_then() {
     assert_eq!(moved(&hear(&mut client, &[join])), [(2, 0)]);
     assert_eq!(counts(&client, "#obby"), (2, 0));
 }
+
+fn say_to_us(client: &mut Client, words: &[&str], masks: &[&str]) -> Vec<Event> {
+    written(client);
+    let owned = |texts: &[&str]| texts.iter().map(ToString::to_string).collect();
+    client.send(
+        Command::SetHighlights {
+            words: owned(words),
+        },
+        NOW,
+    );
+    client.send(
+        Command::SetIgnored {
+            masks: owned(masks),
+        },
+        NOW,
+    );
+    assert_eq!(written(client), [] as [&str; 0]);
+    hear(client, &[])
+}
+
+#[test]
+fn a_word_of_the_reader_mentions_them_until_they_take_it_back() {
+    let mut client = connected(CAPS, None);
+    say_to_us(&mut client, &["red panda"], &[]);
+    hear(&mut client, &[":bob!u@h PRIVMSG #obby :a Red Panda!"]);
+    assert_eq!(counts(&client, "#obby"), (1, 1));
+
+    // the words are of the reader and not of the connection
+    client.handle_disconnected();
+    register(&mut client, CAPS);
+    hear(&mut client, &[":me!u@h JOIN #obby"]);
+    hear(&mut client, &[":bob!u@h PRIVMSG #obby :red panda"]);
+    assert_eq!(counts(&client, "#obby"), (2, 2));
+
+    say_to_us(&mut client, &[], &[]);
+    hear(&mut client, &[":bob!u@h PRIVMSG #obby :red panda"]);
+    assert_eq!(counts(&client, "#obby"), (3, 2));
+}
+
+#[test]
+fn an_ignored_message_arrives_and_does_not_count() {
+    let mut client = connected(CAPS, None);
+    let lines = [
+        ":eve!e@spam.example PRIVMSG #obby :me, look",
+        ":bob!b@home.example PRIVMSG #obby :hello",
+        ":eve!e@spam.example PRIVMSG me :me",
+    ];
+    hear(&mut client, &lines);
+    assert_eq!(counts(&client, "#obby"), (2, 1));
+    let ignored = |client: &Client| -> Vec<bool> {
+        let held = client.messages("#obby", None, 9);
+        held.iter().map(|message| message.ignored).collect()
+    };
+
+    // what we hold is marked again, both ways
+    let events = say_to_us(&mut client, &[], &["*!*@spam.example"]);
+    assert_eq!(moved(&events), [(1, 0), (0, 0)]);
+    assert_eq!(counts(&client, "#obby"), (1, 0));
+    assert_eq!(ignored(&client), [true, false]);
+    let events = say_to_us(&mut client, &[], &[]);
+    assert_eq!(moved(&events), [(2, 1), (1, 1)]);
+    assert_eq!(ignored(&client), [false, false]);
+
+    say_to_us(&mut client, &[], &["eve"]);
+    let events = hear(&mut client, &[lines[0]]);
+    assert!(events.iter().any(|event| matches!(
+        event,
+        Event::ModelChanged {
+            change: ModelChange::MessageAdded { message, unread: 1, mentions: 0, .. },
+        } if message.ignored
+    )));
+
+    // nobody ignores themselves
+    say_to_us(&mut client, &[], &["*"]);
+    hear(&mut client, &[":me!u@h PRIVMSG #obby :mine"]);
+    assert_eq!(ignored(&client), [true, true, true, false]);
+}
+
+#[test]
+fn a_stored_message_is_ignored_by_the_masks_of_now() {
+    let mut said = connected(CAPS, None);
+    say_to_us(&mut said, &[], &["eve"]);
+    let lines = [":eve!e@h PRIVMSG #obby :one", ":bob!b@h PRIVMSG #obby :two"];
+    hear(&mut said, &lines);
+    let messages = said.messages("#obby", None, 9);
+    let saved = SavedTarget {
+        name: "#obby".into(),
+        is_channel: true,
+        messages: messages.into_iter().cloned().collect(),
+        ..SavedTarget::default()
+    };
+    let mut client = Client::new(Config::new("me"));
+    say_to_us(&mut client, &[], &["bob"]);
+    client.restore(vec![saved]);
+    let held = client.messages("#obby", None, 9);
+    let ignored: Vec<_> = held.iter().map(|message| message.ignored).collect();
+    assert_eq!(ignored, [false, true]);
+}

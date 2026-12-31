@@ -47,7 +47,11 @@ impl Client {
     /// assert_eq!(client.targets()[0].name, "#obby");
     /// ```
     pub fn restore(&mut self, saved: Vec<SavedTarget>) {
-        for target in saved {
+        let casemapping = self.isupport.casemapping();
+        for mut target in saved {
+            for message in &mut target.messages {
+                self.model.attention.mark(casemapping, message);
+            }
             let key = self.isupport.fold(&target.name);
             let newest = target.messages.iter().map(|message| message.key).max();
             let newest_ms = newest.map_or(0, |key| key.time_ms);

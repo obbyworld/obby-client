@@ -356,6 +356,44 @@ class ObbyClient implements Finalizable {
     });
   }
 
+  /// Whether a text has this word standing alone, whatever the case. This is how the engine finds our
+  /// nick and the words of [CommandSetHighlights], for the messages you stored.
+  ///
+  /// [casemapping] is the server's `CASEMAPPING` token. It needs no client, so any isolate may call
+  /// it.
+  static bool mentions(String text, String word, {String casemapping = ''}) {
+    return using(
+      (arena) => native.mentions(
+        text.toNativeUtf8(allocator: arena),
+        word.toNativeUtf8(allocator: arena),
+        casemapping.toNativeUtf8(allocator: arena),
+      ),
+    );
+  }
+
+  /// Whether a mask of [CommandSetIgnored] is about this person, for the messages you stored. Without
+  /// a [username] or a [host], only a mask that takes any matches.
+  ///
+  /// [casemapping] is the server's `CASEMAPPING` token. It needs no client, so any isolate may call
+  /// it.
+  static bool matchesMask(
+    String mask,
+    String nick, {
+    String? username,
+    String? host,
+    String casemapping = '',
+  }) {
+    return using(
+      (arena) => native.matchesMask(
+        mask.toNativeUtf8(allocator: arena),
+        nick.toNativeUtf8(allocator: arena),
+        username?.toNativeUtf8(allocator: arena) ?? nullptr,
+        host?.toNativeUtf8(allocator: arena) ?? nullptr,
+        casemapping.toNativeUtf8(allocator: arena),
+      ),
+    );
+  }
+
   /// Do whatever has fallen due. Call it when [pollTimeout] says so. After the machine slept, read
   /// what the socket holds first, or call [checkLink].
   void tick(int monotonicMs, int unixMs) {

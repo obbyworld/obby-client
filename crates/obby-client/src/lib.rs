@@ -27,6 +27,7 @@
 
 extern crate alloc;
 
+mod attention;
 mod batch;
 #[cfg(feature = "voice")]
 mod call;
