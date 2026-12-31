@@ -32,7 +32,10 @@ impl Client {
     pub(super) fn handle_nick_refused(&mut self, message: &RawMessage) {
         let refused = message.param(1).unwrap_or(self.nick()).to_string();
         if self.phase == ConnectionPhase::Registered {
-            if !(self.wants_nick_back() && self.is_wanted_nick(&refused)) {
+            let is_our_try = self.is_wanted_nick(&refused) && self.asked_nick_back;
+            if is_our_try {
+                self.asked_nick_back = false;
+            } else {
                 self.events.push_back(Event::RawLine {
                     message: message.clone(),
                 });
@@ -83,6 +86,7 @@ impl Client {
             self.keep_this_nick();
             return;
         }
+        self.asked_nick_back = true;
         self.send_line(&RawMessage::new("NICK", [self.config.nick.clone()]));
         self.plan_nick_reclaim();
     }
@@ -93,8 +97,11 @@ impl Client {
 
     /// Whoever has our wanted nick is leaving it, so we take it at once.
     pub(super) fn notice_free_nick(&mut self, message: &RawMessage) {
-        let takes_another =
-            message.is("NICK") && (message.param(0)).is_some_and(|nick| !self.is_wanted_nick(nick));
+        let taken = message.param(0).filter(|_| message.is("NICK"));
+        let takes_another = taken.is_some_and(|nick| !self.is_wanted_nick(nick));
+        if taken.is_some() && !takes_another {
+            self.asked_nick_back = false;
+        }
         let leaves = (message.is("QUIT") || takes_another) && message.tag("batch").is_none();
         if leaves
             && self.wants_nick_back()
@@ -232,6 +239,31 @@ mod tests {
         ));
         tick(&mut client, 1_000 + RECLAIM_NICK_MS);
         assert!(!sent(&mut client).contains("NICK"));
+    }
+
+    #[test]
+    fn a_refusal_of_what_the_person_asked_for_reaches_the_host_while_we_want_our_nick_back() {
+        let refusal = ":s 433 me_ me :Nickname is already in use";
+        let set_nick = Command::SetNick { nick: "me".into() };
+        let line = "NICK me".into();
+        for command in [set_nick, Command::SendRawLine { line }] {
+            let mut client = renamed();
+            client.send(command.clone(), client.clock());
+            assert_eq!(sent(&mut client), "NICK me\r\n");
+            hears(&mut client, refusal);
+            let heard = events(&mut client);
+            assert!(matches!(&heard[..], [Event::RawLine { .. }]), "{heard:?}");
+
+            let mut client = renamed();
+            tick(&mut client, 1_000 + RECLAIM_NICK_MS);
+            client.send(command, client.clock());
+            assert!(sent(&mut client).ends_with("NICK me\r\nNICK me\r\n"));
+            hears(&mut client, refusal);
+            assert_eq!(events(&mut client), [], "the first is for our own try");
+            hears(&mut client, refusal);
+            let heard = events(&mut client);
+            assert!(matches!(&heard[..], [Event::RawLine { .. }]), "{heard:?}");
+        }
     }
 
     #[test]

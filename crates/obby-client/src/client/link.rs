@@ -262,6 +262,7 @@ impl Client {
             self.commands = crate::extensions::Commands::default();
         }
         self.nick_refusals = 0;
+        self.asked_nick_back = false;
         self.keep_this_nick();
         self.monitor.forget_presence();
         self.model.forget_whois();

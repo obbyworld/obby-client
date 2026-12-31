@@ -695,6 +695,8 @@ pub struct Client {
     random: Option<Random>,
     /// How many nicks the server refused on this connection.
     nick_refusals: usize,
+    /// True while our own try for the wanted nick has no answer.
+    asked_nick_back: bool,
     /// Bytes read from the transport that do not yet form a whole line.
     partial: Vec<u8>,
     outbox: VecDeque<Vec<u8>>,
@@ -779,6 +781,7 @@ impl Client {
             held_joins: Vec::new(),
             away: None,
             nick_refusals: 0,
+            asked_nick_back: false,
             partial: Vec::new(),
             outbox: VecDeque::new(),
             events: Events::default(),

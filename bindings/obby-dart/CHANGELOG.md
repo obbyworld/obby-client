@@ -35,6 +35,7 @@
 - Give a `CommandKick`, `CommandInvite`, `CommandSetTopic`, `CommandSetMode` or `CommandSetNamedMode` an
   `id`, and `EventSendConfirmed` or `EventSendFailed` with that id says how it ended.
   `ClientState.confirmsCommands` says whether the server can do this.
+- A nick that the server refuses reaches you also while the engine tries to take your own nick back.
 - Closing a gap, and catching up after a reconnect, no longer misses a message the server took in a few
   milliseconds late. Such a page can hold a message you have.
 

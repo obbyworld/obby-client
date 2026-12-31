@@ -39,6 +39,7 @@ This is for Rust, TypeScript, Python and C. The Dart package has
 - Give a `kick`, `invite`, `set_topic`, `set_mode` or `set_named_mode` an `id`, and `send_confirmed` or
   `send_failed` with that id says how it ended. `confirms_commands` in the state says whether the server
   can do this. Leave `id` out, or null, to send it as before. Rust has a new field in these commands.
+- A nick that the server refuses reaches you also while the engine tries to take your own nick back.
 - Closing a gap, and catching up after a reconnect, no longer misses a message the server took in a few
   milliseconds late. Such a page can hold a message you have.
 
