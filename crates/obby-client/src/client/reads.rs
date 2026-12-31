@@ -195,7 +195,9 @@ impl Client {
     /// Every channel and private conversation, without members and messages.
     ///
     /// Somebody who offers to encrypt, or whose chat the user encrypts, is here before the first
-    /// message.
+    /// message. After a change of nick so is their old name, as
+    /// [`EncryptionState::Stopped`](crate::EncryptionState::Stopped): somebody else can take it, so
+    /// no text leaves for it until the user ends encryption there.
     pub fn targets(&self) -> Vec<TargetSummary> {
         let channels = self
             .model

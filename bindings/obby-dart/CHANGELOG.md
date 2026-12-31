@@ -9,6 +9,9 @@
   done less, such as cut a topic or leave out a ban that another one covers, so show what is there now. Where
   `ClientState.confirmsCommands` is false, look also to see that it happened, since a server can refuse in a
   sentence alone.
+- `targets()` keeps the old name of an encrypted chat after a change of nick, as `EncryptionStateStopped`. A text
+  to it was held back before as well, since somebody else can take the name. End encryption there to let go of it.
+  A list of chats that shows only those with messages can leave out the ones whose `newest` is null.
 
 ## 0.7.0
 

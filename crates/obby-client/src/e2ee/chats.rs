@@ -5,7 +5,7 @@
 //! that way until the user ends it. Losing a session, a refusal, a restart or anything a stranger
 //! sends stops the chat and never opens it.
 
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
@@ -849,17 +849,11 @@ impl Chats {
         }
     }
 
-    /// Everybody with an encryption state to show. Of the names one person had, all of which stay
-    /// encrypted, only the last one counts.
+    /// Every name with an encryption state to show, also one that somebody had before.
     pub(crate) fn shown(&self) -> impl Iterator<Item = &str> {
-        let mut keys = BTreeSet::new();
         self.peers
             .iter()
-            .rev()
-            .filter(move |peer| {
-                let is_last_name = peer.pin.is_none_or(|key| keys.insert(key));
-                (is_last_name || !peer.link.is_idle()) && peer.state() != EncryptionState::None
-            })
+            .filter(|peer| peer.state() != EncryptionState::None)
             .map(|peer| peer.nick.as_str())
     }
 

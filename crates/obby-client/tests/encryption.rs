@@ -1078,7 +1078,7 @@ fn the_chat_list_has_everybody_encryption_is_about_before_a_message() {
 }
 
 #[test]
-fn a_nick_change_moves_encryption_to_the_new_name_in_the_chat_list() {
+fn after_a_nick_change_the_chat_list_has_both_names_until_the_user_lets_go_of_the_old_one() {
     for has_talked in [true, false] {
         let (mut alice, mut bob) = pair(ECHO);
         if has_talked {
@@ -1086,15 +1086,22 @@ fn a_nick_change_moves_encryption_to_the_new_name_in_the_chat_list() {
             relay(&mut alice, &mut bob, ECHO);
         }
         alice.feed(":bob!u@h NICK robert");
-        assert_eq!(listed(&alice), [established("robert")]);
+        assert_eq!(listed(&alice), [stopped("bob"), established("robert")]);
         alice.feed(":robert!u@h NICK Robert");
-        assert_eq!(listed(&alice).len(), 1, "it is one person");
+        assert_eq!(listed(&alice).len(), 2, "Robert is robert");
         let saved = alice.saved.clone().expect("the choice was stored");
         let restarted = Person::new("alice", 3, saved);
-        assert_eq!(listed(&restarted), [stopped("robert")]);
+        assert_eq!(listed(&restarted), [stopped("bob"), stopped("robert")]);
 
-        alice.feed(":bob!other@h PRIVMSG alice :I am somebody else");
-        assert!(listed(&alice).contains(&stopped("bob")));
+        alice.say("bob", SECRET);
+        alice.assert_never_sent(SECRET);
+        alice.act("bob", EncryptionAction::End);
+        let left = listed(&alice);
+        assert!(left.iter().all(|(name, _)| name != "bob"), "{left:?}");
+        alice.say("bob", "hello");
+        alice.take_lines();
+        let is_text = |line: &String| line.ends_with("PRIVMSG bob hello");
+        assert!(alice.sent.iter().any(is_text), "the user let go of it");
     }
 }
 
