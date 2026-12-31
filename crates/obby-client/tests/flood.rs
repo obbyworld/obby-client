@@ -5,8 +5,8 @@
 #![cfg(test)]
 
 use obby_client::{
-    Client, Command, Config, EncryptionAction, EncryptionState, Event, HistoryRange, Now,
-    SavedKeys, SendFailure, SendOptions,
+    ChatMessage, Client, Command, Config, EncryptionAction, EncryptionState, Event, HistoryRange,
+    MessageKey, MessageKind, Now, SavedKeys, SavedTarget, SendFailure, SendOptions,
 };
 use obby_proto::{MessageSource, MessageTags, RawMessage};
 use proptest::collection::vec;
@@ -218,6 +218,7 @@ impl Server {
             "CAP" if param(0) == "REQ" => out.us(format!(":s CAP * ACK :{}", param(1))),
             "CAP" => {
                 self.is_registered = true;
+                out.us(":s 900 me me!u@h me :You are logged in");
                 out.us(":s 001 me :Welcome");
                 out.us(":s 005 me CHANTYPES=# CHATHISTORY=50 :are ok");
             }
@@ -404,6 +405,36 @@ impl World {
             text: text.into(),
             options: SendOptions::default(),
         });
+    }
+
+    /// Connect again, with this many channels and as many people we wrote with.
+    fn come_back_to(&mut self, chats: usize) {
+        self.pass(60_000);
+        self.us.handle_disconnected();
+        let named = |number| {
+            [
+                (format!("#room{number}"), true),
+                (format!("p{number}"), false),
+            ]
+        };
+        let saved = (0..chats).flat_map(named).map(|(name, is_channel)| {
+            let key = MessageKey {
+                time_ms: self.now().unix_ms - 60_000,
+                seq: 1,
+            };
+            let said = ChatMessage::new(key, "ann", MessageKind::Privmsg);
+            SavedTarget {
+                name,
+                is_channel,
+                messages: vec![said],
+                ..SavedTarget::default()
+            }
+        });
+        self.us.restore(saved.collect());
+        self.server.is_registered = false;
+        let now = self.now();
+        self.us.handle_connected(true, now);
+        self.settle();
     }
 
     fn take(&mut self, step: Step) {
@@ -697,6 +728,20 @@ fn no_server_disconnects_us_for_many_short_commands() {
             // what the user says does not wait for all of them
             world.say(0, words(30));
             world.finish();
+        }
+    }
+}
+
+#[test]
+fn no_server_disconnects_us_when_we_come_back_to_many_chats() {
+    for kind in KINDS {
+        for latency_ms in [0, 20, 400] {
+            let mut world = World::new(kind, latency_ms);
+            world.come_back_to(50);
+            world.pass(5_000);
+            world.say(0, words(30));
+            world.finish();
+            world.pass(600_000);
         }
     }
 }

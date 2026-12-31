@@ -37,12 +37,12 @@ pub(super) enum Lane {
     Command,
     /// What we missed while we were away.
     CatchUp,
+    /// How far we have read a private conversation.
+    Marker,
     /// What we ask for ourselves when the server says that something changed.
     Own,
     /// Who is in a channel.
     Who,
-    /// How far we have read a private conversation.
-    Marker,
     /// What someone says about themselves.
     Profile,
 }
@@ -295,6 +295,21 @@ mod tests {
         pacer.queue(Lane::Who, line("WHO"));
         pacer.queue(Lane::Send, line("PRIVMSG"));
         assert_eq!(release(&mut pacer, 0), ["PRIVMSG", "WHO"]);
+    }
+
+    #[test]
+    fn how_far_we_read_goes_before_who_is_in_a_channel() {
+        let mut pacer = Pacer::default();
+        for (lane, command) in [
+            (Lane::Who, "WHO"),
+            (Lane::Own, "NAMES"),
+            (Lane::Marker, "MARKREAD"),
+            (Lane::CatchUp, "CHATHISTORY"),
+        ] {
+            pacer.queue(lane, line(command));
+        }
+        let order = ["CHATHISTORY", "MARKREAD", "NAMES", "WHO"];
+        assert_eq!(release(&mut pacer, 0), order);
     }
 
     #[test]
