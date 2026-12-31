@@ -568,6 +568,11 @@ pub enum Event {
         /// Why.
         reason: SendFailure,
     },
+    /// The message of the day, once it is complete. A server sends it when we connect.
+    MessageOfTheDay {
+        /// Its lines, or nothing when the server has none.
+        text: Option<String>,
+    },
     /// Every invitation link we have made. It comes for [`Command::ListInviteLinks`], and again
     /// after we make or delete one.
     InviteLinks {
@@ -1647,11 +1652,11 @@ mod tests {
     #[test]
     fn surfaces_a_line_it_does_not_model() {
         let mut client = Client::new(Config::new("me"));
-        client.handle_bytes(b":s 375 me :- message of the day -\r\n", client.clock());
+        client.handle_bytes(b":s 251 me :There are 3 users\r\n", client.clock());
         let Some(Event::RawLine { message }) = client.poll_event() else {
             panic!("an unmodelled line must still reach the host");
         };
-        assert!(message.is("375"));
+        assert!(message.is("251"));
     }
 
     #[test]

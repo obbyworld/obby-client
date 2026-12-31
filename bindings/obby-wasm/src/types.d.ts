@@ -2827,6 +2827,14 @@ channels: Array<ListedChannel>, } |
  */
 reason: SendFailure, } | 
 /**
+ * The message of the day, once it is complete. A server sends it when we connect.
+ */
+{ "type": "message_of_the_day", 
+/**
+ * Its lines, or nothing when the server has none.
+ */
+text: string | null, } | 
+/**
  * Every invitation link we have made. It comes for `"list_invite_links"`, and again
  * after we make or delete one.
  */

@@ -16,7 +16,6 @@
   `ignored` set and counts neither as unread nor as a mention, and nobody sees them typing.
 - `ObbyClient.mentions` and `ObbyClient.matchesMask` are the two rules themselves, beside
   `ObbyClient.fold`, for the messages you stored.
-- A nick right behind a colour code mentions you too.
 - Your nick mentions you right behind a colour code, in a `||spoiler||` and next to Chinese, Japanese,
   Thai or Korean too, and in any case of its letters.
 - `ModelChangeOurModesChanged` comes when your own user modes change, with all of them. The state has them
@@ -26,6 +25,8 @@
   connections somebody has, also where you may not see them.
 - `EventChannelListFailed` comes when the server refuses your `CommandListChannels`, stops in the middle of
   it for half a minute, or hangs up.
+- `EventMessageOfTheDay` brings the whole message at once, or null when the server has none. Its lines no
+  longer come as raw lines.
 
 ## 0.5.1
 

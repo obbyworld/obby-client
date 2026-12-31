@@ -1,4 +1,5 @@
-//! What a server lists one line at a time, reported whole: masks, channels and invite links.
+//! What a server lists one line at a time, reported whole: masks, channels, invite links and the
+//! message of the day.
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -97,6 +98,7 @@ pub(super) struct Listings {
     masks: Vec<ListedMask>,
     channels: Vec<ListedChannel>,
     links: Vec<Invitation>,
+    motd: Vec<String>,
 }
 
 fn keep<T>(list: &mut Vec<T>, entries: impl IntoIterator<Item = T>) {
@@ -123,6 +125,17 @@ impl Client {
                 self.timers.clear(&Deadline::ChannelList);
                 let channels = core::mem::take(&mut self.listings.channels);
                 self.events.push_back(Event::ChannelsListed { channels });
+            }
+            "375" => self.listings.motd.clear(),
+            "372" => keep(&mut self.listings.motd, message.trailing().map(motd_line)),
+            "376" => {
+                let text = core::mem::take(&mut self.listings.motd).join("\n");
+                self.events
+                    .push_back(Event::MessageOfTheDay { text: Some(text) });
+            }
+            "422" => {
+                self.listings.motd.clear();
+                self.events.push_back(Event::MessageOfTheDay { text: None });
             }
             "INVITELINK" => keep(&mut self.listings.links, Invitation::parse_entry(message)),
             "NOTE" => return self.handle_invite_note(message),
@@ -216,6 +229,12 @@ fn refused_list(line: &RawMessage) -> Option<(String, String)> {
     };
     let text = line.trailing().unwrap_or_default();
     Some((code.to_string(), text.to_string()))
+}
+
+/// A line without the `- ` that servers write in front of each.
+fn motd_line(text: &str) -> String {
+    let text = if text == "-" { "" } else { text };
+    text.strip_prefix("- ").unwrap_or(text).to_string()
 }
 
 /// `322 <client> <channel> <users> :<topic>`.

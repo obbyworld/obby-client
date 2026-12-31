@@ -5942,6 +5942,7 @@ sealed class ObbyEvent {
       'masks_listed' => ObbyEventMasksListed.fromJson(json),
       'channels_listed' => ObbyEventChannelsListed.fromJson(json),
       'channel_list_failed' => ObbyEventChannelListFailed.fromJson(json),
+      'message_of_the_day' => ObbyEventMessageOfTheDay.fromJson(json),
       'invite_links' => ObbyEventInviteLinks.fromJson(json),
       'named_modes_offered' => ObbyEventNamedModesOffered.fromJson(json),
       'invited' => ObbyEventInvited.fromJson(json),
@@ -7324,6 +7325,35 @@ class ObbyEventChannelListFailed extends ObbyEvent {
 
   /// Why.
   final SendFailure reason;
+}
+
+/// The message of the day, once it is complete. A server sends it when we connect.
+class ObbyEventMessageOfTheDay extends ObbyEvent {
+  const ObbyEventMessageOfTheDay({
+    this.text,
+  });
+
+  factory ObbyEventMessageOfTheDay.fromJson(Map<String, dynamic> json) => ObbyEventMessageOfTheDay(
+    text: json['text'] == null ? null : json['text'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'message_of_the_day',
+    'text': text,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventMessageOfTheDay &&
+      text == other.text;
+
+  @override
+  int get hashCode => Object.hashAll([text]);
+
+  /// Its lines, or nothing when the server has none.
+  final String? text;
 }
 
 /// Every invitation link we have made. It comes for `CommandListInviteLinks`, and again

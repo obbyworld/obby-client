@@ -620,3 +620,26 @@ fn asking_for_the_channels_ends_with_a_list_or_with_the_reason_there_is_none() {
         })
     );
 }
+
+#[test]
+fn the_message_of_the_day_comes_whole_and_once() {
+    let mut client = registered("");
+    let lines = [
+        ":s 375 me :- irc.example Message of the Day - ",
+        ":s 372 me :- Hello",
+        ":s 372 me :- ",
+        ":s 372 me :-   indented - and dashed",
+        ":s 372 me :---- a rule",
+        ":s 372 me :-",
+        ":s 376 me :End of /MOTD command.",
+    ];
+    let whole = Event::MessageOfTheDay {
+        text: Some("Hello\n\n  indented - and dashed\n---- a rule\n".into()),
+    };
+    let twice = [hear(&mut client, &lines), hear(&mut client, &lines)];
+    assert_eq!(twice.concat(), [whole.clone(), whole]);
+    assert_eq!(
+        hear(&mut client, &[":s 422 me :MOTD File is missing"]),
+        [Event::MessageOfTheDay { text: None }]
+    );
+}
