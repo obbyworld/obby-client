@@ -6,30 +6,51 @@ This is for Rust, TypeScript, Python and C. The Dart package has
 ## 0.7.0
 
 `commands` of a `Bot` can be null now: null means that we asked and have no answer yet, and an empty
-list that it has none. In Rust a `Bot` literal needs its new fields.
+list that it has none.
+
+A `match` or a `switch` that names every case needs these new ones, under their names in Rust and in
+the JSON of TypeScript, Python and C:
+
+- `SendFailure::InsecureLink`, `insecure_link`
+- `WithheldReason::NotEncrypted`, `not_encrypted`
+- `ModelChange::ConversationForgotten`, `conversation_forgotten`
+- `Command::ForgetConversation`, `LogInAsOperator` and `ManageBot`, `forget_conversation`,
+  `log_in_as_operator` and `manage_bot`
+
+In Rust, TypeScript and Python a `Bot` you write yourself needs `status`, `online`, `realname`, `channels`
+and `transport`, and in Rust a `SendOptions` without `..` needs `encrypted_only`.
+
+A `send` with a field we do not have is refused, as a wrong value is: `send` throws in TypeScript and
+Python, and `obby_client_send` returns `false` in C. A misplaced `encrypted_only` would let the text
+leave in the open.
 
 - A bot command whose name is more than one word is left out: one with a space, an `@`, or a character
-  that does not show.
+  that does not show. So is one that begins with a `/` or a `:`.
 - A `Bot` has its `status`, whether it is `online`, its `realname`, its `channels` and its `transport`,
   each one only where the server says it.
 - `bots` in the state has the ones that serve the network, share a channel with you or have a private chat
   with you. A bot goes when you leave the last channel you share. An operator sees every bot, also one that
-  waits for an approval.
+  waits for an approval. `bots_changed` comes for each one that comes, changes or goes.
+- The `channels` of a bot follow its joins, parts and kicks. Its `realname` and `prefix` have no characters
+  that do not show, and a bot or a channel whose name no message can reach is left out.
 - `forget_conversation` lets go of a private chat with its messages, and `conversation_forgotten` says that
   it is gone. A new message brings it back, and a change of nick or a message the server repeats does not.
-  A message on its way still ends in `send_confirmed` or `send_failed`.
+  A message on its way still ends in `send_confirmed` or `send_failed`. This holds as long as the client lives.
 - `named_modes_offered` comes on every server that lists its modes, and `offered_modes` holds the same. Without
   `draft/named-modes` we take them from `PREFIX` and `CHANMODES`, with the names that extension has. A mode whose
   letter means something else on another server has its letter as its name. `set_named_mode` works there too.
 - `log_in_as_operator` logs you in as an operator, also on a server without labels. It ends in `send_confirmed`,
   or in `send_failed` with what the server says. The code is `NOTICE` when the server only wrote a sentence.
 - A command with an id that carries a password ends in `send_failed` with `insecure_link` when the link is not
-  encrypted.
+  encrypted, also one to this computer, unless you set `allow_insecure_login`.
+- A command with an id that you send before the server lets us in ends at once in `send_failed` with
+  `disconnected`.
 - `manage_bot` approves, suspends, unsuspends or deletes a bot, for an operator. It ends as `log_in_as_operator`
   does, after a `bots_changed` with what the bot is now.
 - `encrypted_only` in the options of a `send` sends the message encrypted or not at all. In a chat that is not
-  encrypted it ends in `send_failed`, withheld as `not_encrypted`. The same new reason ends a message of an
-  encrypted chat that waited its turn while you ended encryption, which was `not_ready`.
+  encrypted it ends in `send_failed`, withheld as `not_encrypted`, and in a build without encryption as
+  `invalid`. `not_encrypted` also ends a message of an encrypted chat that waited its turn while you ended
+  encryption, which was `not_ready`.
 
 ## 0.6.0
 

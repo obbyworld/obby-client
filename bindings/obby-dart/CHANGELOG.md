@@ -3,17 +3,26 @@
 `Bot.commands` can be null now: null means that we asked and have no answer yet, and an empty list that it
 has none.
 
+A `switch` that names every case needs these new ones:
+
+- `SendFailureInsecureLink`
+- `WithheldReason.notEncrypted`
+- `ModelChangeConversationForgotten`
+- `CommandForgetConversation`, `CommandLogInAsOperator` and `CommandManageBot`
+
 - A bot command whose name is more than one word is left out: one with a space, an `@`, or a character
-  that does not show.
+  that does not show. So is one that begins with a `/` or a `:`.
 - `Bot` has its `status`, whether it is `online`, its `realname`, its `channels` and its `transport`, each
   one null where the server does not say it.
 - `ClientState.bots` has the ones that serve the network, share a channel with you or have a private chat
   with you. A bot goes when you leave the last channel you share. An operator sees every bot, also one that
-  waits for an approval.
+  waits for an approval. `ObbyEventBotsChanged` comes for each one that comes, changes or goes.
+- The `channels` of a bot follow its joins, parts and kicks. Its `realname` and `prefix` have no characters
+  that do not show, and a bot or a channel whose name no message can reach is left out.
 - `CommandForgetConversation` lets go of a private chat with its messages, and
   `ModelChangeConversationForgotten` says that it is gone. A new message brings it back, and a change of
   nick or a message the server repeats does not. A message on its way still ends in `ObbyEventSendConfirmed`
-  or `ObbyEventSendFailed`.
+  or `ObbyEventSendFailed`. This holds as long as the client lives.
 - `ObbyEventNamedModesOffered` comes on every server that lists its modes, and `ClientState.offeredModes` holds
   the same. Without `draft/named-modes` we take them from `PREFIX` and `CHANMODES`, with the names that extension
   has. A mode whose letter means something else on another server has its letter as its name.
@@ -21,14 +30,14 @@ has none.
 - `CommandLogInAsOperator` logs you in as an operator, also on a server without labels. It ends in
   `ObbyEventSendConfirmed`, or in `ObbyEventSendFailed` with what the server says. The code is `NOTICE` when the
   server only wrote a sentence.
-- A command with an id that carries a password ends in `SendFailureInsecureLink` when the link is not encrypted.
-  A `switch` over a `SendFailure` needs a case for it.
+- A command with an id that carries a password ends in `SendFailureInsecureLink` when the link is not encrypted,
+  also one to this computer, unless you set `allowInsecureLogin` in the `Config`.
+- A command with an id that you send before the server lets us in ends at once in `SendFailureDisconnected`.
 - `CommandManageBot` approves, suspends, unsuspends or deletes a bot, for an operator. It ends as
   `CommandLogInAsOperator` does, after an `ObbyEventBotsChanged` with what the bot is now.
-- `encryptedOnly` in `SendOptions` sends the message encrypted or not at all. In a chat that is not encrypted it
+- `encryptedOnly` in `CommandSend` sends the message encrypted or not at all. In a chat that is not encrypted it
   ends in `ObbyEventSendFailed`, withheld as `WithheldReason.notEncrypted`. The same new reason ends a message
-  of an encrypted chat that waited its turn while you ended encryption, which was `notReady`. A `switch` over a
-  `WithheldReason` needs a case for it.
+  of an encrypted chat that waited its turn while you ended encryption, which was `notReady`.
 
 ## 0.6.0
 
