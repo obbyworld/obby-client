@@ -584,10 +584,10 @@ impl Client {
 
     /// Give the server its time to answer from now on, when this line waited its turn.
     fn command_went_out(&mut self, line: &RawMessage) {
-        if let (true, Some(channel)) = (line.is("JOIN"), line.param(0)) {
-            let channel = self.isupport.fold(channel);
-            if self.pending_joins.is_pending(&channel) {
-                self.pending_joins.start(channel, self.monotonic_ms);
+        if line.is("JOIN") || line.is("PART") {
+            for channel in line.param(0).unwrap_or_default().split(',') {
+                let channel = self.isupport.fold(channel);
+                (self.pending_joins).went_out(&channel, line.is("JOIN"), self.monotonic_ms);
             }
         } else if line.is("LIST") && self.timers.is_set(&Deadline::ChannelList) {
             self.await_channel_list();

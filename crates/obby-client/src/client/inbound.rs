@@ -392,7 +392,8 @@ impl Client {
             return false;
         };
         let key = self.isupport.fold(channel);
-        if !self.pending_joins.finish(&key) {
+        // a server lets us join a channel we are in, so this is about something else
+        if self.is_member(&key) || !self.pending_joins.finish(&key) {
             return false;
         }
         let held = self.model.channel(&key).map(|channel| channel.name.clone());
@@ -526,34 +527,80 @@ fn join_multiline(lines: Vec<RawMessage>, opening: &MessageTags) -> (Vec<RawMess
 #[derive(Debug, Default)]
 pub(super) struct PendingJoins(BTreeMap<CaseFolded, PendingJoin>);
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct PendingJoin {
     until_ms: u64,
+    /// How many the server still has to answer. After a PART it answers the next one as well.
+    unanswered: u32,
+    /// True when we sent a PART after the last of them.
+    is_leaving: bool,
     /// True when the server refused it for now, so we send it again at the deadline.
     is_retry: bool,
 }
 
 impl PendingJoins {
     pub(super) fn start(&mut self, channel: CaseFolded, now_ms: u64) {
-        self.wait(channel, now_ms, false);
+        let join = self.renew(channel);
+        join.until_ms = now_ms.saturating_add(ANSWER_TIMEOUT_MS);
+        join.unanswered = join.unanswered.saturating_add(1);
+        join.is_leaving = false;
+    }
+
+    /// We sent a PART, so the next JOIN is a new one, also before the server takes us out.
+    pub(super) fn leave(&mut self, channel: CaseFolded, now_ms: u64) {
+        let join = self.renew(channel);
+        if join.unanswered == 0 {
+            join.until_ms = now_ms.saturating_add(ANSWER_TIMEOUT_MS);
+        }
+        join.is_leaving = true;
+    }
+
+    fn renew(&mut self, channel: CaseFolded) -> &mut PendingJoin {
+        let join = self.0.entry(channel).or_default();
+        if join.is_retry {
+            *join = PendingJoin::default();
+        }
+        join
+    }
+
+    /// Give the server its time from now on, for a JOIN or a PART that waited its turn.
+    pub(super) fn went_out(&mut self, channel: &CaseFolded, is_join: bool, now_ms: u64) {
+        if let Some(join) = self.0.get_mut(channel)
+            && !join.is_retry
+            && (is_join || join.unanswered == 0)
+        {
+            join.until_ms = now_ms.saturating_add(ANSWER_TIMEOUT_MS);
+        }
     }
 
     fn retry(&mut self, channel: CaseFolded, now_ms: u64) {
-        self.wait(channel, now_ms, true);
-    }
-
-    fn wait(&mut self, channel: CaseFolded, now_ms: u64, is_retry: bool) {
-        let until_ms = now_ms.saturating_add(ANSWER_TIMEOUT_MS);
-        self.0.insert(channel, PendingJoin { until_ms, is_retry });
+        let join = PendingJoin {
+            until_ms: now_ms.saturating_add(ANSWER_TIMEOUT_MS),
+            is_retry: true,
+            ..PendingJoin::default()
+        };
+        self.0.insert(channel, join);
     }
 
     pub(super) fn is_pending(&self, channel: &CaseFolded) -> bool {
-        self.0.get(channel).is_some_and(|join| !join.is_retry)
+        self.0.get(channel).is_some_and(|join| join.unanswered > 0)
     }
 
-    /// Stop waiting for a channel. True when we did wait for the server to answer.
+    pub(super) fn is_leaving(&self, channel: &CaseFolded) -> bool {
+        self.0.get(channel).is_some_and(|join| join.is_leaving)
+    }
+
+    /// Stop waiting for one answer. True when we did wait for the server to answer.
     pub(super) fn finish(&mut self, channel: &CaseFolded) -> bool {
-        self.0.remove(channel).is_some_and(|join| !join.is_retry)
+        let Some(join) = self.0.get_mut(channel) else {
+            return false;
+        };
+        let was_awaited = join.unanswered > 0;
+        join.unanswered = join.unanswered.saturating_sub(1);
+        if join.unanswered == 0 && !join.is_leaving {
+            self.0.remove(channel);
+        }
+        was_awaited
     }
 
     /// Stop waiting for what is overdue, returning the channels to join again.

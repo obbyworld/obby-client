@@ -185,11 +185,13 @@ impl Client {
         // a host that rejoins its saved channels on connect asks for the ones the reconnect
         // already rejoined, and the server counts every JOIN against its flood limit
         let same_key = key.is_none() || self.channel_keys.get(&folded) == key;
+        let is_leaving = self.pending_joins.is_leaving(&folded);
+        let is_pending = self.pending_joins.is_pending(&folded);
+        if same_key && is_pending && !is_leaving {
+            return;
+        }
         // a server answers a JOIN for a channel we are already in with nothing at all
-        if !self.is_member(&folded) {
-            if same_key && self.pending_joins.is_pending(&folded) {
-                return;
-            }
+        if is_pending || is_leaving || !self.is_member(&folded) {
             self.await_join(folded.clone());
         }
         match key {
@@ -201,12 +203,25 @@ impl Client {
 
     /// Wait for the answer to the `JOIN` we send next. It has no deadline before it goes out.
     pub(super) fn await_join(&mut self, channel: CaseFolded) {
-        let goes_out_ms = if self.takes_command() {
+        let goes_out_ms = self.goes_out_ms();
+        self.pending_joins.start(channel, goes_out_ms);
+    }
+
+    fn goes_out_ms(&self) -> u64 {
+        if self.takes_command() {
             self.monotonic_ms
         } else {
             u64::MAX
-        };
-        self.pending_joins.start(channel, goes_out_ms);
+        }
+    }
+
+    /// Note the channels of a `PART` we send next.
+    pub(super) fn note_leaving(&mut self, part: &RawMessage) {
+        let goes_out_ms = self.goes_out_ms();
+        for channel in part.param(0).unwrap_or_default().split(',') {
+            let channel = self.isupport.fold(channel);
+            self.pending_joins.leave(channel, goes_out_ms);
+        }
     }
 
     /// Forget a channel we hold and are not in. False when only the server can take us out of it.

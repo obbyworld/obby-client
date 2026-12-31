@@ -1005,6 +1005,9 @@ impl Client {
         if let Some(is_out) = self.send_privately(message) {
             return is_out;
         }
+        if message.is("PART") {
+            self.note_leaving(message);
+        }
         // the host closes the connection right after a QUIT
         let is_paced = self.phase == ConnectionPhase::Registered && !message.is("QUIT");
         if is_paced && !self.takes_command() {

@@ -185,18 +185,23 @@ impl Pacer {
             && caught_up_at_ms < now_ms.saturating_add(DIRECT_MS)
     }
 
-    /// Put the `JOIN` of a channel in front of what we have to say there, when it still waits.
+    /// Put the `JOIN` of a channel in front of what we have to say there, when it still waits, and
+    /// behind the `PART` it follows.
     pub(super) fn join_first(&mut self, is_it: impl Fn(&str) -> bool) {
-        let is_join = |paced: &Paced| {
-            let line = paced.lines.first().filter(|line| line.is("JOIN"));
+        let is_ours = |paced: &Paced| {
+            let line = paced.lines.first();
+            let line = line.filter(|line| line.is("JOIN") || line.is("PART"));
             line.and_then(|line| line.param(0)).is_some_and(&is_it)
         };
-        let mut commands = self.waiting_in(Lane::Command);
-        let at = commands
-            .find(|(_, paced)| is_join(paced))
-            .map(|(at, _)| *at);
-        if let Some(join) = at.and_then(|at| self.waiting.remove(&at)) {
-            self.queue(Lane::Send, join);
+        let commands = self.waiting_in(Lane::Command);
+        let ours: Vec<_> = commands
+            .filter(|(_, paced)| is_ours(paced))
+            .map(|(at, _)| *at)
+            .collect();
+        for at in ours {
+            if let Some(line) = self.waiting.remove(&at) {
+                self.queue(Lane::Send, line);
+            }
         }
     }
 
@@ -316,6 +321,17 @@ mod tests {
         pacer.queue(Lane::Send, line("PRIVMSG"));
         assert_eq!(release(&mut pacer, 0), ["JOIN", "JOIN", "PRIVMSG"]);
         assert!(pacer.takes_command(0, 0));
+    }
+
+    #[test]
+    fn a_part_that_waits_stays_in_front_of_its_join() {
+        let mut pacer = Pacer::default();
+        for command in ["PART", "JOIN"] {
+            pacer.queue(Lane::Command, RawMessage::new(command, ["#a"]).into());
+        }
+        pacer.join_first(|channel| channel == "#a");
+        pacer.queue(Lane::Send, line("PRIVMSG"));
+        assert_eq!(release(&mut pacer, 0), ["PART", "JOIN", "PRIVMSG"]);
     }
 
     #[test]

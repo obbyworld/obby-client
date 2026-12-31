@@ -526,3 +526,105 @@ fn a_new_person_never_has_the_name_and_login_of_an_old_one() {
     let moved = client.model().whois(&key(&client, "rob")).expect("moved");
     assert_eq!(moved.nick, "rob");
 }
+
+fn leave(client: &mut Client) {
+    client.send(
+        Command::Part {
+            channel: "#obby".into(),
+            reason: None,
+        },
+        NOW,
+    );
+}
+
+fn join(client: &mut Client) {
+    client.send(
+        Command::Join {
+            channel: "#obby".into(),
+            key: None,
+        },
+        NOW,
+    );
+}
+
+const LEFT: &str = ":me!u@h PART #obby";
+const CAME: &str = ":me!u@h JOIN #obby";
+const NO: &str = ":s 477 me #obby :Only for our members";
+
+/// How often the server let us in, and how often it said no.
+fn answers(client: &mut Client, lines: &[&str]) -> (usize, usize) {
+    let changes = changes(hear(client, lines));
+    let count = |is_it: fn(&ModelChange) -> bool| changes.iter().filter(|it| is_it(it)).count();
+    (
+        count(|it| matches!(it, ModelChange::ChannelJoined { .. })),
+        count(|it| {
+            let why = match it {
+                ModelChange::ChannelParted { why, .. } => Some(why),
+                _ => None,
+            };
+            matches!(why, Some(Parted::Refused { .. }))
+        }),
+    )
+}
+
+#[test]
+fn a_join_right_after_a_part_is_answered_like_any_other() {
+    for (lines, expected, is_in) in [
+        (&[LEFT, NO][..], (0, 1), false),
+        (&[LEFT, CAME], (1, 0), true),
+    ] {
+        let mut client = in_channel();
+        written(&mut client);
+        leave(&mut client);
+        join(&mut client);
+        join(&mut client);
+        assert_eq!(written(&mut client), ["PART #obby", "JOIN #obby"]);
+        assert_eq!(answers(&mut client, lines), expected);
+        assert_eq!(client.targets().len(), usize::from(is_in));
+    }
+}
+
+#[test]
+fn leaving_and_joining_again_and_again_sends_and_answers_each() {
+    for (lines, expected) in [
+        ([LEFT, CAME, LEFT, NO], (1, 1)),
+        ([LEFT, CAME, LEFT, CAME], (2, 0)),
+        ([LEFT, NO, ":s 442 me #obby :Not in it", NO], (0, 2)),
+    ] {
+        let mut client = in_channel();
+        written(&mut client);
+        for _ in 0..2 {
+            leave(&mut client);
+            join(&mut client);
+        }
+        let sent = ["PART #obby", "JOIN #obby"].repeat(2);
+        assert_eq!(written(&mut client), sent);
+        assert_eq!(answers(&mut client, &lines), expected, "{lines:?}");
+    }
+
+    // the first join is still on its way when we leave again
+    let mut client = registered("message-tags");
+    join(&mut client);
+    leave(&mut client);
+    join(&mut client);
+    assert_eq!(
+        written(&mut client),
+        ["JOIN #obby", "PART #obby", "JOIN #obby"]
+    );
+    assert_eq!(answers(&mut client, &[CAME, LEFT, NO]), (1, 1));
+}
+
+#[test]
+fn a_refused_part_leaves_us_in_the_channel_whatever_the_server_says_of_it() {
+    let mut client = in_channel();
+    leave(&mut client);
+    join(&mut client);
+    let refused = ":s 482 me #obby :You cannot leave";
+    assert_eq!(answers(&mut client, &[refused, NO]), (0, 0));
+    assert_eq!(client.targets().len(), 1);
+    assert_eq!(client.members("#obby").len(), 1);
+
+    leave(&mut client);
+    join(&mut client);
+    assert_eq!(answers(&mut client, &[LEFT, NO]), (0, 1));
+}
