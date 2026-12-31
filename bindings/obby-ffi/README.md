@@ -48,11 +48,12 @@ static int dial(const char *host, const char *port) {
     return fd;
 }
 
-/* Writes everything that waits. Returns false when the connection is gone. */
-static bool flush(obby_client_t *irc, int fd) {
+/* Writes everything that waits. When a write fails, what the server said before it hung up still waits
+   to be read, and the read after that says that the connection is gone. */
+static void flush(obby_client_t *irc, int fd) {
     for (;;) {
         obby_bytes_t line = obby_client_poll_transmit(irc);
-        if (line.len == 0) return true;
+        if (line.len == 0) return;
         size_t done = 0;
         ssize_t wrote = 1;
         while (done < line.len && wrote > 0) {
@@ -60,7 +61,6 @@ static bool flush(obby_client_t *irc, int fd) {
             if (wrote > 0) done += (size_t)wrote;
         }
         obby_client_free_bytes(line);
-        if (wrote <= 0) return false;
     }
 }
 
@@ -76,8 +76,9 @@ static void talk(obby_client_t *irc) {
         }
         if (strcmp(events, "[]") != 0) puts(events);
         fflush(stdout);
-        alive = strstr(events, "{\"type\":\"link_dead\"") == NULL && flush(irc, fd);
+        alive = strstr(events, "{\"type\":\"link_dead\"") == NULL;
         obby_client_free_string(events);
+        flush(irc, fd);
 
         uint64_t due = 0, now = milliseconds(CLOCK_MONOTONIC);
         int wait = -1;

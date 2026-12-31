@@ -83,11 +83,13 @@ fn talk(irc: &mut Client, now: impl Fn() -> Now) -> Result<()> {
             }
         }
         while let Some(line) = irc.poll_transmit() {
-            socket.write_all(&line)?;
+            // when a write fails, what the server said before it hung up still waits to be read
+            let _ = socket.write_all(&line);
         }
 
         let wait = irc.poll_timeout().map(|due| due.saturating_sub(now().monotonic_ms).max(1));
-        socket.set_read_timeout(wait.map(Duration::from_millis))?;
+        // macOS refuses a timeout on a connection that is gone, and the read after it still works
+        let _ = socket.set_read_timeout(wait.map(Duration::from_millis));
         match socket.read(&mut buffer) {
             Ok(0) => return Ok(()),
             Ok(length) => irc.handle_bytes(&buffer[..length], now()),

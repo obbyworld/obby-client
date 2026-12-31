@@ -14,6 +14,7 @@ pip install obby-client
 This program joins a channel, prints what people say, and connects again when the connection is lost.
 
 ```python
+import contextlib
 import os
 import socket
 import ssl
@@ -47,7 +48,9 @@ def talk(irc):
                     return
             sock.settimeout(None)
             while (line := irc.poll_transmit()) is not None:
-                sock.sendall(line)
+                # when a write fails, what the server said before it hung up still waits to be read
+                with contextlib.suppress(OSError):
+                    sock.sendall(line)
 
             due = irc.poll_timeout()
             if due is not None:

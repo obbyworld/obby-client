@@ -11,6 +11,7 @@ import os
 import pathlib
 import re
 import signal
+import socket
 import socketserver
 import ssl
 import subprocess
@@ -64,6 +65,10 @@ def start_tcp_server(tls: ssl.SSLContext | None) -> int:
                     lines,
                     lambda line: self.wfile.write(f"{line}\r\n".encode()),
                 )
+                # a close with unread bytes is a reset, and that throws away what we said last
+                self.connection.shutdown(socket.SHUT_WR)
+                while self.connection.recv(4096):
+                    pass
             except OSError:
                 pass  # the example went away first
 

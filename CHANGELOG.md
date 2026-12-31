@@ -13,6 +13,8 @@ This is for Rust, TypeScript, Python and C. The Dart package has
 - Paging through history no longer misses messages that several people wrote in the same moment. A page
   can now hold a message you have, so look it up by its `msgid` before you add it.
 - History before and after a message works on a server that takes only times, such as soju.
+- The examples for Rust, C and Python print the last lines of a server that hangs up while they write,
+  such as the reason in its `ERROR`. If your program started from one, read on after a write that fails.
 
 ## 0.5.0
 
