@@ -1309,7 +1309,10 @@ answer: LoginAnswer, } |
  * Log in as an operator of the server.
  *
  * It ends in an `"send_confirmed"` once you are one, and in an
- * `"send_failed"` with what the server says when it refuses.
+ * `"send_failed"` with what the server says when it refuses. Over
+ * a link that is not encrypted, also one to this computer, it ends in
+ * `"insecure_link"` and the password stays here,
+ * unless you set `Config.allow_insecure_login`.
  */
 { "type": "log_in_as_operator", 
 /**
@@ -3685,7 +3688,8 @@ argument: string, } |
  */
 { "type": "unanswered" } | 
 /**
- * The connection is down. A message never left, so it is safe to send again.
+ * We are not connected, or the server has not let us in yet. A message never left, so it is safe
+ * to send again.
  */
 { "type": "disconnected" } | 
 /**

@@ -68,7 +68,11 @@ impl Client {
                 });
             }
         }
-        if self.phase == ConnectionPhase::Disconnected && !self.outlives_link(command) {
+        let is_awaited = matches!(command, Command::LogInAsOperator { .. })
+            || checks::wanted_id(command).is_some();
+        let is_too_early = is_awaited && self.phase != ConnectionPhase::Registered;
+        let is_down = self.phase == ConnectionPhase::Disconnected;
+        if is_too_early || is_down && !self.outlives_link(command) {
             return Some(Refusal::Disconnected);
         }
         let needed = match command {

@@ -969,7 +969,10 @@ class CommandLogInAsOperator(TypedDict):
     """Log in as an operator of the server.
 
     It ends in an `ObbyEventSendConfirmed` once you are one, and in an
-    `ObbyEventSendFailed` with what the server says when it refuses.
+    `ObbyEventSendFailed` with what the server says when it refuses. Over
+    a link that is not encrypted, also one to this computer, it ends in
+    `SendFailureInsecureLink` and the password stays here,
+    unless you set `Config.allow_insecure_login`.
     """
     type: Literal["log_in_as_operator"]
     id: int
@@ -2652,7 +2655,9 @@ class SendFailureUnanswered(TypedDict):
     type: Literal["unanswered"]
 
 class SendFailureDisconnected(TypedDict):
-    """The connection is down. A message never left, so it is safe to send again."""
+    """We are not connected, or the server has not let us in yet. A message never left, so it is safe
+    to send again.
+    """
     type: Literal["disconnected"]
 
 class SendFailureTooLong(TypedDict):

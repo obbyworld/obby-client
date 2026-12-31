@@ -149,6 +149,45 @@ fn a_login_as_operator_that_cannot_work_never_leaves() {
     assert_eq!(ended, [failed(SendFailure::InsecureLink)]);
 }
 
+#[test]
+fn nothing_that_waits_for_its_answer_leaves_before_the_server_lets_us_in() {
+    let greeting = [
+        ":s CAP * LS :labeled-response",
+        ":s CAP * ACK :labeled-response",
+    ];
+    for heard in 0..=greeting.len() {
+        let mut client = Client::new(Config::new("me"));
+        client.handle_connected(true, NOW);
+        hear(&mut client, &greeting[..heard]);
+        written(&mut client);
+        assert_eq!(log_in(&mut client, "root", "key"), [] as [&str; 0]);
+        let topic = Command::SetTopic {
+            id: Some(7),
+            channel: "#obby".into(),
+            topic: Some("hello".into()),
+        };
+        client.send(topic, NOW);
+        assert_eq!(written(&mut client), [] as [&str; 0]);
+        let ended = ends(hear(&mut client, &[]));
+        let early = failed(SendFailure::Disconnected);
+        assert_eq!(ended, [early.clone(), early], "{heard}");
+    }
+}
+
+#[test]
+fn an_answer_to_an_oper_line_of_the_host_does_not_end_the_login_as_operator() {
+    let mut client = registered(LABELS);
+    log_in(&mut client, "root", PASSWORD);
+    let raw = [
+        ":s 464 me :Wrong",
+        ":s FAIL OPER BAD_LOGIN :No",
+        ":s 381 me :Hello",
+    ];
+    assert_eq!(ends(hear(&mut client, &raw)), []);
+    let ours = ["@label=l1 :s 491 me :No"];
+    assert_eq!(ends(hear(&mut client, &ours)), [refused("491", "No")]);
+}
+
 #[cfg(feature = "obby")]
 mod bots {
     use base64::Engine;

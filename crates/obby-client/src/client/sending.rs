@@ -54,7 +54,8 @@ pub enum SendFailure {
     /// We wrote it and never heard what became of it. A message may have arrived, so ask before
     /// you send it again.
     Unanswered,
-    /// The connection is down. A message never left, so it is safe to send again.
+    /// We are not connected, or the server has not let us in yet. A message never left, so it is safe
+    /// to send again.
     Disconnected,
     /// The command does not fit in one line. A long message goes out in several.
     TooLong,
@@ -305,8 +306,10 @@ impl Sending {
         self.waiting(|_, part| part.label.as_deref() == Some(label))
     }
 
+    /// Our login as an operator, when the server puts no label on its answer. With labels an answer
+    /// without one is for an `OPER` line that the host wrote itself.
     fn operator_login(&self) -> Option<(usize, usize)> {
-        self.waiting(|_, part| part.echo.is(OPERATOR_LOGIN))
+        self.waiting(|_, part| part.label.is_none() && part.echo.is(OPERATOR_LOGIN))
     }
 
     /// The part an unlabelled echo answers, which is the oldest one that says the same.
