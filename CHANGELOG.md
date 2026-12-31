@@ -3,6 +3,11 @@
 This is for Rust, TypeScript, Python and C. The Dart package has
 [its own](bindings/obby-dart/CHANGELOG.md), which also lists what is new in the engine.
 
+## 0.7.0
+
+- A bot command whose name is more than one word is left out: one with a space, an `@`, or a character
+  that does not show.
+
 ## 0.6.0
 
 In Rust these have new fields, so a literal or a pattern without `..` needs them: `ChatMessage`

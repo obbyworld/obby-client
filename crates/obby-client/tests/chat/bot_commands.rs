@@ -360,6 +360,35 @@ fn a_name_that_belongs_to_operators_and_services_never_goes_to_a_bot() {
 }
 
 #[test]
+fn a_command_is_one_word_that_shows() {
+    let mut client = joined();
+    in_channel(&mut client, &["helper"]);
+    let names = [
+        "",
+        "pay me",
+        "pay\\tme",
+        "pay\\u00a0me",
+        "pay\\u0007",
+        "pay@bank",
+        "pa\\u200by",
+        "\\u202eyap",
+        "wetter-für_2",
+    ];
+    let listed: Vec<_> = names
+        .iter()
+        .map(|name| format!(r#"{{"name":"{name}"}}"#))
+        .collect();
+    offers(
+        &mut client,
+        "helper",
+        &format!(r#"{{"commands":[{}]}}"#, listed.join(",")),
+    );
+    let commands = client.state().bots[0].commands.clone();
+    let kept: Vec<_> = commands.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(kept, ["wetter-für_2"]);
+}
+
+#[test]
 fn a_bare_name_that_is_a_command_of_the_server_is_no_bot_command() {
     let mut client = joined();
     in_channel(&mut client, &["helper"]);

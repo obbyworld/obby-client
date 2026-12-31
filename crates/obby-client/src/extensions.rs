@@ -262,6 +262,12 @@ impl BotOption {
     }
 }
 
+/// True for a name the user can type as one word. Around any other the user would send what the bot
+/// wrote there.
+fn is_one_word(name: &str) -> bool {
+    !name.is_empty() && !name.contains(|c: char| c == '@' || c.is_whitespace() || is_invisible(c))
+}
+
 impl BotCommand {
     fn decode(value: &Json) -> Option<Self> {
         let contexts = texts(value, "contexts");
@@ -277,7 +283,7 @@ impl BotCommand {
         }
         let options = value.field("options").and_then(Json::as_array);
         Some(Self {
-            name: field_string(value, "name")?,
+            name: field_string(value, "name").filter(|name| is_one_word(name))?,
             description: field_string(value, "description"),
             public,
             private,
@@ -318,6 +324,31 @@ impl BotCommand {
             .iter()
             .any(|option| option.name == name && option.kind == BotOptionKind::Password)
     }
+}
+
+/// True for a character that changes what a name is without showing.
+pub(crate) fn is_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{34f}'
+            | '\u{61c}'
+            | '\u{115f}'..='\u{1160}'
+            | '\u{17b4}'..='\u{17b5}'
+            | '\u{180b}'..='\u{180f}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{2800}'
+            | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}'
+            | '\u{ffa0}'
+            | '\u{fff0}'..='\u{fffb}'
+            | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}'
+    ) || c.is_control()
 }
 
 /// The texts in an array field.
@@ -557,7 +588,7 @@ fn decode_tag_json(payload: &str) -> Option<Json> {
     Json::parse(core::str::from_utf8(&bytes).ok()?)
 }
 
-/// The `commands` array of a bot payload, skipping any entry with no name to type.
+/// The `commands` array of a bot payload, skipping any entry whose name is not one word to type.
 fn bot_commands(value: &Json) -> Vec<BotCommand> {
     value
         .field("commands")

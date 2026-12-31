@@ -12,6 +12,7 @@ use zeroize::Zeroizing;
 
 use super::chats::{MAX_FILE_TEXT_BYTES, MAX_TEXT_BYTES};
 use super::{RandomSource, base64_array, base64_encode};
+use crate::extensions::is_invisible;
 use crate::json::{Json, Object, field_string};
 use crate::secret::Secret;
 
@@ -165,39 +166,16 @@ fn safe_mime(mime: String) -> String {
 
 /// The sender picks the name and the reader saves the file under it.
 fn safe_name(name: &str) -> String {
-    let visible: String = name.chars().filter(|c| !is_unsafe_in_a_name(*c)).collect();
+    let visible: String = name
+        .chars()
+        .filter(|c| !matches!(c, '/' | '\\') && !is_invisible(*c))
+        .collect();
     let name: String = visible.trim().chars().take(MAX_NAME_CHARS).collect();
     if name.chars().all(|c| c == '.') {
         "attachment".to_string()
     } else {
         name
     }
-}
-
-/// True for what would move the file, or change its name without showing.
-fn is_unsafe_in_a_name(c: char) -> bool {
-    matches!(
-        c,
-        '/' | '\\'
-            | '\u{ad}'
-            | '\u{34f}'
-            | '\u{61c}'
-            | '\u{115f}'..='\u{1160}'
-            | '\u{17b4}'..='\u{17b5}'
-            | '\u{180b}'..='\u{180f}'
-            | '\u{200b}'..='\u{200f}'
-            | '\u{2028}'..='\u{202e}'
-            | '\u{2060}'..='\u{206f}'
-            | '\u{2800}'
-            | '\u{3164}'
-            | '\u{fe00}'..='\u{fe0f}'
-            | '\u{feff}'
-            | '\u{ffa0}'
-            | '\u{fff0}'..='\u{fffb}'
-            | '\u{1bca0}'..='\u{1bca3}'
-            | '\u{1d173}'..='\u{1d17a}'
-            | '\u{e0000}'..='\u{e0fff}'
-    ) || c.is_control()
 }
 
 #[cfg(test)]

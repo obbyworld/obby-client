@@ -1,3 +1,8 @@
+## 0.7.0
+
+- A bot command whose name is more than one word is left out: one with a space, an `@`, or a character
+  that does not show.
+
 ## 0.6.0
 
 `ChatMessage` needs `ignored` where you make one yourself. Pass `false`, or what `ObbyClient.matchesMask`
