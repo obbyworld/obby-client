@@ -497,24 +497,37 @@ impl Chats {
         self.connected(env);
     }
 
+    /// Note who we do not see now, because somebody else can take their nick without our knowing.
+    pub(crate) fn lose_sight(&mut self, is_unseen: impl Fn(&str) -> bool) {
+        let known = self.peers.iter_mut().filter(|peer| !peer.link.is_idle());
+        for peer in known.filter(|peer| is_unseen(&peer.nick)) {
+            peer.link.may_be_another = true;
+        }
+    }
+
     /// Follow somebody to their new nick.
     ///
     /// The old nick keeps its key and stays encrypted, because whoever takes it next must not get
-    /// the plain text that was meant for its last owner.
+    /// the plain text that was meant for its last owner. The new one gets both as well, and the
+    /// session only while we know that it is the same person.
     pub(crate) fn renamed(&mut self, from: &str, to: &str, env: &mut Env<'_>) {
         // the next connection may tell the two spellings apart, so we keep the one the user chose
         if env.casemapping.eq(from, to) {
             return;
         }
         let Some(index) = self.position(from, env.casemapping) else {
+            self.lose_sight(|nick| env.casemapping.eq(nick, to));
             return;
         };
         let crowded = self.peers.len() >= MAX_PEERS;
         let Some(old) = self.peers.get_mut(index) else {
             return;
         };
-        let link = core::mem::take(&mut old.link);
-        old.link.problem = Some(EncryptionProblem::SessionLost);
+        let mut link = Link::default();
+        link.problem = Some(EncryptionProblem::SessionLost);
+        if !old.link.may_be_another {
+            core::mem::swap(&mut old.link, &mut link);
+        }
         let (pin, verified, protected) = (old.pin, old.verified, old.protected);
         if crowded && !protected {
             self.peers.remove(index);
@@ -690,6 +703,7 @@ impl Chats {
         }
         if !peer.protected {
             peer.link.incoming = Some(incoming);
+            peer.link.may_be_another = false;
         } else if peer.link.may_answer(env.now_ms) {
             peer.link.outgoing = None;
             self.answer(peer, incoming, env);
@@ -974,6 +988,7 @@ fn read(
     {
         // a replayed message can be older than what they said since
         link.peer_closed &= historical;
+        link.may_be_another &= historical;
         link.answered.with_offer &= historical;
         return Some(text);
     }

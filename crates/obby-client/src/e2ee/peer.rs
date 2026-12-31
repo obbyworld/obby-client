@@ -201,6 +201,8 @@ pub(super) struct Link {
     pub(super) review: Option<Review>,
     pub(super) problem: Option<EncryptionProblem>,
     pub(super) peer_closed: bool,
+    /// The nick was out of our sight, so the one who has it now can be somebody else.
+    pub(super) may_be_another: bool,
     /// Offer again as soon as we are connected.
     pub(super) resume: bool,
     pub(super) answered: Answered,

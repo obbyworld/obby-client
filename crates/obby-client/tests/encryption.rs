@@ -1176,6 +1176,49 @@ fn the_chat_list_says_what_happens_to_the_next_message_when_a_server_folds_names
 }
 
 #[test]
+fn a_session_follows_a_nick_change_only_of_somebody_who_is_still_the_same() {
+    let back = ":bob!u@h JOIN #obby";
+    let taken = [":dan!u@h JOIN #obby", ":dan!u@h NICK bob"];
+    for (lines, has_written, is_same) in [
+        (&[][..], true, true),
+        (&[":bob!u@h QUIT :bye", back], false, false),
+        (&[":bob!u@h QUIT :bye", back], true, true),
+        (&[":bob!u@h PART #obby", back], false, false),
+        (&[":bob!u@h QUIT :bye", taken[0], taken[1]], false, false),
+        (
+            &[":alice!u@h PART #obby", ":alice!u@h JOIN #obby", back],
+            false,
+            false,
+        ),
+    ] {
+        let (mut alice, mut bob) = pair(ECHO);
+        alice.feed(":alice!u@h JOIN #obby");
+        alice.feed(back);
+        bob.say("alice", "still me");
+        relay(&mut alice, &mut bob, ECHO);
+        for line in lines {
+            alice.feed(line);
+        }
+        if has_written {
+            bob.say("alice", "me again");
+            relay(&mut alice, &mut bob, ECHO);
+        }
+        alice.feed(":bob!u@h NICK carol");
+        let both = if is_same {
+            [stopped("bob"), established("carol")]
+        } else {
+            [established("bob"), stopped("carol")]
+        };
+        let people = listed(&alice).into_iter();
+        let people: Vec<_> = people.filter(|(name, _)| name != "#obby").collect();
+        assert_eq!(people, both, "{lines:?}");
+        say_it_every_way(&mut alice, "carol");
+        say_it_every_way(&mut alice, "bob");
+        alice.assert_never_sent(SECRET);
+    }
+}
+
+#[test]
 fn a_nick_change_leaks_nothing_to_either_name() {
     let (mut alice, mut bob) = pair(ECHO);
     alice.feed(":bob!u@h NICK robert");

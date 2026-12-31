@@ -493,6 +493,10 @@ impl Client {
         if line.is("NICK") && !historical {
             self.follow_nick(line);
         }
+        if line.is("JOIN") && !historical {
+            let is_unseen = |nick: &str| !self.model.shares_channel(&self.isupport.fold(nick));
+            self.chats.lose_sight(is_unseen);
+        }
         let carrier = match line.command.to_ascii_uppercase().as_str() {
             "PRIVMSG" | "NOTICE" => Carrier::Message,
             "TAGMSG" => Carrier::Control,

@@ -1536,13 +1536,18 @@ impl Model {
         true
     }
 
+    /// True while the server tells us when somebody with this nick leaves or takes another.
+    pub(crate) fn shares_channel(&self, who: &CaseFolded) -> bool {
+        let is_member = |channel: &Channel| channel.members.contains_key(who);
+        self.channels.values().any(is_member)
+    }
+
     /// Forget someone who left, unless we share a channel, so nobody else with the nick looks like
     /// them. Of somebody we have a conversation with the nick stays. Returns whether we still know
     /// them and anything else went.
     pub(crate) fn forget_stranger(&mut self, who: &CaseFolded) -> bool {
-        let is_member = |channel: &Channel| channel.members.contains_key(who);
         let is_me = |person: &Person| person.nick == self.me.nick;
-        if self.people.get(who).is_some_and(is_me) || self.channels.values().any(is_member) {
+        if self.people.get(who).is_some_and(is_me) || self.shares_channel(who) {
             return false;
         }
         self.forget_answered_whois(who);

@@ -32,6 +32,8 @@ What is new:
   behind it.
 - When the connection of both people of an encrypted chat drops at once, the chat is encrypted again within seconds,
   also when one of the two offers got lost.
+- Somebody who takes the free nick of a contact and then changes it no longer shows as `EncryptionStateEstablished`. The new name is
+  `EncryptionStateStopped`, and the next message to it offers to encrypt, which shows a changed key if it is somebody else.
 
 ## 0.7.1
 
