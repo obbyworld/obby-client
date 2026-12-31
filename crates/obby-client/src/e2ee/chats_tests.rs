@@ -165,8 +165,7 @@ impl Side {
 
     fn wait(&mut self, ms: u64) {
         self.now_ms += ms;
-        self.chats.expire(self.now_ms);
-        self.settle();
+        self.run(|chats, env| chats.expire(env));
     }
 
     fn reconnect(&mut self) {
@@ -442,6 +441,10 @@ fn both_offering() -> (Side, Side) {
     let (mut first, mut second) = (Side::new(1), Side::new(2));
     first.start();
     second.start();
+    lower_first(first, second)
+}
+
+fn lower_first(first: Side, second: Side) -> (Side, Side) {
     if first.chats.safety_number() < second.chats.safety_number() {
         (first, second)
     } else {
@@ -463,6 +466,51 @@ fn the_lower_key_keeps_its_offer_until_it_runs_out() {
     high.start();
     exchange(&mut low, &mut high);
     assert_eq!((&low.state, &high.state), (&LIVE, &LIVE));
+}
+
+#[test]
+fn an_offer_they_were_not_there_for_goes_out_again_once_we_hear_theirs() {
+    let (mut alice, mut bob) = encrypted_pair();
+    alice.reconnect();
+    bob.reconnect();
+    let (mut low, mut high) = lower_first(alice, bob);
+    assert_eq!((low.out.len(), high.out.len()), (1, 1));
+    low.out.clear();
+    exchange(&mut low, &mut high);
+    let negotiating = EncryptionState::Negotiating;
+    assert_eq!((&low.state, &high.state), (&negotiating, &negotiating));
+
+    let next = low.chats.next_deadline().expect("we wait for them");
+    low.wait(next - low.now_ms);
+    assert_eq!(low.out.len(), 1);
+    exchange(&mut low, &mut high);
+    assert_eq!((&low.state, &high.state), (&LIVE, &LIVE));
+    assert_they_can_talk(&mut low, &mut high);
+}
+
+#[test]
+fn offers_that_cross_slowly_still_make_one_chat() {
+    let (mut low, mut high) = both_offering();
+    let mut late = core::mem::take(&mut low.out);
+    low.hear(&high.out.remove(0));
+    low.wait(3_000);
+    late.append(&mut low.out);
+    assert_eq!((late.len(), &late[0]), (2, &late[1]), "the same offer");
+    for offer in late {
+        high.hear(&offer);
+    }
+    assert_eq!(high.out.len(), 1, "one answer");
+    exchange(&mut low, &mut high);
+    assert_eq!((&low.state, &high.state), (&LIVE, &LIVE));
+    assert_they_can_talk(&mut low, &mut high);
+}
+
+#[test]
+fn an_answered_offer_never_goes_out_again() {
+    let (mut low, mut high) = both_offering();
+    exchange(&mut low, &mut high);
+    low.wait(19_000);
+    assert_eq!(low.out, [""; 0]);
 }
 
 #[test]

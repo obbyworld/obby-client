@@ -33,6 +33,8 @@ What is new:
   still tells you in its own `channel_parted`.
 - In `obby-proto`, `Isupport::targmax` returns `u32::MAX` for a command that takes as many targets as fit.
 - A message to somebody who is gone ends in `send_failed` also when you asked for their `WHOIS` right behind it.
+- When the connection of both people of an encrypted chat drops at once, the chat is encrypted again within seconds,
+  also when one of the two offers got lost.
 
 ## 0.7.1
 

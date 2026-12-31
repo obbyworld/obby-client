@@ -10,6 +10,10 @@ use super::saved::SavedPeer;
 /// How long the other side has to answer before we report that it did not.
 const ANSWER_TIMEOUT_MS: u64 = 20_000;
 
+/// How long the answer to an offer of ours may take when theirs crossed with it. The web client takes
+/// the same offer twice for two, so we send it again only once we can tell that it got lost.
+const CROSSING_MS: u64 = 3_000;
+
 /// A person may take a while to press accept, so an answer to an older offer still counts.
 const OFFER_LIFETIME_MS: u64 = 600_000;
 
@@ -127,9 +131,12 @@ pub enum EncryptionProblem {
 /// An offer of ours that waits for its answer.
 pub(super) struct Outgoing {
     pub(super) offer: Offer,
+    pub(super) bundle: Bundle,
     pub(super) sent_ms: u64,
     /// We reported that no answer came. One that comes later still counts.
     pub(super) overdue: bool,
+    /// They offered before they had ours, which goes out again at this time.
+    pub(super) repeat_at_ms: Option<u64>,
 }
 
 /// An offer of theirs that waits for a decision.
@@ -323,6 +330,21 @@ impl Link {
         self.answers <= MAX_AUTOMATIC_ANSWERS
     }
 
+    /// They offered while ours is on its way, or lost.
+    pub(super) fn cross(&mut self, now_ms: u64) {
+        if let Some(outgoing) = &mut self.outgoing {
+            let at_ms = now_ms.saturating_add(CROSSING_MS);
+            outgoing.repeat_at_ms.get_or_insert(at_ms);
+        }
+    }
+
+    /// The offer that has to go out again now.
+    pub(super) fn repeat(&mut self, now_ms: u64) -> Option<Bundle> {
+        let outgoing = self.outgoing.as_mut().filter(|it| !it.overdue)?;
+        outgoing.repeat_at_ms.take_if(|at_ms| *at_ms <= now_ms)?;
+        Some(outgoing.bundle.clone())
+    }
+
     /// Give up on whatever ran out of time.
     pub(super) fn expire(&mut self, now_ms: u64) {
         let is_over = |since_ms: u64, wait_ms| now_ms.saturating_sub(since_ms) >= wait_ms;
@@ -353,11 +375,8 @@ impl Link {
     }
 
     pub(super) fn next_deadline(&self) -> Option<u64> {
-        let offered = self
-            .outgoing
-            .as_ref()
-            .filter(|outgoing| !outgoing.overdue)
-            .map(|outgoing| outgoing.sent_ms);
+        let waiting = self.outgoing.as_ref().filter(|it| !it.overdue);
+        let offered = waiting.map(|outgoing| outgoing.sent_ms);
         let answered = self.unconfirmed.as_ref().map(|held| held.answered_ms);
         let reviewed = self
             .review
@@ -374,6 +393,7 @@ impl Link {
             .chain(answered)
             .chain(received)
             .map(|since_ms| since_ms.saturating_add(ANSWER_TIMEOUT_MS))
+            .chain(waiting.and_then(|outgoing| outgoing.repeat_at_ms))
             .min()
     }
 

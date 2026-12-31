@@ -439,11 +439,16 @@ impl Chats {
         peer.protected = true;
     }
 
-    pub(crate) fn expire(&mut self, now_ms: u64) {
-        for peer in &mut self.peers {
-            peer.link.expire(now_ms);
+    pub(crate) fn expire(&mut self, env: &Env<'_>) {
+        let mut peers = core::mem::take(&mut self.peers);
+        for peer in &mut peers {
+            peer.link.expire(env.now_ms);
+            if let Some(bundle) = peer.link.repeat(env.now_ms) {
+                self.send(peer, &Frame::Init(bundle), env);
+            }
         }
-        self.fragments.expire(now_ms);
+        self.peers = peers;
+        self.fragments.expire(env.now_ms);
     }
 
     pub(crate) fn next_deadline(&self) -> Option<u64> {
@@ -676,6 +681,7 @@ impl Chats {
             return;
         }
         if peer.link.is_offering() && self.keeps_own_offer(key) {
+            peer.link.cross(env.now_ms);
             return;
         }
         let is_repeat = |held: &Unconfirmed| held.bundle == incoming.bundle;
@@ -893,8 +899,10 @@ impl Chats {
         let (offer, bundle) = Offer::create(identity, random);
         peer.link.outgoing = Some(Outgoing {
             offer,
+            bundle: bundle.clone(),
             sent_ms: env.now_ms,
             overdue: false,
+            repeat_at_ms: None,
         });
         self.send(peer, &Frame::Init(bundle), env);
     }

@@ -28,7 +28,10 @@ What is new:
   puts you in by itself, and asks for the history of the channels that have something new. A channel with nothing
   new gets no page, but for the `ObbyEventHistoryPage` that closes a gap you know of. Each channel that is refused
   still tells you in its own `ModelChangeChannelParted`.
-- A message to somebody who is gone ends in `ObbyEventSendFailed` also when you asked for their `WHOIS` right behind it.
+- A message to somebody who is gone ends in `ObbyEventSendFailed` also when you asked for their `WHOIS` right
+  behind it.
+- When the connection of both people of an encrypted chat drops at once, the chat is encrypted again within seconds,
+  also when one of the two offers got lost.
 
 ## 0.7.1
 

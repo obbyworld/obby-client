@@ -193,8 +193,7 @@ impl Client {
     }
 
     pub(super) fn encryption_tick(&mut self) {
-        self.chats.expire(self.monotonic_ms);
-        self.flush_encryption();
+        self.with_chats(|chats, env| chats.expire(env));
     }
 
     fn with_chats<T>(&mut self, act: impl FnOnce(&mut Chats, &mut Env<'_>) -> T) -> T {
