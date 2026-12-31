@@ -21,6 +21,9 @@
   Thai or Korean too, and in any case of its letters.
 - `ModelChangeOurModesChanged` comes when your own user modes change, with all of them. The state has them
   on a server with `draft/named-modes` too, and from the first line where one sends them with a `221`.
+- A `WhoisSession` says in `encryption` whether it is encrypted, plain or unknown, where it had `secure`.
+  A server can keep that from you, so say nothing about an unknown one. `Whois.sessionCount` is how many
+  connections somebody has, also where you may not see them.
 
 ## 0.5.1
 

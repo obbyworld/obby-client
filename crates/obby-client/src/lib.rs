@@ -88,8 +88,9 @@ pub use input::{InputError, from_json};
 #[cfg(feature = "e2ee")]
 pub use model::MessageEncryption;
 pub use model::{
-    Channel, ChatMessage, Conversation, DEFAULT_RETENTION, LocalUser, Member, Membership,
-    MessageKey, MessageKind, MessageLog, Model, Person, ReadMarker, Redaction, Whois, WhoisSession,
+    Channel, ChatMessage, Conversation, DEFAULT_RETENTION, LinkEncryption, LocalUser, Member,
+    Membership, MessageKey, MessageKind, MessageLog, Model, Person, ReadMarker, Redaction, Whois,
+    WhoisSession,
 };
 #[cfg(feature = "voice")]
 pub use room::{VoiceParticipant, VoiceRoom};

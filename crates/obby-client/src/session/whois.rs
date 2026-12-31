@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use obby_proto::RawMessage as Line;
 
 use super::{Context, ModelChange, time_ms};
-use crate::model::{Whois, WhoisSession};
+use crate::model::{LinkEncryption, Whois, WhoisSession};
 
 /// The batch that holds the numerics of one session.
 const SESSION_BATCH: &str = "obby.world/whois-session";
@@ -44,7 +44,10 @@ pub(super) fn numeric(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<ModelCha
         }
         "330" => record.account = param(2),
         "379" => record.modes = text.map(|text| after(&text, "is using modes ")),
-        "307" | "320" | "335" => push(&mut record.notes, text),
+        "307" | "320" | "335" => match text.as_deref().and_then(hidden_sessions) {
+            count @ Some(_) => record.session_count = count,
+            None => push(&mut record.notes, text),
+        },
         // a server that does not group its sessions tells us about one
         _ => {
             if record.sessions.is_empty() {
@@ -69,11 +72,16 @@ pub(crate) fn batch(ctx: &mut Context<'_>, kind: &str, lines: &[Line]) -> bool {
     };
     let record: &mut Whois = ctx.model.whois_or_insert(ctx.isupport.fold(nick), nick);
     if is_session {
-        let mut session = WhoisSession::default();
+        // the server shows us everything about this one, so it says when it is encrypted
+        let mut session = WhoisSession {
+            encryption: LinkEncryption::Plain,
+            ..WhoisSession::default()
+        };
         for line in lines {
             describe(&mut session, line);
         }
         push(&mut record.sessions, Some(session));
+        record.session_count = u32::try_from(record.sessions.len()).ok();
     } else {
         for line in lines {
             push(
@@ -109,9 +117,19 @@ fn describe(session: &mut WhoisSession, line: &Line) {
             session.ip = words.next();
         }
         "569" => session.network = Some(origin(text)),
-        "671" => session.secure = Some(text.to_string()),
+        "671" => {
+            session.encryption = LinkEncryption::Encrypted {
+                text: text.to_string(),
+            }
+        }
         _ => {}
     }
+}
+
+/// `is connected from <count> sessions`, which `ObbyIRCd` says to those who may not see them.
+fn hidden_sessions(text: &str) -> Option<u32> {
+    let text = text.strip_prefix("is connected from ")?;
+    text.strip_suffix(" sessions")?.parse().ok()
 }
 
 fn origin(text: &str) -> String {

@@ -1033,7 +1033,7 @@ fn modes_reply(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<ModelChange>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{MessageKind, WhoisSession};
+    use crate::model::{LinkEncryption, MessageKind, WhoisSession};
 
     pub(super) struct Harness {
         pub(super) model: Model,
@@ -1156,13 +1156,27 @@ mod tests {
             [WhoisSession {
                 host: text("*@host.example"),
                 ip: text("172.18.0.1"),
-                secure: text("is using a Secure Connection"),
+                encryption: LinkEncryption::Encrypted {
+                    text: "is using a Secure Connection".to_string(),
+                },
                 idle_s: Some(42),
                 signon_ms: Some(1_787_477_054_000),
                 ..WhoisSession::default()
             }]
         );
         assert!(whois.complete);
+    }
+
+    #[test]
+    fn a_link_the_server_says_nothing_about_is_not_a_plain_one() {
+        let mut h = Harness::new();
+        h.feed(":s 317 me bob 42 1787477054 :seconds idle, signon time");
+        h.feed(":s 320 me bob :is connected from 3 sessions");
+        h.feed(":s 320 me bob :is connected from the moon");
+        let whois = h.whois("bob");
+        assert_eq!(whois.sessions[0].encryption, LinkEncryption::Unknown);
+        assert_eq!(whois.session_count, Some(3));
+        assert_eq!(whois.notes, ["is connected from the moon"]);
     }
 
     #[test]

@@ -1668,6 +1668,27 @@ export type KeysProblem =
 "identity_missing";
 
 /**
+ * Whether the connection of somebody else is encrypted.
+ */
+export type LinkEncryption = 
+/**
+ * It is.
+ */
+{ "type": "encrypted", 
+/**
+ * What the server says about it, such as `is using a Secure Connection [TLSv1.3]`.
+ */
+text: string, } | 
+/**
+ * It is not.
+ */
+{ "type": "plain" } | 
+/**
+ * The server does not say, and may keep it from us.
+ */
+{ "type": "unknown" };
+
+/**
  * A preview of a link someone posted, built by the server and attached to the message.
  *
  * The server fetches the page; a client never does. There is no capability to negotiate, and the
@@ -4320,6 +4341,10 @@ notes: Array<string>,
  */
 sessions: Array<WhoisSession>, 
 /**
+ * How many connections they have, when the server says. It can be more than we may see.
+ */
+session_count: number | null, 
+/**
  * True once the closing `318` arrived and there is nothing more to come.
  */
 complete: boolean, };
@@ -4337,9 +4362,9 @@ host: string | null,
  */
 ip: string | null, 
 /**
- * How it is encrypted, as the server words it, from `671`. Nothing when it is not.
+ * Whether it is encrypted, from `671`.
  */
-secure: string | null, 
+encryption: LinkEncryption, 
 /**
  * The fingerprint of its certificate, from `276`.
  */

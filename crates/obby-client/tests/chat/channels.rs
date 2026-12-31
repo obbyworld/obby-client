@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use super::{NOW, hear, registered, written};
 use obby_client::{
-    Client, Command, Event, ModelChange, Now, Parted, SavedTarget, TargetSummary, Whois,
-    WhoisSession,
+    Client, Command, Event, LinkEncryption, ModelChange, Now, Parted, SavedTarget, TargetSummary,
+    Whois, WhoisSession,
 };
 
 fn changes(events: Vec<Event>) -> Vec<ModelChange> {
@@ -376,6 +376,7 @@ fn a_whois_keeps_each_connection_apart() {
             "@batch=w :s BATCH -g",
             "@batch=w :s BATCH +s1 obby.world/whois-session 1 2",
             "@batch=s1 :s 378 me bob :is connecting from bob@home.example 192.0.2.1",
+            "@batch=s1 :s 671 me bob :is using a Secure Connection [TLSv1.3]",
             "@batch=s1 :s 276 me bob :has client certificate fingerprint a1b2",
             "@batch=s1 :s 317 me bob 42 1788688770 :seconds idle, signon time",
             "@batch=s1 :s 344 me bob GB :is connecting from United Kingdom",
@@ -384,7 +385,6 @@ fn a_whois_keeps_each_connection_apart() {
             "@batch=w :s BATCH +s2 obby.world/whois-session 2 2",
             "@batch=s2 :s 378 me bob :is connecting from *@phone.example 192.0.2.2",
             "@batch=w :s BATCH -s2",
-            "@batch=w :s 320 me bob :is connected from 2 sessions",
             "@batch=w :s 318 me bob :End of /WHOIS list.",
             ":s BATCH -w",
         ],
@@ -397,25 +397,28 @@ fn a_whois_keeps_each_connection_apart() {
         realname: text("Bob Smith"),
         away: text("on holiday"),
         security_groups: vec!["known-users".into(), "tls-users".into()],
-        notes: vec!["is connected from 2 sessions".into()],
         sessions: vec![
             WhoisSession {
                 host: text("bob@home.example"),
                 ip: text("192.0.2.1"),
+                encryption: LinkEncryption::Encrypted {
+                    text: "is using a Secure Connection [TLSv1.3]".into(),
+                },
                 certificate: text("a1b2"),
                 idle_s: Some(42),
                 signon_ms: Some(1_788_688_770_000),
                 country_code: text("GB"),
                 country: text("United Kingdom"),
                 network: text("AS2856 [British Telecom]"),
-                ..WhoisSession::default()
             },
             WhoisSession {
                 host: text("*@phone.example"),
                 ip: text("192.0.2.2"),
+                encryption: LinkEncryption::Plain,
                 ..WhoisSession::default()
             },
         ],
+        session_count: Some(2),
         complete: true,
         ..Whois::default()
     };

@@ -1244,6 +1244,24 @@ class Invitation(TypedDict):
 KeysProblem = Literal["unsupported_version", "malformed", "identity_missing"]
 
 
+class LinkEncryptionEncrypted(TypedDict):
+    """It is."""
+    type: Literal["encrypted"]
+    text: str
+    """What the server says about it, such as `is using a Secure Connection [TLSv1.3]`."""
+
+class LinkEncryptionPlain(TypedDict):
+    """It is not."""
+    type: Literal["plain"]
+
+class LinkEncryptionUnknown(TypedDict):
+    """The server does not say, and may keep it from us."""
+    type: Literal["unknown"]
+
+# Whether the connection of somebody else is encrypted.
+LinkEncryption = Union[LinkEncryptionEncrypted, LinkEncryptionPlain, LinkEncryptionUnknown]
+
+
 class LinkPreview(TypedDict):
     """A preview of a link someone posted, built by the server and attached to the message.
 
@@ -3026,6 +3044,8 @@ class Whois(TypedDict):
     """What else the server says, line by line, from `307`, `320` and `335`."""
     sessions: list[WhoisSession]
     """Each connection we may see. A server that does not tell them apart gives one."""
+    session_count: int | None
+    """How many connections they have, when the server says. It can be more than we may see."""
     complete: bool
     """True once the closing `318` arrived and there is nothing more to come."""
 
@@ -3036,8 +3056,8 @@ class WhoisSession(TypedDict):
     """The host it really comes from, often with a username, from `338` or `378`."""
     ip: str | None
     """Its address, from `338` or `378`."""
-    secure: str | None
-    """How it is encrypted, as the server words it, from `671`. Nothing when it is not."""
+    encryption: LinkEncryption
+    """Whether it is encrypted, from `671`."""
     certificate: str | None
     """The fingerprint of its certificate, from `276`."""
     idle_s: int | None

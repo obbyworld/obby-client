@@ -854,8 +854,28 @@ pub struct Whois {
     pub notes: Vec<String>,
     /// Each connection we may see. A server that does not tell them apart gives one.
     pub sessions: Vec<WhoisSession>,
+    /// How many connections they have, when the server says. It can be more than we may see.
+    pub session_count: Option<u32>,
     /// True once the closing `318` arrived and there is nothing more to come.
     pub complete: bool,
+}
+
+/// Whether the connection of somebody else is encrypted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
+pub enum LinkEncryption {
+    /// It is.
+    Encrypted {
+        /// What the server says about it, such as `is using a Secure Connection [TLSv1.3]`.
+        text: String,
+    },
+    /// It is not.
+    Plain,
+    /// The server does not say, and may keep it from us.
+    #[default]
+    Unknown,
 }
 
 /// One connection of someone a `WHOIS` is about.
@@ -867,8 +887,8 @@ pub struct WhoisSession {
     pub host: Option<String>,
     /// Its address, from `338` or `378`.
     pub ip: Option<String>,
-    /// How it is encrypted, as the server words it, from `671`. Nothing when it is not.
-    pub secure: Option<String>,
+    /// Whether it is encrypted, from `671`.
+    pub encryption: LinkEncryption,
     /// The fingerprint of its certificate, from `276`.
     pub certificate: Option<String>,
     /// How long it has been idle, from `317`.

@@ -4067,6 +4067,72 @@ enum KeysProblem {
   final String wire;
 }
 
+/// Whether the connection of somebody else is encrypted.
+sealed class LinkEncryption {
+  const LinkEncryption();
+
+  Map<String, dynamic> toJson();
+
+  factory LinkEncryption.fromJson(Map<String, dynamic> json) {
+    final tag = json['type'] as String;
+    return switch (tag) {
+      'encrypted' => LinkEncryptionEncrypted.fromJson(json),
+      'plain' => LinkEncryptionPlain.fromJson(json),
+      'unknown' => LinkEncryptionUnknown.fromJson(json),
+      _ => throw ArgumentError.value(tag, 'type', 'unknown LinkEncryption variant'),
+    };
+  }
+}
+
+/// It is.
+class LinkEncryptionEncrypted extends LinkEncryption {
+  const LinkEncryptionEncrypted({
+    required this.text,
+  });
+
+  factory LinkEncryptionEncrypted.fromJson(Map<String, dynamic> json) => LinkEncryptionEncrypted(
+    text: json['text'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'encrypted',
+    'text': text,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LinkEncryptionEncrypted &&
+      text == other.text;
+
+  @override
+  int get hashCode => Object.hashAll([text]);
+
+  /// What the server says about it, such as `is using a Secure Connection [TLSv1.3]`.
+  final String text;
+}
+
+/// It is not.
+class LinkEncryptionPlain extends LinkEncryption {
+  const LinkEncryptionPlain();
+
+  factory LinkEncryptionPlain.fromJson(Map<String, dynamic> json) => const LinkEncryptionPlain();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'plain'};
+}
+
+/// The server does not say, and may keep it from us.
+class LinkEncryptionUnknown extends LinkEncryption {
+  const LinkEncryptionUnknown();
+
+  factory LinkEncryptionUnknown.fromJson(Map<String, dynamic> json) => const LinkEncryptionUnknown();
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'unknown'};
+}
+
 /// A preview of a link someone posted, built by the server and attached to the message.
 ///
 /// The server fetches the page; a client never does. There is no capability to negotiate, and the
@@ -10616,6 +10682,7 @@ class Whois {
     required this.securityGroups,
     required this.notes,
     required this.sessions,
+    this.sessionCount,
     required this.complete,
   });
 
@@ -10634,6 +10701,7 @@ class Whois {
     securityGroups: (json['security_groups'] as List? ?? const []).map((e) => e as String).toList(),
     notes: (json['notes'] as List? ?? const []).map((e) => e as String).toList(),
     sessions: (json['sessions'] as List? ?? const []).map((e) => WhoisSession.fromJson(e as Map<String, dynamic>)).toList(),
+    sessionCount: json['session_count'] == null ? null : json['session_count'] as int,
     complete: json['complete'] as bool? ?? false,
   );
 
@@ -10652,6 +10720,7 @@ class Whois {
     'security_groups': securityGroups.map((e) => e).toList(),
     'notes': notes.map((e) => e).toList(),
     'sessions': sessions.map((e) => e.toJson()).toList(),
+    'session_count': sessionCount,
     'complete': complete,
   };
 
@@ -10673,10 +10742,11 @@ class Whois {
       _isSame(securityGroups, other.securityGroups) &&
       _isSame(notes, other.notes) &&
       _isSame(sessions, other.sessions) &&
+      sessionCount == other.sessionCount &&
       complete == other.complete;
 
   @override
-  int get hashCode => Object.hashAll([nick, username, host, realname, server, serverInfo, operator, _hashOf(channels), account, away, modes, _hashOf(securityGroups), _hashOf(notes), _hashOf(sessions), complete]);
+  int get hashCode => Object.hashAll([nick, username, host, realname, server, serverInfo, operator, _hashOf(channels), account, away, modes, _hashOf(securityGroups), _hashOf(notes), _hashOf(sessions), sessionCount, complete]);
 
   /// Their nick, as the server spells it.
   final String nick;
@@ -10720,6 +10790,9 @@ class Whois {
   /// Each connection we may see. A server that does not tell them apart gives one.
   final List<WhoisSession> sessions;
 
+  /// How many connections they have, when the server says. It can be more than we may see.
+  final int? sessionCount;
+
   /// True once the closing `318` arrived and there is nothing more to come.
   final bool complete;
 }
@@ -10729,7 +10802,7 @@ class WhoisSession {
   const WhoisSession({
     this.host,
     this.ip,
-    this.secure,
+    required this.encryption,
     this.certificate,
     this.idleS,
     this.signonMs,
@@ -10741,7 +10814,7 @@ class WhoisSession {
   factory WhoisSession.fromJson(Map<String, dynamic> json) => WhoisSession(
     host: json['host'] == null ? null : json['host'] as String,
     ip: json['ip'] == null ? null : json['ip'] as String,
-    secure: json['secure'] == null ? null : json['secure'] as String,
+    encryption: LinkEncryption.fromJson(json['encryption'] as Map<String, dynamic>),
     certificate: json['certificate'] == null ? null : json['certificate'] as String,
     idleS: json['idle_s'] == null ? null : json['idle_s'] as int,
     signonMs: json['signon_ms'] == null ? null : json['signon_ms'] as int,
@@ -10753,7 +10826,7 @@ class WhoisSession {
   Map<String, dynamic> toJson() => {
     'host': host,
     'ip': ip,
-    'secure': secure,
+    'encryption': encryption.toJson(),
     'certificate': certificate,
     'idle_s': idleS,
     'signon_ms': signonMs,
@@ -10768,7 +10841,7 @@ class WhoisSession {
       other is WhoisSession &&
       host == other.host &&
       ip == other.ip &&
-      secure == other.secure &&
+      encryption == other.encryption &&
       certificate == other.certificate &&
       idleS == other.idleS &&
       signonMs == other.signonMs &&
@@ -10777,7 +10850,7 @@ class WhoisSession {
       network == other.network;
 
   @override
-  int get hashCode => Object.hashAll([host, ip, secure, certificate, idleS, signonMs, countryCode, country, network]);
+  int get hashCode => Object.hashAll([host, ip, encryption, certificate, idleS, signonMs, countryCode, country, network]);
 
   /// The host it really comes from, often with a username, from `338` or `378`.
   final String? host;
@@ -10785,8 +10858,8 @@ class WhoisSession {
   /// Its address, from `338` or `378`.
   final String? ip;
 
-  /// How it is encrypted, as the server words it, from `671`. Nothing when it is not.
-  final String? secure;
+  /// Whether it is encrypted, from `671`.
+  final LinkEncryption encryption;
 
   /// The fingerprint of its certificate, from `276`.
   final String? certificate;
