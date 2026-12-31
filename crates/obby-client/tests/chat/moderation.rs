@@ -2,8 +2,8 @@
 
 use super::{NOW, hear, registered, written};
 use obby_client::{
-    Client, Command, Event, Invitation, ListedChannel, ListedMask, ModelChange, NamedMode,
-    NamedModeKind, Now, Refusal,
+    Client, Command, Event, ExtendedBans, Invitation, ListedChannel, ListedMask, ModelChange,
+    NamedMode, NamedModeKind, Now, Refusal,
 };
 
 const EVERYTHING: &str = "message-tags batch labeled-response setname draft/named-modes \
@@ -516,4 +516,28 @@ fn a_channel_has_a_profile_too() {
         &events[..],
         [Event::ModelChanged { change: ModelChange::MetadataChanged { target, .. } }] if target == "#obby"
     ));
+}
+
+#[test]
+fn a_server_says_which_kinds_of_bans_it_has() {
+    let bans = |tokens: &str| {
+        let mut client = registered("");
+        hear(&mut client, &[&format!(":s 005 me {tokens} :are ok")]);
+        let ExtendedBans {
+            timed,
+            mute,
+            account,
+        } = client.state().extended_bans;
+        [timed, mute, account].map(Option::unwrap_or_default)
+    };
+    // `ObbyIRCd` and `UnrealIRCd` 6
+    let words = bans("EXTBAN=~,acfijmnpqrtACFGOST ACCOUNTEXTBAN=account,a");
+    assert_eq!(words, ["~time:", "~quiet:", "~account:"]);
+    assert_eq!(bans("EXTBAN=,m"), ["", "m:", ""], "Ergo");
+    // Solanum says how it writes an account, and nothing we know about the rest
+    let solanum = bans("EXTBAN=$,agjmorstuxz ACCOUNTEXTBAN=a");
+    assert_eq!(solanum, ["", "", "$a:"]);
+    // `UnrealIRCd` 5 has these letters, and `m` is no mute there
+    assert_eq!(bans("EXTBAN=~,GSacfjmnpqrt"), ["", "", ""]);
+    assert_eq!(bans("NETWORK=x"), ["", "", ""]);
 }

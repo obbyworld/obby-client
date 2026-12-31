@@ -562,6 +562,10 @@ bouncer_networks: Array<BouncerNetwork>,
  */
 offered_modes: Array<NamedMode>, 
 /**
+ * The kinds of bans this server has beside a mask, as far as we know.
+ */
+extended_bans: ExtendedBans, 
+/**
  * Who we watch.
  */
 watched: Array<Watched>, 
@@ -1489,6 +1493,30 @@ previous_safety_number: string | null, } |
  * Why there is no session.
  */
 reason: EncryptionProblem, };
+
+/**
+ * What to put in front of a mask on the list `b`, for a ban that does something else than keep
+ * somebody out for good.
+ *
+ * Set it with `"set_mode"`. Where a server has several of these,
+ * they go in the order of the fields, as in `~time:60:~quiet:~account:bob`. A field is nothing where
+ * we do not know how the server writes it. Offer only a plain mask then, because a server can take
+ * the rest for the nick of somebody and set a ban that does nothing.
+ */
+export type ExtendedBans = { 
+/**
+ * The server lifts the ban itself. The minutes, 9999 at most, and a colon follow it, as in
+ * `~time:60:`.
+ */
+timed: string | null, 
+/**
+ * They may stay, and not write.
+ */
+mute: string | null, 
+/**
+ * The name of an account follows it, where a mask would stand.
+ */
+account: string | null, };
 
 /**
  * Something a page of history says happened to a message that is not in the page.

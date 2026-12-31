@@ -421,6 +421,8 @@ class ClientState(TypedDict):
     """The networks the bouncer connects to."""
     offered_modes: list[NamedMode]
     """The channel modes this server has by name."""
+    extended_bans: ExtendedBans
+    """The kinds of bans this server has beside a mask, as far as we know."""
     watched: list[Watched]
     """Who we watch."""
     call: VoiceRoom | None
@@ -1111,6 +1113,25 @@ class EncryptionStateStopped(TypedDict):
 # - Text the user sends to a services bot, such as `PRIVMSG MemoServ :SEND bob hi`, goes to the
 #   bot, and the engine cannot tell that it is meant for somebody else. It catches `MEMO SEND`.
 EncryptionState = Union[EncryptionStateNone, EncryptionStateNegotiating, EncryptionStateOfferReceived, EncryptionStateEstablished, EncryptionStateKeyChanged, EncryptionStateStopped]
+
+
+class ExtendedBans(TypedDict):
+    """What to put in front of a mask on the list `b`, for a ban that does something else than keep
+    somebody out for good.
+
+    Set it with `CommandSetMode`. Where a server has several of these,
+    they go in the order of the fields, as in `~time:60:~quiet:~account:bob`. A field is nothing where
+    we do not know how the server writes it. Offer only a plain mask then, because a server can take
+    the rest for the nick of somebody and set a ban that does nothing.
+    """
+    timed: str | None
+    """The server lifts the ban itself. The minutes, 9999 at most, and a colon follow it, as in
+    `~time:60:`.
+    """
+    mute: str | None
+    """They may stay, and not write."""
+    account: str | None
+    """The name of an account follows it, where a mask would stand."""
 
 
 class HistoryEdit(TypedDict):

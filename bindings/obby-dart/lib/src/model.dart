@@ -1132,6 +1132,7 @@ class ClientState {
     this.persistence,
     required this.bouncerNetworks,
     required this.offeredModes,
+    required this.extendedBans,
     required this.watched,
     this.call,
   });
@@ -1149,6 +1150,7 @@ class ClientState {
     persistence: json['persistence'] == null ? null : PersistenceStatus.fromJson(json['persistence'] as Map<String, dynamic>),
     bouncerNetworks: (json['bouncer_networks'] as List? ?? const []).map((e) => BouncerNetwork.fromJson(e as Map<String, dynamic>)).toList(),
     offeredModes: (json['offered_modes'] as List? ?? const []).map((e) => NamedMode.fromJson(e as Map<String, dynamic>)).toList(),
+    extendedBans: ExtendedBans.fromJson(json['extended_bans'] as Map<String, dynamic>),
     watched: (json['watched'] as List? ?? const []).map((e) => Watched.fromJson(e as Map<String, dynamic>)).toList(),
     call: json['call'] == null ? null : VoiceRoom.fromJson(json['call'] as Map<String, dynamic>),
   );
@@ -1166,6 +1168,7 @@ class ClientState {
     'persistence': persistence?.toJson(),
     'bouncer_networks': bouncerNetworks.map((e) => e.toJson()).toList(),
     'offered_modes': offeredModes.map((e) => e.toJson()).toList(),
+    'extended_bans': extendedBans.toJson(),
     'watched': watched.map((e) => e.toJson()).toList(),
     'call': call?.toJson(),
   };
@@ -1186,11 +1189,12 @@ class ClientState {
       persistence == other.persistence &&
       _isSame(bouncerNetworks, other.bouncerNetworks) &&
       _isSame(offeredModes, other.offeredModes) &&
+      extendedBans == other.extendedBans &&
       _isSame(watched, other.watched) &&
       call == other.call;
 
   @override
-  int get hashCode => Object.hashAll([phase, me, _hashOf(caps), can, _hashOf(isupport), _hashOf(commands), _hashOf(bots), services, loginStep, persistence, _hashOf(bouncerNetworks), _hashOf(offeredModes), _hashOf(watched), call]);
+  int get hashCode => Object.hashAll([phase, me, _hashOf(caps), can, _hashOf(isupport), _hashOf(commands), _hashOf(bots), services, loginStep, persistence, _hashOf(bouncerNetworks), _hashOf(offeredModes), extendedBans, _hashOf(watched), call]);
 
   /// How far registration has got.
   final ConnectionPhase phase;
@@ -1229,6 +1233,9 @@ class ClientState {
 
   /// The channel modes this server has by name.
   final List<NamedMode> offeredModes;
+
+  /// The kinds of bans this server has beside a mask, as far as we know.
+  final ExtendedBans extendedBans;
 
   /// Who we watch.
   final List<Watched> watched;
@@ -3632,6 +3639,54 @@ class EncryptionStateStopped extends EncryptionState {
 
   /// Why there is no session.
   final EncryptionProblem reason;
+}
+
+/// What to put in front of a mask on the list `b`, for a ban that does something else than keep
+/// somebody out for good.
+///
+/// Set it with `CommandSetMode`. Where a server has several of these,
+/// they go in the order of the fields, as in `~time:60:~quiet:~account:bob`. A field is nothing where
+/// we do not know how the server writes it. Offer only a plain mask then, because a server can take
+/// the rest for the nick of somebody and set a ban that does nothing.
+class ExtendedBans {
+  const ExtendedBans({
+    this.timed,
+    this.mute,
+    this.account,
+  });
+
+  factory ExtendedBans.fromJson(Map<String, dynamic> json) => ExtendedBans(
+    timed: json['timed'] == null ? null : json['timed'] as String,
+    mute: json['mute'] == null ? null : json['mute'] as String,
+    account: json['account'] == null ? null : json['account'] as String,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'timed': timed,
+    'mute': mute,
+    'account': account,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ExtendedBans &&
+      timed == other.timed &&
+      mute == other.mute &&
+      account == other.account;
+
+  @override
+  int get hashCode => Object.hashAll([timed, mute, account]);
+
+  /// The server lifts the ban itself. The minutes, 9999 at most, and a colon follow it, as in
+  /// `~time:60:`.
+  final String? timed;
+
+  /// They may stay, and not write.
+  final String? mute;
+
+  /// The name of an account follows it, where a mask would stand.
+  final String? account;
 }
 
 /// Something a page of history says happened to a message that is not in the page.

@@ -66,9 +66,9 @@ pub use caps::{Capabilities, Capability, WANTED_CAPS};
 pub use client::Services;
 pub use client::{
     Abilities, AccountUpdate, Allowed, BouncerNetwork, BouncerRequest, Client, ClientState, Config,
-    ConnectionPhase, Event, Invitation, ListedChannel, ListedMask, LoginAnswer, LoginStep,
-    MemberDetails, NamedMode, NamedModeKind, Persistence, PersistenceStatus, RankRight, Refusal,
-    Registration, SavedTarget, SendFailure, Severity, TargetSummary, TwoFactorKind,
+    ConnectionPhase, Event, ExtendedBans, Invitation, ListedChannel, ListedMask, LoginAnswer,
+    LoginStep, MemberDetails, NamedMode, NamedModeKind, Persistence, PersistenceStatus, RankRight,
+    Refusal, Registration, SavedTarget, SendFailure, Severity, TargetSummary, TwoFactorKind,
     TwoFactorRequest, TwoFactorUpdate, Watched,
 };
 pub use command::{Command, HistoryPoint, HistoryRange, SendKind, SendOptions, TypingState};

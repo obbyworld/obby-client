@@ -7,8 +7,8 @@ use alloc::vec::Vec;
 use obby_proto::{CaseFolded, Casemapping};
 
 use super::{
-    Abilities, Allowed, BouncerNetwork, Client, ConnectionPhase, LoginStep, NamedMode,
-    PersistenceStatus,
+    Abilities, Allowed, BouncerNetwork, Client, ConnectionPhase, ExtendedBans, LoginStep,
+    NamedMode, PersistenceStatus,
 };
 use crate::caps::Capability;
 use crate::model::{
@@ -62,6 +62,8 @@ pub struct ClientState {
     pub bouncer_networks: Vec<BouncerNetwork>,
     /// The channel modes this server has by name.
     pub offered_modes: Vec<NamedMode>,
+    /// The kinds of bans this server has beside a mask, as far as we know.
+    pub extended_bans: ExtendedBans,
     /// Who we watch.
     pub watched: Vec<Watched>,
     /// The call we are in, or have asked to join.
@@ -164,6 +166,7 @@ impl Client {
                 })
                 .collect(),
             offered_modes: self.named_modes.offered.clone(),
+            extended_bans: ExtendedBans::of(&self.isupport),
             watched: self
                 .monitor
                 .watched()

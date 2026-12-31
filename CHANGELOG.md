@@ -13,6 +13,8 @@ This is for Rust, TypeScript, Python and C. The Dart package has
   may give and take. `targets` says whether you may set the topic, change the modes, invite and delete
   what others said. The answer is `yes`, `no`, or `unknown` where servers differ and yours does not say.
   Offer what is unknown, and show the refusal when one comes.
+- `extended_bans` in the state holds how the server writes a ban that ends by itself, one that only
+  mutes, and one for an account, and nothing for what it does not have.
 
 ## 0.5.1
 

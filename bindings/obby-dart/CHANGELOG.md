@@ -8,6 +8,8 @@
   ranks you may give and take. `TargetSummary` says whether you may set the topic, change the modes, invite
   and delete what others said. The answer is `Allowed.yes`, `Allowed.no`, or `Allowed.unknown` where servers
   differ and yours does not say. Offer what is unknown, and show the refusal when one comes.
+- `ClientState.extendedBans` holds how the server writes a ban that ends by itself, one that only mutes,
+  and one for an account, and null for what it does not have.
 
 ## 0.5.1
 

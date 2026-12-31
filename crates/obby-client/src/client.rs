@@ -33,6 +33,7 @@ mod encryption;
 #[cfg(all(test, feature = "e2ee"))]
 mod encryption_tests;
 mod events;
+mod extended_bans;
 mod history;
 mod inbound;
 mod link;
@@ -61,6 +62,7 @@ use account::AccountRequests;
 pub use account::{AccountUpdate, Registration, TwoFactorKind, TwoFactorRequest, TwoFactorUpdate};
 pub use bouncer::{BouncerNetwork, BouncerRequest};
 use events::Events;
+pub use extended_bans::ExtendedBans;
 use history::History;
 use inbound::PendingJoins;
 use link::Link;
