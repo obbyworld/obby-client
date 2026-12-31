@@ -586,6 +586,42 @@ fn a_channel_we_heard_from_last_names_what_may_be_missing_before_its_page_comes(
 }
 
 #[test]
+fn nothing_is_missing_after_a_restart_before_what_the_server_sent_back_to_us() {
+    for (username, after) in [(Some("me".to_string()), "13:00"), (None, "12:00")] {
+        let said = |clock: &str, sender: &str| {
+            let key = MessageKey {
+                time_ms: at(clock),
+                seq: 1,
+            };
+            ChatMessage::new(key, sender, MessageKind::Privmsg)
+        };
+        let ours = ChatMessage {
+            own: true,
+            msgid: Some("m1".into()),
+            username,
+            ..said("13:00", "me")
+        };
+        let saved = SavedTarget {
+            name: "#a".into(),
+            is_channel: true,
+            messages: vec![said("12:00", "bob"), ours],
+            ..SavedTarget::default()
+        };
+        let mut client = Client::new(Config::new("me"));
+        client.restore(vec![saved], None);
+        client.handle_connected(true, NOW);
+        let ls = format!(":s CAP * LS :{CAPS}");
+        let ack = format!(":s CAP * ACK :{CAPS}");
+        let heard = hear_at(&mut client, NOW, &[&ls, &ack, ":s 001 me :Welcome"]);
+        let after_ms = heard.iter().find_map(|event| match event {
+            Event::HistoryGap { after_ms, .. } => Some(*after_ms),
+            _ => None,
+        });
+        assert_eq!(after_ms, Some(at(after)));
+    }
+}
+
+#[test]
 fn somebody_who_wrote_before_we_were_caught_up_is_found_after_a_restart() {
     let mut client = back_in(&[("#a", None)], Config::new("me"), CAPS);
     hear_at(&mut client, NOW, &[":me!u@h JOIN #a"]);

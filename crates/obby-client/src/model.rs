@@ -652,10 +652,11 @@ impl MessageLog {
 
     /// Take in the messages a host stored.
     pub(crate) fn restore(&mut self, messages: Vec<ChatMessage>) {
-        // our own clock may have given a message of ours its time, whatever id it got since
+        // our own clock may have given a message of ours its time, whatever id it got since, but
+        // the ones the server sent back have our username
         let heard = messages
             .iter()
-            .filter(|message| !message.own && !message.pushed);
+            .filter(|message| !message.pushed && (!message.own || message.username.is_some()));
         let heard_ms = heard.map(|message| message.key.time_ms).max();
         self.starts(came_at(messages.iter()));
         for message in messages {
