@@ -15,6 +15,7 @@ mod messages;
 mod moderation;
 mod operators;
 mod paging;
+mod pushed;
 mod rights;
 mod sending;
 mod typing;

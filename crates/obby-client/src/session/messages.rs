@@ -150,6 +150,13 @@ pub(super) fn named(ctx: &Context<'_>, name: &str) -> Chat {
 /// Anyone can write the tag, so we believe it only for a channel we share with the sender.
 fn whispered_in<'a>(ctx: &Context<'_>, line: &'a Line, sender: &str) -> Option<&'a str> {
     let channel = context_tag(line).filter(|name| ctx.isupport.is_channel(name))?;
+    // a push names no channel, and what the reader found in the conversation stays there
+    let conversation = ctx.model.log(&ctx.fold(sender));
+    if let (Some(log), Some(msgid)) = (conversation, line.tag("msgid"))
+        && log.contains(msgid)
+    {
+        return None;
+    }
     let held = ctx.model.channel(&ctx.fold(channel))?;
     (ctx.is_me(sender) || held.members.contains_key(&ctx.fold(sender))).then_some(channel)
 }
@@ -280,6 +287,7 @@ fn described(ctx: &mut Context<'_>, line: &Line, kind: MessageKind) -> ChatMessa
     message.host = source.and_then(|source| source.host.clone());
     message.tags = kept_tags(line, MODELLED_TAGS);
     message.historical = ctx.history.is_some();
+    message.pushed = ctx.pushed;
     message.own = is_ours(ctx, line);
     let casemapping = ctx.casemapping();
     ctx.model.attention.ignored(casemapping).mark(&mut message);
@@ -361,13 +369,14 @@ fn insert(ctx: &mut Context<'_>, chat: &Chat, message: ChatMessage) -> Option<Ve
             .conversation_or_insert(chat.key.clone(), &chat.name)
             .into()
     };
-    if !held.insert(message.clone()) {
+    let confirmed = held.confirm(&message);
+    if confirmed.is_none() && !held.insert(message.clone()) {
         return Some(Vec::new());
     }
     let (_, unread, mentions) = held.unread();
     Some(alloc::vec![ModelChange::MessageAdded {
         target: chat.name.clone(),
-        message: Box::new(message),
+        message: Box::new(confirmed.unwrap_or(message)),
         send_id: None,
         unread,
         mentions,

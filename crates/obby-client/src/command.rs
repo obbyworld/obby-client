@@ -503,6 +503,30 @@ pub enum Command {
         /// The other person.
         nick: String,
     },
+    /// Take in one line that a web push brought, before we connect or at any other time. It sends
+    /// nothing and changes nothing we send later, except that we also ask how far a person new to us
+    /// was read. [`restore`](crate::Client::restore) the chats first, and set the highlights and the
+    /// ignored people, or the counts are wrong.
+    ///
+    /// - A message arrives in [`ModelChange::MessageAdded`](crate::ModelChange::MessageAdded) with
+    ///   `pushed` set, behind an [`Event::HistoryGap`](crate::Event::HistoryGap) when we may have
+    ///   missed something before it. No event means that there is nothing new, so show nothing.
+    /// - The server can cut the text of a push. Its own copy replaces ours later, in an
+    ///   [`Event::HistoryPage`](crate::Event::HistoryPage) or in a second `MessageAdded`, with the
+    ///   same key and the same `msgid`.
+    /// - An encrypted message arrives as [`Unreadable`](crate::MessageEncryption::Unreadable) with no
+    ///   text, also with the keys loaded, because the session that opens it ends with the connection.
+    ///   The text comes with the server's copy, when that can be opened.
+    /// - `MARKREAD` moves our marker, because we read the chat elsewhere, and `INVITE` arrives in
+    ///   [`Event::Invited`](crate::Event::Invited) unless we are connected, since the server says it
+    ///   there too.
+    ///
+    /// We drop every other line, one that is broken or too long, one about a channel we are not in
+    /// and one that is older than what we hold.
+    ReadPushed {
+        /// The line, as the push held it once decrypted.
+        line: Secret,
+    },
     /// Take these as the words of the reader, in place of the ones before. A message with one of them
     /// mentions us, as one with our nick does. It holds for messages that come from now on, over
     /// reconnects too, and sends nothing.

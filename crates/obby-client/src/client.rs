@@ -58,6 +58,7 @@ mod pacing;
 mod persistence;
 #[cfg(feature = "obby")]
 mod push;
+mod pushed;
 mod reads;
 mod registration;
 mod request;

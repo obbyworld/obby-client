@@ -104,6 +104,7 @@ impl Client {
             | Command::WatchNicks { .. }
             | Command::UnwatchNicks { .. }
             | Command::ForgetConversation { .. }
+            | Command::ReadPushed { .. }
             | Command::SetHighlights { .. }
             | Command::SetIgnored { .. }
             | Command::Quit { .. } => true,

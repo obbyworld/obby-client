@@ -1057,6 +1057,7 @@ class ChatMessage {
     this.recipient,
     required this.mentionsMe,
     required this.ignored,
+    required this.pushed,
     required this.tags,
     required this.historical,
     required this.own,
@@ -1081,6 +1082,7 @@ class ChatMessage {
     recipient: json['recipient'] == null ? null : json['recipient'] as String,
     mentionsMe: json['mentions_me'] as bool? ?? false,
     ignored: json['ignored'] as bool? ?? false,
+    pushed: json['pushed'] as bool? ?? false,
     tags: (json['tags'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
     historical: json['historical'] as bool? ?? false,
     own: json['own'] as bool? ?? false,
@@ -1105,6 +1107,7 @@ class ChatMessage {
     'recipient': recipient,
     'mentions_me': mentionsMe,
     'ignored': ignored,
+    'pushed': pushed,
     'tags': tags.map((k, v) => MapEntry(k, v)),
     'historical': historical,
     'own': own,
@@ -1132,6 +1135,7 @@ class ChatMessage {
       recipient == other.recipient &&
       mentionsMe == other.mentionsMe &&
       ignored == other.ignored &&
+      pushed == other.pushed &&
       _isSame(tags, other.tags) &&
       historical == other.historical &&
       own == other.own &&
@@ -1143,7 +1147,7 @@ class ChatMessage {
       redacted == other.redacted;
 
   @override
-  int get hashCode => Object.hashAll([key, msgid, sender, kind, text, account, username, host, context, recipient, mentionsMe, ignored, _hashOf(tags), historical, own, replyTo, _hashOf(reactions), invokedBy, linkPreview, encryption, redacted]);
+  int get hashCode => Object.hashAll([key, msgid, sender, kind, text, account, username, host, context, recipient, mentionsMe, ignored, pushed, _hashOf(tags), historical, own, replyTo, _hashOf(reactions), invokedBy, linkPreview, encryption, redacted]);
 
   /// Where it sits in the log.
   final MessageKey key;
@@ -1186,6 +1190,10 @@ class ChatMessage {
   /// True when the masks of `CommandSetIgnored` match who wrote it.
   /// It counts neither as unread nor as a mention then.
   final bool ignored;
+
+  /// True while only `CommandReadPushed` brought it. The server can
+  /// have cut its text, and we may have missed what came before it. Its own copy replaces it.
+  final bool pushed;
 
   /// The tags it carried that have no field of their own, bounded in number and size.
   final Map<String, String> tags;
@@ -1411,6 +1419,7 @@ sealed class Command {
       'watch_nicks' => CommandWatchNicks.fromJson(json),
       'unwatch_nicks' => CommandUnwatchNicks.fromJson(json),
       'forget_conversation' => CommandForgetConversation.fromJson(json),
+      'read_pushed' => CommandReadPushed.fromJson(json),
       'set_highlights' => CommandSetHighlights.fromJson(json),
       'set_ignored' => CommandSetIgnored.fromJson(json),
       'send_voice_signal' => CommandSendVoiceSignal.fromJson(json),
@@ -2885,6 +2894,54 @@ class CommandForgetConversation extends Command {
 
   /// The other person.
   final String nick;
+}
+
+/// Take in one line that a web push brought, before we connect or at any other time. It sends
+/// nothing and changes nothing we send later, except that we also ask how far a person new to us
+/// was read. `restore` the chats first, and set the highlights and the
+/// ignored people, or the counts are wrong.
+///
+/// - A message arrives in `ModelChangeMessageAdded` with
+///   `pushed` set, behind an `ObbyEventHistoryGap` when we may have
+///   missed something before it. No event means that there is nothing new, so show nothing.
+/// - The server can cut the text of a push. Its own copy replaces ours later, in an
+///   `ObbyEventHistoryPage` or in a second `MessageAdded`, with the
+///   same key and the same `msgid`.
+/// - An encrypted message arrives as `Unreadable` with no
+///   text, also with the keys loaded, because the session that opens it ends with the connection.
+///   The text comes with the server's copy, when that can be opened.
+/// - `MARKREAD` moves our marker, because we read the chat elsewhere, and `INVITE` arrives in
+///   `ObbyEventInvited` unless we are connected, since the server says it
+///   there too.
+///
+/// We drop every other line, one that is broken or too long, one about a channel we are not in
+/// and one that is older than what we hold.
+class CommandReadPushed extends Command {
+  const CommandReadPushed({
+    required this.line,
+  });
+
+  factory CommandReadPushed.fromJson(Map<String, dynamic> json) => CommandReadPushed(
+    line: json['line'] as Secret,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'read_pushed',
+    'line': line,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandReadPushed &&
+      line == other.line;
+
+  @override
+  int get hashCode => Object.hashAll([line]);
+
+  /// The line, as the push held it once decrypted.
+  final Secret line;
 }
 
 /// Take these as the words of the reader, in place of the ones before. A message with one of them

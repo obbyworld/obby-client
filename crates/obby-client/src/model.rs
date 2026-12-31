@@ -226,6 +226,10 @@ pub struct ChatMessage {
     /// It counts neither as unread nor as a mention then.
     #[cfg_attr(feature = "serde", serde(default))]
     pub ignored: bool,
+    /// True while only [`Command::ReadPushed`](crate::Command::ReadPushed) brought it. The server can
+    /// have cut its text, and we may have missed what came before it. Its own copy replaces it.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub pushed: bool,
     /// The tags it carried that have no field of their own, bounded in number and size.
     pub tags: BTreeMap<String, String>,
     /// True when this arrived inside a history batch rather than live.
@@ -280,6 +284,7 @@ impl fmt::Debug for ChatMessage {
             recipient,
             mentions_me,
             ignored,
+            pushed,
             tags,
             historical,
             own,
@@ -312,6 +317,7 @@ impl fmt::Debug for ChatMessage {
             .field("recipient", recipient)
             .field("mentions_me", mentions_me)
             .field("ignored", ignored)
+            .field("pushed", pushed)
             .field("tags", tags)
             .field("historical", historical)
             .field("own", own)
@@ -343,6 +349,7 @@ impl ChatMessage {
             recipient: None,
             mentions_me: false,
             ignored: false,
+            pushed: false,
             tags: BTreeMap::new(),
             historical: false,
             own: false,
@@ -371,9 +378,9 @@ impl ChatMessage {
     }
 
     /// True unless this is a message of ours that the server may not have sent back, which then has
-    /// the time of our own clock.
+    /// the time of our own clock, or one that a push brought ahead of what came before it.
     pub(crate) fn is_heard(&self) -> bool {
-        !self.own || self.msgid.is_some()
+        !self.pushed && (!self.own || self.msgid.is_some())
     }
 
     /// Record something that happened to this message, returning whether it changed anything.
@@ -499,11 +506,13 @@ impl MessageLog {
     /// after it does not fill the hole. A message from after `horizon_ms` has a time that cannot be
     /// true, so we go by the others.
     fn missed_from(&mut self, horizon_ms: u64) -> Option<u64> {
-        if self.is_empty() {
+        if self.iter().all(|message| message.pushed) {
             return None;
         }
         if self.heard_ms > horizon_ms {
-            let theirs = self.iter().filter(|message| !message.own);
+            let theirs = self
+                .iter()
+                .filter(|message| !message.own && !message.pushed);
             let times = theirs.map(|message| message.key.time_ms);
             self.heard_ms = times
                 .filter(|at_ms| *at_ms <= horizon_ms)
@@ -555,14 +564,15 @@ impl MessageLog {
         let is_opened = encryption.is_some_and(MessageEncryption::hides_text);
         #[cfg(not(feature = "e2ee"))]
         let is_opened = false;
-        let may_be_replay = message.msgid.is_some() || message.historical && !is_opened;
+        let is_repeated = message.pushed || message.historical && !is_opened;
+        let may_be_replay = message.msgid.is_some() || is_repeated;
         if may_be_replay && self.held(&message).is_some() {
             return None;
         }
         if message.is_heard() {
             self.heard_ms = self.heard_ms.max(message.key.time_ms);
         }
-        if !message.own && !message.historical {
+        if !message.own && !message.historical && !message.pushed {
             // `start_ms` can come from our own clock, which may be ahead of the server's
             self.start_ms = self.start_ms.min(message.key.time_ms.saturating_sub(1));
         }
@@ -591,7 +601,9 @@ impl MessageLog {
     /// Take in the messages a host stored.
     pub(crate) fn restore(&mut self, messages: Vec<ChatMessage>) {
         // our own clock may have given a message of ours its time, whatever id it got since
-        let heard = messages.iter().filter(|message| !message.own);
+        let heard = messages
+            .iter()
+            .filter(|message| !message.own && !message.pushed);
         let heard_ms = heard.map(|message| message.key.time_ms).max();
         self.starts(came_at(messages.iter()));
         for message in messages {
@@ -620,6 +632,7 @@ impl MessageLog {
     /// our own message in history can only be known by what it says, and by not being from before we
     /// said it.
     pub(crate) fn recognise(&mut self, replayed: &ChatMessage) -> Option<&ChatMessage> {
+        self.confirm(replayed);
         if let Some(msgid) = replayed.msgid.as_ref().filter(|_| replayed.own)
             && !self.contains(msgid)
             && let Some(key) = filed_by_us(self.iter(), replayed)
@@ -629,6 +642,26 @@ impl MessageLog {
             self.by_msgid.insert(msgid.clone(), key);
         }
         self.held(replayed)
+    }
+
+    /// Put the server's own copy of a message in the place of the one a push brought, returning it.
+    pub(crate) fn confirm(&mut self, copy: &ChatMessage) -> Option<&ChatMessage> {
+        let key = self
+            .held(copy)
+            .filter(|held| held.pushed && !copy.pushed)?
+            .key;
+        let held = self.messages.get_mut(&key)?;
+        *held = ChatMessage {
+            key,
+            historical: false,
+            reactions: core::mem::take(&mut held.reactions),
+            #[cfg(feature = "obby")]
+            link_preview: held.link_preview.take(),
+            redacted: held.redacted.take(),
+            ..copy.clone()
+        };
+        self.heard_ms = self.heard_ms.max(copy.key.time_ms);
+        Some(held)
     }
 
     /// Our copy of a message, found by its id, or by what it says when it has none.
@@ -730,9 +763,10 @@ fn filed_by_us<'a>(
     ours.into_iter().find(|key| key.seq < first_late)
 }
 
-/// When we came to a chat with these messages. We were there for the first one that did not come
-/// from history, and else we come behind the last one.
+/// When we came to a chat with these messages. We were there for the first one that came from neither
+/// history nor a push, and else we come behind the last one.
 fn came_at<'a>(messages: impl Iterator<Item = &'a ChatMessage> + Clone) -> u64 {
+    let messages = messages.filter(|message| !message.pushed);
     let live = messages.clone().filter(|message| !message.historical);
     let first_live_ms = live.map(|message| message.key.time_ms).min();
     let newest_ms = messages.map(|message| message.key.time_ms).max();

@@ -83,6 +83,13 @@ impl Chat<'_> {
         true
     }
 
+    /// Take in the server's own copy of a message that a push brought, returning it.
+    pub(crate) fn confirm(&mut self, copy: &ChatMessage) -> Option<ChatMessage> {
+        let confirmed = self.log.confirm(copy)?.clone();
+        self.recount();
+        Some(confirmed)
+    }
+
     /// Say when we came here, when we do not know yet, returning whether that changed the counts.
     pub(crate) fn starts(&mut self, at_ms: u64) -> bool {
         let held = self.unread();

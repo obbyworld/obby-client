@@ -48,6 +48,7 @@ fn speaks_to_a_person(command: &Command) -> bool {
         | Command::WatchNicks { .. }
         | Command::UnwatchNicks { .. }
         | Command::ForgetConversation { .. }
+        | Command::ReadPushed { .. }
         | Command::SetHighlights { .. }
         | Command::SetIgnored { .. }
         | Command::AnswerLogin { .. }

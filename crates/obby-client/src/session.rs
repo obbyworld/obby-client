@@ -262,6 +262,8 @@ pub(crate) struct Context<'a> {
     pub(crate) wall_clock: &'a mut WallClock,
     /// The page of history being read, or `None` for live traffic.
     pub(crate) history: Option<&'a mut Page>,
+    /// True for a line that a push brought.
+    pub(crate) pushed: bool,
     /// The bots we know, which say what of an invocation is a password.
     #[cfg(feature = "obby")]
     pub(crate) bots: &'a crate::extensions::Bots,
@@ -1101,6 +1103,7 @@ mod tests {
                 isupport: &self.isupport,
                 wall_clock: &mut self.wall_clock,
                 history: None,
+                pushed: false,
                 #[cfg(feature = "e2ee")]
                 encryption: None,
             };

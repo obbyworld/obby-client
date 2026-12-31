@@ -117,6 +117,7 @@ impl Client {
             isupport: &self.isupport,
             wall_clock: &mut self.wall_clock,
             history,
+            pushed: false,
             #[cfg(feature = "obby")]
             bots: &self.bots,
             #[cfg(feature = "e2ee")]

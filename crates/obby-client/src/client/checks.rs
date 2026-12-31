@@ -119,6 +119,7 @@ pub(super) fn name(command: &Command) -> &'static str {
         Command::WatchNicks { .. } => "watch_nicks",
         Command::UnwatchNicks { .. } => "unwatch_nicks",
         Command::ForgetConversation { .. } => "forget_conversation",
+        Command::ReadPushed { .. } => "read_pushed",
         Command::SetHighlights { .. } => "set_highlights",
         Command::SetIgnored { .. } => "set_ignored",
         #[cfg(feature = "voice")]
@@ -309,6 +310,7 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
         Command::ResetEncryptionIdentity => &[],
         Command::SetIgnored { masks } => &[("masks", all_names(masks))],
         Command::SetAway { .. }
+        | Command::ReadPushed { .. }
         | Command::SetHighlights { .. }
         | Command::ListInviteLinks
         | Command::AnswerLogin { .. }

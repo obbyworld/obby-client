@@ -105,6 +105,7 @@ impl Client {
             Command::WatchNicks { nicks } => self.set_watching(&nicks, true),
             Command::UnwatchNicks { nicks } => self.set_watching(&nicks, false),
             Command::ForgetConversation { nick } => self.forget_conversation(&nick),
+            Command::ReadPushed { line } => self.read_pushed(line.expose()),
             Command::SetHighlights { words } => self.model.attention.highlights = words,
             Command::SetIgnored { masks } => self.ignore(masks),
             Command::History {

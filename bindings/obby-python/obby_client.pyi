@@ -419,6 +419,10 @@ class ChatMessage(TypedDict):
     """True when the masks of `CommandSetIgnored` match who wrote it.
     It counts neither as unread nor as a mention then.
     """
+    pushed: bool
+    """True while only `CommandReadPushed` brought it. The server can
+    have cut its text, and we may have missed what came before it. Its own copy replaces it.
+    """
     tags: dict[str, str]
     """The tags it carried that have no field of their own, bounded in number and size."""
     historical: bool
@@ -892,6 +896,32 @@ class CommandForgetConversation(TypedDict):
     nick: str
     """The other person."""
 
+class CommandReadPushed(TypedDict):
+    """Take in one line that a web push brought, before we connect or at any other time. It sends
+    nothing and changes nothing we send later, except that we also ask how far a person new to us
+    was read. `restore` the chats first, and set the highlights and the
+    ignored people, or the counts are wrong.
+
+    - A message arrives in `ModelChangeMessageAdded` with
+      `pushed` set, behind an `ObbyEventHistoryGap` when we may have
+      missed something before it. No event means that there is nothing new, so show nothing.
+    - The server can cut the text of a push. Its own copy replaces ours later, in an
+      `ObbyEventHistoryPage` or in a second `MessageAdded`, with the
+      same key and the same `msgid`.
+    - An encrypted message arrives as `Unreadable` with no
+      text, also with the keys loaded, because the session that opens it ends with the connection.
+      The text comes with the server's copy, when that can be opened.
+    - `MARKREAD` moves our marker, because we read the chat elsewhere, and `INVITE` arrives in
+      `ObbyEventInvited` unless we are connected, since the server says it
+      there too.
+
+    We drop every other line, one that is broken or too long, one about a channel we are not in
+    and one that is older than what we hold.
+    """
+    type: Literal["read_pushed"]
+    line: Secret
+    """The line, as the push held it once decrypted."""
+
 class CommandSetHighlights(TypedDict):
     """Take these as the words of the reader, in place of the ones before. A message with one of them
     mentions us, as one with our nick does. It holds for messages that come from now on, over
@@ -1099,7 +1129,7 @@ class CommandSendRawLine(TypedDict):
 #
 # One that has an id always ends in an event with that id. Any other that still waits its turn when
 # the connection goes is dropped without one.
-Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandHistory, CommandKick, CommandSetMode, CommandSetNamedMode, CommandRequestModes, CommandListMasks, CommandListChannels, CommandInvite, CommandSetRealname, CommandFetchMetadata, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandManageBot, CommandRunBotCommand, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandForgetConversation, CommandSetHighlights, CommandSetIgnored, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandLogInAsOperator, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandEncryption, CommandResetEncryptionIdentity, CommandSendRawLine]
+Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandHistory, CommandKick, CommandSetMode, CommandSetNamedMode, CommandRequestModes, CommandListMasks, CommandListChannels, CommandInvite, CommandSetRealname, CommandFetchMetadata, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandManageBot, CommandRunBotCommand, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandForgetConversation, CommandReadPushed, CommandSetHighlights, CommandSetIgnored, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandLogInAsOperator, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandEncryption, CommandResetEncryptionIdentity, CommandSendRawLine]
 
 
 class Config(TypedDict):

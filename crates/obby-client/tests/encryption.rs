@@ -424,6 +424,32 @@ fn an_encrypted_chat_reads_the_same_on_both_sides_and_not_on_the_wire() {
 }
 
 #[test]
+fn a_push_leaves_an_encrypted_message_for_the_copy_of_the_server_to_open() {
+    let (mut alice, mut bob) = pair(NO_ECHO);
+    alice.say("bob", SECRET);
+    let mut lines = alice.take_lines().into_iter();
+    let line = lines.find(|line| line.is("PRIVMSG")).expect("sent");
+    let mut pushed = line.clone();
+    pushed.source = Some(MessageSource::parse("alice!u@h"));
+    pushed.tags.set(MessageTag::new("msgid", "m900"));
+    let command = Command::ReadPushed {
+        line: pushed.to_string().into(),
+    };
+    bob.client.send(command, bob.now());
+    bob.collect();
+    let closed = bob.last("alice").expect("shown");
+    assert_eq!(closed.encryption, Some(MessageEncryption::Unreadable));
+    assert_eq!((closed.text.as_str(), closed.pushed), ("", true));
+
+    deliver(&mut alice, &mut bob, line, 900, NO_ECHO);
+    let opened = bob.last("alice").expect("still there");
+    assert_eq!(opened.encryption, Some(MessageEncryption::Encrypted));
+    assert_eq!((opened.text.as_str(), opened.pushed), (SECRET, false));
+    assert_eq!(bob.messages("alice").len(), 1);
+    assert!(bob.is_live());
+}
+
+#[test]
 fn a_text_of_several_lines_and_an_action_stay_one_message() {
     let (mut alice, mut bob) = pair(ECHO);
     let text = format!("one\ntwo {}\nthree", "x".repeat(500));

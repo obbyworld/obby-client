@@ -11,6 +11,12 @@ A `match` or a `switch` that names every event needs `Event::CaughtUp`, `caught_
   itself after the login: the channels it joins, what you missed in the chats, and how far you have read.
   Something can still be missing, since a server can have refused some of it. What you ask for with `history`
   ends in its own events.
+- `read_pushed` takes in a line that a web push brought, also before you connect. A message arrives in
+  `message_added` with `pushed` set, a `MARKREAD` moves the marker, and an `INVITE` arrives in `invited`. A line
+  that brings nothing new gives no event, so show nothing for it.
+- The server's own copy of a pushed message replaces it, with the same `key` and `msgid`: in a `history_page`, or
+  in a second `message_added`. Store it over the one you have, since a push can hold only a part of the text.
+- An encrypted message in a push has the `encryption` `unreadable` and no text until that copy comes.
 - How far you have read your private chats arrives before the member details of your channels.
 
 ## 0.7.1

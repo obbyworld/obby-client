@@ -535,6 +535,19 @@ impl Client {
         Some(Cow::Owned(self.read_as(line, text, encryption)))
     }
 
+    /// The same for a message that a push brought, whose text stays closed.
+    ///
+    /// The key of a message opens it once, and the server's own copy needs it.
+    pub(super) fn close_pushed<'a>(
+        &mut self,
+        line: &'a mut RawMessage,
+    ) -> Option<Cow<'a, RawMessage>> {
+        if line.param(1) == Some(BODY_MARKER) {
+            line.tags.remove(TAG);
+        }
+        self.open_private(line, None)
+    }
+
     /// The same for a line of a page of history, which `rest` of the page follows.
     ///
     /// The other half of a long message can lie in another page or nowhere, so what this page holds
