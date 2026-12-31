@@ -38,7 +38,7 @@ fn back_in(channels: &[(&str, Option<&str>)], config: Config, caps: &str) -> Cli
         messages: said("12:30"),
         ..SavedTarget::default()
     };
-    client.restore(saved.chain([carl]).collect());
+    client.restore(saved.chain([carl]).collect(), None);
     client.handle_connected(true, NOW);
     let ls = format!(":s CAP * LS :{caps}");
     let ack = format!(":s CAP * ACK :{caps}");
@@ -485,4 +485,117 @@ fn a_channel_a_bouncer_reads_without_us_is_asked_for_its_history() {
     hear_at(&mut client, NOW, &[":me!u@h JOIN #a"]);
     list(&mut client, "", &[("#a", "12:00")]);
     assert_eq!(asked(&mut client), ["#b"]);
+}
+
+#[test]
+fn a_channel_that_is_quiet_while_we_are_out_of_it_still_names_what_may_be_missing() {
+    let mut client = back_in(
+        &[("#a", None), ("#b", None), ("#c", None)],
+        Config::new("me"),
+        CAPS,
+    );
+    let no = ":s 474 me #b :Cannot join channel (+b)";
+    let joined = [ENTERED, ":me!u@h JOIN #a", no, ":me!u@h JOIN #c"];
+    hear_at(&mut client, NOW, &joined);
+    list(&mut client, "", &[("#a", "12:00"), ("#b", "12:00")]);
+    let later = [
+        ":me!u@h JOIN #b",
+        "@time=2026-01-01T14:00:00.000Z :bob!u@h PRIVMSG #b :what did I miss",
+    ];
+    let gap = Event::HistoryGap {
+        target: "#b".into(),
+        after_ms: at("12:00"),
+        before_ms: at("14:00"),
+    };
+    assert!(hear_at(&mut client, NOW, &later).contains(&gap));
+}
+
+#[test]
+fn a_label_says_which_list_an_answer_is() {
+    let channels = [("#a", None), ("#b", None)];
+    let caps = format!("{CAPS} labeled-response");
+    let mut client = back_in(&channels, Config::new("me"), &caps);
+    let joined = [ENTERED, ":me!u@h JOIN #a", ":me!u@h JOIN #b"];
+    hear_at(&mut client, NOW, &joined);
+    let asked = written(&mut client);
+    let mut labels = asked.iter().filter(|line| line.contains("TARGETS"));
+    let label = labels.next_back().and_then(|line| line.split(' ').next());
+    list(
+        &mut client,
+        &format!("{} ", label.unwrap()),
+        &[("ann", "13:00")],
+    );
+    let asked = latest(&mut client, 0);
+    assert!(asked.len() == 1 && asked[0].contains(" ann "), "{asked:?}");
+}
+
+#[test]
+fn a_channel_we_heard_from_last_names_what_may_be_missing_before_its_page_comes() {
+    let mut client = Client::new(Config::new("me"));
+    let key = MessageKey {
+        time_ms: at("12:00"),
+        seq: 1,
+    };
+    let saved = SavedTarget {
+        name: "#a".into(),
+        is_channel: true,
+        messages: vec![ChatMessage::new(key, "bob", MessageKind::Privmsg)],
+        ..SavedTarget::default()
+    };
+    client.restore(vec![saved], None);
+    client.handle_connected(true, NOW);
+    let ls = format!(":s CAP * LS :{CAPS}");
+    let ack = format!(":s CAP * ACK :{CAPS}");
+    let gap = Event::HistoryGap {
+        target: "#a".into(),
+        after_ms: at("12:00"),
+        before_ms: NOW.unix_ms,
+    };
+    let heard = hear_at(&mut client, NOW, &[&ls, &ack, ":s 001 me :Welcome"]);
+    assert!(heard.contains(&gap), "{heard:?}");
+}
+
+#[test]
+fn somebody_who_wrote_before_we_were_caught_up_is_found_after_a_restart() {
+    let mut client = back_in(&[("#a", None)], Config::new("me"), CAPS);
+    hear_at(&mut client, NOW, &[":me!u@h JOIN #a"]);
+    let lines = written(&mut client);
+    let mut lists = lines.iter().filter(|line| line.contains("TARGETS"));
+    let since = lists.next().unwrap().clone();
+    assert!(since.contains(" timestamp=2026-01-01T12:29:59."), "{since}");
+    let caught_up_ms = |events: &[Event]| {
+        events.iter().find_map(|event| match event {
+            Event::CaughtUp { at_ms } => Some(*at_ms),
+            _ => None,
+        })
+    };
+
+    // the app stores this, and is stopped before the server says who wrote to us
+    let live = "@time=2026-01-01T14:00:00.000Z;msgid=l1 :bob!u@h PRIVMSG #a :hi";
+    let heard = hear_at(&mut client, NOW, &[live]);
+    assert_eq!(caught_up_ms(&heard), None);
+    let messages = client.messages("#a", None, 9).into_iter().cloned();
+    let saved = SavedTarget {
+        name: "#a".into(),
+        is_channel: true,
+        messages: messages.collect(),
+        ..SavedTarget::default()
+    };
+    let mut client = Client::new(Config::new("me"));
+    client.restore(vec![saved], Some(at("12:30")));
+    client.handle_connected(true, NOW);
+    let ls = format!(":s CAP * LS :{CAPS}");
+    let ack = format!(":s CAP * ACK :{CAPS}");
+    let welcome = [&*ls, &*ack, ":s 001 me :Welcome", ":me!u@h JOIN #a"];
+    hear_at(&mut client, NOW, &welcome);
+    assert!(written(&mut client).contains(&since));
+
+    list(&mut client, "", &[]);
+    let page = [":s BATCH +h chathistory #a", ":s BATCH -h"];
+    hear_at(&mut client, NOW, &page);
+    let lines = written(&mut client);
+    let token = lines.iter().find_map(|line| line.strip_prefix("PING "));
+    let answer = format!(":s PONG s :{}", token.unwrap());
+    let heard = hear_at(&mut client, NOW, &[&answer]);
+    assert_eq!(caught_up_ms(&heard), Some(at("14:00")));
 }

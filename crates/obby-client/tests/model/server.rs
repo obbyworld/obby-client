@@ -1,5 +1,6 @@
 //! A server that takes messages, relays them, and gives them out again as history.
 
+use crate::Lists;
 use crate::world::{CHANNELS, Chat, NAMES, SEATS, World, chat_of, person};
 use obby_client::proto::{RawMessage, format_server_time, parse_server_time};
 use std::collections::BTreeSet;
@@ -227,7 +228,29 @@ impl World {
         self.habits.limit.min(asked.expect("a limit is a number"))
     }
 
+    /// What a push says of one of the last messages for somebody.
+    pub(crate) fn pushed(&self, seat: usize, back: usize) -> Option<String> {
+        let who = person(seat);
+        let is_for_them = |number: &usize| {
+            let said = &self.log[*number];
+            let chat = said.chat_for(who);
+            let since = chat.and_then(|chat| self.seats[seat].since.get(&chat));
+            said.from != who && !said.text.contains('\n') && since.is_some_and(|at| at <= number)
+        };
+        let mut numbers = (0..self.log.len()).rev().filter(is_for_them);
+        self.lines_of(numbers.nth(back)?, "").pop()
+    }
+
     fn serve_targets(&mut self, seat: usize, line: &RawMessage) {
+        match self.habits.lists {
+            Lists::Given => {}
+            Lists::Unanswered => return,
+            Lists::Refused => {
+                let tags = tags([&label_of(line)]);
+                let no = "FAIL CHATHISTORY INVALID_PARAMS TARGETS :No";
+                return self.tell(seat, format!("{tags}:s {no}"));
+            }
+        }
         let (after_ms, before_ms) = (place(line, 1), place(line, 2));
         let mut found: Vec<(u64, Chat)> = (0..NAMES.len())
             .filter_map(|chat| Some((self.log[*self.history(seat, chat).last()?].time_ms, chat)))

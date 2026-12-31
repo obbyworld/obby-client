@@ -282,7 +282,8 @@ bool obby_client_send(struct obby_client_t *client,
 /**
  * Hand a new client the chats the caller stored, before it connects.
  *
- * `saved_json` is an array of `SavedTarget`. Returns `false` when `client` or `saved_json` is null
+ * `saved_json` is an array of `SavedTarget`. `caught_up_ms` is the `at_ms` of the last `caught_up`
+ * event the caller got, or 0 when it never got one. Returns `false` when `client` or `saved_json` is null
  * or the JSON does not parse, and then nothing was restored.
  *
  * # Safety
@@ -290,7 +291,9 @@ bool obby_client_send(struct obby_client_t *client,
  *
  * The handle must not be in use on another thread while this call runs.
  */
-bool obby_client_restore(struct obby_client_t *client, const char *saved_json);
+bool obby_client_restore(struct obby_client_t *client,
+                         const char *saved_json,
+                         uint64_t caught_up_ms);
 
 /**
  * Read the connection itself as JSON: phase, nick, capabilities, server settings, bots and calls.

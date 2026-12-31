@@ -13,7 +13,11 @@ What an app has to change:
 - Expect a `history_gap` at each reconnect in the channels you heard from last. Their page closes it.
 - Give `forget_conversation` the `newest` message the reader saw, as `targets` tells it. When something newer came
   in the meantime, the conversation stays and no `conversation_forgotten` comes.
-- Answer our `PING` in a test server of your own, or neither the channels nor `caught_up` come.
+- Store the `at_ms` of each `caught_up` and give the last one to `restore`, or nothing when you never got one (0 in
+  TypeScript and C). A program that is stopped before that event then still finds everybody who wrote.
+- Handle `ModelChange::MessageReplaced`, `message_replaced`: remove the message at `key` and store the new one,
+  without announcing it.
+- Answer our `PING` in a test server of your own, or `caught_up` does not come and we join late.
 
 What is new:
 
@@ -22,10 +26,11 @@ What is new:
   Something can still be missing, since a server can have refused some of it. What you ask for with `history`
   ends in its own events.
 - `read_pushed` takes in a line that a web push brought, also before you connect. A message arrives in
-  `message_added` with `pushed` set, a `MARKREAD` moves the marker, and an `INVITE` arrives in `invited`. A line
-  that brings nothing new gives no event, so show nothing for it.
-- The server's own copy of a pushed message replaces it, with the same `key` and `msgid`: in a `history_page`, or
-  in a second `message_added`. Store it over the one you have, since a push can hold only a part of the text.
+  `message_added` with `pushed` set, a `MARKREAD` moves the marker up to the newest message you hold, and an
+  `INVITE` arrives in `invited`. A line that brings nothing new, or a message without a `time`, gives no event, so
+  show nothing for it.
+- The server's own copy of a pushed message replaces it in a `message_replaced`, since a push can hold only a part
+  of the text or a wrong time.
 - An encrypted message in a push has the `encryption` `unreadable` and no text until that copy comes.
 - How far you have read your private chats arrives before the member details of your channels. A chat you
   have read to its end is asked about only once something new comes, right after that message.

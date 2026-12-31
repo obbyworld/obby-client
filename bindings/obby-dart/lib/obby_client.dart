@@ -64,10 +64,13 @@ class ObbyClient implements Finalizable {
   ///
   /// They can be read right away, and once the client connects it joins the channels again and asks
   /// for what it missed.
-  void restore(List<SavedTarget> saved) {
+  ///
+  /// [caughtUpMs] is the `atMs` of the last [ObbyEventCaughtUp] you got, or null when you never got one.
+  /// Without it a message of somebody can be missing after your app was stopped before that event.
+  void restore(List<SavedTarget> saved, {required int? caughtUpMs}) {
     _alive();
     final json = jsonEncode([for (final target in saved) target.toJson()]);
-    if (!_withString(json, (json) => native.restore(_handle, json))) {
+    if (!_withString(json, (json) => native.restore(_handle, json, caughtUpMs ?? 0))) {
       throw ArgumentError(_takeString(native.lastError()), 'saved');
     }
   }

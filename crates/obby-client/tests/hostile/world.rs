@@ -152,6 +152,12 @@ impl Seat {
                 mentions,
                 ..
             }
+            | ModelChange::MessageReplaced {
+                target,
+                unread,
+                mentions,
+                ..
+            }
             | ModelChange::ReadMarkerMoved {
                 target,
                 unread,
@@ -519,7 +525,7 @@ impl World {
         let chats = chats.collect();
         seat.client = new.client;
         seat.client.load_keys(seat.saved.clone());
-        seat.client.restore(chats);
+        seat.client.restore(chats, None);
         self.drain(index);
         self.seats[index].read_counts();
     }

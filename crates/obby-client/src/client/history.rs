@@ -25,13 +25,15 @@ use crate::batch::ClosedBatch;
 use crate::command::{HistoryPoint, HistoryRange};
 use crate::model::{Chat, ChatMessage, MessageLog};
 use crate::session::{self, Page};
-use crate::wall_clock::CLOCK_SKEW_MS;
 
 /// How many messages we ask for in each chat after a reconnect.
 const CATCH_UP_LIMIT: u16 = 100;
 
 /// How many requests may wait before we stop asking who else wrote to us.
 const MAX_CATCHING_UP: usize = 1_000;
+
+/// 9999-01-01, which is later than anything and still a time that servers read.
+const FAR_AHEAD_MS: u64 = 253_370_764_800_000;
 
 /// The tag on a page of history that holds everything there was to send.
 const END_TAG: &str = "draft/chathistory-end";
@@ -75,10 +77,11 @@ impl Ask {
         }
     }
 
-    /// The chats with something new since we last heard anything.
-    fn targets(heard_ms: u64, now_ms: u64) -> Self {
+    /// The chats with something new since we last heard anything. Our own clock can be behind, so it
+    /// says nothing about where the list ends.
+    fn targets(heard_ms: u64) -> Self {
         let from = moment(heard_ms.saturating_sub(1));
-        let to = moment(now_ms.saturating_add(CLOCK_SKEW_MS));
+        let to = moment(FAR_AHEAD_MS);
         Self {
             selector: "TARGETS",
             // a list can be full of chats of one moment, and from before it we would get it again
@@ -295,7 +298,7 @@ pub(super) struct History {
     requests: VecDeque<Request>,
     next_serial: u64,
     /// When we last heard anything before the link dropped, until we know who wrote to us since.
-    away_since_ms: Option<u64>,
+    pub(super) away_since_ms: Option<u64>,
 }
 
 impl History {
@@ -442,19 +445,15 @@ impl Client {
         let mut recounted = Vec::new();
         for (_, channel) in self.model.channels_mut() {
             let name = channel.name.clone();
-            let is_new = channel.log.missed.is_none();
             let mut chat = Chat::from(channel);
-            if chat.missed_from(horizon_ms).1 {
+            if chat.missed_from(horizon_ms, sure_ms).1 {
                 recounted.push(session::read_marker_moved(name, &chat));
-            }
-            if let Some(missed) = chat.log.missed.as_mut().filter(|_| is_new) {
-                missed.is_sure = missed.after_ms < sure_ms;
             }
         }
         for (_, query) in self.model.conversations_mut() {
             let name = query.nick.clone();
             let mut chat = Chat::from(query);
-            if chat.missed_from(horizon_ms).1 {
+            if chat.missed_from(horizon_ms, 0).1 {
                 recounted.push(session::read_marker_moved(name, &chat));
             }
         }
@@ -462,8 +461,10 @@ impl Client {
         self.events
             .extend(recounted.map(|change| Event::ModelChanged { change }));
         if self.caps.has("draft/chathistory") {
+            let since_ms = self.history.away_since_ms;
+            let since_ms = since_ms.filter(|at_ms| *at_ms <= horizon_ms);
             let heard_ms = self.model.heard_ms();
-            self.history.away_since_ms.get_or_insert(heard_ms);
+            self.history.away_since_ms = Some(since_ms.unwrap_or(heard_ms));
         }
     }
 
@@ -483,10 +484,12 @@ impl Client {
         let logs = self.model.channels().map(|(_, channel)| channel);
         let missed = logs.filter_map(|it| Some((it.name.clone(), it.log.missed?)));
         let (sure, unsure): (Vec<_>, Vec<_>) = missed.partition(|(_, missed)| missed.is_sure);
+        let latest_ms = self.wall_clock.latest_ms();
+        for (name, _) in &unsure {
+            self.tell_gap(name, latest_ms, false);
+        }
         if let (2.., Some(oldest_ms)) = (sure.len(), sure.iter().map(|it| it.1.after_ms).min()) {
-            let latest_ms = self.wall_clock.latest_ms();
             for (name, missed) in unsure {
-                self.tell_gap(&name, latest_ms, false);
                 self.catch_up_chat(name, missed.after_ms);
             }
             self.ask_targets(oldest_ms, true);
@@ -502,19 +505,23 @@ impl Client {
     fn ask_targets(&mut self, since_ms: u64, is_about_channels: bool) {
         let ask = Ask {
             is_about_channels,
-            ..Ask::targets(since_ms, self.wall_clock.latest_ms())
+            ..Ask::targets(since_ms)
         };
         self.ask_history(None, None, ask, Vec::new(), CATCH_UP_LIMIT);
     }
 
-    fn catch_up_chat(&mut self, name: String, heard_ms: u64) {
+    pub(super) fn catch_up_chat(&mut self, name: String, heard_ms: u64) {
         let ask = Ask::since(heard_ms);
         self.ask_history(None, Some(name), ask, Vec::new(), CATCH_UP_LIMIT);
     }
 
     /// Take in which chats have something new.
     pub(super) fn finish_targets(&mut self, batch: &ClosedBatch) {
-        match self.history.take(|request| request.target.is_none()) {
+        let label = batch.tags.get("label");
+        let is_it = |request: &Request| {
+            request.target.is_none() && (label.is_none() || request.label.as_deref() == label)
+        };
+        match self.history.take(is_it) {
             Some(request) if request.ask.is_about_channels => {
                 self.catch_up_channels(Some(batch));
             }
@@ -554,9 +561,9 @@ impl Client {
             let is_in = channel.members.contains_key(&us);
             let is_quiet = match newest.get(key) {
                 Some(at_ms) => at_ms.is_some_and(|at_ms| at_ms <= missed.after_ms),
-                None => is_whole && is_in,
+                None => is_whole,
             };
-            if is_quiet {
+            if is_quiet && is_in {
                 let closed = nothing_missed(&mut channel.log, &channel.name, before_ms);
                 self.events.extend(closed);
             } else if list.is_none() || is_in || is_bouncer || self.pending_joins.is_pending(key) {
@@ -608,8 +615,9 @@ impl Client {
             if self.history.requests.len() >= MAX_CATCHING_UP {
                 return;
             }
-            let missed = self.model.log(&key).and_then(|log| log.missed);
-            self.catch_up_chat(name, missed.map_or(since_ms, |missed| missed.after_ms));
+            let log = self.model.log(&key);
+            let after_ms = log.map_or(since_ms, |log| log.asked_since(since_ms));
+            self.catch_up_chat(name, after_ms);
             open.insert(key);
         }
         if is_whole {
@@ -881,7 +889,7 @@ impl Client {
         } else if !self.isupport.is_channel(&target) {
             // the next connection finds a person again only when it looks as far back as we did
             let since_ms = request.ask.after_ms.saturating_add(1);
-            let held_ms = self.history.away_since_ms.unwrap_or(since_ms);
+            let held_ms = (self.history.away_since_ms).unwrap_or_else(|| self.model.heard_ms());
             self.history.away_since_ms = Some(held_ms.min(since_ms));
         }
     }

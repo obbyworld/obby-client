@@ -2,7 +2,8 @@
 
 use super::{hear_at, register, written};
 use obby_client::{
-    ChatMessage, Client, Command, Config, Event, ModelChange, Now, ReadMarker, SavedTarget,
+    ChatMessage, Client, Command, Config, Event, MessageKey, ModelChange, Now, ReadMarker,
+    SavedTarget,
 };
 
 const CAPS: &str = "server-time message-tags batch draft/chathistory";
@@ -49,7 +50,7 @@ fn stored() -> Vec<SavedTarget> {
 
 fn restored(saved: Vec<SavedTarget>) -> Client {
     let mut client = Client::new(Config::new("me"));
-    client.restore(saved);
+    client.restore(saved, None);
     client
 }
 
@@ -95,6 +96,17 @@ fn added(events: &[Event]) -> Vec<(&str, &ChatMessage)> {
                 target, message, ..
             },
         } => Some((target.as_str(), &**message)),
+        _ => None,
+    });
+    messages.collect()
+}
+
+/// The rows the server's own copies replace, with these copies.
+fn replaced(events: &[Event]) -> Vec<(MessageKey, &ChatMessage)> {
+    let messages = events.iter().filter_map(|event| match event {
+        Event::ModelChanged {
+            change: ModelChange::MessageReplaced { key, message, .. },
+        } => Some((*key, &**message)),
         _ => None,
     });
     messages.collect()
@@ -171,13 +183,17 @@ fn a_pushed_message_and_the_copy_of_the_server_are_one_message() {
         connect(&mut client);
 
         let heard = hear(&mut client, copy);
+        assert_eq!(added(&heard), []);
         let paged = heard.iter().find_map(|event| match event {
             Event::HistoryPage { messages, .. } => messages.last(),
             _ => None,
         });
-        let ours = paged.or(added(&heard).first().map(|(_, message)| *message));
+        assert_eq!(paged.is_some(), copy.len() > 1);
+        let replaced = replaced(&heard);
         assert!(
-            ours.is_some_and(|ours| Some(ours.key) == key
+            matches!(replaced.as_slice(), [(was, ours)] if Some(*was) == key
+                && ours.key == *was
+                && paged.is_none_or(|paged| paged.text == ours.text)
                 && ours.text == "hello me"
                 && ours.mentions_me
                 && !ours.pushed),
@@ -206,7 +222,8 @@ fn pushes_that_overtake_each_other_all_arrive() {
 
 #[test]
 fn a_pushed_line_that_is_none_for_us_changes_nothing() {
-    let long = format!(":bob!u@h PRIVMSG me :{}", "x".repeat(100_000));
+    const TIME: &str = "@time=2026-01-01T13:00:00.000Z";
+    let long = format!("{TIME} :bob!u@h PRIVMSG me :{}", "x".repeat(100_000));
     let lines = [
         "",
         " ",
@@ -215,16 +232,19 @@ fn a_pushed_line_that_is_none_for_us_changes_nothing() {
         "@msgid=x",
         ":bob",
         &long,
-        ":bob!u@h PRIVMSG me :hi\r\n:bob!u@h PRIVMSG me :again",
-        ":bob!u@h PRIVMSG me :hi\0",
-        "PRIVMSG me :from nobody",
-        ": PRIVMSG me :from nobody",
-        ":me!u@h PRIVMSG bob :from ourselves",
-        ":#obby PRIVMSG me :from a channel",
-        ":a,b!u@h PRIVMSG me :from two",
-        ":irc.example.org PRIVMSG me :from a server",
-        ":bob!u@h PRIVMSG",
-        ":bob!u@h PRIVMSG #elsewhere :me",
+        "@time=2026-01-01T13:00:00.000Z :bob!u@h PRIVMSG me :hi\r\n:bob!u@h PRIVMSG me :again",
+        "@time=2026-01-01T13:00:00.000Z :bob!u@h PRIVMSG me :hi\0",
+        "@time=2026-01-01T13:00:00.000Z PRIVMSG me :from nobody",
+        "@time=2026-01-01T13:00:00.000Z : PRIVMSG me :from nobody",
+        "@time=2026-01-01T13:00:00.000Z :me!u@h PRIVMSG bob :from ourselves",
+        "@time=2026-01-01T13:00:00.000Z :#obby PRIVMSG me :from a channel",
+        "@time=2026-01-01T13:00:00.000Z :a,b!u@h PRIVMSG me :from two",
+        "@time=2026-01-01T13:00:00.000Z :irc.example.org PRIVMSG me :from a server",
+        "@time=2026-01-01T13:00:00.000Z :bob!u@h PRIVMSG",
+        ":bob!u@h PRIVMSG me :at no time",
+        "@time=never :bob!u@h PRIVMSG me :at no time",
+        "@time=2099-01-01T00:00:00.000Z :bob!u@h PRIVMSG me :at a time that cannot be true",
+        "@time=2026-01-01T13:00:00.000Z :bob!u@h PRIVMSG #elsewhere :me",
         "@time=2026-01-01T11:59:00.000Z :bob!u@h PRIVMSG #obby :older than what we hold",
         "@time=2026-01-01T12:00:00.000Z;msgid=c1 :bob!u@h PRIVMSG #obby :what we hold",
         "PING :x",
@@ -248,6 +268,9 @@ fn a_pushed_line_that_is_none_for_us_changes_nothing() {
         "MARKREAD #obby timestamp=never",
         "MARKREAD #obby timestamp=2099-01-01T00:00:00.000Z",
         "MARKREAD #elsewhere timestamp=2026-01-01T13:00:00.000Z",
+        "@time=2026-01-01T13:00:00.000Z :bob!u@h PRIVMSG @#obby :to the operators",
+        "@time=2026-01-01T13:00:00.000Z :bob!u@h PRIVMSG me,amy :to two",
+        ":bob!u@h INVITE amy #new",
         ":bob!u@h INVITE me",
         ":bob!u@h INVITE me nowhere",
     ];
@@ -262,15 +285,146 @@ fn a_pushed_line_that_is_none_for_us_changes_nothing() {
     assert_eq!(sent_after_login(client), sent_after_login(untouched));
 }
 
+/// The gaps the host hears of, with the chat each is in.
+fn gaps(events: &[Event]) -> Vec<(&str, u64, u64)> {
+    let gaps = events.iter().filter_map(|event| match event {
+        Event::HistoryGap {
+            target,
+            after_ms,
+            before_ms,
+        } => Some((target.as_str(), *after_ms, *before_ms)),
+        _ => None,
+    });
+    gaps.collect()
+}
+
 #[test]
-fn a_time_that_cannot_be_true_becomes_the_moment_the_push_came() {
-    for time in ["", "@time=2099-01-01T00:00:00.000Z ", "@time=never "] {
-        let mut client = restored(stored());
-        let heard = push(&mut client, &format!("{time}:bob!u@h PRIVMSG me :hi"));
-        let added = added(&heard);
-        let at_ms = added.first().map(|(_, message)| message.key.time_ms);
-        assert_eq!(at_ms, Some(AFTERNOON.unix_ms), "{time}");
+fn a_channel_that_holds_only_pushed_messages_is_caught_up_with() {
+    const PUSHED: &str = "@time=2026-01-01T13:00:00.000Z;msgid=c9 :bob!u@h PRIVMSG #obby :me";
+    let quiet = SavedTarget {
+        name: "#obby".into(),
+        is_channel: true,
+        ..SavedTarget::default()
+    };
+    let mut client = restored(vec![quiet]);
+    push(&mut client, PUSHED);
+    let kept = store(&client);
+    for client in [client, restored(kept)] {
+        let lines = sent_after_login(client);
+        let since = "CHATHISTORY LATEST #obby timestamp=2026-01-01T12:59:59.989Z 100";
+        assert!(lines.contains(&since.to_string()), "{lines:?}");
     }
+}
+
+#[test]
+fn a_conversation_that_holds_only_pushed_messages_names_what_may_be_missing() {
+    let mut client = restored(Vec::new());
+    for clock in ["13:10", "13:00"] {
+        let line = format!("@time=2026-01-01T{clock}:00.000Z;msgid={clock} :eve PRIVMSG me :hi");
+        push(&mut client, &line);
+    }
+    register(&mut client, "server-time message-tags");
+    let live = "@time=2026-01-01T13:30:00.000Z;msgid=e3 :eve!u@h PRIVMSG me :hello?";
+    let heard = hear(&mut client, &[live]);
+    assert_eq!(gaps(&heard), [("eve", time("13:00"), time("13:30"))]);
+}
+
+#[test]
+fn a_conversation_that_begins_with_a_push_while_we_are_connected_is_asked_about() {
+    let mut client = Client::new(Config::new("me"));
+    register(&mut client, &format!("{CAPS} draft/read-marker"));
+    let login = ":s 900 me me!u@h me :You are logged in";
+    let list = ":s BATCH +l draft/chathistory-targets";
+    hear(&mut client, &[login, list, ":s BATCH -l"]);
+    written(&mut client);
+    let line = "@time=2026-01-01T13:00:00.000Z;msgid=p1 :cat!u@h PRIVMSG me :one".into();
+    client.send(Command::ReadPushed { line }, AFTERNOON);
+    let lines = written(&mut client);
+    let is_asked = |start: &str| lines.iter().any(|line| line.starts_with(start));
+    assert!(is_asked("CHATHISTORY LATEST cat "), "{lines:?}");
+    assert!(is_asked("MARKREAD cat"), "{lines:?}");
+
+    // the link drops before the answer, and somebody wrote before the one of the push did
+    client.handle_disconnected();
+    client.handle_connected(true, AFTERNOON);
+    register(&mut client, CAPS);
+    let lines = written(&mut client);
+    let is_late = |line: &String| line.contains("TARGETS") && line.contains("T12:59");
+    assert!(!lines.iter().any(is_late), "{lines:?}");
+}
+
+#[test]
+fn what_history_has_after_a_pushed_message_is_unread() {
+    let mut client = restored(vec![SavedTarget {
+        name: "#obby".into(),
+        is_channel: true,
+        ..SavedTarget::default()
+    }]);
+    let first = "msgid=c1 :bob!u@h PRIVMSG #obby :one";
+    push(
+        &mut client,
+        &format!("@time=2026-01-01T13:00:00.000Z;{first}"),
+    );
+    connect(&mut client);
+    hear(&mut client, &[":me!u@h JOIN #obby"]);
+    let lines = [
+        ":s BATCH +h chathistory #obby",
+        &format!("@batch=h;time=2026-01-01T13:00:00.000Z;{first}"),
+        "@batch=h;time=2026-01-01T13:30:00.000Z;msgid=c2 :bob!u@h PRIVMSG #obby :two",
+        ":s BATCH -h",
+    ];
+    hear(&mut client, &lines);
+    let unread = client.targets().into_iter().map(|target| target.unread);
+    assert_eq!(unread.collect::<Vec<_>>(), [2]);
+}
+
+#[test]
+fn a_pushed_time_says_nothing_about_the_clock() {
+    let ahead = "@time=2026-01-02T13:00:00.000Z;msgid=d9 :bob!u@h PRIVMSG me :hi";
+    let mut client = restored(stored());
+    assert_eq!(added(&push(&mut client, ahead)).len(), 1);
+    let kept = store(&client);
+    for mut client in [client, restored(kept)] {
+        register(&mut client, "message-tags");
+        let heard = hear(&mut client, &[":amy!u@h PRIVMSG me :no time"]);
+        let at_ms = added(&heard)
+            .first()
+            .map(|(_, message)| message.key.time_ms);
+        assert_eq!(at_ms, Some(AFTERNOON.unix_ms));
+    }
+}
+
+#[test]
+fn a_pushed_message_moves_to_the_time_the_server_has_for_it() {
+    let mut client = restored(stored());
+    let wrong = "@time=2026-01-02T10:00:00.000Z;msgid=d9 :bob!u@h PRIVMSG me :hi";
+    let was = added(&push(&mut client, wrong))[0].1.key;
+    connect(&mut client);
+    let right = "@time=2026-01-01T13:00:00.000Z;msgid=d9 :bob!u@h PRIVMSG me :hi";
+    let heard = hear(&mut client, &[right]);
+    let replaced = replaced(&heard);
+    assert_eq!(replaced.len(), 1);
+    assert_eq!(replaced[0].0, was);
+    assert_eq!(replaced[0].1.key.time_ms, time("13:00"));
+
+    let lines = sent_after_login(restored(store(&client)));
+    let since = "CHATHISTORY TARGETS timestamp=2026-01-01T12:59:59.989Z ";
+    assert!(
+        lines.iter().any(|line| line.starts_with(since)),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn a_pushed_marker_reads_no_further_than_what_we_hold() {
+    let mut client = restored(stored());
+    push(
+        &mut client,
+        "MARKREAD #obby timestamp=2026-01-02T13:00:00.000Z",
+    );
+    let line = "@time=2026-01-01T13:00:00.000Z;msgid=c9 :bob!u@h PRIVMSG #obby :me";
+    push(&mut client, line);
+    assert_eq!(mentions(&client, "#obby"), Some(1));
 }
 
 #[test]
@@ -324,8 +478,8 @@ fn a_whisper_stays_where_the_push_put_it() {
          :bob!u@h PRIVMSG me :psst",
     ];
     let heard = hear(&mut client, &lines);
-    let last = added(&heard).last().map(|(target, _)| *target);
-    assert_eq!(last, Some("bob"));
+    assert_eq!(added(&heard).iter().filter(|it| it.1.is_said()).count(), 0);
+    assert_eq!(replaced(&heard).len(), 1);
     assert_eq!(texts(&client, "bob"), ["before", "psst"]);
     assert!(!texts(&client, "#obby").contains(&"psst".to_string()));
 }

@@ -6,8 +6,8 @@
 
 use obby_client::{
     ChatMessage, Client, Command, Config, ConnectionPhase, EncryptedFile, EncryptionAction,
-    EncryptionProblem, EncryptionState, Event, KeysProblem, MessageEncryption, Now, Refusal,
-    SavedKeys, Secret, SendFailure, SendKind, SendOptions, TypingState, WithheldReason,
+    EncryptionProblem, EncryptionState, Event, KeysProblem, MessageEncryption, ModelChange, Now,
+    Refusal, SavedKeys, Secret, SendFailure, SendKind, SendOptions, TypingState, WithheldReason,
     decrypt_file,
 };
 use obby_proto::{MessageSource, MessageTag, RawMessage};
@@ -53,6 +53,19 @@ impl Person {
     fn feed(&mut self, line: &str) {
         self.client
             .handle_bytes(format!("{line}\r\n").as_bytes(), self.now());
+        self.collect();
+    }
+
+    /// Read what a server that leaves out the frames pushes of a line.
+    fn read_pushed(&mut self, from: &str, line: &RawMessage, msgid: usize) {
+        let mut pushed = RawMessage::new(&line.command, line.params.clone());
+        pushed.source = Some(MessageSource::parse(&format!("{from}!u@h")));
+        let time = obby_proto::format_server_time(self.now().unix_ms);
+        pushed.tags.set(MessageTag::new("time", time));
+        let msgid = format!("m{msgid}");
+        pushed.tags.set(MessageTag::new("msgid", msgid));
+        let line = pushed.to_string().into();
+        self.client.send(Command::ReadPushed { line }, self.now());
         self.collect();
     }
 
@@ -429,14 +442,7 @@ fn a_push_leaves_an_encrypted_message_for_the_copy_of_the_server_to_open() {
     alice.say("bob", SECRET);
     let mut lines = alice.take_lines().into_iter();
     let line = lines.find(|line| line.is("PRIVMSG")).expect("sent");
-    let mut pushed = line.clone();
-    pushed.source = Some(MessageSource::parse("alice!u@h"));
-    pushed.tags.set(MessageTag::new("msgid", "m900"));
-    let command = Command::ReadPushed {
-        line: pushed.to_string().into(),
-    };
-    bob.client.send(command, bob.now());
-    bob.collect();
+    bob.read_pushed("alice", &line, 900);
     let closed = bob.last("alice").expect("shown");
     assert_eq!(closed.encryption, Some(MessageEncryption::Unreadable));
     assert_eq!((closed.text.as_str(), closed.pushed), ("", true));
@@ -447,6 +453,54 @@ fn a_push_leaves_an_encrypted_message_for_the_copy_of_the_server_to_open() {
     assert_eq!((opened.text.as_str(), opened.pushed), (SECRET, false));
     assert_eq!(bob.messages("alice").len(), 1);
     assert!(bob.is_live());
+}
+
+#[test]
+fn the_pushes_of_one_long_message_end_as_one_row() {
+    for pushes in 1..=2 {
+        let (mut alice, mut bob) = pair(NO_ECHO);
+        let (mut file, _) = sealed_file(&mut alice).expect("seeded");
+        file.url.push_str(&"x".repeat(500));
+        alice.send_file("bob", file.clone(), "");
+        let mut lines = alice.take_lines();
+        lines.retain(|line| line.is("PRIVMSG"));
+        assert_eq!(lines.len(), 2);
+        bob.events.clear();
+        for (number, line) in lines.iter().take(pushes).enumerate() {
+            bob.read_pushed("alice", line, 900 + number);
+        }
+        for (number, line) in lines.into_iter().enumerate() {
+            deliver(&mut alice, &mut bob, line, 900 + number, NO_ECHO);
+        }
+        let held = bob.messages("alice");
+        assert_eq!(held.len(), 1, "{pushes}");
+        let whole = Some(MessageEncryption::File { file });
+        assert_eq!((&held[0].encryption, held[0].pushed), (&whole, false));
+
+        let mut added = 0;
+        let mut stored = std::collections::BTreeMap::new();
+        for event in &bob.events {
+            let Event::ModelChanged { change } = event else {
+                continue;
+            };
+            match change {
+                ModelChange::MessageAdded { message, .. } => {
+                    added += 1;
+                    stored.insert(message.key, message);
+                }
+                ModelChange::MessageReplaced { key, message, .. } => {
+                    stored.remove(key);
+                    stored.insert(message.key, message);
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(added, pushes, "the message is news once");
+        assert_eq!(
+            stored.into_values().map(|held| &**held).collect::<Vec<_>>(),
+            held
+        );
+    }
 }
 
 #[test]

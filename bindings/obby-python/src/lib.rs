@@ -173,9 +173,10 @@ impl Client {
         Ok(())
     }
 
-    /// Hand a new client the chats the host stored, before it connects.
-    fn restore(&mut self, saved: &Bound<'_, PyAny>) -> PyResult<()> {
-        self.inner.restore(from_python(saved)?);
+    /// Hand a new client the chats the host stored, before it connects, with the `at_ms` of the last
+    /// `caught_up` event it got.
+    fn restore(&mut self, saved: &Bound<'_, PyAny>, caught_up_ms: Option<u64>) -> PyResult<()> {
+        self.inner.restore(from_python(saved)?, caught_up_ms);
         Ok(())
     }
 

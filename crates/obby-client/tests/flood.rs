@@ -478,7 +478,7 @@ impl World {
                 ..SavedTarget::default()
             }
         });
-        self.us.restore(saved.collect());
+        self.us.restore(saved.collect(), None);
         self.caught_up_at_ms = None;
         self.server.is_registered = false;
         let now = self.now();
@@ -626,7 +626,7 @@ impl World {
                 Event::SendFailed { id, reason } => {
                     panic!("{:?}: {id} failed: {reason:?}", self.server.kind);
                 }
-                Event::CaughtUp => {
+                Event::CaughtUp { .. } => {
                     assert_eq!(self.caught_up_at_ms, None, "it comes once");
                     self.caught_up_at_ms = Some(self.now_ms);
                 }

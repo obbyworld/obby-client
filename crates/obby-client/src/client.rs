@@ -575,7 +575,14 @@ pub enum Event {
     ///
     /// Behind a bouncer that passes a join on to its network, we wait up to 30 seconds for the answer.
     /// When we log in to an account only later, we ask for more after this and say nothing at the end.
-    CaughtUp,
+    ///
+    /// Store `at_ms` and give it to [`Client::restore`] when your program starts again. What you stored
+    /// before this event can be newer than a message of somebody that did not come yet.
+    CaughtUp {
+        /// Up to when we know everybody who wrote to us, in milliseconds since the Unix epoch.
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        at_ms: u64,
+    },
     /// The answer to [`Command::ListMasks`], once it is complete.
     MasksListed {
         /// The channel.
@@ -736,6 +743,10 @@ pub struct Client {
     /// ones the host has not written yet.
     #[cfg(feature = "e2ee")]
     awaited: VecDeque<encryption::Sealed>,
+    /// The row a push left of each long message that is arriving on this connection, by its chat and
+    /// what its lines have in common.
+    #[cfg(feature = "e2ee")]
+    pushed_parts: BTreeMap<(obby_proto::CaseFolded, String), String>,
     /// What encryption had to do with the line being folded.
     #[cfg(feature = "e2ee")]
     reading: Option<crate::model::MessageEncryption>,
@@ -820,6 +831,8 @@ impl Client {
             #[cfg(feature = "e2ee")]
             awaited: VecDeque::new(),
             #[cfg(feature = "e2ee")]
+            pushed_parts: BTreeMap::new(),
+            #[cfg(feature = "e2ee")]
             reading: None,
         }
     }
@@ -855,6 +868,8 @@ impl Client {
                 Deadline::PingKeepalive => self.ping(DEAD_LINK_MS),
                 Deadline::DeadLink => self.events.push_back(Event::LinkDead),
                 Deadline::Login => self.login_timed_out(),
+                Deadline::Enter if self.catching_up == CatchingUp::Entering => self.join_channels(),
+                Deadline::Enter => {}
                 Deadline::ChannelList => self.end_channel_list(SendFailure::Unanswered),
                 Deadline::SteadyLink => self.link.backoff.reset(),
                 Deadline::ReclaimNick => self.reclaim_nick(),

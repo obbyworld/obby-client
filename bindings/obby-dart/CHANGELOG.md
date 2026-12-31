@@ -8,7 +8,10 @@ What an app has to change:
 - Expect an `ObbyEventHistoryGap` at each reconnect in the channels you heard from last. Their page closes it.
 - Give `CommandForgetConversation` the `newest` message the reader saw, as `targets` tells it. When something newer
   came in the meantime, the conversation stays and no `ModelChangeConversationForgotten` comes.
-- Answer our `PING` in a test server of your own, or neither the channels nor `ObbyEventCaughtUp` come.
+- Store the `atMs` of each `ObbyEventCaughtUp` and give the last one to `restore` as `caughtUpMs`, or null when you
+  never got one. An app that is stopped before that event then still finds everybody who wrote.
+- Handle `ModelChangeMessageReplaced`: remove the message at `key` and store the new one, without a notification.
+- Answer our `PING` in a test server of your own, or `ObbyEventCaughtUp` does not come and we join late.
 
 What is new:
 
@@ -17,11 +20,11 @@ What is new:
   Something can still be missing, since a server can have refused some of it. What you ask for with
   `CommandHistory` ends in its own events.
 - `CommandReadPushed` takes in a line that a web push brought, also before you connect. A message arrives in
-  `ModelChangeMessageAdded` with `pushed` set, a `MARKREAD` moves the marker, and an `INVITE` arrives in
-  `ObbyEventInvited`. A line that brings nothing new gives no event, so show nothing for it.
-- The server's own copy of a pushed message replaces it, with the same `key` and `msgid`: in an
-  `ObbyEventHistoryPage`, or in a second `ModelChangeMessageAdded`. Store it over the one you have, since a push can
-  hold only a part of the text.
+  `ModelChangeMessageAdded` with `pushed` set, a `MARKREAD` moves the marker up to the newest message you hold, and
+  an `INVITE` arrives in `ObbyEventInvited`. A line that brings nothing new, or a message without a `time`, gives no
+  event, so show nothing for it.
+- The server's own copy of a pushed message replaces it in a `ModelChangeMessageReplaced`, since a push can hold only
+  a part of the text or a wrong time.
 - An encrypted message in a push has the `encryption` `MessageEncryptionUnreadable` and no text until that copy
   comes.
 - How far you have read your private chats arrives before the member details of your channels. A chat you

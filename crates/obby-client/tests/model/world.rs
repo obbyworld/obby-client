@@ -66,6 +66,11 @@ pub(crate) enum Step {
     Restart {
         seat: usize,
     },
+    /// A push brings one of the last messages for a seat.
+    Push {
+        seat: usize,
+        back: usize,
+    },
     Read {
         seat: usize,
         chat: Chat,
@@ -229,6 +234,15 @@ impl World {
             Step::Drop { seat } => self.drop_link(seat),
             Step::Connect { seat } => self.connect(seat),
             Step::Restart { seat } => self.restart(seat),
+            Step::Push { seat, back } => {
+                let now = self.now();
+                if let Some(line) = self.pushed(seat, back) {
+                    let line = line.into();
+                    self.seats[seat]
+                        .client
+                        .send(Command::ReadPushed { line }, now);
+                }
+            }
             Step::Read { seat, chat } => self.read(seat, chat),
             Step::ReadElsewhere { seat, chat } => {
                 if self.habits.markers && !self.seats[seat].since.is_empty() {
@@ -354,7 +368,7 @@ impl World {
             sent.end.get_or_insert(Err(SendFailure::Unanswered));
         }
         seat.client = new_client(index, self.habits);
-        seat.client.restore(seat.store.saved());
+        (seat.client).restore(seat.store.saved(), seat.store.caught_up_ms);
         for target in seat.client.targets() {
             if let Some(chat) = seat.store.chats.get_mut(&target.name) {
                 chat.counts = (target.unread, target.mentions);

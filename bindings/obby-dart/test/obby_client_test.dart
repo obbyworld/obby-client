@@ -342,7 +342,7 @@ void main() {
         readMarker: const ReadMarkerNotTold(),
         messages: earlier.messages('#obby'),
       ),
-    ]);
+    ], caughtUpMs: null);
     expect(client.targets().single.name, '#obby');
     expect(client.messages('#obby').single.text, 'hello');
 

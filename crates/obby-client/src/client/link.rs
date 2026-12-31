@@ -290,6 +290,7 @@ impl Client {
         self.named_modes = NamedModes::default();
         self.markers.reset();
         self.abandon_requests();
+        self.timers.clear(&Deadline::Enter);
         self.timers.clear(&Deadline::PingKeepalive);
         self.timers.clear(&Deadline::DeadLink);
         self.timers.clear(&Deadline::SteadyLink);

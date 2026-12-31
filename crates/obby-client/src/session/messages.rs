@@ -353,6 +353,8 @@ fn page_of<'a>(history: &'a mut Option<&mut Page>, chat: &Chat) -> Option<&'a mu
 /// `None` for a channel we are not in, so a server cannot name channels into being.
 fn insert(ctx: &mut Context<'_>, chat: &Chat, message: ChatMessage) -> Option<Vec<ModelChange>> {
     if let Some(page) = page_of(&mut ctx.history, chat) {
+        let held = ctx.model.chat_mut(&chat.key);
+        let replaced = held.and_then(|mut held| held.confirm(&chat.name, &message));
         // the host files a message by its key, so one we already hold keeps the key it has
         let log = ctx.model.log_mut(&chat.key);
         let held = log.and_then(|log| log.recognise(&message));
@@ -360,7 +362,7 @@ fn insert(ctx: &mut Context<'_>, chat: &Chat, message: ChatMessage) -> Option<Ve
             historical: true,
             ..held.cloned().unwrap_or(message)
         });
-        return Some(Vec::new());
+        return Some(replaced.into_iter().collect());
     }
     let mut held: ChatMut<'_> = if chat.is_channel {
         ctx.model.channel_mut(&chat.key)?.into()
@@ -369,14 +371,16 @@ fn insert(ctx: &mut Context<'_>, chat: &Chat, message: ChatMessage) -> Option<Ve
             .conversation_or_insert(chat.key.clone(), &chat.name)
             .into()
     };
-    let confirmed = held.confirm(&message);
-    if confirmed.is_none() && !held.insert(message.clone()) {
+    if let Some(replaced) = held.confirm(&chat.name, &message) {
+        return Some(alloc::vec![replaced]);
+    }
+    if !held.insert(message.clone()) {
         return Some(Vec::new());
     }
     let (_, unread, mentions) = held.unread();
     Some(alloc::vec![ModelChange::MessageAdded {
         target: chat.name.clone(),
-        message: Box::new(confirmed.unwrap_or(message)),
+        message: Box::new(message),
         send_id: None,
         unread,
         mentions,

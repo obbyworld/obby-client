@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub(crate) struct Store {
     pub(crate) chats: BTreeMap<String, StoredChat>,
+    pub(crate) caught_up_ms: Option<u64>,
 }
 
 #[derive(Default)]
@@ -44,6 +45,7 @@ impl Store {
                 after_ms,
                 before_ms,
             } => self.chat(target).gaps.push((after_ms, before_ms)),
+            Event::CaughtUp { at_ms } => self.caught_up_ms = Some(at_ms),
             _ => {}
         }
     }
@@ -62,6 +64,18 @@ impl Store {
                 ..
             } => {
                 let chat = self.chat(target);
+                chat.add(*message);
+                chat.counts = (unread, mentions);
+            }
+            ModelChange::MessageReplaced {
+                target,
+                key,
+                message,
+                unread,
+                mentions,
+            } => {
+                let chat = self.chat(target);
+                chat.messages.retain(|held| held.key != key);
                 chat.add(*message);
                 chat.counts = (unread, mentions);
             }
@@ -124,9 +138,15 @@ impl StoredChat {
             }
         };
         match self.messages.iter_mut().find(is_it) {
+            Some(held) if held.pushed && !message.pushed => *held = message,
             Some(held) => held.msgid = held.msgid.take().or(message.msgid),
             None => self.messages.push(message),
         }
+    }
+
+    pub(crate) fn is_in_a_gap(&self, time_ms: u64) -> bool {
+        let mut gaps = self.gaps.iter();
+        gaps.any(|(first_ms, last_ms)| (*first_ms..=*last_ms).contains(&time_ms))
     }
 
     /// Cut the stretch between these moments out of every gap.

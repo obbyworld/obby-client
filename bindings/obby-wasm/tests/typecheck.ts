@@ -21,7 +21,7 @@ const client = new ObbyClient({ nick: "typed", retention: 200 });
 // what the page stored last time comes back before we connect
 client.restore([
   { name: "#obby", is_channel: true, key: null, topic: null, read_marker: { type: "not_told" }, messages: [] },
-]);
+], 0);
 
 client.handleConnected(true, 0, 0);
 

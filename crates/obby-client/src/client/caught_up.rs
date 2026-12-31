@@ -9,6 +9,7 @@ use obby_proto::RawMessage;
 
 use super::pacing::Lane;
 use super::{Client, Event};
+use crate::timer::{ANSWER_TIMEOUT_MS, Deadline};
 
 const PING_PREFIX: &str = "obby-caught-up-";
 
@@ -67,6 +68,8 @@ impl Client {
     /// Learn where we are before we join our channels.
     pub(super) fn wait_to_enter(&mut self) {
         self.catching_up = CatchingUp::Entering;
+        let deadline_ms = self.monotonic_ms.saturating_add(ANSWER_TIMEOUT_MS);
+        self.timers.set(Deadline::Enter, deadline_ms);
         self.send_line(&RawMessage::new("PING", [format!("{PING_PREFIX}0")]));
     }
 
@@ -89,7 +92,9 @@ impl Client {
             return;
         }
         self.catching_up = CatchingUp::Idle;
-        self.events.push_back(Event::CaughtUp);
+        let since_ms = self.history.away_since_ms;
+        let at_ms = since_ms.unwrap_or_else(|| self.model.heard_ms());
+        self.events.push_back(Event::CaughtUp { at_ms });
     }
 }
 
@@ -101,7 +106,6 @@ mod tests {
 
     use super::super::testing::{events, hears, negotiate, sent};
     use super::*;
-    use crate::timer::ANSWER_TIMEOUT_MS;
     use crate::{
         ChatMessage, Config, MessageKey, MessageKind, ModelChange, Now, Parted, SavedTarget,
     };
@@ -124,7 +128,7 @@ mod tests {
     /// A client that holds these chats, up to the welcome of a server with these capabilities.
     fn back_in(chats: &[&str], caps: &str) -> Client {
         let mut client = Client::new(Config::new("me"));
-        client.restore(chats.iter().map(|name| saved(name)).collect());
+        client.restore(chats.iter().map(|name| saved(name)).collect(), None);
         negotiate(&mut client, true, caps);
         hears(&mut client, ":s 900 me me!u@h me :You are logged in");
         hears(&mut client, ":s 001 me :Welcome");
@@ -145,7 +149,7 @@ mod tests {
     }
 
     fn caught_up(events: &[Event]) -> usize {
-        let is_it = |event: &&Event| **event == Event::CaughtUp;
+        let is_it = |event: &&Event| matches!(event, Event::CaughtUp { .. });
         events.iter().filter(is_it).count()
     }
 
@@ -205,7 +209,7 @@ mod tests {
             )
         };
         assert!(events.iter().any(refused));
-        assert_eq!(events.last(), Some(&Event::CaughtUp));
+        assert!(matches!(events.last(), Some(Event::CaughtUp { .. })));
     }
 
     #[test]
@@ -229,6 +233,32 @@ mod tests {
         let lines = sent(&mut client);
         assert_eq!(caught_up(&events(&mut client)), 0);
         assert_eq!(pong(&mut client, &lines), 1);
+    }
+
+    #[test]
+    fn a_server_that_never_says_what_it_takes_is_joined_all_the_same() {
+        let mut client = back_in(&["#a", "#b"], "");
+        assert_eq!(sent(&mut client), "PING obby-caught-up-0\r\n");
+        tick(&mut client, ANSWER_TIMEOUT_MS - 1);
+        assert_eq!(sent(&mut client), "");
+        assert_eq!(client.poll_timeout(), Some(ANSWER_TIMEOUT_MS));
+        tick(&mut client, ANSWER_TIMEOUT_MS);
+        assert_eq!(sent(&mut client), "JOIN #a,#b\r\n");
+    }
+
+    #[test]
+    fn what_sends_nothing_waits_for_no_channel() {
+        let mut client = back_in(&["#a", "#b"], "");
+        sent(&mut client);
+        let line = "@time=1970-01-01T00:00:00.000Z :bob!u@h PRIVMSG me :hi".into();
+        for command in [
+            crate::Command::ReadPushed { line },
+            crate::Command::SetHighlights { words: Vec::new() },
+            crate::Command::SetIgnored { masks: Vec::new() },
+        ] {
+            client.send(command, client.clock());
+            assert_eq!(sent(&mut client), "");
+        }
     }
 
     #[test]
@@ -262,7 +292,7 @@ mod tests {
             .collect();
         // an empty one says that nobody else wrote, and Bob is not in the list
         assert_eq!(pages.len(), 2, "{pages:?}");
-        assert_eq!(events.last(), Some(&Event::CaughtUp));
+        assert!(matches!(events.last(), Some(Event::CaughtUp { .. })));
     }
 
     #[test]

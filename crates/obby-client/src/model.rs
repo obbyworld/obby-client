@@ -459,7 +459,7 @@ pub struct MessageLog {
 }
 
 /// What we may have missed in a chat while we were away.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Missed {
     pub(crate) after_ms: u64,
     /// We heard something later elsewhere before the link dropped, so we have all that was said here
@@ -507,10 +507,24 @@ impl MessageLog {
     ///
     /// When an earlier drop left something missing we still start from there, because what we heard
     /// after it does not fill the hole. A message from after `horizon_ms` has a time that cannot be
-    /// true, so we go by the others.
-    fn missed_from(&mut self, horizon_ms: u64) -> Option<u64> {
+    /// true, so we go by the others. We are sure of a chat we heard from before `sure_ms`.
+    ///
+    /// A push can come without the ones before it, so where we hold nothing else everything from the
+    /// first of them on may be missing.
+    pub(crate) fn missed_from(&mut self, horizon_ms: u64, sure_ms: u64) -> Option<u64> {
+        let first_ms = self.first()?.key.time_ms;
         if self.iter().all(|message| message.pushed) {
-            return None;
+            let held = self.missed.unwrap_or_default();
+            let after_ms = self
+                .missed
+                .map_or(first_ms, |_| held.after_ms.min(first_ms));
+            self.missed = Some(Missed {
+                after_ms,
+                is_sure: false,
+                is_told: false,
+                ..held
+            });
+            return Some(after_ms);
         }
         if self.heard_ms > horizon_ms {
             let theirs = self
@@ -522,15 +536,27 @@ impl MessageLog {
                 .max()
                 .unwrap_or(0);
         }
-        let after_ms = self.missed.map_or(self.heard_ms, |missed| missed.after_ms);
+        // a push that came first says nothing about what we heard before it
+        let held_ms = self.missed.map(|missed| missed.after_ms);
+        let after_ms = held_ms.map_or(self.heard_ms, |held_ms| held_ms.min(self.heard_ms));
         self.missed = Some(Missed {
             after_ms,
-            is_sure: self.missed.is_some_and(|missed| missed.is_sure),
+            is_sure: (self.missed).map_or(after_ms < sure_ms, |missed| missed.is_sure),
             is_told: false,
             is_open: self.missed.is_some_and(|missed| missed.is_open),
         });
         self.starts(came_at(self.iter()));
         Some(after_ms)
+    }
+
+    /// Since when to ask what this person wrote, when somebody did after `since_ms`.
+    pub(crate) fn asked_since(&self, since_ms: u64) -> u64 {
+        let after_ms = self.missed.map_or(since_ms, |missed| missed.after_ms);
+        if self.heard_ms == 0 {
+            after_ms.min(since_ms)
+        } else {
+            after_ms
+        }
     }
 
     /// What is missing in front of a message at this moment, unless the host knows. Our own clock
@@ -576,7 +602,7 @@ impl MessageLog {
         if message.is_heard() {
             self.heard_ms = self.heard_ms.max(message.key.time_ms);
         }
-        if !message.own && !message.historical && !message.pushed {
+        if message.is_heard() && !message.historical {
             // `start_ms` can come from our own clock, which may be ahead of the server's
             self.start_ms = self.start_ms.min(message.key.time_ms.saturating_sub(1));
         }
@@ -636,7 +662,6 @@ impl MessageLog {
     /// our own message in history can only be known by what it says, and by not being from before we
     /// said it.
     pub(crate) fn recognise(&mut self, replayed: &ChatMessage) -> Option<&ChatMessage> {
-        self.confirm(replayed);
         if let Some(msgid) = replayed.msgid.as_ref().filter(|_| replayed.own)
             && !self.contains(msgid)
             && let Some(key) = filed_by_us(self.iter(), replayed)
@@ -648,24 +673,51 @@ impl MessageLog {
         self.held(replayed)
     }
 
-    /// Put the server's own copy of a message in the place of the one a push brought, returning it.
-    pub(crate) fn confirm(&mut self, copy: &ChatMessage) -> Option<&ChatMessage> {
-        let key = self
-            .held(copy)
-            .filter(|held| held.pushed && !copy.pushed)?
-            .key;
-        let held = self.messages.get_mut(&key)?;
-        *held = ChatMessage {
+    /// Put the server's own copy of a message in the place of the one a push brought, returning the
+    /// key that one had. A time that only the push gave would hide what was said before it, so the
+    /// message moves to where the server has it.
+    fn confirm(&mut self, copy: &ChatMessage) -> Option<(MessageKey, &ChatMessage)> {
+        let held = self.held(copy).filter(|held| held.pushed && !copy.pushed)?;
+        let was = held.key;
+        let held = self.messages.remove(&was)?;
+        let is_there = was.time_ms == copy.key.time_ms;
+        let key = if is_there { was } else { copy.key };
+        if let Some(msgid) = &copy.msgid {
+            self.by_msgid.insert(msgid.clone(), key);
+        }
+        self.heard_ms = self.heard_ms.max(copy.key.time_ms);
+        // the server pushes to who is there, so what came after this is news
+        let before_ms = copy.key.time_ms.saturating_sub(1);
+        self.starts(before_ms);
+        self.start_ms = self.start_ms.min(before_ms);
+        let copy = ChatMessage {
             key,
             historical: false,
-            reactions: core::mem::take(&mut held.reactions),
+            reactions: held.reactions,
             #[cfg(feature = "obby")]
-            link_preview: held.link_preview.take(),
-            redacted: held.redacted.take(),
+            link_preview: held.link_preview,
+            redacted: held.redacted,
             ..copy.clone()
         };
-        self.heard_ms = self.heard_ms.max(copy.key.time_ms);
-        Some(held)
+        Some((was, self.messages.entry(key).or_insert(copy)))
+    }
+
+    /// Let the row of one pushed line stand for the next line of the same message too. Returns the
+    /// key of the row the next one had, with the one that stands for both.
+    #[cfg(feature = "e2ee")]
+    fn join_parts(&mut self, part: &str, next: &str) -> Option<(MessageKey, &ChatMessage)> {
+        let key = self.get(part).filter(|held| held.pushed)?.key;
+        let gone = self.get(next).map(|held| (held.pushed, held.key));
+        if part == next || gone.is_some_and(|(is_pushed, _)| !is_pushed) {
+            return None;
+        }
+        let gone = gone.map(|(_, gone)| gone);
+        gone.inspect(|gone| drop(self.messages.remove(gone)));
+        self.by_msgid.remove(part);
+        self.by_msgid.insert(next.to_string(), key);
+        let row = self.messages.get_mut(&key)?;
+        row.msgid = Some(next.to_string());
+        Some((gone?, row))
     }
 
     /// Our copy of a message, found by its id, or by what it says when it has none.

@@ -235,11 +235,14 @@ fn what_we_read_as_one_identity_is_never_told_for_another() {
         bouncer_network: Some("7".into()),
         ..Config::new("me")
     });
-    client.restore(vec![SavedTarget {
-        name: "#obby".into(),
-        is_channel: true,
-        ..SavedTarget::default()
-    }]);
+    client.restore(
+        vec![SavedTarget {
+            name: "#obby".into(),
+            is_channel: true,
+            ..SavedTarget::default()
+        }],
+        None,
+    );
     client.send(
         Command::MarkRead {
             target: "#obby".into(),
@@ -521,7 +524,7 @@ fn a_restart_changes_no_count_in_a_channel_we_never_read() {
         ..SavedTarget::default()
     };
     let mut client = Client::new(Config::new("me"));
-    client.restore(vec![saved]);
+    client.restore(vec![saved], None);
     assert_eq!(counts(&client, "#obby"), before);
 }
 
@@ -574,11 +577,14 @@ fn a_reconnect_tells_the_host_what_history_has_since_we_met_somebody() {
 #[test]
 fn a_join_tells_the_host_what_history_has_since_then() {
     let mut client = registered(CAPS);
-    client.restore(vec![SavedTarget {
-        name: "#obby".into(),
-        is_channel: true,
-        ..SavedTarget::default()
-    }]);
+    client.restore(
+        vec![SavedTarget {
+            name: "#obby".into(),
+            is_channel: true,
+            ..SavedTarget::default()
+        }],
+        None,
+    );
     hear(
         &mut client,
         &[
@@ -686,7 +692,7 @@ fn a_stored_message_is_ignored_by_the_masks_of_now() {
     };
     let mut client = Client::new(Config::new("me"));
     say_to_us(&mut client, &[], &["bob"]);
-    client.restore(vec![saved]);
+    client.restore(vec![saved], None);
     let held = client.messages("#obby", None, 9);
     let ignored: Vec<_> = held.iter().map(|message| message.ignored).collect();
     assert_eq!(ignored, [false, true]);

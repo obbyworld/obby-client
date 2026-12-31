@@ -511,26 +511,25 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(optional = false))]
         newest: Option<crate::MessageKey>,
     },
-    /// Take in one line that a web push brought, before we connect or at any other time. It sends
-    /// nothing and changes nothing we send later, except that we also ask how far a person new to us
-    /// was read. [`restore`](crate::Client::restore) the chats first, and set the highlights and the
-    /// ignored people, or the counts are wrong.
+    /// Take in one line that a web push brought, before we connect or at any other time. It changes
+    /// nothing we send, except that we also ask about a chat that begins with it: what else was said
+    /// there, and how far we read a private one. [`restore`](crate::Client::restore) the chats first,
+    /// and set the highlights and the ignored people, or the counts are wrong.
     ///
     /// - A message arrives in [`ModelChange::MessageAdded`](crate::ModelChange::MessageAdded) with
     ///   `pushed` set, behind an [`Event::HistoryGap`](crate::Event::HistoryGap) when we may have
     ///   missed something before it. No event means that there is nothing new, so show nothing.
-    /// - The server can cut the text of a push. Its own copy replaces ours later, in an
-    ///   [`Event::HistoryPage`](crate::Event::HistoryPage) or in a second `MessageAdded`, with the
-    ///   same key and the same `msgid`.
+    /// - The server can cut the text of a push. Its own copy replaces ours later, in a
+    ///   [`ModelChange::MessageReplaced`](crate::ModelChange::MessageReplaced).
     /// - An encrypted message arrives as [`Unreadable`](crate::MessageEncryption::Unreadable) with no
     ///   text, also with the keys loaded, because the session that opens it ends with the connection.
     ///   The text comes with the server's copy, when that can be opened.
-    /// - `MARKREAD` moves our marker, because we read the chat elsewhere, and `INVITE` arrives in
-    ///   [`Event::Invited`](crate::Event::Invited) unless we are connected, since the server says it
-    ///   there too.
+    /// - `MARKREAD` moves our marker up to the newest message we hold there, because we read the chat
+    ///   elsewhere, and `INVITE` arrives in [`Event::Invited`](crate::Event::Invited) unless we are
+    ///   connected, since the server says it there too.
     ///
-    /// We drop every other line, one that is broken or too long, one about a channel we are not in
-    /// and one that is older than what we hold.
+    /// We drop every other line, one that is broken or too long, one about a channel we are not in,
+    /// a message without a `time` that can be true and one that is older than what we hold.
     ReadPushed {
         /// The line, as the push held it once decrypted.
         line: Secret,

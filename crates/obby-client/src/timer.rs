@@ -63,6 +63,8 @@ pub(crate) enum Deadline {
     DeadLink,
     /// Give up on a login the server stopped answering.
     Login,
+    /// Join our channels without what the server says about itself.
+    Enter,
     /// Give up on a list of channels.
     ChannelList,
     /// This connection lasted, so the next loss starts with a short wait.

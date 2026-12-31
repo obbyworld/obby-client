@@ -10,8 +10,8 @@ use alloc::vec::Vec;
 use obby_proto::{CaseFolded, Casemapping, Isupport, RawMessage as Line, parse_channel_modes};
 
 use crate::model::{
-    Channel, Chat, ChatMessage, MAX_CHANNELS, MAX_MODES, Member, Model, Person, ReadMarker, Whois,
-    insert_within, set_metadata,
+    Channel, Chat, ChatMessage, MAX_CHANNELS, MAX_MODES, Member, MessageKey, Model, Person,
+    ReadMarker, Whois, insert_within, set_metadata,
 };
 use crate::wall_clock::WallClock;
 
@@ -86,6 +86,24 @@ pub enum ModelChange {
         /// ours and we sent it on this connection.
         #[cfg_attr(feature = "ts", ts(type = "number | null"))]
         send_id: Option<u64>,
+        /// How many messages there are unread now.
+        unread: u32,
+        /// How many of those mention us.
+        mentions: u32,
+    },
+    /// The message at `key` is another row now: the server's own copy of one that
+    /// [`Command::ReadPushed`](crate::Command::ReadPushed) brought. Put it in the place of that row, or
+    /// add it when you have none, and announce nothing, since it was announced before.
+    ///
+    /// It can have more text and another time, and so another `key`. A page of history can hold it
+    /// too, right after this.
+    MessageReplaced {
+        /// The channel or nick it belongs to, as the server spells it.
+        target: String,
+        /// The key of the row to replace.
+        key: MessageKey,
+        /// The message.
+        message: Box<ChatMessage>,
         /// How many messages there are unread now.
         unread: u32,
         /// How many of those mention us.
@@ -290,7 +308,9 @@ impl Context<'_> {
             .tag("time")
             .and_then(obby_proto::parse_server_time)
             .unwrap_or(self.wall_clock.latest_ms());
-        self.wall_clock.saw(stamped);
+        if !self.pushed {
+            self.wall_clock.saw(stamped);
+        }
         stamped
     }
 

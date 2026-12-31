@@ -202,14 +202,14 @@ impl Client {
             return;
         };
         for change in &mut changes {
-            if let ModelChange::MessageAdded {
-                target, send_id, ..
-            } = change
-            {
+            if let ModelChange::MessageAdded { send_id, .. } = change {
                 *send_id = sent;
-                if !self.isupport.is_channel(target) {
-                    self.ask_marker(target);
-                }
+            }
+            if let ModelChange::MessageAdded { target, .. }
+            | ModelChange::MessageReplaced { target, .. } = change
+                && !self.isupport.is_channel(target)
+            {
+                self.ask_marker(target);
             }
             // NAMES gives us nicks and prefixes and nothing else, so joining is when we go and ask
             // who these people actually are
@@ -225,6 +225,9 @@ impl Client {
         self.meet_bots(message, &changes);
         for change in changes {
             if let ModelChange::MessageAdded {
+                target, message, ..
+            }
+            | ModelChange::MessageReplaced {
                 target, message, ..
             } = &change
             {

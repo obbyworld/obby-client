@@ -55,7 +55,7 @@ class Client:
         casemapping: str = "",
     ) -> bool: ...
     def send(self, command: Command, monotonic_ms: int, unix_ms: int) -> None: ...
-    def restore(self, saved: list[SavedTarget]) -> None: ...
+    def restore(self, saved: list[SavedTarget], caught_up_ms: int | None) -> None: ...
 
 # --- generated model types: start ---
 #
@@ -903,26 +903,25 @@ class CommandForgetConversation(TypedDict):
     """
 
 class CommandReadPushed(TypedDict):
-    """Take in one line that a web push brought, before we connect or at any other time. It sends
-    nothing and changes nothing we send later, except that we also ask how far a person new to us
-    was read. `restore` the chats first, and set the highlights and the
-    ignored people, or the counts are wrong.
+    """Take in one line that a web push brought, before we connect or at any other time. It changes
+    nothing we send, except that we also ask about a chat that begins with it: what else was said
+    there, and how far we read a private one. `restore` the chats first,
+    and set the highlights and the ignored people, or the counts are wrong.
 
     - A message arrives in `ModelChangeMessageAdded` with
       `pushed` set, behind an `ObbyEventHistoryGap` when we may have
       missed something before it. No event means that there is nothing new, so show nothing.
-    - The server can cut the text of a push. Its own copy replaces ours later, in an
-      `ObbyEventHistoryPage` or in a second `MessageAdded`, with the
-      same key and the same `msgid`.
+    - The server can cut the text of a push. Its own copy replaces ours later, in a
+      `ModelChangeMessageReplaced`.
     - An encrypted message arrives as `Unreadable` with no
       text, also with the keys loaded, because the session that opens it ends with the connection.
       The text comes with the server's copy, when that can be opened.
-    - `MARKREAD` moves our marker, because we read the chat elsewhere, and `INVITE` arrives in
-      `ObbyEventInvited` unless we are connected, since the server says it
-      there too.
+    - `MARKREAD` moves our marker up to the newest message we hold there, because we read the chat
+      elsewhere, and `INVITE` arrives in `ObbyEventInvited` unless we are
+      connected, since the server says it there too.
 
-    We drop every other line, one that is broken or too long, one about a channel we are not in
-    and one that is older than what we hold.
+    We drop every other line, one that is broken or too long, one about a channel we are not in,
+    a message without a `time` that can be true and one that is older than what we hold.
     """
     type: Literal["read_pushed"]
     line: Secret
@@ -1719,6 +1718,26 @@ class ModelChangeMessageAdded(TypedDict):
     mentions: int
     """How many of those mention us."""
 
+class ModelChangeMessageReplaced(TypedDict):
+    """The message at `key` is another row now: the server's own copy of one that
+    `CommandReadPushed` brought. Put it in the place of that row, or
+    add it when you have none, and announce nothing, since it was announced before.
+
+    It can have more text and another time, and so another `key`. A page of history can hold it
+    too, right after this.
+    """
+    type: Literal["message_replaced"]
+    target: str
+    """The channel or nick it belongs to, as the server spells it."""
+    key: MessageKey
+    """The key of the row to replace."""
+    message: ChatMessage
+    """The message."""
+    unread: int
+    """How many messages there are unread now."""
+    mentions: int
+    """How many of those mention us."""
+
 class ModelChangeMessageEdited(TypedDict):
     """A message gained or lost a reaction, was deleted, or got its link preview.
 
@@ -1853,7 +1872,7 @@ ModelChangeChannelRenamed = TypedDict("ModelChangeChannelRenamed", {"type": Lite
 #
 # Every change carries the new value, so a host applies it to its own copy without reading the
 # model back.
-ModelChange = Union[ModelChangeMessageAdded, ModelChangeMessageEdited, ModelChangeChannelJoined, ModelChangeChannelParted, ModelChangeMemberChanged, ModelChangeMemberLeft, ModelChangeMembersReset, ModelChangePersonChanged, ModelChangeChannelTopicChanged, ModelChangeNickChanged, ModelChangeChannelModesChanged, ModelChangeConversationForgotten, ModelChangeOurModesChanged, ModelChangeReadMarkerMoved, ModelChangeMetadataChanged, ModelChangeWhoisReceived, ModelChangeChannelRenamed]
+ModelChange = Union[ModelChangeMessageAdded, ModelChangeMessageReplaced, ModelChangeMessageEdited, ModelChangeChannelJoined, ModelChangeChannelParted, ModelChangeMemberChanged, ModelChangeMemberLeft, ModelChangeMembersReset, ModelChangePersonChanged, ModelChangeChannelTopicChanged, ModelChangeNickChanged, ModelChangeChannelModesChanged, ModelChangeConversationForgotten, ModelChangeOurModesChanged, ModelChangeReadMarkerMoved, ModelChangeMetadataChanged, ModelChangeWhoisReceived, ModelChangeChannelRenamed]
 
 
 class NamedMode(TypedDict):
@@ -2239,8 +2258,13 @@ class ObbyEventCaughtUp(TypedDict):
 
     Behind a bouncer that passes a join on to its network, we wait up to 30 seconds for the answer.
     When we log in to an account only later, we ask for more after this and say nothing at the end.
+
+    Store `at_ms` and give it to `restore` when your program starts again. What you stored
+    before this event can be newer than a message of somebody that did not come yet.
     """
     type: Literal["caught_up"]
+    at_ms: int
+    """Up to when we know everybody who wrote to us, in milliseconds since the Unix epoch."""
 
 class ObbyEventMasksListed(TypedDict):
     """The answer to `CommandListMasks`, once it is complete."""

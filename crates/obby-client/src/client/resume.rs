@@ -39,26 +39,31 @@ impl Client {
     /// asks for what it missed. We count what is unread from the messages and the marker given
     /// here, so a host stores no count of its own.
     ///
+    /// `caught_up_ms` is the `at_ms` of the last [`Event::CaughtUp`](crate::Event::CaughtUp) the host
+    /// got, from which on we ask who wrote to us. Without one we go by the newest message.
+    ///
     /// ```
     /// # use obby_client::{Client, Config, SavedTarget};
     /// let mut client = Client::new(Config::new("me"));
-    /// client.restore(vec![SavedTarget {
+    /// let obby = SavedTarget {
     ///     name: "#obby".into(),
     ///     is_channel: true,
     ///     ..SavedTarget::default()
-    /// }]);
+    /// };
+    /// client.restore(vec![obby], None);
     /// assert_eq!(client.targets()[0].name, "#obby");
     /// ```
-    pub fn restore(&mut self, saved: Vec<SavedTarget>) {
+    pub fn restore(&mut self, saved: Vec<SavedTarget>, caught_up_ms: Option<u64>) {
+        self.history.away_since_ms = caught_up_ms;
         let ignored = self.model.attention.ignored(self.isupport.casemapping());
         for mut target in saved {
             for message in &mut target.messages {
                 ignored.mark(message);
             }
             let key = self.isupport.fold(&target.name);
-            let newest = target.messages.iter().map(|message| message.key).max();
-            let newest_ms = newest.map_or(0, |key| key.time_ms);
-            self.wall_clock.saw(newest_ms);
+            let heard = target.messages.iter().filter(|message| !message.pushed);
+            let newest_ms = heard.map(|message| message.key.time_ms).max();
+            self.wall_clock.saw(newest_ms.unwrap_or(0));
             for message in &target.messages {
                 self.model.reserve_message_key(message.key);
             }

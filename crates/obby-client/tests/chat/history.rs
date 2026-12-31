@@ -287,12 +287,15 @@ fn a_page_is_one_event_and_an_older_one_stays_out_of_the_tail_we_hold() {
 #[test]
 fn a_page_as_long_as_the_server_allows_is_full_even_when_it_says_so_after_we_asked() {
     let mut client = Client::new(Config::new("me"));
-    client.restore(vec![SavedTarget {
-        name: "#obby".into(),
-        is_channel: true,
-        messages: stored(&[("a", "12:00")]),
-        ..SavedTarget::default()
-    }]);
+    client.restore(
+        vec![SavedTarget {
+            name: "#obby".into(),
+            is_channel: true,
+            messages: stored(&[("a", "12:00")]),
+            ..SavedTarget::default()
+        }],
+        None,
+    );
     register(&mut client, CAPS);
     assert!(
         written(&mut client)
@@ -1177,28 +1180,31 @@ fn stored(messages: &[(&str, &str)]) -> Vec<ChatMessage> {
 #[test]
 fn a_restored_client_shows_its_chats_and_catches_up_from_them() {
     let mut client = Client::new(Config::new("me"));
-    client.restore(vec![
-        SavedTarget {
-            name: "#a[1]".into(),
-            is_channel: true,
-            key: Some("secret".into()),
-            topic: Some("welcome".into()),
-            read_marker: ReadMarker::At {
-                time_ms: time("12:00"),
+    client.restore(
+        vec![
+            SavedTarget {
+                name: "#a[1]".into(),
+                is_channel: true,
+                key: Some("secret".into()),
+                topic: Some("welcome".into()),
+                read_marker: ReadMarker::At {
+                    time_ms: time("12:00"),
+                },
+                messages: stored(&[("a", "12:00"), ("b", "12:01")]),
             },
-            messages: stored(&[("a", "12:00"), ("b", "12:01")]),
-        },
-        SavedTarget {
-            name: "^room".into(),
-            is_channel: true,
-            ..SavedTarget::default()
-        },
-        SavedTarget {
-            name: "bob".into(),
-            messages: stored(&[("dm", "12:02")]),
-            ..SavedTarget::default()
-        },
-    ]);
+            SavedTarget {
+                name: "^room".into(),
+                is_channel: true,
+                ..SavedTarget::default()
+            },
+            SavedTarget {
+                name: "bob".into(),
+                messages: stored(&[("dm", "12:02")]),
+                ..SavedTarget::default()
+            },
+        ],
+        None,
+    );
     let targets = client.targets();
     let names: Vec<(&str, bool, u32)> = targets
         .iter()
@@ -1244,16 +1250,19 @@ fn the_tail_we_keep_is_short_whatever_a_host_restores() {
         retention: 3,
         ..Config::new("me")
     });
-    client.restore(vec![SavedTarget {
-        name: "bob".into(),
-        messages: stored(&[
-            ("a", "12:00"),
-            ("b", "12:01"),
-            ("c", "12:02"),
-            ("d", "12:03"),
-        ]),
-        ..SavedTarget::default()
-    }]);
+    client.restore(
+        vec![SavedTarget {
+            name: "bob".into(),
+            messages: stored(&[
+                ("a", "12:00"),
+                ("b", "12:01"),
+                ("c", "12:02"),
+                ("d", "12:03"),
+            ]),
+            ..SavedTarget::default()
+        }],
+        None,
+    );
     assert_eq!(held(&client, "bob"), ["b", "c", "d"]);
     assert_eq!(Config::new("me").retention, 500);
 }

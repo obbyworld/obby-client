@@ -5,6 +5,7 @@
 //! - A send ends once, and as sent only when the server has all of it.
 //! - The unread counts are what somebody would count who looks at the messages.
 
+use crate::Lists;
 use crate::host::StoredChat;
 use crate::world::{CHANNELS, NAMES, World, chat_of, person};
 use obby_client::{ChatMessage, ReadMarker, SendFailure};
@@ -28,7 +29,8 @@ impl World {
                 assert_eq!(place, Some(&**name), "where {me} has {text:?}");
                 assert_eq!(held.sender, NAMES[said.from], "who said {text:?} to {me}");
                 assert_eq!(held.own, said.from == person(seat), "whose is {text:?}");
-                newest = newest.max(Some(number));
+                // a push can overtake what is on its way to us
+                newest = newest.max((!held.pushed).then_some(number));
             }
             let missing = self.missing(seat, name);
             if let Some(number) = missing.iter().find(|number| Some(**number) < newest) {
@@ -63,10 +65,6 @@ impl World {
             .flat_map(|sent| &sent.lines)
             .map(String::as_str)
             .collect();
-        let is_named = |time_ms: u64| {
-            let mut gaps = stored.gaps.iter();
-            gaps.any(|(first_ms, last_ms)| (*first_ms..=*last_ms).contains(&time_ms))
-        };
         let since = seat.since.get(&chat).copied().unwrap_or(self.log.len());
         let all = (since..self.log.len()).filter(|at| self.log[*at].chat_for(who) == Some(chat));
         // an app asks by itself for what is older than its oldest message
@@ -74,7 +72,7 @@ impl World {
             .filter(|at| {
                 let said = &self.log[*at];
                 !held.contains(&*said.text)
-                    && !is_named(said.time_ms)
+                    && !stored.is_in_a_gap(said.time_ms)
                     && !said.text.split('\n').any(|line| waiting.contains(line))
             })
             .collect()
@@ -87,7 +85,8 @@ impl World {
             // an app loads a channel it has nothing of when somebody opens it
             let stored = self.seats[seat].store.chats.get(*name);
             let is_empty = stored.is_none_or(|chat| chat.messages.is_empty());
-            if self.habits.history && !(is_empty && chat < CHANNELS) {
+            let is_found = chat < CHANNELS || self.habits.lists == Lists::Given;
+            if self.habits.history && is_found && !(is_empty && chat < CHANNELS) {
                 let missing: Vec<&str> = missing.iter().map(|at| &*self.log[*at].text).collect();
                 assert_eq!(missing, [""; 0], "what never came to seat {seat}");
             }
@@ -127,7 +126,7 @@ impl World {
             let mut held: Vec<&ChatMessage> =
                 stored.map_or_else(Vec::new, |chat| chat.messages.iter().collect());
             held.sort_by_key(|held| held.key);
-            let live = held.iter().find(|held| !held.historical);
+            let live = held.iter().find(|held| !held.historical && !held.pushed);
             let first_ms = live.map_or(u64::MAX, |held| held.key.time_ms);
             let is_old = |held: &&ChatMessage| held.historical && held.key.time_ms <= first_ms;
             let is_all_ours = !target.is_channel && target.read_marker == ReadMarker::NeverRead;
@@ -141,6 +140,9 @@ impl World {
             if held.len() > self.habits.retention {
                 // the engine decides which messages of one moment are among the newest
                 held = kept;
+            } else if let Some(oldest) = kept.first() {
+                // the engine counts nothing of a page from before what it holds
+                held.retain(|held| held.key >= oldest.key);
             }
             let is_unread = |held: &&&ChatMessage| !held.own && held.key.time_ms > read_ms;
             let unread: Vec<_> = held.iter().filter(is_unread).collect();

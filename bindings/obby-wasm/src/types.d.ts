@@ -1239,26 +1239,25 @@ nick: string,
  */
 newest: MessageKey | null, } | 
 /**
- * Take in one line that a web push brought, before we connect or at any other time. It sends
- * nothing and changes nothing we send later, except that we also ask how far a person new to us
- * was read. `restore` the chats first, and set the highlights and the
- * ignored people, or the counts are wrong.
+ * Take in one line that a web push brought, before we connect or at any other time. It changes
+ * nothing we send, except that we also ask about a chat that begins with it: what else was said
+ * there, and how far we read a private one. `restore` the chats first,
+ * and set the highlights and the ignored people, or the counts are wrong.
  *
  * - A message arrives in `"message_added"` with
  *   `pushed` set, behind an `"history_gap"` when we may have
  *   missed something before it. No event means that there is nothing new, so show nothing.
- * - The server can cut the text of a push. Its own copy replaces ours later, in an
- *   `"history_page"` or in a second `MessageAdded`, with the
- *   same key and the same `msgid`.
+ * - The server can cut the text of a push. Its own copy replaces ours later, in a
+ *   `"message_replaced"`.
  * - An encrypted message arrives as `Unreadable` with no
  *   text, also with the keys loaded, because the session that opens it ends with the connection.
  *   The text comes with the server's copy, when that can be opened.
- * - `MARKREAD` moves our marker, because we read the chat elsewhere, and `INVITE` arrives in
- *   `"invited"` unless we are connected, since the server says it
- *   there too.
+ * - `MARKREAD` moves our marker up to the newest message we hold there, because we read the chat
+ *   elsewhere, and `INVITE` arrives in `"invited"` unless we are
+ *   connected, since the server says it there too.
  *
- * We drop every other line, one that is broken or too long, one about a channel we are not in
- * and one that is older than what we hold.
+ * We drop every other line, one that is broken or too long, one about a channel we are not in,
+ * a message without a `time` that can be true and one that is older than what we hold.
  */
 { "type": "read_pushed", 
 /**
@@ -2333,6 +2332,35 @@ unread: number,
  */
 mentions: number, } | 
 /**
+ * The message at `key` is another row now: the server's own copy of one that
+ * `"read_pushed"` brought. Put it in the place of that row, or
+ * add it when you have none, and announce nothing, since it was announced before.
+ *
+ * It can have more text and another time, and so another `key`. A page of history can hold it
+ * too, right after this.
+ */
+{ "type": "message_replaced", 
+/**
+ * The channel or nick it belongs to, as the server spells it.
+ */
+target: string, 
+/**
+ * The key of the row to replace.
+ */
+key: MessageKey, 
+/**
+ * The message.
+ */
+message: ChatMessage, 
+/**
+ * How many messages there are unread now.
+ */
+unread: number, 
+/**
+ * How many of those mention us.
+ */
+mentions: number, } | 
+/**
  * A message gained or lost a reaction, was deleted, or got its link preview.
  *
  * We send this for messages the model does not hold too, because the host may keep them.
@@ -3062,8 +3090,15 @@ before_ms: number, } |
  *
  * Behind a bouncer that passes a join on to its network, we wait up to 30 seconds for the answer.
  * When we log in to an account only later, we ask for more after this and say nothing at the end.
+ *
+ * Store `at_ms` and give it to `restore` when your program starts again. What you stored
+ * before this event can be newer than a message of somebody that did not come yet.
  */
-{ "type": "caught_up" } | 
+{ "type": "caught_up", 
+/**
+ * Up to when we know everybody who wrote to us, in milliseconds since the Unix epoch.
+ */
+at_ms: number, } | 
 /**
  * The answer to `"list_masks"`, once it is complete.
  */

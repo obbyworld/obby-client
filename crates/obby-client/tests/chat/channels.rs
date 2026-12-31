@@ -177,16 +177,19 @@ fn a_saved_channel_and_its_messages_survive_a_refused_join() {
     let mut client = Client::new(obby_client::Config::new("me"));
     let mut said = in_channel();
     hear(&mut said, &[":bob!u@h PRIVMSG #obby :hello"]);
-    client.restore(vec![SavedTarget {
-        name: "#obby".into(),
-        is_channel: true,
-        messages: said
-            .messages("#obby", None, 9)
-            .into_iter()
-            .cloned()
-            .collect(),
-        ..SavedTarget::default()
-    }]);
+    client.restore(
+        vec![SavedTarget {
+            name: "#obby".into(),
+            is_channel: true,
+            messages: said
+                .messages("#obby", None, 9)
+                .into_iter()
+                .cloned()
+                .collect(),
+            ..SavedTarget::default()
+        }],
+        None,
+    );
     super::register(&mut client, "");
     let events = hear(&mut client, &[":s 473 me #obby :Cannot join channel (+i)"]);
     assert_eq!(parted(events).len(), 1);

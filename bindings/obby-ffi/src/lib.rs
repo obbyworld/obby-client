@@ -479,7 +479,8 @@ pub unsafe extern "C" fn obby_client_send(
 
 /// Hand a new client the chats the caller stored, before it connects.
 ///
-/// `saved_json` is an array of `SavedTarget`. Returns `false` when `client` or `saved_json` is null
+/// `saved_json` is an array of `SavedTarget`. `caught_up_ms` is the `at_ms` of the last `caught_up`
+/// event the caller got, or 0 when it never got one. Returns `false` when `client` or `saved_json` is null
 /// or the JSON does not parse, and then nothing was restored.
 ///
 /// # Safety
@@ -490,6 +491,7 @@ pub unsafe extern "C" fn obby_client_send(
 pub unsafe extern "C" fn obby_client_restore(
     client: *mut ObbyClient,
     saved_json: *const c_char,
+    caught_up_ms: u64,
 ) -> bool {
     let Some(client) = (unsafe { as_client(client) }) else {
         return false;
@@ -500,7 +502,7 @@ pub unsafe extern "C" fn obby_client_restore(
     let Some(saved) = read::<Vec<SavedTarget>>(json) else {
         return false;
     };
-    client.restore(saved);
+    client.restore(saved, (caught_up_ms > 0).then_some(caught_up_ms));
     true
 }
 

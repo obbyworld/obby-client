@@ -2906,26 +2906,25 @@ class CommandForgetConversation extends Command {
   final MessageKey? newest;
 }
 
-/// Take in one line that a web push brought, before we connect or at any other time. It sends
-/// nothing and changes nothing we send later, except that we also ask how far a person new to us
-/// was read. `restore` the chats first, and set the highlights and the
-/// ignored people, or the counts are wrong.
+/// Take in one line that a web push brought, before we connect or at any other time. It changes
+/// nothing we send, except that we also ask about a chat that begins with it: what else was said
+/// there, and how far we read a private one. `restore` the chats first,
+/// and set the highlights and the ignored people, or the counts are wrong.
 ///
 /// - A message arrives in `ModelChangeMessageAdded` with
 ///   `pushed` set, behind an `ObbyEventHistoryGap` when we may have
 ///   missed something before it. No event means that there is nothing new, so show nothing.
-/// - The server can cut the text of a push. Its own copy replaces ours later, in an
-///   `ObbyEventHistoryPage` or in a second `MessageAdded`, with the
-///   same key and the same `msgid`.
+/// - The server can cut the text of a push. Its own copy replaces ours later, in a
+///   `ModelChangeMessageReplaced`.
 /// - An encrypted message arrives as `Unreadable` with no
 ///   text, also with the keys loaded, because the session that opens it ends with the connection.
 ///   The text comes with the server's copy, when that can be opened.
-/// - `MARKREAD` moves our marker, because we read the chat elsewhere, and `INVITE` arrives in
-///   `ObbyEventInvited` unless we are connected, since the server says it
-///   there too.
+/// - `MARKREAD` moves our marker up to the newest message we hold there, because we read the chat
+///   elsewhere, and `INVITE` arrives in `ObbyEventInvited` unless we are
+///   connected, since the server says it there too.
 ///
-/// We drop every other line, one that is broken or too long, one about a channel we are not in
-/// and one that is older than what we hold.
+/// We drop every other line, one that is broken or too long, one about a channel we are not in,
+/// a message without a `time` that can be true and one that is older than what we hold.
 class CommandReadPushed extends Command {
   const CommandReadPushed({
     required this.line,
@@ -5551,6 +5550,7 @@ sealed class ModelChange {
     final tag = json['type'] as String;
     return switch (tag) {
       'message_added' => ModelChangeMessageAdded.fromJson(json),
+      'message_replaced' => ModelChangeMessageReplaced.fromJson(json),
       'message_edited' => ModelChangeMessageEdited.fromJson(json),
       'channel_joined' => ModelChangeChannelJoined.fromJson(json),
       'channel_parted' => ModelChangeChannelParted.fromJson(json),
@@ -5625,6 +5625,68 @@ class ModelChangeMessageAdded extends ModelChange {
   /// The host's id for the `CommandSend` this came from, when it is
   /// ours and we sent it on this connection.
   final int? sendId;
+
+  /// How many messages there are unread now.
+  final int unread;
+
+  /// How many of those mention us.
+  final int mentions;
+}
+
+/// The message at `key` is another row now: the server's own copy of one that
+/// `CommandReadPushed` brought. Put it in the place of that row, or
+/// add it when you have none, and announce nothing, since it was announced before.
+///
+/// It can have more text and another time, and so another `key`. A page of history can hold it
+/// too, right after this.
+class ModelChangeMessageReplaced extends ModelChange {
+  const ModelChangeMessageReplaced({
+    required this.target,
+    required this.key,
+    required this.message,
+    required this.unread,
+    required this.mentions,
+  });
+
+  factory ModelChangeMessageReplaced.fromJson(Map<String, dynamic> json) => ModelChangeMessageReplaced(
+    target: json['target'] as String,
+    key: MessageKey.fromJson(json['key'] as Map<String, dynamic>),
+    message: ChatMessage.fromJson(json['message'] as Map<String, dynamic>),
+    unread: json['unread'] as int,
+    mentions: json['mentions'] as int,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'message_replaced',
+    'target': target,
+    'key': key.toJson(),
+    'message': message.toJson(),
+    'unread': unread,
+    'mentions': mentions,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ModelChangeMessageReplaced &&
+      target == other.target &&
+      key == other.key &&
+      message == other.message &&
+      unread == other.unread &&
+      mentions == other.mentions;
+
+  @override
+  int get hashCode => Object.hashAll([target, key, message, unread, mentions]);
+
+  /// The channel or nick it belongs to, as the server spells it.
+  final String target;
+
+  /// The key of the row to replace.
+  final MessageKey key;
+
+  /// The message.
+  final ChatMessage message;
 
   /// How many messages there are unread now.
   final int unread;
@@ -7660,13 +7722,35 @@ class ObbyEventHistoryGap extends ObbyEvent {
 ///
 /// Behind a bouncer that passes a join on to its network, we wait up to 30 seconds for the answer.
 /// When we log in to an account only later, we ask for more after this and say nothing at the end.
+///
+/// Store `at_ms` and give it to `restore` when your program starts again. What you stored
+/// before this event can be newer than a message of somebody that did not come yet.
 class ObbyEventCaughtUp extends ObbyEvent {
-  const ObbyEventCaughtUp();
+  const ObbyEventCaughtUp({
+    required this.atMs,
+  });
 
-  factory ObbyEventCaughtUp.fromJson(Map<String, dynamic> json) => const ObbyEventCaughtUp();
+  factory ObbyEventCaughtUp.fromJson(Map<String, dynamic> json) => ObbyEventCaughtUp(
+    atMs: json['at_ms'] as int,
+  );
 
   @override
-  Map<String, dynamic> toJson() => {'type': 'caught_up'};
+  Map<String, dynamic> toJson() => {
+    'type': 'caught_up',
+    'at_ms': atMs,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventCaughtUp &&
+      atMs == other.atMs;
+
+  @override
+  int get hashCode => Object.hashAll([atMs]);
+
+  /// Up to when we know everybody who wrote to us, in milliseconds since the Unix epoch.
+  final int atMs;
 }
 
 /// The answer to `CommandListMasks`, once it is complete.

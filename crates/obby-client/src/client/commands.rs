@@ -190,6 +190,9 @@ impl Client {
             command,
             Command::FetchMetadata { .. }
                 | Command::SubscribeMetadata { .. }
+                | Command::ReadPushed { .. }
+                | Command::SetHighlights { .. }
+                | Command::SetIgnored { .. }
                 | Command::Quit { .. }
         );
         if self.catching_up == CatchingUp::Entering && !needs_no_channel {

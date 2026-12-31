@@ -7,6 +7,7 @@
 use obby_proto::{RawMessage, parse_server_time};
 
 use super::{Client, ConnectionPhase, Event, MAX_INBOUND_LINE, checks};
+use crate::model::{MessageLog, ReadMarker};
 use crate::session::{self, ModelChange};
 
 impl Client {
@@ -19,15 +20,13 @@ impl Client {
             return;
         }
         let sender = line.source.as_ref().map_or("", |source| &source.name);
-        if !checks::is_name(sender)
-            || self.isupport.is_channel(sender)
-            || self.isupport.casemapping().eq(sender, self.nick())
-        {
+        if !checks::is_name(sender) || self.isupport.is_channel(sender) || self.is_us(sender) {
             return;
         }
         if line.is("PRIVMSG") || line.is("NOTICE") {
             self.read_pushed_message(&mut line);
         } else if line.is("INVITE")
+            && (line.param(0)).is_some_and(|nick| self.is_us(nick))
             && self.phase != ConnectionPhase::Registered
             && (line.param(1)).is_some_and(|name| self.isupport.is_channel(name))
         {
@@ -35,23 +34,42 @@ impl Client {
         }
     }
 
+    fn is_us(&self, nick: &str) -> bool {
+        self.isupport.casemapping().eq(nick, self.nick())
+    }
+
+    /// Move our marker, but not past what we hold, because what comes later would never count.
     fn read_pushed_marker(&mut self, line: &RawMessage) {
+        let target = line.param(0).unwrap_or_default();
         let time = line
             .param(1)
             .and_then(|at| at.strip_prefix("timestamp="))
             .and_then(parse_server_time);
-        if time.is_some_and(|at_ms| at_ms <= self.wall_clock.horizon_ms()) {
-            self.fold_pushed(line);
-        }
+        let log = self.model.log(&self.isupport.fold(target));
+        let newest = log.and_then(MessageLog::last);
+        let time = time.filter(|at_ms| *at_ms <= self.wall_clock.horizon_ms());
+        let (Some(at_ms), Some(newest)) = (time, newest) else {
+            return;
+        };
+        let marker = ReadMarker::At {
+            time_ms: at_ms.min(newest.key.time_ms),
+        };
+        let moved = session::move_marker(&mut self.context(None), target, marker);
+        let moved = moved.unwrap_or_default().into_iter();
+        self.events
+            .extend(moved.map(|change| Event::ModelChanged { change }));
     }
 
     fn read_pushed_message(&mut self, line: &mut RawMessage) {
         let horizon_ms = self.wall_clock.horizon_ms();
         let time = line.tag("time").and_then(parse_server_time);
-        if time.is_none_or(|at_ms| at_ms > horizon_ms) {
-            line.tags.remove("time");
-        }
-        let at_ms = self.context(None).stamp(line);
+        let target = line.param(0).unwrap_or_default();
+        let mut ends = target.char_indices().filter_map(|(at, _)| target.get(at..));
+        let is_for_us = self.isupport.is_channel(target)
+            || checks::is_name(target) && !ends.any(|end| self.isupport.is_channel(end));
+        let Some(at_ms) = time.filter(|at_ms| is_for_us && *at_ms <= horizon_ms) else {
+            return;
+        };
         let Some(chat) = session::chat_of(&self.context(None), line) else {
             return;
         };
@@ -61,11 +79,11 @@ impl Client {
         }
         if let Some(mut held) = self.model.chat_mut(&chat.key) {
             let oldest = held.log.iter().find(|message| !message.pushed);
-            if oldest.is_some_and(|oldest| at_ms < oldest.key.time_ms) {
+            if oldest.is_some_and(|oldest| at_ms <= oldest.key.time_ms) {
                 return;
             }
-            if self.phase != ConnectionPhase::Registered && held.missed_from(horizon_ms).1 {
-                let change = session::read_marker_moved(chat.name, &held);
+            if self.phase != ConnectionPhase::Registered && held.missed_from(horizon_ms, 0).1 {
+                let change = session::read_marker_moved(chat.name.clone(), &held);
                 self.events.push_back(Event::ModelChanged { change });
             }
         }
@@ -74,6 +92,16 @@ impl Client {
             return;
         };
         self.fold_pushed(line);
+        // we caught up before this chat began, so we have to ask what else was said in it
+        if self.phase == ConnectionPhase::Registered
+            && let Some(log) = self.model.log_mut(&chat.key)
+            && log.missed.is_none_or(|missed| at_ms < missed.after_ms)
+            && log.iter().all(|message| message.pushed)
+            && let Some(after_ms) = log.missed_from(horizon_ms, 0)
+            && self.caps.has("draft/chathistory")
+        {
+            self.catch_up_chat(chat.name, after_ms);
+        }
     }
 
     fn fold_pushed(&mut self, line: &RawMessage) {
@@ -85,6 +113,9 @@ impl Client {
             } = &change
             {
                 self.tell_gap(target, message.key.time_ms, message.is_heard());
+                if self.phase == ConnectionPhase::Registered && !self.isupport.is_channel(target) {
+                    self.ask_marker(target);
+                }
             }
             self.events.push_back(Event::ModelChanged { change });
         }

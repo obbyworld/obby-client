@@ -148,8 +148,8 @@ external void tick(Handle client, int monotonicMs, int unixMs);
 )
 external bool pollTimeout(Handle client, Pointer<Uint64> outMs);
 
-@Native<Bool Function(Handle, Pointer<Utf8>)>(symbol: 'obby_client_restore')
-external bool restore(Handle client, Pointer<Utf8> saved);
+@Native<Bool Function(Handle, Pointer<Utf8>, Uint64)>(symbol: 'obby_client_restore')
+external bool restore(Handle client, Pointer<Utf8> saved, int caughtUpMs);
 
 @Native<Bool Function(Handle, Pointer<Utf8>, Uint64, Uint64)>(
   symbol: 'obby_client_send',

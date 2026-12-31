@@ -25,6 +25,7 @@ struct Habits {
     markers: bool,
     multiline: bool,
     history: bool,
+    lists: Lists,
     /// The most it serves at once.
     limit: usize,
     /// It marks a page that holds all there was.
@@ -39,42 +40,58 @@ struct Habits {
     is_primed: bool,
 }
 
+/// What the server does when somebody asks which chats have something new.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lists {
+    Given,
+    Refused,
+    Unanswered,
+}
+
 fn habits() -> impl Strategy<Value = Habits> {
     (
         any::<[bool; 7]>(),
         prop::bool::weighted(0.75),
         prop::bool::weighted(0.7),
+        prop_oneof![
+            4 => Just(Lists::Given),
+            1 => Just(Lists::Refused),
+            1 => Just(Lists::Unanswered),
+        ],
         prop::sample::select(vec![2, 3, 100]),
         prop::sample::select(vec![0, 0, -600_000, 600_000]),
         prop::sample::select(vec![4, 500]),
     )
-        .prop_map(|(flags, history, is_primed, limit, skew_ms, retention)| {
-            let [
-                echo,
-                labels,
-                msgid,
-                markers,
-                multiline,
-                marks_end,
-                acks_nothing,
-            ] = flags;
-            Habits {
-                echo,
-                labels,
-                // without an echo and an id nothing tells our own message in history from a new one
-                msgid: msgid || (history && !echo),
-                markers,
-                multiline,
-                history,
-                limit,
-                marks_end,
-                acks_nothing,
-                skew_ms,
-                // and we know it only while we hold it
-                retention: if history && !echo { 500 } else { retention },
-                is_primed,
-            }
-        })
+        .prop_map(
+            |(flags, history, is_primed, lists, limit, skew_ms, retention)| {
+                let [
+                    echo,
+                    labels,
+                    msgid,
+                    markers,
+                    multiline,
+                    marks_end,
+                    acks_nothing,
+                ] = flags;
+                Habits {
+                    echo,
+                    labels,
+                    // without an echo and an id nothing tells our own message in history from a new one
+                    msgid: msgid || (history && !echo),
+                    markers,
+                    multiline,
+                    history,
+                    lists,
+                    limit,
+                    marks_end,
+                    acks_nothing,
+                    skew_ms,
+                    // and we know it only while we hold it
+                    retention: if history && !echo { 500 } else { retention },
+                    is_primed,
+                }
+            },
+        )
 }
 
 fn step() -> impl Strategy<Value = Step> {
@@ -95,6 +112,7 @@ fn step() -> impl Strategy<Value = Step> {
         2 => seat.clone().prop_map(|seat| Step::Drop { seat }),
         3 => seat.clone().prop_map(|seat| Step::Connect { seat }),
         2 => seat.clone().prop_map(|seat| Step::Restart { seat }),
+        3 => (seat.clone(), 0..6_usize).prop_map(|(seat, back)| Step::Push { seat, back }),
         1 => at().prop_map(|(seat, chat)| Step::Read { seat, chat }),
         1 => at().prop_map(|(seat, chat)| Step::ReadElsewhere { seat, chat }),
         1 => (at(), limit).prop_map(|((seat, chat), limit)| Step::Ask { seat, chat, limit }),

@@ -1,10 +1,13 @@
 //! How far we have read a chat, and what that leaves unread.
 
+use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
+use alloc::string::ToString;
 
 use obby_proto::CaseFolded;
 
-use super::{Channel, ChatMessage, Conversation, MessageLog, Model};
+use super::{Channel, ChatMessage, Conversation, MessageKey, MessageLog, Model};
+use crate::session::ModelChange;
 
 /// How far we have read a chat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -83,11 +86,30 @@ impl Chat<'_> {
         true
     }
 
-    /// Take in the server's own copy of a message that a push brought, returning it.
-    pub(crate) fn confirm(&mut self, copy: &ChatMessage) -> Option<ChatMessage> {
-        let confirmed = self.log.confirm(copy)?.clone();
+    /// Take in the server's own copy of a message that a push brought.
+    pub(crate) fn confirm(&mut self, name: &str, copy: &ChatMessage) -> Option<ModelChange> {
+        let (was, message) = self.log.confirm(copy)?;
+        let message = message.clone();
+        Some(self.replaced(name, was, message))
+    }
+
+    /// Hold one row for two lines of a message, when a push brought both.
+    #[cfg(feature = "e2ee")]
+    pub(crate) fn join_parts(&mut self, name: &str, part: &str, next: &str) -> Option<ModelChange> {
+        let (was, message) = self.log.join_parts(part, next)?;
+        let message = message.clone();
+        Some(self.replaced(name, was, message))
+    }
+
+    fn replaced(&mut self, name: &str, key: MessageKey, message: ChatMessage) -> ModelChange {
         self.recount();
-        Some(confirmed)
+        ModelChange::MessageReplaced {
+            target: name.to_string(),
+            key,
+            message: Box::new(message),
+            unread: *self.unread,
+            mentions: *self.mentions,
+        }
     }
 
     /// Say when we came here, when we do not know yet, returning whether that changed the counts.
@@ -99,9 +121,9 @@ impl Chat<'_> {
 
     /// When we last heard from this chat, remembering that we may have missed what came after, and
     /// whether that changed the counts.
-    pub(crate) fn missed_from(&mut self, horizon_ms: u64) -> (Option<u64>, bool) {
+    pub(crate) fn missed_from(&mut self, horizon_ms: u64, sure_ms: u64) -> (Option<u64>, bool) {
         let held = self.unread();
-        let (after_ms, _) = self.change_log(|log| log.missed_from(horizon_ms));
+        let (after_ms, _) = self.change_log(|log| log.missed_from(horizon_ms, sure_ms));
         (after_ms, self.unread() != held)
     }
 

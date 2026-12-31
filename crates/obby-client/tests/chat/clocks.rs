@@ -30,7 +30,7 @@ const HEARD: &[&str] = &[
 
 const ASKED: [&str; 2] = [
     "CHATHISTORY LATEST #obby timestamp=2026-01-01T10:59:59.989Z 100",
-    "CHATHISTORY TARGETS timestamp=2026-01-01T10:59:59.989Z timestamp=2026-01-02T12:00:00.000Z 100",
+    "CHATHISTORY TARGETS timestamp=2026-01-01T10:59:59.989Z timestamp=9999-01-01T00:00:00.000Z 100",
 ];
 
 #[test]
@@ -57,12 +57,15 @@ fn a_stored_message_with_a_time_that_cannot_be_true_holds_nothing_back() {
     assert_eq!(messages.len(), 2);
 
     let mut client = Client::new(Config::new("me"));
-    client.restore(vec![SavedTarget {
-        name: "#obby".into(),
-        is_channel: true,
-        messages: messages.into_iter().cloned().collect(),
-        ..SavedTarget::default()
-    }]);
+    client.restore(
+        vec![SavedTarget {
+            name: "#obby".into(),
+            is_channel: true,
+            messages: messages.into_iter().cloned().collect(),
+            ..SavedTarget::default()
+        }],
+        None,
+    );
     assert_eq!(connect(&mut client), ASKED);
 }
 

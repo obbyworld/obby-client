@@ -16,8 +16,9 @@ use crate::e2ee::{
     FileError, MAX_TEXT_BYTES, Opened, Output, SavedKeys, SealedFile, TAG, WithheldReason,
     caption_needs_its_own_message, fragment_id, seal_file,
 };
-use crate::model::MessageEncryption;
+use crate::model::{MessageEncryption, MessageLog};
 use crate::secret::Secret;
+use crate::session;
 
 /// The reply tags stay readable, because the server needs them to thread a conversation.
 const TAGS_KEPT: [&str; 4] = ["+reply", "+draft/reply", "+draft/channel-context", "label"];
@@ -188,6 +189,7 @@ impl Client {
 
     pub(super) fn encryption_disconnected(&mut self) {
         while self.give_up_on_oldest() {}
+        self.pushed_parts.clear();
         self.chats.disconnected();
         self.flush_encryption();
     }
@@ -515,6 +517,7 @@ impl Client {
         let opened = match line.tag(TAG).filter(|_| is_frame) {
             Some(value) if own => self.open_echo(nick, value),
             Some(value) => {
+                self.join_pushed(replayed.unwrap_or(nick), line);
                 self.with_chats(|chats, env| chats.receive(nick, value, carrier, historical, env))
             }
             // a bouncer that replays its own buffer can lose the tag, and then only this is left
@@ -574,6 +577,34 @@ impl Client {
         }
         let lost = MessageEncryption::Unreadable;
         Some(Cow::Owned(self.read_as(line, String::new(), lost)))
+    }
+
+    /// A push says nothing about which lines are one long message, so it can have left a row for each.
+    /// Hold one for all of them under the id of the newest, which the whole message gets.
+    fn join_pushed(&mut self, chat: &str, line: &RawMessage) {
+        let key = self.isupport.fold(chat);
+        let Some(msgid) = line.tag("msgid") else {
+            return;
+        };
+        let is_pushed = |log: &MessageLog| log.get(msgid).is_some_and(|held| held.pushed);
+        if self.pushed_parts.is_empty() && !self.model.log(&key).is_some_and(is_pushed) {
+            return;
+        }
+        let Some(id) = fragment_of_theirs(line, self.nick()) else {
+            return;
+        };
+        let part = (key, id);
+        let name = session::name_of(&self.context(None), chat);
+        let Some(mut held) = self.model.chat_mut(&part.0) else {
+            return;
+        };
+        let first = self.pushed_parts.get(&part);
+        let joined = first.and_then(|first| held.join_parts(&name, first, msgid));
+        if first.is_some() || is_pushed(held.log) {
+            self.pushed_parts.insert(part, msgid.to_string());
+        }
+        self.events
+            .extend(joined.map(|change| Event::ModelChanged { change }));
     }
 
     fn read_as(
