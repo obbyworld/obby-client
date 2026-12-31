@@ -1078,6 +1078,10 @@ impl Client {
         if is_out {
             let bytes = self.outbox.back().map_or(0, Vec::len);
             self.pacer.spend(bytes, is_answered, self.monotonic_ms);
+            if message.is("WHOIS") {
+                let who = message.trailing().unwrap_or_default();
+                self.sending.note_whois(&self.isupport.fold(who));
+            }
         }
         is_out
     }

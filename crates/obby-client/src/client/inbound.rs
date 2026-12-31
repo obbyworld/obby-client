@@ -368,7 +368,8 @@ impl Client {
         let Some(nick) = message.param(1).filter(|_| message.is("401")) else {
             return false;
         };
-        let is_awaited = self.model.forget_whois_of(&self.isupport.fold(nick));
+        let who = self.isupport.fold(nick);
+        let is_awaited = !self.sending.is_before_whois(&who) && self.model.forget_whois_of(&who);
         if is_awaited {
             let nick = nick.to_string();
             let change = ModelChange::WhoisReceived { nick, whois: None };

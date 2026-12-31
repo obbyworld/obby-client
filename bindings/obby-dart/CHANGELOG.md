@@ -28,6 +28,7 @@ What is new:
   puts you in by itself, and asks for the history of the channels that have something new. A channel with nothing
   new gets no page, but for the `ObbyEventHistoryPage` that closes a gap you know of. Each channel that is refused
   still tells you in its own `ModelChangeChannelParted`.
+- A message to somebody who is gone ends in `ObbyEventSendFailed` also when you asked for their `WHOIS` right behind it.
 
 ## 0.7.1
 

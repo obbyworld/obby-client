@@ -170,6 +170,8 @@ struct Part {
     /// How long it was on the wire.
     bytes: usize,
     is_done: bool,
+    /// We asked who its reader is behind it, so the server refuses this one first.
+    is_before_whois: bool,
     /// What the server wrote in the place of the line that says a command is done.
     notice: Option<String>,
 }
@@ -183,6 +185,7 @@ impl Part {
             is_sent: false,
             bytes: 0,
             is_done: false,
+            is_before_whois: false,
             notice: None,
         }
     }
@@ -300,6 +303,21 @@ impl Sending {
     fn part(&self, matches: impl Fn(&Outgoing, &Part) -> bool) -> Option<(usize, usize)> {
         let is_message = |send: &Outgoing| !matches!(send.proof, Proof::Reply | Proof::CommandPong);
         self.waiting(|send, part| is_message(send) && matches(send, part))
+    }
+
+    /// A `WHOIS` of this person goes out behind what we said to them.
+    pub(super) fn note_whois(&mut self, who: &CaseFolded) {
+        let sends = self.outgoing.iter_mut().filter(|send| send.target == *who);
+        for part in sends.flat_map(|send| &mut send.parts) {
+            part.is_before_whois = part.is_sent;
+        }
+    }
+
+    /// True while a message to this person waits for its answer that the server got before a `WHOIS`
+    /// of them.
+    pub(super) fn is_before_whois(&self, who: &CaseFolded) -> bool {
+        self.part(|send, part| part.is_before_whois && send.target == *who)
+            .is_some()
     }
 
     fn waiting(&self, matches: impl Fn(&Outgoing, &Part) -> bool) -> Option<(usize, usize)> {

@@ -32,6 +32,7 @@ What is new:
   new gets no page, but for the `history_page` that closes a gap you know of. Each channel that is refused
   still tells you in its own `channel_parted`.
 - In `obby-proto`, `Isupport::targmax` returns `u32::MAX` for a command that takes as many targets as fit.
+- A message to somebody who is gone ends in `send_failed` also when you asked for their `WHOIS` right behind it.
 
 ## 0.7.1
 

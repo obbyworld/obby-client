@@ -488,6 +488,44 @@ fn a_whois_of_a_nick_that_nobody_has_says_so_once() {
 }
 
 #[test]
+fn a_message_and_a_whois_of_somebody_who_is_gone_each_get_their_own_answer() {
+    let say = Command::Send {
+        id: 1,
+        target: "bob".into(),
+        text: "hi".into(),
+        options: SendOptions::default(),
+    };
+    let ask = Command::Whois { nick: "bob".into() };
+    let gone = ":s 401 me bob :No such nick";
+    let (said, asked) = (
+        [gone, ":s PONG s :obby-sent-0-1"],
+        [gone, ":s 318 me bob :End"],
+    );
+    for (commands, lines) in [
+        ([say.clone(), ask.clone()], [said, asked]),
+        ([ask, say], [asked, said]),
+    ] {
+        let mut client = registered("");
+        for command in commands {
+            client.send(command, NOW);
+        }
+        let events = hear(&mut client, &lines.concat());
+        assert_eq!(whois_hosts(&events), [None]);
+        let is_end = |event: &&Event| {
+            matches!(
+                event,
+                Event::SendFailed { .. } | Event::SendConfirmed { .. }
+            )
+        };
+        let ends: Vec<_> = events.iter().filter(is_end).collect();
+        assert!(
+            matches!(ends[..], [Event::SendFailed { id: 1, .. }]),
+            "{ends:?}"
+        );
+    }
+}
+
+#[test]
 fn a_new_person_never_has_the_name_and_login_of_an_old_one() {
     let known = [
         ":me!u@h JOIN #obby",
