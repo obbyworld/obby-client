@@ -1,6 +1,14 @@
 ## 0.8.0
 
-A `switch` that names every event needs `ObbyEventCaughtUp`.
+What an app has to change:
+
+- Name `ObbyEventCaughtUp` in a `switch` that names every event.
+- Stop waiting for an `ObbyEventHistoryPage` of every channel after a login: one with nothing new gets none. Wait
+  for `ObbyEventCaughtUp` to know that nothing more is on its way.
+- Expect an `ObbyEventHistoryGap` at each reconnect in the channels you heard from last. Their page closes it.
+- Answer our `PING` in a test server of your own, or neither the channels nor `ObbyEventCaughtUp` come.
+
+What is new:
 
 - `ObbyEventCaughtUp` says once per connection, on every server, that the server is done with what the engine asks
   for by itself after the login: the channels it joins, what you missed in the chats, and how far you have read.
@@ -14,7 +22,8 @@ A `switch` that names every event needs `ObbyEventCaughtUp`.
   hold only a part of the text.
 - An encrypted message in a push has the `encryption` `MessageEncryptionUnreadable` and no text until that copy
   comes.
-- How far you have read your private chats arrives before the member details of your channels.
+- How far you have read your private chats arrives before the member details of your channels. A chat you
+  have read to its end is asked about only once something new comes, right after that message.
 - Coming back to many channels takes fewer lines: the engine joins several with one line, joins none that the server
   puts you in by itself, and asks for the history of the channels that have something new. A channel with nothing
   new gets no page, but for the `ObbyEventHistoryPage` that closes a gap you know of. Each channel that is refused

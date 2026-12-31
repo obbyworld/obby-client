@@ -104,8 +104,11 @@ impl Client {
         self.release_paced();
     }
 
-    /// Tell the server how far we read while it could not hear us, and ask again about every
-    /// conversation we hold, because we may have read them elsewhere.
+    /// Tell the server how far we read while it could not hear us, and ask again about our
+    /// conversations, because we may have read them elsewhere.
+    ///
+    /// Nobody can have read further in one that we read to its end, so we ask about that one once
+    /// something new comes.
     pub(super) fn sync_markers(&mut self) {
         if !self.server_keeps_markers() {
             return;
@@ -116,6 +119,9 @@ impl Client {
         let nicks: Vec<String> = self
             .model
             .conversations()
+            .filter(|(_, query)| {
+                query.read_marker == ReadMarker::NotTold || query.unread > 0 || query.log.is_empty()
+            })
             .map(|(_, query)| query.nick.clone())
             .collect();
         for nick in nicks {

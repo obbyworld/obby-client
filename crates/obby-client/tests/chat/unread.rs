@@ -358,6 +358,41 @@ fn we_ask_once_per_connection_how_far_we_read_a_conversation() {
 }
 
 #[test]
+fn a_conversation_read_to_its_end_is_asked_about_once_something_new_comes() {
+    let live = ["@time=2026-01-01T12:05:00.000Z;msgid=c :bob!u@h PRIVMSG me :new"];
+    let page = [
+        ":s BATCH +h chathistory bob",
+        "@batch=h;time=2026-01-01T12:05:00.000Z;msgid=c :bob!u@h PRIVMSG me :new",
+        ":s BATCH -h",
+    ];
+    for new in [&live[..], &page[..]] {
+        let mut client = connected(CAPS, Some("me"));
+        hear(
+            &mut client,
+            &[
+                "@time=2026-01-01T12:01:00.000Z;msgid=a :bob!u@h PRIVMSG me :read",
+                ":s MARKREAD bob timestamp=2026-01-01T12:01:00.000Z",
+                "@time=2026-01-01T12:01:00.000Z;msgid=b :amy!u@h PRIVMSG me :unread",
+                ":s MARKREAD amy *",
+                "@time=2026-01-01T12:01:00.000Z :me!u@h PRIVMSG eve :nobody told us",
+            ],
+        );
+        client.handle_disconnected();
+        register(&mut client, CAPS);
+        log_in(&mut client, "me");
+        let mut asked = written(&mut client);
+        asked.retain(|line| line.starts_with("MARKREAD"));
+        assert_eq!(asked, ["MARKREAD amy", "MARKREAD eve"]);
+
+        hear(&mut client, new);
+        assert_eq!(counts(&client, "bob"), (1, 0));
+        assert_eq!(written(&mut client), ["MARKREAD bob"]);
+        let read = ":s MARKREAD bob timestamp=2026-01-01T12:05:00.000Z";
+        assert_eq!(moved(&hear(&mut client, &[read])), [(0, 0)]);
+    }
+}
+
+#[test]
 fn one_refusal_stops_us_from_asking_until_the_next_connection() {
     let mut client = connected(CAPS, Some("me"));
     hear(&mut client, &[":bob!u@h PRIVMSG me :one"]);
