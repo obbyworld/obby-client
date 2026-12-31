@@ -19,6 +19,28 @@ where
     Option::deserialize(value).map(Option::unwrap_or_default)
 }
 
+/// Read what a message holds besides its text, and refuse a field we do not have. It can be a
+/// misplaced or misspelled `encrypted_only`, and the text would leave in the open.
+#[cfg(feature = "serde")]
+fn known_options<'de, D: serde::Deserializer<'de>>(rest: D) -> Result<SendOptions, D::Error> {
+    struct Rest;
+
+    impl<'de> serde::de::Visitor<'de> for Rest {
+        type Value = SendOptions;
+
+        fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.write_str("the options of a message")
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<SendOptions, A::Error> {
+            use serde::Deserialize as _;
+            SendOptions::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+        }
+    }
+
+    rest.deserialize_map(Rest)
+}
+
 /// Whether we are still composing a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -62,7 +84,7 @@ pub enum SendKind {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(optional_fields = nullable))]
-#[cfg_attr(feature = "serde", serde(default))]
+#[cfg_attr(feature = "serde", serde(default, deny_unknown_fields))]
 pub struct SendOptions {
     /// How it reads.
     #[cfg_attr(feature = "ts", ts(as = "Option<SendKind>"))]
@@ -172,7 +194,7 @@ pub enum Command {
         /// What to say.
         text: Secret,
         /// Everything else about it.
-        #[cfg_attr(feature = "serde", serde(flatten))]
+        #[cfg_attr(feature = "serde", serde(flatten, deserialize_with = "known_options"))]
         options: SendOptions,
     },
     /// Change our nick.

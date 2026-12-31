@@ -12,7 +12,12 @@ fn an_optional_field_may_be_left_out_or_null() {
         (
             r#"{"type":"send","id":1,"target":"bob","text":"hi"}"#,
             r#"{"type":"send","id":1,"target":"bob","text":"hi","kind":null,"reply_to":null,
-                "context":null,"tags":null,"file":null}"#,
+                "context":null,"tags":null,"encrypted_only":null}"#,
+        ),
+        #[cfg(feature = "e2ee")]
+        (
+            r#"{"type":"send","id":1,"target":"bob","text":"hi"}"#,
+            r#"{"type":"send","id":1,"target":"bob","text":"hi","file":null}"#,
         ),
     ] {
         let short: Command = serde_json::from_str(short).expect(short);
@@ -118,6 +123,25 @@ fn a_setting_we_do_not_have_is_an_error() {
     ] {
         assert_eq!(why::<Config>(json), format!("there is no field `{field}`"));
     }
+}
+
+#[test]
+fn a_field_that_a_message_does_not_have_is_an_error() {
+    for (rest, field) in [
+        (r#""options":{"encrypted_only":true}"#, "options"),
+        (r#""encryptedOnly":true"#, "encryptedOnly"),
+    ] {
+        let json = format!(r#"{{"type":"send","id":1,"target":"bob","text":"hunter2",{rest}}}"#);
+        assert_eq!(
+            why::<Command>(&json),
+            format!("there is no field `{field}`")
+        );
+    }
+    let known = r#"{"type":"send","id":1,"target":"bob","text":"hi","encrypted_only":true}"#;
+    let Ok(Command::Send { options, .. }) = from_json(known) else {
+        panic!("every field is known");
+    };
+    assert!(options.encrypted_only);
 }
 
 #[test]

@@ -258,6 +258,10 @@ bool obby_client_poll_timeout(struct obby_client_t *client, uint64_t *out_ms);
 /**
  * Submit any command, as JSON such as `{"type":"join","channel":"#obby"}`.
  *
+ * A message has its options beside its text, as in
+ * `{"type":"send","id":1,"target":"bob","text":"hi","encrypted_only":true}`, and one with a field
+ * we do not have is refused.
+ *
  * Build it with a JSON writer when it holds text from a person, which can have a quote or a
  * backslash in it.
  *
