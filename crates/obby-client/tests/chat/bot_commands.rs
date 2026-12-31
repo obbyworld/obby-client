@@ -390,6 +390,7 @@ fn a_bot_has_what_the_server_says_of_it_and_nothing_more() {
         &mut client,
         r#"{"nick":"plain","scope":"server","realname":"","status":"asleep","transport":"pigeon"}"#,
     );
+    hear(&mut client, &[":me MODE me +o"]);
     let told = Bot {
         nick: "helper".into(),
         id: Some("b1".into()),
@@ -408,6 +409,88 @@ fn a_bot_has_what_the_server_says_of_it_and_nothing_more() {
         ..Bot::default()
     };
     assert_eq!(client.state().bots, [told, silent]);
+}
+
+fn nicks(client: &Client) -> Vec<String> {
+    let bots = client.state().bots;
+    bots.into_iter().map(|bot| bot.nick).collect()
+}
+
+const OF_OBBY: &str = r##"{"event":"update","bot_id":"1","nick":"local","scope":"channel",
+  "status":"active","channels":["#OBBY"],"commands":[{"name":"dice"}]}"##;
+const OF_ALL: &str =
+    r#"{"event":"add","bot_id":"2","nick":"global","scope":"server","channels":[]}"#;
+
+#[test]
+fn a_bot_goes_with_the_last_channel_we_share() {
+    let mut client = joined();
+    in_channel(&mut client, &["helper", "both", "friend"]);
+    announced(&mut client, OF_OBBY);
+    announced(&mut client, OF_ALL);
+    hear(
+        &mut client,
+        &[
+            ":me!u@h JOIN #more",
+            "@bot :both!u@h JOIN #more",
+            ":friend!u@h PRIVMSG me :hello",
+        ],
+    );
+    written(&mut client);
+    let all = ["global", "local", "both", "friend", "helper"];
+    assert_eq!(nicks(&client), all);
+
+    let changed = hear(&mut client, &[":me!u@h PART #obby"]);
+    assert_eq!(nicks(&client), ["global", "both", "friend"]);
+    for nick in ["local", "helper"] {
+        let gone = Event::BotsChanged { nick: nick.into() };
+        assert!(changed.contains(&gone), "{nick}");
+    }
+    // the server still tells everybody when a bot changes
+    announced(&mut client, OF_OBBY);
+    assert_eq!(nicks(&client), ["global", "both", "friend"]);
+
+    hear(&mut client, &[":me!u@h JOIN #obby"]);
+    written(&mut client);
+    let asked = in_channel(&mut client, &["helper"]);
+    assert_eq!(asked, ["@+draft/bot-cmds-query TAGMSG helper"]);
+    assert_eq!(nicks(&client), all);
+}
+
+#[test]
+fn a_bot_of_another_channel_is_here_once_it_joins_ours() {
+    let mut client = joined();
+    announced(&mut client, &OF_OBBY.replace("#OBBY", "#else"));
+    assert_eq!(nicks(&client), [] as [&str; 0]);
+    let changed = hear(&mut client, &["@bot :local!u@h JOIN #obby"]);
+    let nick = "local".to_string();
+    assert!(changed.contains(&Event::BotsChanged { nick }));
+    assert_eq!(nicks(&client), ["local"]);
+    assert_eq!(commands_of(&client).len(), 1);
+}
+
+#[test]
+fn a_bot_stays_with_a_channel_that_gets_a_new_name() {
+    let mut client = joined();
+    announced(&mut client, OF_OBBY);
+    hear(&mut client, &[":s RENAME #obby #new :tidying up"]);
+    assert_eq!(nicks(&client), ["local"]);
+    let bot = client.state().bots[0].clone();
+    assert_eq!(bot.channels, Some(vec!["#new".to_string()]));
+}
+
+#[test]
+fn an_operator_sees_every_bot_and_nobody_else_one_that_may_not_work() {
+    let mut client = joined();
+    announced(&mut client, &OF_OBBY.replace("active", "pending"));
+    announced(
+        &mut client,
+        &OF_OBBY.replace("#OBBY", "").replace("local", "far"),
+    );
+    assert_eq!(nicks(&client), [] as [&str; 0]);
+    hear(&mut client, &[":me MODE me +o"]);
+    assert_eq!(nicks(&client), ["far", "local"]);
+    hear(&mut client, &[":me MODE me -o"]);
+    assert_eq!(nicks(&client), [] as [&str; 0]);
 }
 
 #[test]

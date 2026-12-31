@@ -456,8 +456,11 @@ class ClientState(TypedDict):
     commands: list[str]
     """The commands the server says we may use."""
     bots: list[Bot]
-    """The bots we know, with the commands they offer. When several offer the same one, the first
-    that is in the chat runs it, so show that one.
+    """The bots that serve the whole network, share a channel with us or have a private chat with us,
+    with the commands they offer. When several offer the same one, the first that is in the chat
+    runs it, so show that one.
+
+    An operator has every bot here, also one that waits for an approval.
     """
     services: Services
     """Where the services of this server are, such as the hosts that take files."""

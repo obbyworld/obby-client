@@ -7,6 +7,9 @@ has none.
   that does not show.
 - `Bot` has its `status`, whether it is `online`, its `realname`, its `channels` and its `transport`, each
   one null where the server does not say it.
+- `ClientState.bots` has the ones that serve the network, share a channel with you or have a private chat
+  with you. A bot goes when you leave the last channel you share. An operator sees every bot, also one that
+  waits for an approval.
 
 ## 0.6.0
 

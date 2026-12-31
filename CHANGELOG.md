@@ -12,6 +12,9 @@ list that it has none. In Rust a `Bot` literal needs its new fields.
   that does not show.
 - A `Bot` has its `status`, whether it is `online`, its `realname`, its `channels` and its `transport`,
   each one only where the server says it.
+- `bots` in the state has the ones that serve the network, share a channel with you or have a private chat
+  with you. A bot goes when you leave the last channel you share. An operator sees every bot, also one that
+  waits for an approval.
 
 ## 0.6.0
 

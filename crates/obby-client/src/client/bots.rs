@@ -10,7 +10,7 @@ use super::pacing::Lane;
 use super::{Client, Event, Refusal};
 use crate::extensions::{
     BOT_COMMAND_TAG, BOT_COMMANDS_CHANGED_TAG, BOT_COMMANDS_TAG, BOT_INFO_TAG, BOT_QUERY_TAG, Bot,
-    BotCommand, BotInfo, decode_bot_commands,
+    BotCommand, BotInfo, BotStatus, decode_bot_commands,
 };
 use crate::secret::Secret;
 use crate::session::{self, ModelChange};
@@ -90,11 +90,50 @@ impl Client {
         (self.is_marked_as_bot(&who) || self.bots.get(who.as_str()).is_some()).then_some(nick)
     }
 
+    /// The bots that are of use to us, in the order in which they get a command that several of them
+    /// offer.
+    ///
+    /// A server announces the ones of channels we are not in too.
+    pub(super) fn bots_here(&self) -> impl Iterator<Item = &Bot> {
+        self.bots
+            .by_rank()
+            .into_iter()
+            .filter(|bot| self.is_here(bot))
+    }
+
+    fn is_here(&self, bot: &Bot) -> bool {
+        if self.model.me.modes.contains('o') {
+            return true;
+        }
+        if bot.status.is_some_and(|status| status != BotStatus::Active) {
+            return false;
+        }
+        let key = self.isupport.fold(&bot.nick);
+        let is_in = |channel: &CaseFolded| self.model.member(channel, &key).is_some();
+        // the server can keep most members of a large channel from us, and still say where a bot is
+        let is_said_to_be_in = |channel: &String| self.is_member(&self.isupport.fold(channel));
+        bot.network
+            || self.model.conversation(&key).is_some()
+            || self.model.channels().any(|(channel, _)| is_in(channel))
+            || bot.channels.iter().flatten().any(is_said_to_be_in)
+    }
+
+    /// Forget the bots we lost with a channel. The server announces them again when we are back, and
+    /// we ask the others again.
+    fn forget_lost_bots(&mut self) {
+        let bots = self.bots.by_rank().into_iter();
+        let lost = bots.filter(|bot| !self.is_here(bot));
+        for nick in lost.map(|bot| bot.nick.clone()).collect::<Vec<_>>() {
+            self.bots.remove(self.isupport.fold(&nick).as_str());
+            self.events.push_back(Event::BotsChanged { nick });
+        }
+    }
+
     fn is_marked_as_bot(&self, who: &CaseFolded) -> bool {
         self.model.person(who).is_some_and(|person| person.bot)
     }
 
-    /// Ask the bots that this line brought to us for their commands.
+    /// Ask the bots that this line brought to us for their commands, and forget the ones it took away.
     ///
     /// The server tells us itself about the ones in its directory, and about their changes.
     pub(super) fn meet_bots(&mut self, message: &RawMessage, changes: &[ModelChange]) {
@@ -109,7 +148,26 @@ impl Client {
                 self.events.push_back(Event::BotsChanged { nick });
             }
         }
+        for change in changes {
+            if let ModelChange::ChannelRenamed { from, to } = change {
+                let from = self.isupport.fold(from);
+                let is_it = |channel: &&mut String| self.isupport.fold(channel) == from;
+                let named = self.bots.channels_mut().filter(is_it);
+                named.for_each(|channel| channel.clone_from(to));
+            }
+        }
+        let is_parted = |change: &ModelChange| matches!(change, ModelChange::ChannelParted { .. });
+        if changes.iter().any(is_parted) {
+            self.forget_lost_bots();
+        }
         if message.is("JOIN") {
+            // one of a channel we are not in comes into view when it joins one of ours
+            if let Some(nick) = &sender
+                && self.bots.get(self.isupport.fold(nick).as_str()).is_some()
+            {
+                let nick = nick.clone();
+                self.events.push_back(Event::BotsChanged { nick });
+            }
             // a bot that comes back can have other commands
             met.extend(sender.filter(|nick| {
                 let known = self.bots.get(self.isupport.fold(nick).as_str());

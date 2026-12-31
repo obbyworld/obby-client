@@ -51,8 +51,11 @@ pub struct ClientState {
     /// The commands the server says we may use.
     #[cfg(feature = "obby")]
     pub commands: Vec<String>,
-    /// The bots we know, with the commands they offer. When several offer the same one, the first
-    /// that is in the chat runs it, so show that one.
+    /// The bots that serve the whole network, share a channel with us or have a private chat with us,
+    /// with the commands they offer. When several offer the same one, the first that is in the chat
+    /// runs it, so show that one.
+    ///
+    /// An operator has every bot here, also one that waits for an approval.
     #[cfg(feature = "obby")]
     pub bots: Vec<crate::extensions::Bot>,
     /// Where the services of this server are, such as the hosts that take files.
@@ -160,7 +163,7 @@ impl Client {
             #[cfg(feature = "obby")]
             commands: self.commands.iter().map(ToString::to_string).collect(),
             #[cfg(feature = "obby")]
-            bots: self.bots.by_rank().into_iter().cloned().collect(),
+            bots: self.bots_here().cloned().collect(),
             #[cfg(feature = "obby")]
             services: self.services.clone(),
             login_step: self.login.waits_for(),

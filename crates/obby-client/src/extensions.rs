@@ -689,6 +689,12 @@ impl Bots {
         self.known.clear();
     }
 
+    /// Every channel the server said a bot is in.
+    pub(crate) fn channels_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        let channels = self.known.values_mut().flat_map(|bot| &mut bot.channels);
+        channels.flatten()
+    }
+
     /// A bot we know about.
     pub(crate) fn get(&self, key: &str) -> Option<&Bot> {
         self.known.get(key)
