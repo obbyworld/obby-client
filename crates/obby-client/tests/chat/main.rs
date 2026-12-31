@@ -8,6 +8,7 @@ mod bot_commands;
 mod channels;
 mod clocks;
 mod edits;
+mod forgetting;
 mod history;
 mod limits;
 mod messages;

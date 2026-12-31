@@ -118,6 +118,7 @@ pub(super) fn name(command: &Command) -> &'static str {
         Command::UnregisterPush { .. } => "unregister_push",
         Command::WatchNicks { .. } => "watch_nicks",
         Command::UnwatchNicks { .. } => "unwatch_nicks",
+        Command::ForgetConversation { .. } => "forget_conversation",
         Command::SetHighlights { .. } => "set_highlights",
         Command::SetIgnored { .. } => "set_ignored",
         #[cfg(feature = "voice")]
@@ -269,7 +270,9 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
         Command::ListChannels { filters } => &[("filters", all_names(filters))],
         Command::SetRealname { realname } => &[("realname", is_text(realname))],
         Command::SubscribeMetadata { keys } => &[("keys", all_names(keys))],
-        Command::SetNick { nick } | Command::Whois { nick } => &[("nick", is_name(nick))],
+        Command::SetNick { nick }
+        | Command::Whois { nick }
+        | Command::ForgetConversation { nick } => &[("nick", is_name(nick))],
         Command::WatchNicks { nicks } | Command::UnwatchNicks { nicks } => {
             &[("nicks", all_names(nicks))]
         }

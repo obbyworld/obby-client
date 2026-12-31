@@ -1032,6 +1032,10 @@ pub struct Model {
     pub(crate) attention: Attention,
     channels: BTreeMap<CaseFolded, Channel>,
     conversations: BTreeMap<CaseFolded, Conversation>,
+    /// The time of the newest message in each conversation the host let go of.
+    forgotten: BTreeMap<CaseFolded, u64>,
+    /// When we last heard from any of those.
+    forgotten_heard_ms: u64,
     people: BTreeMap<CaseFolded, Person>,
     /// How many more people may come before we look for the ones to forget.
     room_for_people: usize,
@@ -1054,6 +1058,8 @@ impl Model {
             attention: Attention::default(),
             channels: BTreeMap::new(),
             conversations: BTreeMap::new(),
+            forgotten: BTreeMap::new(),
+            forgotten_heard_ms: 0,
             people: BTreeMap::new(),
             room_for_people: MAX_STRANGERS,
             whois: BTreeMap::new(),
@@ -1131,13 +1137,17 @@ impl Model {
         let channels = self.channels.values().map(|channel| &channel.log);
         let people = self.conversations.values().map(|query| &query.log);
         let heard = channels.chain(people).map(|log| log.heard_ms);
-        heard.max().unwrap_or(0)
+        heard.chain([self.forgotten_heard_ms]).max().unwrap_or(0)
     }
 
     /// File every chat again under the casemapping the server just stated. Returns both names of each
     /// two chats that are one from now on, first the one that is gone.
     pub(crate) fn refold(&mut self, casemapping: Casemapping) -> Vec<(String, String)> {
         let mut merged = Vec::new();
+        self.forgotten = core::mem::take(&mut self.forgotten)
+            .into_iter()
+            .map(|(key, newest_ms)| (casemapping.fold(key.as_str()), newest_ms))
+            .collect();
         for channel in core::mem::take(&mut self.channels).into_values() {
             let key = casemapping.fold(&channel.name);
             let held = self.channels.get(&key).map(|held| held.name.clone());
@@ -1217,9 +1227,34 @@ impl Model {
             })
     }
 
+    /// Forget one private conversation, and return it.
+    pub(crate) fn forget_conversation(&mut self, key: &CaseFolded) -> Option<Conversation> {
+        let query = self.conversations.remove(key)?;
+        self.forget_stranger(key);
+        if self.forgotten.len() >= MAX_CONVERSATIONS {
+            self.forgotten.pop_first();
+        }
+        let newest_ms = query.log.last().map_or(0, |message| message.key.time_ms);
+        self.forgotten.insert(key.clone(), newest_ms);
+        self.forgotten_heard_ms = self.forgotten_heard_ms.max(query.log.heard_ms);
+        Some(query)
+    }
+
+    /// The time of the newest message of a conversation the host let go of.
+    pub(crate) fn forgotten_ms(&self, key: &CaseFolded) -> Option<u64> {
+        self.forgotten.get(key).copied()
+    }
+
+    /// The host wants to see an old conversation again.
+    pub(crate) fn unforget(&mut self, key: &CaseFolded) {
+        self.forgotten.remove(key);
+    }
+
     /// Forget every private conversation.
     pub(crate) fn forget_conversations(&mut self) {
         self.conversations.clear();
+        self.forgotten.clear();
+        self.forgotten_heard_ms = 0;
         self.forget_strangers();
     }
 

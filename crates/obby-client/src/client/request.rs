@@ -100,6 +100,7 @@ impl Client {
             | Command::SubscribeMetadata { .. }
             | Command::WatchNicks { .. }
             | Command::UnwatchNicks { .. }
+            | Command::ForgetConversation { .. }
             | Command::SetHighlights { .. }
             | Command::SetIgnored { .. }
             | Command::Quit { .. } => true,

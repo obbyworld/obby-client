@@ -1158,6 +1158,24 @@ nicks: Array<string>, } |
  */
 nicks: Array<string>, } | 
 /**
+ * Let go of a private conversation, with its messages. It sends nothing, and
+ * `"conversation_forgotten"` says that it
+ * is gone. A new message brings a new conversation, and so does a page of history you ask for
+ * after this. A change of their nick, or old messages the server repeats, do not.
+ *
+ * A message to them that has no answer yet still goes out and ends in its
+ * `"send_confirmed"` or
+ * `"send_failed"`, and leaves no message in the model.
+ *
+ * Encryption goes on as it was. While there is something to show or to decide about it, such as
+ * an offer or a changed key, they stay in `targets`, without messages.
+ */
+{ "type": "forget_conversation", 
+/**
+ * The other person.
+ */
+nick: string, } | 
+/**
  * Take these as the words of the reader, in place of the ones before. A message with one of them
  * mentions us, as one with our nick does. It holds for messages that come from now on, over
  * reconnects too, and sends nothing.
@@ -2333,6 +2351,15 @@ modes: { [key in string]: string | null },
  * Every mode it has now, by name, with its argument.
  */
 named_modes: { [key in string]: string | null }, } | 
+/**
+ * We hold a private conversation no longer, as
+ * `"forget_conversation"` asked.
+ */
+{ "type": "conversation_forgotten", 
+/**
+ * Who it was with.
+ */
+nick: string, } | 
 /**
  * Our own user modes changed.
  */

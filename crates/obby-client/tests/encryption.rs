@@ -1779,3 +1779,74 @@ fn a_text_we_hold_back_makes_no_line_at_all() {
     alice.say("bob", SECRET);
     assert_eq!(alice.take_lines(), []);
 }
+
+fn forget(person: &mut Person, nick: &str) {
+    let forget = Command::ForgetConversation { nick: nick.into() };
+    person.client.send(forget, person.now());
+    person.collect();
+}
+
+/// The one chat we have, and how far it is encrypted.
+fn chat(person: &Person) -> Option<EncryptionState> {
+    let targets = person.client.targets();
+    assert!(targets.len() <= 1, "{targets:?}");
+    targets.into_iter().next().map(|target| target.encryption)
+}
+
+#[test]
+fn an_offer_waits_for_an_answer_in_a_chat_we_let_go_of() {
+    let mut alice = Person::new("alice", 1, SavedKeys::default());
+    let mut bob = Person::new("bob", 2, SavedKeys::default());
+    alice.connect(ECHO);
+    bob.connect(ECHO);
+    bob.say("alice", "hello");
+    bob.act("alice", EncryptionAction::Start);
+    relay(&mut alice, &mut bob, ECHO);
+    forget(&mut alice, "bob");
+    assert_eq!(alice.messages("bob").len(), 0);
+    assert_eq!(chat(&alice), Some(EncryptionState::OfferReceived));
+    alice.accept("bob");
+    relay(&mut alice, &mut bob, ECHO);
+    assert!(alice.is_live() && bob.is_live());
+}
+
+#[test]
+fn a_changed_key_waits_for_a_decision_in_a_chat_we_let_go_of() {
+    let (mut alice, mut bob) = pair(ECHO);
+    alice.say("bob", "hello");
+    relay(&mut alice, &mut bob, ECHO);
+    let mut other = Person::new("bob", 9, SavedKeys::default());
+    other.connect(ECHO);
+    other.act("alice", EncryptionAction::Start);
+    relay(&mut alice, &mut other, ECHO);
+    let is_changed = |state| matches!(state, Some(EncryptionState::KeyChanged { .. }));
+    assert!(is_changed(chat(&alice)));
+    alice.say("bob", SECRET);
+    forget(&mut alice, "bob");
+    alice.say("bob", SECRET);
+    assert_eq!(alice.refusals().len(), 2);
+    assert_eq!(alice.messages("bob").len(), 0);
+    assert!(is_changed(chat(&alice)));
+    relay(&mut alice, &mut other, ECHO);
+    alice.assert_never_sent(SECRET);
+}
+
+#[test]
+fn an_encrypted_message_on_its_way_does_not_bring_a_forgotten_chat_back() {
+    for caps in [ECHO, NO_ECHO] {
+        let (mut alice, mut bob) = pair(caps);
+        alice.say("bob", SECRET);
+        forget(&mut alice, "bob");
+        relay(&mut alice, &mut bob, caps);
+        assert_eq!(bob.last_text("alice"), Some(SECRET));
+        alice.assert_all_arrived();
+        assert_eq!(alice.messages("bob").len(), 0);
+        assert!(matches!(
+            chat(&alice),
+            Some(EncryptionState::Established { .. })
+        ));
+        bob.say("alice", "still here");
+        relay(&mut alice, &mut bob, caps);
+        assert_eq!(alice.last_text("bob"), Some("still here"));
+    }
+}

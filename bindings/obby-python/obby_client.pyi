@@ -843,6 +843,23 @@ class CommandUnwatchNicks(TypedDict):
     nicks: list[str]
     """The nicks to stop watching."""
 
+class CommandForgetConversation(TypedDict):
+    """Let go of a private conversation, with its messages. It sends nothing, and
+    `ModelChangeConversationForgotten` says that it
+    is gone. A new message brings a new conversation, and so does a page of history you ask for
+    after this. A change of their nick, or old messages the server repeats, do not.
+
+    A message to them that has no answer yet still goes out and ends in its
+    `ObbyEventSendConfirmed` or
+    `ObbyEventSendFailed`, and leaves no message in the model.
+
+    Encryption goes on as it was. While there is something to show or to decide about it, such as
+    an offer or a changed key, they stay in `targets`, without messages.
+    """
+    type: Literal["forget_conversation"]
+    nick: str
+    """The other person."""
+
 class CommandSetHighlights(TypedDict):
     """Take these as the words of the reader, in place of the ones before. A message with one of them
     mentions us, as one with our nick does. It holds for messages that come from now on, over
@@ -1033,7 +1050,7 @@ class CommandSendRawLine(TypedDict):
 #
 # One that has an id always ends in an event with that id. Any other that still waits its turn when
 # the connection goes is dropped without one.
-Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandHistory, CommandKick, CommandSetMode, CommandSetNamedMode, CommandRequestModes, CommandListMasks, CommandListChannels, CommandInvite, CommandSetRealname, CommandFetchMetadata, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandRunBotCommand, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandSetHighlights, CommandSetIgnored, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandEncryption, CommandResetEncryptionIdentity, CommandSendRawLine]
+Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandHistory, CommandKick, CommandSetMode, CommandSetNamedMode, CommandRequestModes, CommandListMasks, CommandListChannels, CommandInvite, CommandSetRealname, CommandFetchMetadata, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandRunBotCommand, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandForgetConversation, CommandSetHighlights, CommandSetIgnored, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandEncryption, CommandResetEncryptionIdentity, CommandSendRawLine]
 
 
 class Config(TypedDict):
@@ -1700,6 +1717,14 @@ class ModelChangeChannelModesChanged(TypedDict):
     named_modes: dict[str, str | None]
     """Every mode it has now, by name, with its argument."""
 
+class ModelChangeConversationForgotten(TypedDict):
+    """We hold a private conversation no longer, as
+    `CommandForgetConversation` asked.
+    """
+    type: Literal["conversation_forgotten"]
+    nick: str
+    """Who it was with."""
+
 class ModelChangeOurModesChanged(TypedDict):
     """Our own user modes changed."""
     type: Literal["our_modes_changed"]
@@ -1743,7 +1768,7 @@ ModelChangeChannelRenamed = TypedDict("ModelChangeChannelRenamed", {"type": Lite
 #
 # Every change carries the new value, so a host applies it to its own copy without reading the
 # model back.
-ModelChange = Union[ModelChangeMessageAdded, ModelChangeMessageEdited, ModelChangeChannelJoined, ModelChangeChannelParted, ModelChangeMemberChanged, ModelChangeMemberLeft, ModelChangeMembersReset, ModelChangePersonChanged, ModelChangeChannelTopicChanged, ModelChangeNickChanged, ModelChangeChannelModesChanged, ModelChangeOurModesChanged, ModelChangeReadMarkerMoved, ModelChangeMetadataChanged, ModelChangeWhoisReceived, ModelChangeChannelRenamed]
+ModelChange = Union[ModelChangeMessageAdded, ModelChangeMessageEdited, ModelChangeChannelJoined, ModelChangeChannelParted, ModelChangeMemberChanged, ModelChangeMemberLeft, ModelChangeMembersReset, ModelChangePersonChanged, ModelChangeChannelTopicChanged, ModelChangeNickChanged, ModelChangeChannelModesChanged, ModelChangeConversationForgotten, ModelChangeOurModesChanged, ModelChangeReadMarkerMoved, ModelChangeMetadataChanged, ModelChangeWhoisReceived, ModelChangeChannelRenamed]
 
 
 class NamedMode(TypedDict):

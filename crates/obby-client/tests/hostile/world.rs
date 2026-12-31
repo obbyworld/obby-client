@@ -164,7 +164,8 @@ impl Seat {
                 }
                 self.read_count(&from);
             }
-            ModelChange::ChannelParted { channel, .. } => self.read_count(&channel),
+            ModelChange::ChannelParted { channel: name, .. }
+            | ModelChange::ConversationForgotten { nick: name } => self.read_count(&name),
             _ => {}
         }
     }

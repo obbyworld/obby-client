@@ -98,6 +98,7 @@ impl Client {
             Command::MarkRead { target, at_ms } => self.set_marker(&target, at_ms),
             Command::WatchNicks { nicks } => self.set_watching(&nicks, true),
             Command::UnwatchNicks { nicks } => self.set_watching(&nicks, false),
+            Command::ForgetConversation { nick } => self.forget_conversation(&nick),
             Command::SetHighlights { words } => self.model.attention.highlights = words,
             Command::SetIgnored { masks } => self.ignore(masks),
             Command::History {
@@ -236,6 +237,16 @@ impl Client {
             },
         }));
         is_held
+    }
+
+    /// Drop a private conversation, and leave what we said there and have no answer for out of it.
+    fn forget_conversation(&mut self, nick: &str) {
+        let key = self.isupport.fold(nick);
+        self.sending.forget(&key);
+        if let Some(query) = self.model.forget_conversation(&key) {
+            let change = ModelChange::ConversationForgotten { nick: query.nick };
+            self.events.push_back(Event::ModelChanged { change });
+        }
     }
 
     /// What stops us from sending a command at all, as the event that says so.

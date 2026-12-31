@@ -15,6 +15,9 @@ list that it has none. In Rust a `Bot` literal needs its new fields.
 - `bots` in the state has the ones that serve the network, share a channel with you or have a private chat
   with you. A bot goes when you leave the last channel you share. An operator sees every bot, also one that
   waits for an approval.
+- `forget_conversation` lets go of a private chat with its messages, and `conversation_forgotten` says that
+  it is gone. A new message brings it back, and a change of nick or a message the server repeats does not.
+  A message on its way still ends in `send_confirmed` or `send_failed`.
 
 ## 0.6.0
 

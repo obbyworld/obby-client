@@ -443,6 +443,21 @@ pub enum Command {
         /// The nicks to stop watching.
         nicks: alloc::vec::Vec<String>,
     },
+    /// Let go of a private conversation, with its messages. It sends nothing, and
+    /// [`ModelChange::ConversationForgotten`](crate::ModelChange::ConversationForgotten) says that it
+    /// is gone. A new message brings a new conversation, and so does a page of history you ask for
+    /// after this. A change of their nick, or old messages the server repeats, do not.
+    ///
+    /// A message to them that has no answer yet still goes out and ends in its
+    /// [`Event::SendConfirmed`](crate::Event::SendConfirmed) or
+    /// [`Event::SendFailed`](crate::Event::SendFailed), and leaves no message in the model.
+    ///
+    /// Encryption goes on as it was. While there is something to show or to decide about it, such as
+    /// an offer or a changed key, they stay in `targets`, without messages.
+    ForgetConversation {
+        /// The other person.
+        nick: String,
+    },
     /// Take these as the words of the reader, in place of the ones before. A message with one of them
     /// mentions us, as one with our nick does. It holds for messages that come from now on, over
     /// reconnects too, and sends nothing.

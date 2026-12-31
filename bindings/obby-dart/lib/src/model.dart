@@ -1388,6 +1388,7 @@ sealed class Command {
       'unregister_push' => CommandUnregisterPush.fromJson(json),
       'watch_nicks' => CommandWatchNicks.fromJson(json),
       'unwatch_nicks' => CommandUnwatchNicks.fromJson(json),
+      'forget_conversation' => CommandForgetConversation.fromJson(json),
       'set_highlights' => CommandSetHighlights.fromJson(json),
       'set_ignored' => CommandSetIgnored.fromJson(json),
       'send_voice_signal' => CommandSendVoiceSignal.fromJson(json),
@@ -2764,6 +2765,45 @@ class CommandUnwatchNicks extends Command {
 
   /// The nicks to stop watching.
   final List<String> nicks;
+}
+
+/// Let go of a private conversation, with its messages. It sends nothing, and
+/// `ModelChangeConversationForgotten` says that it
+/// is gone. A new message brings a new conversation, and so does a page of history you ask for
+/// after this. A change of their nick, or old messages the server repeats, do not.
+///
+/// A message to them that has no answer yet still goes out and ends in its
+/// `ObbyEventSendConfirmed` or
+/// `ObbyEventSendFailed`, and leaves no message in the model.
+///
+/// Encryption goes on as it was. While there is something to show or to decide about it, such as
+/// an offer or a changed key, they stay in `targets`, without messages.
+class CommandForgetConversation extends Command {
+  const CommandForgetConversation({
+    required this.nick,
+  });
+
+  factory CommandForgetConversation.fromJson(Map<String, dynamic> json) => CommandForgetConversation(
+    nick: json['nick'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'forget_conversation',
+    'nick': nick,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandForgetConversation &&
+      nick == other.nick;
+
+  @override
+  int get hashCode => Object.hashAll([nick]);
+
+  /// The other person.
+  final String nick;
 }
 
 /// Take these as the words of the reader, in place of the ones before. A message with one of them
@@ -5324,6 +5364,7 @@ sealed class ModelChange {
       'channel_topic_changed' => ModelChangeChannelTopicChanged.fromJson(json),
       'nick_changed' => ModelChangeNickChanged.fromJson(json),
       'channel_modes_changed' => ModelChangeChannelModesChanged.fromJson(json),
+      'conversation_forgotten' => ModelChangeConversationForgotten.fromJson(json),
       'our_modes_changed' => ModelChangeOurModesChanged.fromJson(json),
       'read_marker_moved' => ModelChangeReadMarkerMoved.fromJson(json),
       'metadata_changed' => ModelChangeMetadataChanged.fromJson(json),
@@ -5770,6 +5811,36 @@ class ModelChangeChannelModesChanged extends ModelChange {
 
   /// Every mode it has now, by name, with its argument.
   final Map<String, String?> namedModes;
+}
+
+/// We hold a private conversation no longer, as
+/// `CommandForgetConversation` asked.
+class ModelChangeConversationForgotten extends ModelChange {
+  const ModelChangeConversationForgotten({
+    required this.nick,
+  });
+
+  factory ModelChangeConversationForgotten.fromJson(Map<String, dynamic> json) => ModelChangeConversationForgotten(
+    nick: json['nick'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'conversation_forgotten',
+    'nick': nick,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ModelChangeConversationForgotten &&
+      nick == other.nick;
+
+  @override
+  int get hashCode => Object.hashAll([nick]);
+
+  /// Who it was with.
+  final String nick;
 }
 
 /// Our own user modes changed.

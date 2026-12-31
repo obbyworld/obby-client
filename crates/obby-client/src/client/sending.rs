@@ -181,6 +181,8 @@ struct Outgoing {
     /// The host knows that this failed. We wait for the answers to the parts that went out, so that
     /// no later message gets them.
     is_over: bool,
+    /// The host let go of the conversation, so this leaves no row in it.
+    is_forgotten: bool,
 }
 
 impl Outgoing {
@@ -256,6 +258,18 @@ impl Sending {
     fn id_at(&self, (at, _): (usize, usize)) -> Option<u64> {
         let send = self.outgoing.get(at)?;
         send.id.filter(|_| !send.is_over)
+    }
+
+    /// Keep what we said to somebody so far out of a conversation the host let go of.
+    pub(super) fn forget(&mut self, target: &CaseFolded) {
+        let sends = self.outgoing.iter_mut();
+        for send in sends.filter(|send| send.target == *target) {
+            send.is_forgotten = true;
+        }
+    }
+
+    fn is_forgotten(&self, (at, _): (usize, usize)) -> bool {
+        self.outgoing.get(at).is_some_and(|send| send.is_forgotten)
     }
 
     fn labelled(&self, label: &str) -> Option<(usize, usize)> {
@@ -541,6 +555,7 @@ impl Client {
             deadline_ms: None,
             is_chased: false,
             is_over: false,
+            is_forgotten: false,
         };
         if proof == Proof::Pong {
             self.pacer.queue(Lane::Send, send.ping().into());
@@ -573,6 +588,7 @@ impl Client {
             deadline_ms: None,
             is_chased: false,
             is_over: false,
+            is_forgotten: false,
         });
         let paced = Paced {
             ticket: Some(Ticket::Part { serial, index: 0 }),
@@ -725,7 +741,9 @@ impl Client {
             None => self.sending.echoed(message, &self.isupport),
         };
         if let Some(found) = echoed {
-            self.fold(message, self.sending.id_at(found));
+            if !self.sending.is_forgotten(found) {
+                self.fold(message, self.sending.id_at(found));
+            }
             self.finish_part(found);
             return;
         }
@@ -784,6 +802,7 @@ impl Client {
     /// Put a part that arrived in its chat ourselves, because no echo will.
     fn record_part(&mut self, found: (usize, usize)) {
         let send = self.sending.outgoing.get(found.0);
+        let send = send.filter(|send| !send.is_forgotten);
         if let Some(part) = send.and_then(|send| send.parts.get(found.1)) {
             let mut echo = part.echo.clone();
             // our nick may have changed since we wrote it

@@ -170,6 +170,12 @@ pub enum ModelChange {
         /// Every mode it has now, by name, with its argument.
         named_modes: BTreeMap<String, Option<String>>,
     },
+    /// We hold a private conversation no longer, as
+    /// [`Command::ForgetConversation`](crate::Command::ForgetConversation) asked.
+    ConversationForgotten {
+        /// Who it was with.
+        nick: String,
+    },
     /// Our own user modes changed.
     OurModesChanged {
         /// The letter of every mode we have now.

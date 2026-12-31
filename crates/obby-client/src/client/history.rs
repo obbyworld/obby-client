@@ -23,7 +23,7 @@ use super::sending::refusal;
 use super::{Client, ConnectionPhase, Event, SendFailure, checks};
 use crate::batch::ClosedBatch;
 use crate::command::{HistoryPoint, HistoryRange};
-use crate::model::Chat;
+use crate::model::{Chat, ChatMessage};
 use crate::session::{self, Page};
 use crate::wall_clock::CLOCK_SKEW_MS;
 
@@ -327,6 +327,7 @@ impl Client {
         let reason = if self.phase != ConnectionPhase::Registered {
             SendFailure::Disconnected
         } else if self.caps.has("draft/chathistory") {
+            self.model.unforget(&self.isupport.fold(&target));
             self.ask_history(Some(id), Some(target), range.into(), Vec::new(), limit);
             return;
         } else {
@@ -577,8 +578,16 @@ impl Client {
         };
 
         let key = self.isupport.fold(target);
-        let page = self.read_page(target, &key, &lines);
-        if is_latest && !page.messages.is_empty() && !self.isupport.is_channel(target) {
+        let mut page = self.read_page(target, &key, &lines);
+        let mut is_wanted = !page.messages.is_empty();
+        if let Some(forgotten_ms) = self.model.forgotten_ms(&key) {
+            let is_new = |message: &ChatMessage| message.key.time_ms > forgotten_ms;
+            is_wanted = page.messages.iter().any(is_new);
+            if request.as_ref().is_none_or(|request| request.id.is_none()) {
+                page.messages.retain(is_new);
+            }
+        }
+        if is_latest && is_wanted && !self.isupport.is_channel(target) {
             let query = self.model.conversation_or_insert(key.clone(), target);
             if let Some(request) = request.as_ref().filter(|request| request.id.is_none()) {
                 Chat::from(query).starts(request.ask.after_ms);

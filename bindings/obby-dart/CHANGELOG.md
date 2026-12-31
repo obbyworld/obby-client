@@ -10,6 +10,10 @@ has none.
 - `ClientState.bots` has the ones that serve the network, share a channel with you or have a private chat
   with you. A bot goes when you leave the last channel you share. An operator sees every bot, also one that
   waits for an approval.
+- `CommandForgetConversation` lets go of a private chat with its messages, and
+  `ModelChangeConversationForgotten` says that it is gone. A new message brings it back, and a change of
+  nick or a message the server repeats does not. A message on its way still ends in `ObbyEventSendConfirmed`
+  or `ObbyEventSendFailed`.
 
 ## 0.6.0
 
