@@ -3,7 +3,7 @@
 use super::{NOW, hear, registered, written};
 use obby_client::{
     Client, Command, Event, ExtendedBans, Invitation, ListedChannel, ListedMask, ModelChange,
-    NamedMode, NamedModeKind, Now, Refusal,
+    NamedMode, NamedModeKind, Now, Refusal, SendFailure,
 };
 
 const EVERYTHING: &str = "message-tags batch labeled-response setname draft/named-modes \
@@ -567,4 +567,56 @@ fn our_own_modes_are_one_state_however_the_server_says_them() {
     let events = hear(&mut client, &lines);
     assert_eq!(changed(&events), ["iB", "i", "wi", "io"]);
     assert_eq!(client.state().me.modes, "io");
+}
+
+#[test]
+fn asking_for_the_channels_ends_with_a_list_or_with_the_reason_there_is_none() {
+    let at = |seconds: u64| Now {
+        monotonic_ms: NOW.monotonic_ms + seconds * 1_000,
+        ..NOW
+    };
+    let ask = || Command::ListChannels { filters: vec![] };
+    let refused = |code: &str, text: &str| {
+        let (code, text) = (code.into(), text.into());
+        [Event::ChannelListFailed {
+            reason: SendFailure::Refused { code, text },
+        }]
+    };
+    let mut client = registered("");
+    for (line, code, text) in [
+        (":s 263 me LIST :Slow down", "263", "Slow down"),
+        (":s 421 me LIST :Wait a minute", "421", "Wait a minute"),
+        (":s FAIL LIST NOT_NOW :No", "NOT_NOW", "No"),
+    ] {
+        client.send(ask(), NOW);
+        assert_eq!(hear(&mut client, &[line]), refused(code, text));
+    }
+
+    // a long list takes its time, and one that stops ends
+    client.send(ask(), NOW);
+    client.tick(at(20));
+    client.handle_bytes(b":s 322 me #obby 3 :\r\n", at(20));
+    client.tick(at(40));
+    assert!(client.poll_event().is_none());
+    client.tick(at(50));
+    let reason = SendFailure::Unanswered;
+    assert_eq!(
+        client.poll_event(),
+        Some(Event::ChannelListFailed { reason })
+    );
+
+    client.send(ask(), at(50));
+    client.handle_disconnected();
+    let events: Vec<_> = core::iter::from_fn(|| client.poll_event()).collect();
+    let reason = SendFailure::Disconnected;
+    assert!(events.contains(&Event::ChannelListFailed { reason }));
+
+    client.send(ask(), at(50));
+    assert_eq!(
+        client.poll_event(),
+        Some(Event::CommandRefused {
+            command: "list_channels".into(),
+            reason: Refusal::Disconnected,
+        })
+    );
 }

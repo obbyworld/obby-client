@@ -24,6 +24,8 @@
 - A `WhoisSession` says in `encryption` whether it is encrypted, plain or unknown, where it had `secure`.
   A server can keep that from you, so say nothing about an unknown one. `Whois.sessionCount` is how many
   connections somebody has, also where you may not see them.
+- `EventChannelListFailed` comes when the server refuses your `CommandListChannels`, stops in the middle of
+  it for half a minute, or hangs up.
 
 ## 0.5.1
 

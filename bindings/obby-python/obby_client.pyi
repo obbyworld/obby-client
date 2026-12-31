@@ -635,8 +635,9 @@ class CommandListMasks(TypedDict):
 class CommandListChannels(TypedDict):
     """Ask for the channels of the network.
 
-    The answer is one `ObbyEventChannelsListed`. Wait for it before
-    asking again, because a second request makes some servers cut the first one short.
+    The answer is one `ObbyEventChannelsListed`, or an
+    `ObbyEventChannelListFailed`. Wait for it before asking again,
+    because a second request makes some servers cut the first one short.
     """
     type: Literal["list_channels"]
     filters: list[str]
@@ -2059,6 +2060,12 @@ class ObbyEventChannelsListed(TypedDict):
     channels: list[ListedChannel]
     """The channels."""
 
+class ObbyEventChannelListFailed(TypedDict):
+    """The list asked for with `CommandListChannels` will not come."""
+    type: Literal["channel_list_failed"]
+    reason: SendFailure
+    """Why."""
+
 class ObbyEventInviteLinks(TypedDict):
     """Every invitation link we have made. It comes for `CommandListInviteLinks`, and again
     after we make or delete one.
@@ -2135,7 +2142,7 @@ class ObbyEventEventsLost(TypedDict):
 # Events are drained with `poll_event` rather than delivered through a callback, because
 # a callback needs a different lifetime, threading and re-entrancy contract in every language this
 # engine is bound into.
-ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventPersistenceChanged, ObbyEventBouncerNetworkChanged, ObbyEventBouncerNetworkRemoved, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventServicesChanged, ObbyEventPushRegistered, ObbyEventPushUnregistered, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventEncryptionChanged, ObbyEventKeysChanged, ObbyEventKeysRejected, ObbyEventMessageWithheld, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventHistoryPage, ObbyEventHistoryFailed, ObbyEventHistoryGap, ObbyEventMasksListed, ObbyEventChannelsListed, ObbyEventInviteLinks, ObbyEventNamedModesOffered, ObbyEventInvited, ObbyEventCommandRefused, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage, ObbyEventEventsLost]
+ObbyEvent = Union[ObbyEventCapabilitiesAcknowledged, ObbyEventRegistered, ObbyEventIsupportToken, ObbyEventLoggedIn, ObbyEventLoggedOut, ObbyEventLoginStep, ObbyEventSaslFailed, ObbyEventAccount, ObbyEventTwoFactor, ObbyEventPersistenceChanged, ObbyEventBouncerNetworkChanged, ObbyEventBouncerNetworkRemoved, ObbyEventStsPolicy, ObbyEventNickInUse, ObbyEventModelChanged, ObbyEventLinkDead, ObbyEventReconnectAfter, ObbyEventAllowedCommandsChanged, ObbyEventBotsChanged, ObbyEventAuthToken, ObbyEventServicesChanged, ObbyEventPushRegistered, ObbyEventPushUnregistered, ObbyEventVoice, ObbyEventCallOfferNeeded, ObbyEventCallEnded, ObbyEventEncryptionChanged, ObbyEventKeysChanged, ObbyEventKeysRejected, ObbyEventMessageWithheld, ObbyEventTypingChanged, ObbyEventPresenceChanged, ObbyEventServerReply, ObbyEventSendConfirmed, ObbyEventSendFailed, ObbyEventHistoryPage, ObbyEventHistoryFailed, ObbyEventHistoryGap, ObbyEventMasksListed, ObbyEventChannelsListed, ObbyEventChannelListFailed, ObbyEventInviteLinks, ObbyEventNamedModesOffered, ObbyEventInvited, ObbyEventCommandRefused, ObbyEventLineRefused, ObbyEventRawLine, ObbyEventTagMessage, ObbyEventEventsLost]
 
 
 # The two states an intent frame like `mic` or `hand` toggles between.
@@ -2496,7 +2503,7 @@ class SendFailureWithheld(TypedDict):
     reason: WithheldReason
     """Why."""
 
-# Why a message did not arrive, or a page of history did not come.
+# Why a message did not arrive, or a page of history or a list of channels did not come.
 SendFailure = Union[SendFailureRefused, SendFailureMissingCapability, SendFailureInvalid, SendFailureUnanswered, SendFailureDisconnected, SendFailureWithheld]
 
 

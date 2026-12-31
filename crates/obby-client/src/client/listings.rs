@@ -4,8 +4,9 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use obby_proto::RawMessage;
 
-use super::{Client, Event};
+use super::{Client, Event, SendFailure};
 use crate::session::time_ms;
+use crate::timer::{ANSWER_TIMEOUT_MS, Deadline};
 
 /// The most entries we keep of one list. The rest of a longer one is dropped.
 const MAX_LISTED: usize = 50_000;
@@ -106,10 +107,20 @@ fn keep<T>(list: &mut Vec<T>, entries: impl IntoIterator<Item = T>) {
 impl Client {
     /// Take in one line of a list. False when the line is about something else.
     pub(super) fn handle_listing(&mut self, message: &RawMessage) -> bool {
+        if self.timers.is_set(&Deadline::ChannelList) {
+            if let Some((code, text)) = refused_list(message) {
+                self.end_channel_list(SendFailure::Refused { code, text });
+                return true;
+            }
+            if message.is("321") || message.is("322") {
+                self.await_channel_list();
+            }
+        }
         match message.command.to_ascii_uppercase().as_str() {
             "321" => self.listings.channels.clear(),
             "322" => keep(&mut self.listings.channels, listed_channel(message)),
             "323" => {
+                self.timers.clear(&Deadline::ChannelList);
                 let channels = core::mem::take(&mut self.listings.channels);
                 self.events.push_back(Event::ChannelsListed { channels });
             }
@@ -118,6 +129,18 @@ impl Client {
             command => return self.take_mask(command, message),
         }
         true
+    }
+
+    /// Give the server this long for the next line of the list.
+    pub(super) fn await_channel_list(&mut self) {
+        let due_ms = self.monotonic_ms.saturating_add(ANSWER_TIMEOUT_MS);
+        self.timers.set(Deadline::ChannelList, due_ms);
+    }
+
+    pub(super) fn end_channel_list(&mut self, reason: SendFailure) {
+        self.timers.clear(&Deadline::ChannelList);
+        self.listings.channels.clear();
+        self.events.push_back(Event::ChannelListFailed { reason });
     }
 
     fn take_mask(&mut self, command: &str, message: &RawMessage) -> bool {
@@ -180,6 +203,19 @@ impl Client {
         }
         true
     }
+}
+
+/// The code and the text of a server that does not answer our `LIST`: `263` from one that has had too
+/// many, `421` from one that keeps it from us, or a `FAIL`.
+fn refused_list(line: &RawMessage) -> Option<(String, String)> {
+    let is_named = |index| line.param(index) == Some("LIST");
+    let code = match line.command.as_str() {
+        code @ ("263" | "421") if is_named(1) => code,
+        "FAIL" if is_named(0) => line.param(1)?,
+        _ => return None,
+    };
+    let text = line.trailing().unwrap_or_default();
+    Some((code.to_string(), text.to_string()))
 }
 
 /// `322 <client> <channel> <users> :<topic>`.

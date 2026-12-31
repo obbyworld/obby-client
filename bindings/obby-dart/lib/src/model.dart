@@ -2035,8 +2035,9 @@ class CommandListMasks extends Command {
 
 /// Ask for the channels of the network.
 ///
-/// The answer is one `ObbyEventChannelsListed`. Wait for it before
-/// asking again, because a second request makes some servers cut the first one short.
+/// The answer is one `ObbyEventChannelsListed`, or an
+/// `ObbyEventChannelListFailed`. Wait for it before asking again,
+/// because a second request makes some servers cut the first one short.
 class CommandListChannels extends Command {
   const CommandListChannels({
     required this.filters,
@@ -5940,6 +5941,7 @@ sealed class ObbyEvent {
       'history_gap' => ObbyEventHistoryGap.fromJson(json),
       'masks_listed' => ObbyEventMasksListed.fromJson(json),
       'channels_listed' => ObbyEventChannelsListed.fromJson(json),
+      'channel_list_failed' => ObbyEventChannelListFailed.fromJson(json),
       'invite_links' => ObbyEventInviteLinks.fromJson(json),
       'named_modes_offered' => ObbyEventNamedModesOffered.fromJson(json),
       'invited' => ObbyEventInvited.fromJson(json),
@@ -7293,6 +7295,35 @@ class ObbyEventChannelsListed extends ObbyEvent {
 
   /// The channels.
   final List<ListedChannel> channels;
+}
+
+/// The list asked for with `CommandListChannels` will not come.
+class ObbyEventChannelListFailed extends ObbyEvent {
+  const ObbyEventChannelListFailed({
+    required this.reason,
+  });
+
+  factory ObbyEventChannelListFailed.fromJson(Map<String, dynamic> json) => ObbyEventChannelListFailed(
+    reason: SendFailure.fromJson(json['reason'] as Map<String, dynamic>),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'channel_list_failed',
+    'reason': reason.toJson(),
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventChannelListFailed &&
+      reason == other.reason;
+
+  @override
+  int get hashCode => Object.hashAll([reason]);
+
+  /// Why.
+  final SendFailure reason;
 }
 
 /// Every invitation link we have made. It comes for `CommandListInviteLinks`, and again
@@ -8664,7 +8695,7 @@ class SavedTarget {
 /// It travels as plain text in JSON, prints as `<redacted>`, and is wiped when dropped.
 typedef Secret = String;
 
-/// Why a message did not arrive, or a page of history did not come.
+/// Why a message did not arrive, or a page of history or a list of channels did not come.
 sealed class SendFailure {
   const SendFailure();
 

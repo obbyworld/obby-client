@@ -563,6 +563,11 @@ pub enum Event {
         /// The channels.
         channels: Vec<ListedChannel>,
     },
+    /// The list asked for with [`Command::ListChannels`] will not come.
+    ChannelListFailed {
+        /// Why.
+        reason: SendFailure,
+    },
     /// Every invitation link we have made. It comes for [`Command::ListInviteLinks`], and again
     /// after we make or delete one.
     InviteLinks {
@@ -807,6 +812,7 @@ impl Client {
                 Deadline::PingKeepalive => self.ping(DEAD_LINK_MS),
                 Deadline::DeadLink => self.events.push_back(Event::LinkDead),
                 Deadline::Login => self.login_timed_out(),
+                Deadline::ChannelList => self.end_channel_list(SendFailure::Unanswered),
                 Deadline::SteadyLink => self.link.backoff.reset(),
                 Deadline::ReclaimNick => self.reclaim_nick(),
                 Deadline::Typing(target, who) => self.expire_typing(&target, &who),

@@ -122,6 +122,7 @@ impl Client {
             Command::ListChannels { filters } => {
                 let filters = (!filters.is_empty()).then(|| filters.join(","));
                 self.send_line(&RawMessage::new("LIST", filters));
+                self.await_channel_list();
             }
             Command::SetNamedMode {
                 channel,

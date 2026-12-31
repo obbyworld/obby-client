@@ -8,7 +8,7 @@ use super::account::AccountRequests;
 use super::listings::Listings;
 use super::markers::Markers;
 use super::named_modes::NamedModes;
-use super::{Client, Config, ConnectionPhase, Event};
+use super::{Client, Config, ConnectionPhase, Event, SendFailure};
 use crate::caps::Capabilities;
 use crate::monitor::WatchList;
 use crate::timer::{
@@ -278,6 +278,9 @@ impl Client {
         #[cfg(feature = "e2ee")]
         self.encryption_disconnected();
         self.pending_joins.clear();
+        if self.timers.is_set(&Deadline::ChannelList) {
+            self.end_channel_list(SendFailure::Disconnected);
+        }
         self.listings = Listings::default();
         self.named_modes = NamedModes::default();
         self.markers.reset();

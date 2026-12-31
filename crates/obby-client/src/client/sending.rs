@@ -24,7 +24,7 @@ use super::{Client, Event, checks};
 use crate::command::{Command, SendKind, SendOptions};
 use crate::timer::ANSWER_TIMEOUT_MS;
 
-/// Why a message did not arrive, or a page of history did not come.
+/// Why a message did not arrive, or a page of history or a list of channels did not come.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]

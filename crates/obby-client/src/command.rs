@@ -288,8 +288,9 @@ pub enum Command {
     },
     /// Ask for the channels of the network.
     ///
-    /// The answer is one [`Event::ChannelsListed`](crate::Event::ChannelsListed). Wait for it before
-    /// asking again, because a second request makes some servers cut the first one short.
+    /// The answer is one [`Event::ChannelsListed`](crate::Event::ChannelsListed), or an
+    /// [`Event::ChannelListFailed`](crate::Event::ChannelListFailed). Wait for it before asking again,
+    /// because a second request makes some servers cut the first one short.
     ListChannels {
         /// Which ones, in the forms the `ELIST` token offers, such as `>10` or `*obby*`. Empty for
         /// all of them.

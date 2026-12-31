@@ -857,8 +857,9 @@ mode: string, } |
 /**
  * Ask for the channels of the network.
  *
- * The answer is one `"channels_listed"`. Wait for it before
- * asking again, because a second request makes some servers cut the first one short.
+ * The answer is one `"channels_listed"`, or an
+ * `"channel_list_failed"`. Wait for it before asking again,
+ * because a second request makes some servers cut the first one short.
  */
 { "type": "list_channels", 
 /**
@@ -2818,6 +2819,14 @@ masks: Array<ListedMask>, } |
  */
 channels: Array<ListedChannel>, } | 
 /**
+ * The list asked for with `"list_channels"` will not come.
+ */
+{ "type": "channel_list_failed", 
+/**
+ * Why.
+ */
+reason: SendFailure, } | 
+/**
  * Every invitation link we have made. It comes for `"list_invite_links"`, and again
  * after we make or delete one.
  */
@@ -3408,7 +3417,7 @@ messages: Array<ChatMessage>, };
 export type Secret = string;
 
 /**
- * Why a message did not arrive, or a page of history did not come.
+ * Why a message did not arrive, or a page of history or a list of channels did not come.
  */
 export type SendFailure = 
 /**

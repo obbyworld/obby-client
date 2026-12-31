@@ -28,6 +28,8 @@ This is for Rust, TypeScript, Python and C. The Dart package has
 - A `whois` says in `encryption` whether each session is encrypted, plain or unknown, where it had
   `secure`. A server can keep that from you, so say nothing about an unknown one. `session_count` is how
   many connections somebody has, also where you may not see them.
+- `channel_list_failed` comes when the server refuses your `list_channels`, stops in the middle of it for
+  half a minute, or hangs up.
 
 ## 0.5.1
 
