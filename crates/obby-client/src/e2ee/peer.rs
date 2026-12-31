@@ -171,6 +171,8 @@ pub(super) struct Peer {
     pub(super) verified: bool,
     /// The user wants this chat encrypted, so plain text to it is refused.
     pub(super) protected: bool,
+    /// They came by this nick by themselves, and the user never wrote to it.
+    pub(super) is_passing: bool,
     pub(super) link: Link,
     /// What the host was last told.
     pub(super) reported: (EncryptionState, Option<Fingerprint>),
@@ -217,6 +219,7 @@ impl Peer {
             pin: None,
             verified: false,
             protected: false,
+            is_passing: false,
             link: Link::default(),
             reported: (EncryptionState::None, None),
         }

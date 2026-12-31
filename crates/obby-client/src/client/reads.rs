@@ -203,8 +203,10 @@ impl Client {
     /// Somebody who offers to encrypt, or whose chat the user encrypts, is here before the first
     /// message. After a change of nick so is their old name, as
     /// [`EncryptionState::Stopped`](crate::EncryptionState::Stopped): somebody else can take it, so
-    /// no text leaves for it until the user ends encryption there. A list of chats can leave out the
-    /// ones that are stopped and have no `newest` message.
+    /// no text leaves for it until the user ends encryption there. Of the names the user never wrote
+    /// to we keep the last ten of each person, and [`Event::EncryptionChanged`](crate::Event::EncryptionChanged)
+    /// says when one goes. A list of chats can leave out the ones that are stopped and have no `newest`
+    /// message.
     pub fn targets(&self) -> Vec<TargetSummary> {
         let channels = self
             .model

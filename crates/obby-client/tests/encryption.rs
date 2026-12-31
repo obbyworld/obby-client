@@ -1176,6 +1176,37 @@ fn the_chat_list_says_what_happens_to_the_next_message_when_a_server_folds_names
 }
 
 #[test]
+fn a_person_leaves_few_old_names_behind_and_none_that_we_used() {
+    let (mut alice, _) = pair(ECHO);
+    let used = ["bob", "bob7"];
+    let mut last = "bob".to_owned();
+    for number in 0..500 {
+        let next = format!("bob{number}");
+        alice.feed(&format!(":{last}!u@h NICK {next}"));
+        if used.contains(&next.as_str()) {
+            alice.say(&next, "hi");
+        }
+        last = next;
+    }
+    let names: Vec<String> = listed(&alice).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names.len(), used.len() + 10 + 1, "{names:?}");
+    for name in used.iter().copied().chain(["bob498", "bob489"]) {
+        assert!(names.iter().any(|held| held == name), "{name}: {names:?}");
+        say_it_every_way(&mut alice, name);
+    }
+    alice.assert_never_sent(SECRET);
+
+    let mut told = std::collections::BTreeMap::new();
+    for event in &alice.events {
+        if let Event::EncryptionChanged { nick, state, .. } = event {
+            told.insert(nick.clone(), state.clone());
+        }
+    }
+    told.retain(|_, state| *state != EncryptionState::None);
+    assert!(told.into_keys().eq(names), "the host knows which are left");
+}
+
+#[test]
 fn a_session_follows_a_nick_change_only_of_somebody_who_is_still_the_same() {
     let back = ":bob!u@h JOIN #obby";
     let taken = [":dan!u@h JOIN #obby", ":dan!u@h NICK bob"];

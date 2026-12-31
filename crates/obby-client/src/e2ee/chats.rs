@@ -39,8 +39,12 @@ pub(super) const MAX_FILE_TEXT_BYTES: usize = 831;
 const MAX_STRANGERS: usize = 64;
 
 /// A person we know can change nick endlessly, and each name we know them by takes a place. Names
-/// of an encrypted chat go past this, since forgetting one would let plain text out to it.
+/// of an encrypted chat go past this, since forgetting one lets plain text out to it.
 const MAX_PEERS: usize = 5_000;
+
+/// How many old names of one person we keep encrypted that the user never wrote to. The user may write
+/// to the last few before seeing the change of nick.
+const MAX_PASSED_NAMES: usize = 10;
 
 /// How many chats a reconnect offers to encrypt again at once. The others offer when used.
 const RESUME_BURST: usize = 5;
@@ -341,6 +345,7 @@ impl Chats {
 impl Chats {
     pub(crate) fn act(&mut self, nick: &str, action: EncryptionAction, env: &mut Env<'_>) {
         let mut peer = self.take(nick, env.casemapping);
+        peer.is_passing = false;
         let was_protected = peer.protected;
         match action {
             EncryptionAction::Start => self.start(&mut peer, env),
@@ -534,6 +539,7 @@ impl Chats {
         }
 
         let mut new = self.take(to, env.casemapping);
+        new.is_passing |= !new.is_saved();
         self.unsaved |= pin.is_some() || protected;
         // somebody we hold no key of yet may have offered one, and it says who they are as well
         let key = pin.or(link.incoming.as_ref().map(|incoming| incoming.key));
@@ -550,7 +556,19 @@ impl Chats {
         if let Some(incoming) = new.link.incoming.take_if(|_| new.protected) {
             self.answer_or_offer(&mut new, incoming, env);
         }
+        self.forget_passed(pin);
         self.put(new);
+    }
+
+    /// Forget the oldest names that the person with this key only passed through, and tell the host.
+    fn forget_passed(&mut self, pin: Option<Fingerprint>) {
+        let is_passed = |peer: &Peer| peer.is_passing && peer.pin == pin;
+        let passed = self.peers.iter().filter(|peer| is_passed(peer)).count();
+        let excess = passed.saturating_sub(MAX_PASSED_NAMES);
+        let forgotten = self.peers.extract_if(.., |peer| is_passed(peer));
+        let forgotten: Vec<Peer> = forgotten.take(excess).collect();
+        self.unsaved |= !forgotten.is_empty();
+        self.withdraw(&forgotten);
     }
 }
 
@@ -789,6 +807,7 @@ impl Chats {
             return Err(WithheldReason::KeysUnavailable);
         }
         let mut peer = self.take(nick, env.casemapping);
+        peer.is_passing = false;
         let sealed = self.seal_for(&mut peer, body, env);
         self.put(peer);
         sealed

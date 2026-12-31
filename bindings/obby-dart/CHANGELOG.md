@@ -34,6 +34,8 @@ What is new:
   also when one of the two offers got lost.
 - Somebody who takes the free nick of a contact and then changes it no longer shows as `EncryptionStateEstablished`. The new name is
   `EncryptionStateStopped`, and the next message to it offers to encrypt, which shows a changed key if it is somebody else.
+- Of the old names of a person in an encrypted chat we keep the last ten, and every one the user wrote to. An
+  `ObbyEventEncryptionChanged` with `EncryptionStateNone` says when one goes, and a text to that name then leaves as it is.
 
 ## 0.7.1
 
