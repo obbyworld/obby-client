@@ -45,6 +45,9 @@
   "offer": [
     "{\"commands\":[{\"name\":\"weather\",\"contexts\":[\"public\",\"private\",\"pm\"],\"options\":[{\"name\":\"city\"},{\"name\":\"days\",\"type\":\"int\"},{\"name\":\"pass\",\"type\":\"password\"}]}]}",
     "{\"nick\":\"bob\",\"bot_id\":\"1\",\"scope\":\"server\",\"commands\":[{\"name\":\"weather\"}]}",
+    "{\"nick\":\"bob\",\"bot_id\":\"1\",\"scope\":\"channel\",\"status\":\"suspended\",\"channels\":[\"#a\"]}",
+    "{\"nick\":\"eve\",\"bot_id\":\"2\",\"scope\":\"channel\",\"status\":\"active\",\"channels\":[\"#a\",\"#B[\"]}",
+    "{\"nick\":\"amy~\",\"event\":\"remove\"}",
     "{\"nick\":\"eve\",\"name\":\"weather\",\"options\":{\"city\":\"x\"}}",
     "{\"type\":\"\\ud83d\"}",
     "[[[[[[[["

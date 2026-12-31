@@ -4,7 +4,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use obby_client::{
     Bot, BotCommand, BotOptionKind, BotOptionProblem, BotStatus, BotTransport, Client, Command,
-    Config, Event, Refusal, Secret,
+    Config, Event, HistoryRange, Refusal, Secret,
 };
 
 use super::{NOW, hear, hear_at, register, registered, written};
@@ -494,6 +494,126 @@ fn an_operator_sees_every_bot_and_nobody_else_one_that_may_not_work() {
 }
 
 #[test]
+fn the_host_hears_of_every_bot_that_comes_and_goes() {
+    let suspended = OF_OBBY.replace("active", "suspended");
+    let elsewhere = OF_OBBY.replace("#OBBY", "#else");
+    let in_view = ":local!u@h JOIN #obby";
+    let private = ":local!u@h PRIVMSG me :hello";
+    for (info, before, line, is_here) in [
+        (OF_OBBY, in_view, ":local!u@h QUIT :bye", false),
+        (OF_OBBY, in_view, ":local!u@h PART #obby", false),
+        (OF_OBBY, in_view, ":me!u@h KICK #OBBY local :no", false),
+        (&elsewhere, "", private, true),
+        (&elsewhere, "", ":me MODE me +o", true),
+        (&suspended, ":me MODE me +o", ":me MODE me -o", false),
+    ] {
+        let mut client = joined();
+        announced(&mut client, info);
+        hear(&mut client, &[before]);
+        assert_eq!(nicks(&client).is_empty(), is_here, "{line}");
+        let nick = "local".to_string();
+        let changed = Event::BotsChanged { nick };
+        assert!(hear(&mut client, &[line]).contains(&changed), "{line}");
+        assert_eq!(!nicks(&client).is_empty(), is_here, "{line}");
+    }
+
+    let mut client = joined();
+    announced(&mut client, &elsewhere);
+    hear(&mut client, &[private]);
+    let nick = "local".to_string();
+    client.send(Command::ForgetConversation { nick: nick.clone() }, NOW);
+    assert!(hear(&mut client, &[]).contains(&Event::BotsChanged { nick }));
+    assert_eq!(nicks(&client), [] as [&str; 0]);
+}
+
+#[test]
+fn the_host_hears_of_a_bot_that_comes_with_a_page_of_history() {
+    let mut client = registered("message-tags batch draft/chathistory");
+    announced(&mut client, &OF_OBBY.replace("#OBBY", "#else"));
+    let page = Command::History {
+        id: 1,
+        target: "local".into(),
+        range: HistoryRange::Latest,
+        limit: 50,
+    };
+    client.send(page, NOW);
+    let lines = [
+        ":s BATCH +h chathistory local",
+        "@batch=h :local!u@h PRIVMSG me :hello",
+        ":s BATCH -h",
+    ];
+    let nick = "local".to_string();
+    assert!(hear(&mut client, &lines).contains(&Event::BotsChanged { nick }));
+    assert_eq!(nicks(&client), ["local"]);
+}
+
+#[test]
+fn a_bot_is_in_the_channels_it_joined_and_did_not_leave() {
+    let mut client = joined();
+    hear(&mut client, &[":me!u@h JOIN #more"]);
+    announced(&mut client, OF_OBBY);
+    for (line, channels) in [
+        (":local!u@h JOIN #more", vec!["#OBBY", "#more"]),
+        (":local!u@h JOIN #more", vec!["#OBBY", "#more"]),
+        (":local!u@h PART #obby", vec!["#more"]),
+        (":local!u@h QUIT :bye", vec![]),
+    ] {
+        hear(&mut client, &[line]);
+        let bots = client.state().bots;
+        let held = bots.first().and_then(|bot| bot.channels.clone());
+        assert_eq!(held.unwrap_or_default(), channels, "{line}");
+    }
+}
+
+#[test]
+fn bots_from_elsewhere_leave_room_for_the_ones_of_our_channels() {
+    let mut client = joined();
+    for number in 0..300 {
+        let far = OF_OBBY.replace("#OBBY", "#else");
+        let far = far.replace("local", &format!("far{number}"));
+        let line = format!("@obby.world/bot-info={} :s TAGMSG me", STANDARD.encode(far));
+        assert_eq!(hear(&mut client, &[&line]), []);
+    }
+    announced(&mut client, OF_OBBY);
+    assert_eq!(nicks(&client), ["local"]);
+
+    let mut client = joined();
+    let named = |number: usize| OF_OBBY.replace("local", &format!("near{number}"));
+    (0..256).for_each(|number| announced(&mut client, &named(number)));
+    let line = format!(
+        "@obby.world/bot-info={} :s TAGMSG me",
+        STANDARD.encode(OF_OBBY)
+    );
+    assert_eq!(hear(&mut client, &[&line]), []);
+    assert_eq!(client.state().bots.len(), 256);
+}
+
+#[test]
+fn a_bot_shows_no_more_than_its_names_and_we_can_write_to_each() {
+    let mut client = joined();
+    for nick in ["", "a b", r"a\u0007", ":a", "a,b"] {
+        let info = OF_ALL.replace("global", nick);
+        announced(&mut client, &info);
+    }
+    assert_eq!(nicks(&client), [] as [&str; 0]);
+    for (realname, shown) in [
+        (r"Wea\u202ether bot", Some("Weather bot")),
+        (r"\u200b", None),
+    ] {
+        let names = format!(r#""realname":"{realname}","prefix":"\u200b!","bot_id""#);
+        let info = OF_ALL.replace(r#""bot_id""#, &names);
+        announced(
+            &mut client,
+            &info.replace("[]", r##"["#a b","#a\u0007","#fine"]"##),
+        );
+        let bot = client.state().bots[0].clone();
+        assert_eq!(bot.channels, Some(vec!["#fine".to_string()]));
+        assert_eq!(bot.realname.as_deref(), shown);
+        assert_eq!(bot.prefix.as_deref(), Some("!"));
+    }
+}
+
+#[test]
 fn a_command_is_one_word_that_shows() {
     let mut client = joined();
     in_channel(&mut client, &["helper"]);
@@ -506,6 +626,8 @@ fn a_command_is_one_word_that_shows() {
         "pay@bank",
         "pa\\u200by",
         "\\u202eyap",
+        "/quit",
+        ":x",
         "wetter-für_2",
     ];
     let listed: Vec<_> = names

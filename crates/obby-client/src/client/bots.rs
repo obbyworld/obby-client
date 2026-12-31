@@ -6,11 +6,12 @@ use alloc::vec::Vec;
 
 use obby_proto::{CaseFolded, MAX_CLIENT_TAG_BYTES, MessageTag, RawMessage};
 
+use super::checks::is_name;
 use super::pacing::Lane;
 use super::{Client, Event, Refusal};
 use crate::extensions::{
     BOT_COMMAND_TAG, BOT_COMMANDS_CHANGED_TAG, BOT_COMMANDS_TAG, BOT_INFO_TAG, BOT_QUERY_TAG, Bot,
-    BotCommand, BotInfo, BotStatus, decode_bot_commands,
+    BotCommand, BotInfo, BotStatus, KnownBot, decode_bot_commands,
 };
 use crate::secret::Secret;
 use crate::session::{self, ModelChange};
@@ -46,34 +47,67 @@ impl Client {
             self.dropped_lines = self.dropped_lines.saturating_add(1);
             return true;
         };
-        let key = self.isupport.fold(&nick);
-        let mut bot = self.bots.get(key.as_str()).cloned().unwrap_or_default();
-        bot.nick.clone_from(&nick);
-        bot.prefix = prefix;
-        bot.commands = Some(commands);
-        if self.bots.insert(key.into_string(), bot) {
-            self.events.push_back(Event::BotsChanged { nick });
-        }
+        let key = self.isupport.fold(&nick).into_string();
+        let mut known = self.bots.get(&key).cloned().unwrap_or_default();
+        known.bot.nick = nick;
+        known.bot.prefix = prefix;
+        known.bot.commands = Some(commands);
+        self.bots.insert(key.clone(), known);
+        self.show_bot(&key, true);
         true
     }
 
     fn apply_announcement(&mut self, payload: &str) {
-        let Some(BotInfo { removed, mut bot }) = BotInfo::decode(payload) else {
+        let info = BotInfo::decode(payload).filter(|info| is_name(&info.bot.nick));
+        let Some(BotInfo { removed, mut bot }) = info else {
             self.dropped_lines = self.dropped_lines.saturating_add(1);
             return;
         };
-        let nick = bot.nick.clone();
-        let key = self.isupport.fold(&nick).into_string();
-        let held = self.bots.remove(&key);
-        if !removed {
-            // what the bot told us itself stays where the server says nothing about it
-            if let Some(held) = held {
-                bot.prefix = bot.prefix.or(held.prefix);
-                bot.commands = bot.commands.or(held.commands);
-            }
-            self.bots.insert(key, bot);
+        let key = self.isupport.fold(&bot.nick).into_string();
+        if removed {
+            self.forget_bot(&key);
+            return;
         }
-        self.events.push_back(Event::BotsChanged { nick });
+        if let Some(channels) = &mut bot.channels {
+            channels.retain(|channel| is_name(channel));
+        }
+        let mut known = KnownBot::new(bot, self.isupport.casemapping());
+        // what the bot told us itself stays where the server says nothing about it
+        if let Some(held) = self.bots.remove(&key) {
+            known.bot.prefix = known.bot.prefix.or(held.bot.prefix);
+            known.bot.commands = known.bot.commands.or(held.bot.commands);
+            known.is_shown = held.is_shown;
+        }
+        self.bots.insert(key.clone(), known);
+        self.show_bot(&key, true);
+    }
+
+    /// Tell the host about a bot that came to us, went away, or changed while it is here.
+    pub(super) fn show_bot(&mut self, key: &str, is_changed: bool) {
+        let Some(known) = self.bots.get(key) else {
+            return;
+        };
+        let is_here = self.is_here(known);
+        if let Some(known) = self.bots.get_mut(key) {
+            let was_here = core::mem::replace(&mut known.is_shown, is_here);
+            if was_here != is_here || is_here && is_changed {
+                let nick = known.bot.nick.clone();
+                self.events.push_back(Event::BotsChanged { nick });
+            }
+        }
+    }
+
+    pub(super) fn show_bots(&mut self) {
+        for key in self.bots.keys() {
+            self.show_bot(&key, false);
+        }
+    }
+
+    fn forget_bot(&mut self, key: &str) {
+        if let Some(known) = self.bots.remove(key).filter(|known| known.is_shown) {
+            let nick = known.bot.nick;
+            self.events.push_back(Event::BotsChanged { nick });
+        }
     }
 
     /// Who sent this line, when they can be a bot for the chat it is in.
@@ -98,10 +132,11 @@ impl Client {
         self.bots
             .by_rank()
             .into_iter()
-            .filter(|bot| self.is_here(bot))
+            .filter(|known| self.is_here(known))
+            .map(|known| &known.bot)
     }
 
-    fn is_here(&self, bot: &Bot) -> bool {
+    fn is_here(&self, KnownBot { bot, channels, .. }: &KnownBot) -> bool {
         if self.model.me.modes.contains('o') {
             return true;
         }
@@ -109,23 +144,27 @@ impl Client {
             return false;
         }
         let key = self.isupport.fold(&bot.nick);
-        let is_in = |channel: &CaseFolded| self.model.member(channel, &key).is_some();
         // the server can keep most members of a large channel from us, and still say where a bot is
-        let is_said_to_be_in = |channel: &String| self.is_member(&self.isupport.fold(channel));
+        let is_in = |channel: &CaseFolded| {
+            self.model.member(channel, &key).is_some()
+                || channels.contains(channel) && self.is_member(channel)
+        };
         bot.network
             || self.model.conversation(&key).is_some()
             || self.model.channels().any(|(channel, _)| is_in(channel))
-            || bot.channels.iter().flatten().any(is_said_to_be_in)
     }
 
     /// Forget the bots we lost with a channel. The server announces them again when we are back, and
     /// we ask the others again.
     fn forget_lost_bots(&mut self) {
-        let bots = self.bots.by_rank().into_iter();
-        let lost = bots.filter(|bot| !self.is_here(bot));
-        for nick in lost.map(|bot| bot.nick.clone()).collect::<Vec<_>>() {
-            self.bots.remove(self.isupport.fold(&nick).as_str());
-            self.events.push_back(Event::BotsChanged { nick });
+        for key in self.bots.keys() {
+            if self
+                .bots
+                .get(&key)
+                .is_some_and(|known| !self.is_here(known))
+            {
+                self.forget_bot(&key);
+            }
         }
     }
 
@@ -137,41 +176,14 @@ impl Client {
     ///
     /// The server tells us itself about the ones in its directory, and about their changes.
     pub(super) fn meet_bots(&mut self, message: &RawMessage, changes: &[ModelChange]) {
-        let sender = message.source.as_ref().map(|source| source.name.clone());
+        self.move_bots(message, changes);
         let mut met = Vec::new();
-        if message.is("NICK")
-            && let (Some(from), Some(to)) = (&sender, message.param(0))
-        {
-            let (from, key) = (self.isupport.fold(from), self.isupport.fold(to));
-            if self.bots.rename(from.as_str(), key.into_string(), to) {
-                let nick = to.to_string();
-                self.events.push_back(Event::BotsChanged { nick });
-            }
-        }
-        for change in changes {
-            if let ModelChange::ChannelRenamed { from, to } = change {
-                let from = self.isupport.fold(from);
-                let is_it = |channel: &&mut String| self.isupport.fold(channel) == from;
-                let named = self.bots.channels_mut().filter(is_it);
-                named.for_each(|channel| channel.clone_from(to));
-            }
-        }
-        let is_parted = |change: &ModelChange| matches!(change, ModelChange::ChannelParted { .. });
-        if changes.iter().any(is_parted) {
-            self.forget_lost_bots();
-        }
         if message.is("JOIN") {
-            // one of a channel we are not in comes into view when it joins one of ours
-            if let Some(nick) = &sender
-                && self.bots.get(self.isupport.fold(nick).as_str()).is_some()
-            {
-                let nick = nick.clone();
-                self.events.push_back(Event::BotsChanged { nick });
-            }
             // a bot that comes back can have other commands
+            let sender = message.source.as_ref().map(|source| source.name.clone());
             met.extend(sender.filter(|nick| {
                 let known = self.bots.get(self.isupport.fold(nick).as_str());
-                known.is_none_or(|bot| bot.id.is_none())
+                known.is_none_or(|known| known.bot.id.is_none())
             }));
         }
         for change in changes {
@@ -192,21 +204,73 @@ impl Client {
         }
     }
 
+    /// Follow the bots we know to where this line took them, and us.
+    fn move_bots(&mut self, message: &RawMessage, changes: &[ModelChange]) {
+        let casemapping = self.isupport.casemapping();
+        for change in changes {
+            match change {
+                ModelChange::ChannelRenamed { from, to } => {
+                    let (from, key) = (self.isupport.fold(from), self.isupport.fold(to));
+                    for bot in self.bots.keys() {
+                        let known = self.bots.get_mut(&bot);
+                        let is_it = |known: &mut KnownBot| {
+                            known.leave(&from, casemapping) && known.join(key.clone(), to)
+                        };
+                        if known.is_some_and(is_it) {
+                            self.show_bot(&bot, true);
+                        }
+                    }
+                }
+                ModelChange::ChannelParted { .. } => self.forget_lost_bots(),
+                ModelChange::ChannelJoined { .. }
+                | ModelChange::OurModesChanged { .. }
+                | ModelChange::MembersReset { .. } => {
+                    self.show_bots();
+                }
+                _ => {}
+            }
+        }
+        let sender = message.source.as_ref().map(|source| source.name.as_str());
+        let first = message.param(0).unwrap_or_default();
+        let who = if message.is("KICK") {
+            message.param(1)
+        } else {
+            sender
+        };
+        let who = self.isupport.fold(who.unwrap_or_default());
+        let first_key = self.isupport.fold(first);
+        if message.is("NICK") {
+            let key = first_key.into_string();
+            if self.bots.rename(who.as_str(), key.clone(), first) {
+                self.show_bot(&key, true);
+            }
+            return;
+        }
+        let is_changed = self.bots.get_mut(who.as_str()).is_some_and(|known| {
+            match message.command.to_ascii_uppercase().as_str() {
+                "JOIN" => known.join(first_key.clone(), first),
+                "PART" | "KICK" => known.leave(&first_key, casemapping),
+                "QUIT" => known.quit(),
+                _ => false,
+            }
+        });
+        self.show_bot(who.as_str(), is_changed);
+        // what we say to a bot begins a conversation with it
+        self.show_bot(first_key.as_str(), false);
+    }
+
     fn ask_commands(&mut self, nick: &str) {
         if self.missing_for([BOT_QUERY_TAG]).is_some() {
             return;
         }
         let key = self.isupport.fold(nick);
         if self.bots.get(key.as_str()).is_none() {
-            let bot = Bot {
-                nick: nick.to_string(),
-                ..Bot::default()
-            };
-            if !self.bots.insert(key.into_string(), bot) {
+            let mut known = KnownBot::default();
+            known.bot.nick = nick.to_string();
+            if !self.bots.insert(key.as_str().to_string(), known) {
                 return;
             }
-            let nick = nick.to_string();
-            self.events.push_back(Event::BotsChanged { nick });
+            self.show_bot(key.as_str(), true);
         }
         let mut line = RawMessage::new("TAGMSG", [nick]);
         line.tags.set(MessageTag::flag(BOT_QUERY_TAG));
@@ -226,15 +290,18 @@ impl Client {
         }
         let chat = self.isupport.fold(target);
         let wanted = bot.map(|nick| self.isupport.fold(nick));
-        self.bots.by_rank().into_iter().find_map(|bot| {
-            let key = self.isupport.fold(&bot.nick);
-            let is_here = key == chat || self.model.member(&chat, &key).is_some();
-            if !is_here || wanted.as_ref().is_some_and(|wanted| *wanted != key) {
-                return None;
-            }
-            let is_it = |command: &&BotCommand| command.name.eq_ignore_ascii_case(name);
-            Some((bot, bot.commands.iter().flatten().find(is_it)?))
-        })
+        self.bots
+            .by_rank()
+            .into_iter()
+            .find_map(|KnownBot { bot, .. }| {
+                let key = self.isupport.fold(&bot.nick);
+                let is_here = key == chat || self.model.member(&chat, &key).is_some();
+                if !is_here || wanted.as_ref().is_some_and(|wanted| *wanted != key) {
+                    return None;
+                }
+                let is_it = |command: &&BotCommand| command.name.eq_ignore_ascii_case(name);
+                Some((bot, bot.commands.iter().flatten().find(is_it)?))
+            })
     }
 
     pub(super) fn run_bot_command(

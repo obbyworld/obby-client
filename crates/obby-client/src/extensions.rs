@@ -6,10 +6,10 @@
 //! that do not exist on the wire, and describes a `manage-bots` permission that exists in neither
 //! the server nor the client.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::{MessageTag, RawMessage as Line};
+use obby_proto::{CaseFolded, Casemapping, MessageTag, RawMessage as Line};
 
 use crate::json::{Json, Object, field_string};
 use crate::secret::Secret;
@@ -63,7 +63,7 @@ impl LinkPreview {
 /// batch carries additions and removals together, so both are applied at once.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Commands {
-    available: alloc::collections::BTreeSet<String>,
+    available: BTreeSet<String>,
 }
 
 impl Commands {
@@ -321,9 +321,11 @@ impl BotOption {
 }
 
 /// True for a name the user can type as one word. Around any other the user would send what the bot
-/// wrote there.
+/// wrote there, and `/quit` or `:x` reads as something else.
 fn is_one_word(name: &str) -> bool {
-    !name.is_empty() && !name.contains(|c: char| c == '@' || c.is_whitespace() || is_invisible(c))
+    !name.is_empty()
+        && !name.starts_with(['/', ':'])
+        && !name.contains(|c: char| c == '@' || c.is_whitespace() || is_invisible(c))
 }
 
 impl BotCommand {
@@ -408,6 +410,13 @@ pub(crate) fn is_invisible(c: char) -> bool {
             | '\u{1d173}'..='\u{1d17a}'
             | '\u{e0000}'..='\u{e0fff}'
     ) || c.is_control()
+}
+
+/// The text in a field without what changes it and does not show, when any is left.
+fn visible_text(value: &Json, field: &str) -> Option<String> {
+    let text = value.field(field).and_then(Json::as_str)?;
+    let text: String = text.chars().filter(|c| !is_invisible(*c)).collect();
+    (!text.is_empty()).then_some(text)
 }
 
 /// The texts in an array field.
@@ -615,7 +624,7 @@ impl BotInfo {
                     Some(Json::Bool(online)) => Some(*online),
                     _ => None,
                 },
-                realname: field_string(&value, "realname").filter(|name| !name.is_empty()),
+                realname: visible_text(&value, "realname"),
                 channels: value.field("channels").map(|_| texts(&value, "channels")),
                 transport: match word("transport") {
                     Some("gateway") => Some(BotTransport::Gateway),
@@ -623,7 +632,7 @@ impl BotInfo {
                     Some("both") => Some(BotTransport::Both),
                     _ => None,
                 },
-                prefix: field_string(&value, "prefix"),
+                prefix: visible_text(&value, "prefix"),
                 commands: value.field("commands").map(|_| bot_commands(&value)),
             },
         })
@@ -635,7 +644,7 @@ impl BotInfo {
 /// The payload is `{prefix?, commands}`.
 pub(crate) fn decode_bot_commands(payload: &str) -> Option<(Option<String>, Vec<BotCommand>)> {
     let value = decode_tag_json(payload)?;
-    Some((field_string(&value, "prefix"), bot_commands(&value)))
+    Some((visible_text(&value, "prefix"), bot_commands(&value)))
 }
 
 /// Put a list of commands that came in pieces back into one line.
@@ -676,24 +685,76 @@ fn bot_commands(value: &Json) -> Vec<BotCommand> {
         .collect()
 }
 
+/// A bot we know about.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct KnownBot {
+    pub bot: Bot,
+    /// Its channels, folded once because we look for ours in them often.
+    pub channels: BTreeSet<CaseFolded>,
+    /// True when the host sees it.
+    pub is_shown: bool,
+}
+
+impl KnownBot {
+    pub(crate) fn new(bot: Bot, casemapping: Casemapping) -> Self {
+        let channels = bot.channels.iter().flatten();
+        Self {
+            channels: channels.map(|name| casemapping.fold(name)).collect(),
+            bot,
+            is_shown: false,
+        }
+    }
+
+    /// Note that it joined a channel. False when that is no news, or the server does not say where
+    /// it is.
+    pub(crate) fn join(&mut self, key: CaseFolded, name: &str) -> bool {
+        let Some(names) = &mut self.bot.channels else {
+            return false;
+        };
+        let is_new = self.channels.insert(key);
+        names.extend(is_new.then(|| name.to_string()));
+        is_new
+    }
+
+    /// Note that it left a channel. False when that is no news.
+    pub(crate) fn leave(&mut self, key: &CaseFolded, casemapping: Casemapping) -> bool {
+        let was_in = self.channels.remove(key);
+        if let Some(names) = self.bot.channels.as_mut().filter(|_| was_in) {
+            names.retain(|name| casemapping.fold(name) != *key);
+        }
+        was_in
+    }
+
+    /// Note that it left the server. False when it was in no channel.
+    pub(crate) fn quit(&mut self) -> bool {
+        self.bot.channels.iter_mut().for_each(Vec::clear);
+        !core::mem::take(&mut self.channels).is_empty()
+    }
+}
+
 /// The bots we know about, keyed by their folded nick.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Bots {
-    known: BTreeMap<String, Bot>,
+    known: BTreeMap<String, KnownBot>,
 }
 
 impl Bots {
-    /// Record a bot, returning whether there was room for it.
-    pub(crate) fn insert(&mut self, key: String, bot: Bot) -> bool {
+    /// Record a bot. When we hold too many, one that the host does not see makes room. Without such
+    /// a one there is no room, and it returns false.
+    pub(crate) fn insert(&mut self, key: String, bot: KnownBot) -> bool {
         if self.known.len() >= MAX_BOTS && !self.known.contains_key(&key) {
-            return false;
+            let hidden = self.known.iter().find(|(_, bot)| !bot.is_shown);
+            let Some(hidden) = hidden.map(|(key, _)| key.clone()) else {
+                return false;
+            };
+            self.known.remove(&hidden);
         }
         self.known.insert(key, bot);
         true
     }
 
     /// Forget a bot.
-    pub(crate) fn remove(&mut self, key: &str) -> Option<Bot> {
+    pub(crate) fn remove(&mut self, key: &str) -> Option<KnownBot> {
         self.known.remove(key)
     }
 
@@ -705,37 +766,61 @@ impl Bots {
         self.known.clear();
     }
 
-    /// Every channel the server said a bot is in.
-    pub(crate) fn channels_mut(&mut self) -> impl Iterator<Item = &mut String> {
-        let channels = self.known.values_mut().flat_map(|bot| &mut bot.channels);
-        channels.flatten()
+    /// File every bot and its channels again under the casemapping the server just stated.
+    pub(crate) fn refold(&mut self, casemapping: Casemapping) {
+        let known = core::mem::take(&mut self.known).into_values();
+        self.known = known
+            .map(|KnownBot { bot, is_shown, .. }| {
+                let key = casemapping.fold(&bot.nick).into_string();
+                let refolded = KnownBot::new(bot, casemapping);
+                (
+                    key,
+                    KnownBot {
+                        is_shown,
+                        ..refolded
+                    },
+                )
+            })
+            .collect();
+    }
+
+    /// The folded nick of every bot.
+    pub(crate) fn keys(&self) -> Vec<String> {
+        self.known.keys().cloned().collect()
     }
 
     /// A bot we know about.
-    pub(crate) fn get(&self, key: &str) -> Option<&Bot> {
+    pub(crate) fn get(&self, key: &str) -> Option<&KnownBot> {
         self.known.get(key)
     }
 
+    pub(crate) fn get_mut(&mut self, key: &str) -> Option<&mut KnownBot> {
+        self.known.get_mut(key)
+    }
+
     /// Every bot, in the order in which they get a command that several of them offer.
-    pub(crate) fn by_rank(&self) -> Vec<&Bot> {
-        let mut bots: Vec<&Bot> = self.known.values().collect();
-        bots.sort_by_key(|bot| bot.rank());
+    pub(crate) fn by_rank(&self) -> Vec<&KnownBot> {
+        let mut bots: Vec<&KnownBot> = self.known.values().collect();
+        bots.sort_by_key(|known| known.bot.rank());
         bots
     }
 
     /// Keep what we know about a bot under its new nick. False when we do not know it.
     pub(crate) fn rename(&mut self, from: &str, to: String, nick: &str) -> bool {
-        let Some(mut bot) = self.known.remove(from) else {
+        let Some(mut known) = self.known.remove(from) else {
             return false;
         };
-        bot.nick = nick.to_string();
-        self.known.insert(to, bot);
+        known.bot.nick = nick.to_string();
+        self.known.insert(to, known);
         true
     }
 
     /// Take the passwords out of what a bot says it was asked.
     pub(crate) fn hide_passwords(&self, key: &str, invoked: &mut BotInvocation) {
-        let commands = self.known.get(key).and_then(|bot| bot.commands.as_ref());
+        let commands = self
+            .known
+            .get(key)
+            .and_then(|known| known.bot.commands.as_ref());
         let command = commands
             .into_iter()
             .flatten()

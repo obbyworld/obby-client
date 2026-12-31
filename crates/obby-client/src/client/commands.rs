@@ -257,6 +257,8 @@ impl Client {
         if let Some(query) = self.model.forget_conversation(&key) {
             let change = ModelChange::ConversationForgotten { nick: query.nick };
             self.events.push_back(Event::ModelChanged { change });
+            #[cfg(feature = "obby")]
+            self.show_bot(key.as_str(), false);
         }
     }
 

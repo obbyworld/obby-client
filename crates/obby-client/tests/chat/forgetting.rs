@@ -266,7 +266,7 @@ fn a_part_that_leaves_after_we_let_go_never_brings_it_back() {
         unix_ms: AT_NOON + 5 * 60_000,
     };
     client.tick(later);
-    assert!(!written(&mut client).is_empty());
+    assert_ne!(written(&mut client), [] as [&str; 0]);
 
     let ours = ":me!u@h PRIVMSG bob :bye";
     come_back(&mut client, CAPS, "bob", &[("12:05", ours)]);

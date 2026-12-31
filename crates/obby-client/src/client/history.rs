@@ -593,6 +593,8 @@ impl Client {
                 Chat::from(query).starts(request.ask.after_ms);
             }
             self.ask_marker(target);
+            #[cfg(feature = "obby")]
+            self.show_bot(key.as_str(), false);
         }
         let name = session::name_of(&self.context(None), target);
         if is_latest && request.is_some() {

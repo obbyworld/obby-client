@@ -73,6 +73,8 @@ impl Client {
             chat.move_marker(target.read_marker);
             chat.recount();
         }
+        #[cfg(feature = "obby")]
+        self.show_bots();
     }
 
     /// Put the connection back where it was.

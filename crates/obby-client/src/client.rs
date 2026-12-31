@@ -1293,6 +1293,11 @@ impl Client {
                 }
             }
             self.mark_ignored();
+            #[cfg(feature = "obby")]
+            {
+                self.bots.refold(casemapping);
+                self.show_bots();
+            }
         }
     }
 }
@@ -2825,7 +2830,7 @@ mod bot_tests {
         ), client.clock());
         client.handle_bytes(b":s BATCH -b\r\n", client.clock());
 
-        let bot = client.bots.get("weatherbot").expect("the bot");
+        let bot = &client.bots.get("weatherbot").expect("the bot").bot;
         assert_eq!(bot.nick, "WeatherBot");
         assert_eq!(bot.id.as_deref(), Some("b1"));
         assert_eq!(
@@ -2905,7 +2910,7 @@ mod bot_tests {
             ),
             client.clock(),
         );
-        let bot = client.bots.get("weatherbot").expect("the bot");
+        let bot = &client.bots.get("weatherbot").expect("the bot").bot;
         assert_eq!(
             names(bot),
             ["forecast"],

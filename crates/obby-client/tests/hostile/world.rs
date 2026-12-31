@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use obby_client::proto::{MessageTag, MessageTags, RawMessage, format_server_time};
 use obby_client::{
-    Client, Command, Config, ConnectionPhase, EncryptionAction, EncryptionState, Event,
+    Bot, Client, Command, Config, ConnectionPhase, EncryptionAction, EncryptionState, Event,
     ModelChange, Now, ReadMarker, SaslCredentials, SavedKeys, SavedTarget, TargetSummary,
     TokenKind, WANTED_CAPS, from_json,
 };
@@ -32,6 +32,8 @@ struct Seat {
     ends: BTreeMap<u64, u32>,
     /// The unread messages and mentions the host was told.
     counts: Vec<(String, (u32, u32))>,
+    /// The bots the host read when it last heard of a change.
+    bots: Vec<Bot>,
     saved: SavedKeys,
     private: Vec<String>,
     /// The safety number the host showed last.
@@ -106,6 +108,7 @@ impl Seat {
             down: VecDeque::new(),
             ends: BTreeMap::new(),
             counts: Vec::new(),
+            bots: Vec::new(),
             saved: SavedKeys::default(),
             private: Vec::new(),
             number: String::new(),
@@ -184,6 +187,7 @@ impl Seat {
 
     fn check(&self) {
         self.hides(&format!("{:?}", self.client));
+        assert_eq!(self.client.state().bots, self.bots, "a silent change");
         let chats = self.client.targets();
         for chat in &chats {
             let is_it = |other: &&TargetSummary| self.is_same(&other.name, &chat.name);
@@ -312,6 +316,7 @@ impl World {
                 | Event::HistoryPage { id: Some(id), .. }
                 | Event::HistoryFailed { id, .. } => seat.end(id),
                 Event::ModelChanged { change } => seat.hear_change(change),
+                Event::BotsChanged { .. } => seat.bots = seat.client.state().bots,
                 Event::KeysChanged { saved } => seat.saved = saved,
                 Event::EncryptionChanged {
                     safety_number: Some(number),
@@ -342,6 +347,7 @@ impl World {
         seat.up.clear();
         seat.down.clear();
         seat.client.handle_disconnected();
+        seat.bots.clear();
         self.drain(index);
         let open = self.seats[index].ends.iter().find(|(_, ends)| **ends == 0);
         assert_eq!(open, None, "nothing is open without a connection");
