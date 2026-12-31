@@ -383,6 +383,11 @@ impl ChatMessage {
         !self.pushed && (!self.own || self.msgid.is_some())
     }
 
+    #[cfg(feature = "e2ee")]
+    fn travelled_encrypted(&self) -> bool {
+        !matches!(self.encryption, None | Some(MessageEncryption::Unprotected))
+    }
+
     /// Record something that happened to this message, returning whether it changed anything.
     ///
     /// Two spellings of one nick are one person, so a reactor is compared under the server's
@@ -498,6 +503,14 @@ impl MessageLog {
         }
     }
 
+    /// Say that we were here at this moment already.
+    fn starts_by(&mut self, at_ms: u64) {
+        self.starts(at_ms);
+        if at_ms > 0 {
+            self.start_ms = self.start_ms.min(at_ms);
+        }
+    }
+
     /// True for what somebody said after we came here. We may have missed it, so it is news.
     fn is_since_we_came(&self, message: &ChatMessage) -> bool {
         self.start_ms > 0 && message.key.time_ms > self.start_ms
@@ -549,14 +562,23 @@ impl MessageLog {
         Some(after_ms)
     }
 
-    /// Since when to ask what this person wrote, when somebody did after `since_ms`.
-    pub(crate) fn asked_since(&self, since_ms: u64) -> u64 {
-        let after_ms = self.missed.map_or(since_ms, |missed| missed.after_ms);
-        if self.heard_ms == 0 {
-            after_ms.min(since_ms)
-        } else {
-            after_ms
+    /// Since when to ask what this person wrote, when somebody did after `since_ms`. Where we hold
+    /// nothing from before that, everything since may be missing, whatever we heard later.
+    pub(crate) fn asked_since(&mut self, since_ms: u64) -> u64 {
+        let is_new = self
+            .first()
+            .is_none_or(|first| first.key.time_ms > since_ms);
+        // the conversation began on this connection, so all of it is news
+        if is_new && (self.missed.is_none() || self.iter().all(|message| message.pushed)) {
+            self.starts_by(since_ms);
         }
+        let Some(missed) = &mut self.missed else {
+            return since_ms;
+        };
+        if is_new {
+            missed.after_ms = missed.after_ms.min(since_ms);
+        }
+        missed.after_ms
     }
 
     /// What is missing in front of a message at this moment, unless the host knows. Our own clock
@@ -676,8 +698,22 @@ impl MessageLog {
     /// Put the server's own copy of a message in the place of the one a push brought, returning the
     /// key that one had. A time that only the push gave would hide what was said before it, so the
     /// message moves to where the server has it.
-    fn confirm(&mut self, copy: &ChatMessage) -> Option<(MessageKey, &ChatMessage)> {
-        let held = self.held(copy).filter(|held| held.pushed && !copy.pushed)?;
+    fn confirm(
+        &mut self,
+        copy: &ChatMessage,
+        is_channel: bool,
+    ) -> Option<(MessageKey, &ChatMessage)> {
+        let held = self.held(copy);
+        #[cfg(feature = "e2ee")]
+        let held = held.or_else(|| self.closed_copy(copy));
+        let held = held.filter(|held| held.pushed && !copy.pushed)?;
+        if is_channel && held.sender != copy.sender {
+            return None;
+        }
+        #[cfg(feature = "e2ee")]
+        if held.travelled_encrypted() && !copy.travelled_encrypted() {
+            return None;
+        }
         let was = held.key;
         let held = self.messages.remove(&was)?;
         let is_there = was.time_ms == copy.key.time_ms;
@@ -687,9 +723,7 @@ impl MessageLog {
         }
         self.heard_ms = self.heard_ms.max(copy.key.time_ms);
         // the server pushes to who is there, so what came after this is news
-        let before_ms = copy.key.time_ms.saturating_sub(1);
-        self.starts(before_ms);
-        self.start_ms = self.start_ms.min(before_ms);
+        self.starts_by(copy.key.time_ms.saturating_sub(1));
         let copy = ChatMessage {
             key,
             historical: false,
@@ -700,6 +734,20 @@ impl MessageLog {
             ..copy.clone()
         };
         Some((was, self.messages.entry(key).or_insert(copy)))
+    }
+
+    /// The row of a push for this encrypted message, when that push named no id. Its text says
+    /// nothing, so we go by who wrote it and when.
+    #[cfg(feature = "e2ee")]
+    fn closed_copy(&self, copy: &ChatMessage) -> Option<&ChatMessage> {
+        let is_it = |held: &&ChatMessage| {
+            held.pushed
+                && held.msgid.is_none()
+                && held.encryption == Some(MessageEncryption::Unreadable)
+                && held.sender == copy.sender
+                && held.key.time_ms / 1_000 == copy.key.time_ms / 1_000
+        };
+        self.iter().find(is_it)
     }
 
     /// Let the row of one pushed line stand for the next line of the same message too. Returns the

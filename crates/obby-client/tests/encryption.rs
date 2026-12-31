@@ -58,12 +58,19 @@ impl Person {
 
     /// Read what a server that leaves out the frames pushes of a line.
     fn read_pushed(&mut self, from: &str, line: &RawMessage, msgid: usize) {
+        self.push(line, from, Some(msgid));
+    }
+
+    fn push(&mut self, line: &RawMessage, from: &str, msgid: Option<usize>) {
         let mut pushed = RawMessage::new(&line.command, line.params.clone());
         pushed.source = Some(MessageSource::parse(&format!("{from}!u@h")));
         let time = obby_proto::format_server_time(self.now().unix_ms);
         pushed.tags.set(MessageTag::new("time", time));
-        let msgid = format!("m{msgid}");
-        pushed.tags.set(MessageTag::new("msgid", msgid));
+        if let Some(msgid) = msgid {
+            pushed
+                .tags
+                .set(MessageTag::new("msgid", format!("m{msgid}")));
+        }
         let line = pushed.to_string().into();
         self.client.send(Command::ReadPushed { line }, self.now());
         self.collect();
@@ -1249,6 +1256,43 @@ fn an_old_name_says_who_has_it_no_more_until_somebody_uses_it() {
     assert_eq!(renamed_to(&restart(&alice), "robert"), None);
 }
 
+#[test]
+fn a_name_that_was_somebody_elses_before_stays_a_contact() {
+    let (mut alice, _) = pair(ECHO);
+    alice.feed(":carol!u@h PRIVMSG alice :hi");
+    alice.feed(":bob!u@h NICK carol");
+    assert_eq!(renamed_to(&alice, "bob").as_deref(), Some("carol"));
+    alice.feed(":carol!u@h NICK mallory");
+    assert_eq!(renamed_to(&alice, "carol"), None);
+    assert_eq!(renamed_to(&alice, "bob").as_deref(), Some("carol"));
+}
+
+#[test]
+fn an_encrypted_row_of_a_push_gives_way_only_to_an_encrypted_message() {
+    let (mut alice, mut bob) = pair(NO_ECHO);
+    alice.say("bob", SECRET);
+    let lines = alice.take_lines();
+    let line = lines.iter().find(|line| line.is("PRIVMSG")).expect("sent");
+    bob.read_pushed("alice", line, 900);
+    bob.feed("@msgid=m900 :alice!u@h PRIVMSG bob :in the open");
+    let held = bob.messages("alice");
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].encryption, Some(MessageEncryption::Unreadable));
+}
+
+#[test]
+fn an_encrypted_push_without_an_id_is_the_message_that_opens() {
+    let (mut alice, mut bob) = pair(NO_ECHO);
+    alice.say("bob", SECRET);
+    let mut lines = alice.take_lines().into_iter();
+    let line = lines.find(|line| line.is("PRIVMSG")).expect("sent");
+    bob.push(&line, "alice", None);
+    deliver(&mut alice, &mut bob, line, 900, NO_ECHO);
+    let held = bob.messages("alice");
+    assert_eq!(held.len(), 1);
+    assert_eq!((held[0].text.as_str(), held[0].pushed), (SECRET, false));
+}
+
 #[cfg(feature = "serde")]
 #[test]
 fn keys_stored_without_the_new_name_of_somebody_still_load() {
@@ -1316,6 +1360,10 @@ fn a_session_follows_a_nick_change_only_of_somebody_who_is_still_the_same() {
     let taken = [":dan!u@h JOIN #obby", ":dan!u@h NICK bob"];
     for (lines, has_written, is_same) in [
         (&[][..], true, true),
+        (&[":bob!u@h QUIT :bye"], false, false),
+        (&[":bob!u@h PART #obby"], false, false),
+        (&[":op!u@h KICK #obby bob :out"], false, false),
+        (&[":op!u@h KICK #obby alice :out"], false, false),
         (&[":bob!u@h QUIT :bye", back], false, false),
         (&[":bob!u@h QUIT :bye", back], true, true),
         (&[":bob!u@h PART #obby", back], false, false),

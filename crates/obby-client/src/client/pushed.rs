@@ -7,7 +7,7 @@
 use obby_proto::{RawMessage, parse_server_time};
 
 use super::{Client, ConnectionPhase, Event, MAX_INBOUND_LINE, checks};
-use crate::model::{MessageLog, ReadMarker};
+use crate::model::{Channel, MessageLog, ReadMarker};
 use crate::session::{self, ModelChange};
 
 impl Client {
@@ -92,6 +92,15 @@ impl Client {
             return;
         };
         self.fold_pushed(line);
+        let us = self.our_key();
+        let is_in = |channel: &Channel| channel.members.contains_key(&us);
+        // until we are in the channel, or know who wrote to us, catching up still has to ask, and an
+        // answer from before that would hide the rest
+        let is_covered = if chat.is_channel {
+            !self.model.channel(&chat.key).is_some_and(is_in)
+        } else {
+            self.history.away_since_ms.is_some()
+        };
         // we caught up before this chat began, so we have to ask what else was said in it
         if self.phase == ConnectionPhase::Registered
             && let Some(log) = self.model.log_mut(&chat.key)
@@ -99,8 +108,22 @@ impl Client {
             && log.iter().all(|message| message.pushed)
             && let Some(after_ms) = log.missed_from(horizon_ms, 0)
             && self.caps.has("draft/chathistory")
+            && !is_covered
         {
             self.catch_up_chat(chat.name, after_ms);
+        }
+    }
+
+    /// Ask what else was said in a channel we are in now, when we hold only what pushes brought.
+    pub(super) fn catch_up_pushed(&mut self, channel: &str) {
+        let key = self.isupport.fold(channel);
+        let log = self.model.log(&key);
+        let log = log.filter(|log| log.iter().all(|message| message.pushed));
+        if let Some(missed) = log.and_then(|log| log.missed)
+            && self.caps.has("draft/chathistory")
+            && !self.history.open(&self.isupport).contains(&key)
+        {
+            self.catch_up_chat(channel.into(), missed.after_ms);
         }
     }
 

@@ -88,7 +88,7 @@ impl Chat<'_> {
 
     /// Take in the server's own copy of a message that a push brought.
     pub(crate) fn confirm(&mut self, name: &str, copy: &ChatMessage) -> Option<ModelChange> {
-        let (was, message) = self.log.confirm(copy)?;
+        let (was, message) = self.log.confirm(copy, self.is_channel)?;
         let message = message.clone();
         Some(self.replaced(name, was, message))
     }

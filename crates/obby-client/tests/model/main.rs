@@ -102,7 +102,7 @@ fn step() -> impl Strategy<Value = Step> {
     let limit = prop::sample::select(vec![1, 3, 50]);
     let at = || (seat.clone(), chat.clone());
     prop_oneof![
-        9 => (talker, 0..CHANNELS + SEATS, wait)
+        9 => (talker.clone(), 0..CHANNELS + SEATS, wait)
             .prop_map(|(from, to, wait)| Step::Say { from, to, wait }),
         1 => at().prop_map(|(seat, to)| Step::SayElsewhere { seat, to }),
         4 => (at(), 1..3_usize).prop_map(|((seat, to), lines)| Step::Send { seat, to, lines }),
@@ -113,6 +113,8 @@ fn step() -> impl Strategy<Value = Step> {
         3 => seat.clone().prop_map(|seat| Step::Connect { seat }),
         2 => seat.clone().prop_map(|seat| Step::Restart { seat }),
         3 => (seat.clone(), 0..6_usize).prop_map(|(seat, back)| Step::Push { seat, back }),
+        1 => (seat.clone(), talker.clone(), 0..20_usize)
+            .prop_map(|(seat, from, lines)| Step::PushOnReturn { seat, from, lines }),
         1 => at().prop_map(|(seat, chat)| Step::Read { seat, chat }),
         1 => at().prop_map(|(seat, chat)| Step::ReadElsewhere { seat, chat }),
         1 => (at(), limit).prop_map(|((seat, chat), limit)| Step::Ask { seat, chat, limit }),

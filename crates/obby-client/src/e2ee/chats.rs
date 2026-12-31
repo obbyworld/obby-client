@@ -518,8 +518,9 @@ impl Chats {
     ///
     /// The old nick keeps its key and stays encrypted, because whoever takes it next must not get
     /// the plain text that was meant for its last owner. The new one gets both as well, and the
-    /// session only while we know that it is the same person.
-    pub(crate) fn renamed(&mut self, from: &str, to: &str, env: &mut Env<'_>) {
+    /// session only while we know that it is the same person. `is_taken` says that there is a
+    /// conversation with the new nick already.
+    pub(crate) fn renamed(&mut self, from: &str, to: &str, is_taken: bool, env: &mut Env<'_>) {
         // the next connection may tell the two spellings apart, so we keep the one the user chose
         if env.casemapping.eq(from, to) {
             return;
@@ -535,7 +536,7 @@ impl Chats {
         let mut link = Link::default();
         link.problem = Some(EncryptionProblem::SessionLost);
         if !old.link.may_be_another {
-            old.renamed_to = old.is_live().then(|| to.to_string());
+            old.renamed_to = (old.is_live() && !old.is_shared).then(|| to.to_string());
             core::mem::swap(&mut old.link, &mut link);
         }
         let (pin, verified, protected) = (old.pin, old.verified, old.protected);
@@ -544,6 +545,8 @@ impl Chats {
         }
 
         let mut new = self.take(to, env.casemapping);
+        let is_theirs = new.pin.is_some() && new.pin == pin;
+        new.is_shared |= (is_taken || new.is_saved()) && !is_theirs;
         new.is_passing |= !new.is_saved();
         new.renamed_to = None;
         self.unsaved |= pin.is_some() || protected;

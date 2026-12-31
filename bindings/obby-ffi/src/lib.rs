@@ -502,7 +502,7 @@ pub unsafe extern "C" fn obby_client_restore(
     let Some(saved) = read::<Vec<SavedTarget>>(json) else {
         return false;
     };
-    client.restore(saved, (caught_up_ms > 0).then_some(caught_up_ms));
+    client.restore(saved, Some(caught_up_ms));
     true
 }
 

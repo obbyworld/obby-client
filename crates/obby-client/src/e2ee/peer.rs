@@ -173,6 +173,8 @@ pub(super) struct Peer {
     pub(super) protected: bool,
     /// They came by this nick by themselves, and the user never wrote to it.
     pub(super) is_passing: bool,
+    /// Somebody else was known by this nick before they took it.
+    pub(super) is_shared: bool,
     /// The nick they changed this one for.
     pub(super) renamed_to: Option<String>,
     pub(super) link: Link,
@@ -222,6 +224,7 @@ impl Peer {
             verified: false,
             protected: false,
             is_passing: false,
+            is_shared: false,
             renamed_to: None,
             link: Link::default(),
             reported: (EncryptionState::None, None),

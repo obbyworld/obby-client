@@ -94,6 +94,8 @@ impl Client {
         self.catching_up = CatchingUp::Idle;
         let since_ms = self.history.away_since_ms;
         let at_ms = since_ms.unwrap_or_else(|| self.model.heard_ms());
+        // in C and TypeScript 0 says that a host has no time to give back
+        let at_ms = at_ms.max(1);
         self.events.push_back(Event::CaughtUp { at_ms });
     }
 }
@@ -259,6 +261,14 @@ mod tests {
             client.send(command, client.clock());
             assert_eq!(sent(&mut client), "");
         }
+    }
+
+    #[test]
+    fn a_client_that_heard_nothing_yet_still_names_a_time() {
+        let mut client = back_in(&[], "");
+        let lines = sent(&mut client);
+        answer(&mut client, &lines);
+        assert!(events(&mut client).contains(&Event::CaughtUp { at_ms: 1 }));
     }
 
     #[test]

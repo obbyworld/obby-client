@@ -496,8 +496,7 @@ impl Client {
             self.follow_nick(line);
         }
         if line.is("JOIN") && !historical {
-            let is_unseen = |nick: &str| !self.model.shares_channel(&self.isupport.fold(nick));
-            self.chats.lose_sight(is_unseen);
+            self.lose_sight();
         }
         let carrier = match line.command.to_ascii_uppercase().as_str() {
             "PRIVMSG" | "NOTICE" => Carrier::Message,
@@ -642,14 +641,21 @@ impl Client {
         }
     }
 
+    /// Note who shares no channel with us at this moment.
+    pub(super) fn lose_sight(&mut self) {
+        let is_unseen = |nick: &str| !self.model.shares_channel(&self.isupport.fold(nick));
+        self.chats.lose_sight(is_unseen);
+    }
+
     fn follow_nick(&mut self, line: &RawMessage) {
         let (Some(from), Some(to)) = (line.source.as_ref(), line.param(0)) else {
             return;
         };
         let casemapping = self.isupport.casemapping();
         let is_us = casemapping.eq(&from.name, self.nick());
+        let is_taken = self.model.conversation(&self.isupport.fold(to)).is_some();
         self.with_chats(|chats, env| match is_us {
-            false => chats.renamed(&from.name, to, env),
+            false => chats.renamed(&from.name, to, is_taken, env),
             true if casemapping.eq(&from.name, to) => {}
             true => chats.renamed_ourselves(env),
         });

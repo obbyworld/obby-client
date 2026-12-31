@@ -1,8 +1,8 @@
 //! Joining many channels again and asking for what we missed in them, in few lines.
 
 use obby_client::{
-    ChatMessage, Client, Command, Config, Event, MessageKey, MessageKind, ModelChange, Now, Parted,
-    SavedTarget,
+    ChatMessage, Client, Command, Config, Event, HistoryRange, MessageKey, MessageKind,
+    ModelChange, Now, Parted, SavedTarget,
 };
 use obby_proto::parse_server_time;
 
@@ -295,6 +295,36 @@ fn a_server_that_takes_fewer_channels_gets_the_rest_one_by_one() {
     assert_eq!(joins(&mut client), lines);
     let events = hear_at(&mut client, NOW, &[no]);
     assert_eq!(refused(&events), [("#c", "407")], "alone it is refused");
+}
+
+#[test]
+fn a_page_nobody_answered_hides_nothing_the_person_says_later() {
+    let mut client = back_in(&[], Config::new("me"), CAPS);
+    let page = Command::History {
+        id: 1,
+        target: "carl".into(),
+        range: HistoryRange::Latest,
+        limit: 50,
+    };
+    client.send(page, NOW);
+    let late = Now {
+        monotonic_ms: 31_000,
+        ..NOW
+    };
+    let mut lines = written(&mut client);
+    client.tick(late);
+    lines.extend(written(&mut client));
+    let is_there = |line: &String| line.contains(" TARGETS ");
+    assert!(lines.iter().any(is_there), "{lines:?}");
+    let list = [
+        ":s BATCH +l draft/chathistory-targets",
+        "@batch=l :s CHATHISTORY TARGETS carl 2026-01-01T13:00:00.000Z",
+        ":s BATCH -l",
+    ];
+    hear_at(&mut client, late, &list);
+    let lines = written(&mut client);
+    let is_asked = |line: &String| line.starts_with("CHATHISTORY LATEST carl timestamp=");
+    assert!(lines.iter().any(is_asked), "{lines:?}");
 }
 
 #[test]

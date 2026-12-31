@@ -216,10 +216,15 @@ impl Client {
             if let ModelChange::ChannelJoined { channel, .. } = change {
                 self.pending_joins.finish(&self.isupport.fold(channel));
                 self.request_who(channel);
+                self.catch_up_pushed(channel);
             }
             if let ModelChange::ChannelRenamed { from, to } = change {
                 self.follow_rename(from, to);
             }
+        }
+        #[cfg(feature = "e2ee")]
+        if message.is("QUIT") || message.is("PART") || message.is("KICK") {
+            self.lose_sight();
         }
         #[cfg(feature = "obby")]
         self.meet_bots(message, &changes);

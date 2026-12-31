@@ -354,6 +354,73 @@ fn a_conversation_that_begins_with_a_push_while_we_are_connected_is_asked_about(
 }
 
 #[test]
+fn a_push_before_we_know_who_wrote_hides_nothing_they_said_earlier() {
+    let mut client = restored(stored());
+    connect(&mut client);
+    let line = |clock: &str, tag: &str| {
+        format!("@{tag}time=2026-01-01T{clock}:00.000Z;msgid={clock} :cat!u@h PRIVMSG me :hi")
+    };
+    push(&mut client, &line("13:30", ""));
+    let list = [
+        ":s BATCH +l draft/chathistory-targets",
+        "@batch=l :s CHATHISTORY TARGETS cat 2026-01-01T13:30:00.000Z",
+        ":s BATCH -l",
+    ];
+    hear(&mut client, &list);
+    let lines = written(&mut client);
+    let asked = "CHATHISTORY LATEST cat timestamp=2026-01-01T11:59:59.";
+    assert!(
+        lines.iter().any(|line| line.starts_with(asked)),
+        "{lines:?}"
+    );
+    let page = ["13:10", "13:20", "13:30"].map(|clock| line(clock, "batch=h;"));
+    let [first, second, third] = page.each_ref().map(String::as_str);
+    let start = ":s BATCH +h chathistory cat";
+    hear(&mut client, &[start, first, second, third, ":s BATCH -h"]);
+    let mut targets = client.targets().into_iter();
+    let cat = targets.find(|target| target.name == "cat");
+    assert_eq!(texts(&client, "cat").len(), 3);
+    assert_eq!(cat.map(|cat| cat.unread), Some(3));
+}
+
+#[test]
+fn a_push_for_a_channel_asks_for_its_history_once_we_are_in_it() {
+    let channel = SavedTarget {
+        name: "#new".into(),
+        is_channel: true,
+        ..SavedTarget::default()
+    };
+    for is_in in [false, true] {
+        let mut client = restored(vec![channel.clone()]);
+        register(&mut client, CAPS);
+        if is_in {
+            hear(&mut client, &[":me!u@h JOIN #new"]);
+        }
+        written(&mut client);
+        let line = "@time=2026-01-01T13:00:00.000Z;msgid=n1 :bob!u@h PRIVMSG #new :one".into();
+        client.send(Command::ReadPushed { line }, AFTERNOON);
+        let is_asked = |line: &String| line.starts_with("CHATHISTORY LATEST #new ");
+        assert_eq!(written(&mut client).iter().any(is_asked), is_in);
+        hear(&mut client, &[":me!u@h JOIN #new"]);
+        assert_eq!(written(&mut client).iter().any(is_asked), !is_in);
+    }
+}
+
+#[test]
+fn a_pushed_message_is_replaced_only_by_the_same_person_in_a_channel() {
+    for (sender, count) in [("bob", 1), ("eve", 0)] {
+        let mut client = restored(stored());
+        let line = "@time=2026-01-01T13:00:00.000Z;msgid=c9 :bob!u@h PRIVMSG #obby :hi";
+        push(&mut client, line);
+        connect(&mut client);
+        let heard = hear(&mut client, &[&line.replace(":bob", &format!(":{sender}"))]);
+        assert_eq!(replaced(&heard).len(), count, "{sender}");
+        let messages = client.messages("#obby", None, 9);
+        assert!(messages.iter().all(|message| message.sender == "bob"));
+    }
+}
+
+#[test]
 fn what_history_has_after_a_pushed_message_is_unread() {
     let mut client = restored(vec![SavedTarget {
         name: "#obby".into(),

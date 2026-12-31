@@ -333,9 +333,11 @@ impl History {
         self.requests.remove(at)
     }
 
-    /// Every chat we catch up with now.
-    fn open(&self, isupport: &Isupport) -> BTreeSet<CaseFolded> {
-        let ours = self.requests.iter().filter(|request| request.id.is_none());
+    /// Every chat we catch up with now. A page of the host that we gave up on has lost its id, and it
+    /// says nothing about what came after it.
+    pub(super) fn open(&self, isupport: &Isupport) -> BTreeSet<CaseFolded> {
+        let is_ours = |request: &&Request| request.id.is_none() && !request.is_given_up;
+        let ours = self.requests.iter().filter(is_ours);
         let names = ours.filter_map(|request| request.target.as_deref());
         names.map(|name| isupport.fold(name)).collect()
     }
@@ -615,7 +617,7 @@ impl Client {
             if self.history.requests.len() >= MAX_CATCHING_UP {
                 return;
             }
-            let log = self.model.log(&key);
+            let log = self.model.log_mut(&key);
             let after_ms = log.map_or(since_ms, |log| log.asked_since(since_ms));
             self.catch_up_chat(name, after_ms);
             open.insert(key);
@@ -702,10 +704,11 @@ impl Client {
                 page.messages.retain(is_new);
             }
         }
+        let mut is_counted = false;
         if is_latest && is_wanted && !self.isupport.is_channel(target) {
             let query = self.model.conversation_or_insert(key.clone(), target);
             if let Some(request) = request.as_ref().filter(|request| request.id.is_none()) {
-                Chat::from(query).starts(request.ask.after_ms);
+                is_counted = Chat::from(query).starts(request.ask.after_ms);
             }
             self.ask_marker(target);
             #[cfg(feature = "obby")]
@@ -727,7 +730,7 @@ impl Client {
                     chat.log.insert(message.clone());
                 }
             }
-            if chat.recount() {
+            if chat.recount() || is_counted {
                 changed = Some(session::read_marker_moved(name.clone(), &chat));
             }
         }

@@ -32,7 +32,7 @@ impl World {
                 // a push can overtake what is on its way to us
                 newest = newest.max((!held.pushed).then_some(number));
             }
-            let missing = self.missing(seat, name);
+            let missing = self.missing(seat, name, false);
             if let Some(number) = missing.iter().find(|number| Some(**number) < newest) {
                 panic!(
                     "{me} misses {:?} and only knows of {:?}",
@@ -52,7 +52,7 @@ impl World {
     }
 
     /// The messages of a chat that the host does not have and no gap names.
-    fn missing(&self, seat: usize, name: &str) -> Vec<usize> {
+    fn missing(&self, seat: usize, name: &str, is_settled: bool) -> Vec<usize> {
         let chat = chat_of(name).expect("a chat we have");
         let who = person(seat);
         let seat = &self.seats[seat];
@@ -67,8 +67,14 @@ impl World {
             .collect();
         let since = seat.since.get(&chat).copied().unwrap_or(self.log.len());
         let all = (since..self.log.len()).filter(|at| self.log[*at].chat_for(who) == Some(chat));
-        // an app asks by itself for what is older than its oldest message
-        all.skip_while(|at| !held.is_empty() && !held.contains(&*self.log[*at].text))
+        // an app asks by itself for what is older than its oldest message, but nobody tells it that
+        // somebody wrote more than the one message it shows
+        let is_whole = chat >= CHANNELS
+            && self.habits.history
+            && self.habits.lists == Lists::Given
+            && self.habits.limit >= self.log.len();
+        let is_older = |at: &usize| !held.is_empty() && !held.contains(&*self.log[*at].text);
+        all.skip_while(|at| !(is_settled && is_whole) && is_older(at))
             .filter(|at| {
                 let said = &self.log[*at];
                 !held.contains(&*said.text)
@@ -81,7 +87,7 @@ impl World {
     /// What has to hold as well once every line arrived.
     pub(crate) fn check_settled(&self, seat: usize) {
         for (chat, name) in NAMES.iter().enumerate() {
-            let missing = self.missing(seat, name);
+            let missing = self.missing(seat, name, true);
             // an app loads a channel it has nothing of when somebody opens it
             let stored = self.seats[seat].store.chats.get(*name);
             let is_empty = stored.is_none_or(|chat| chat.messages.is_empty());

@@ -523,7 +523,8 @@ pub enum Event {
         target: String,
         /// The messages, oldest first, with every edit the page holds for them applied. The host may
         /// have some of them, since we ask for the edge of a page twice. Its own copy stays the
-        /// right one.
+        /// right one, but for a stored one with [`pushed`](ChatMessage::pushed) and the same `msgid`:
+        /// replace that one, unless it is encrypted and this one is not.
         messages: Vec<ChatMessage>,
         /// What the page says happened to messages that are not in it.
         edits: Vec<HistoryEdit>,

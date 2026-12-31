@@ -282,9 +282,8 @@ impl ObbyClient {
     /// Hand a new client the chats the page stored, before it connects, with the `at_ms` of the last
     /// `caught_up` event it got, or 0 when it never got one.
     pub fn restore(&mut self, saved: SavedTargetsValue, caught_up_ms: f64) -> Result<(), JsError> {
-        let caught_up_ms = as_u64(caught_up_ms);
-        let caught_up_ms = (caught_up_ms > 0).then_some(caught_up_ms);
-        self.inner.restore(from_js(saved.into())?, caught_up_ms);
+        self.inner
+            .restore(from_js(saved.into())?, Some(as_u64(caught_up_ms)));
         Ok(())
     }
 

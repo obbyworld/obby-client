@@ -54,7 +54,7 @@ impl Client {
     /// assert_eq!(client.targets()[0].name, "#obby");
     /// ```
     pub fn restore(&mut self, saved: Vec<SavedTarget>, caught_up_ms: Option<u64>) {
-        self.history.away_since_ms = caught_up_ms;
+        self.history.away_since_ms = caught_up_ms.filter(|at_ms| *at_ms > 0);
         let ignored = self.model.attention.ignored(self.isupport.casemapping());
         for mut target in saved {
             for message in &mut target.messages {

@@ -13,8 +13,11 @@ What an app has to change:
 - Expect a `history_gap` at each reconnect in the channels you heard from last. Their page closes it.
 - Give `forget_conversation` the `newest` message the reader saw, as `targets` tells it. When something newer came
   in the meantime, the conversation stays and no `conversation_forgotten` comes.
-- Store the `at_ms` of each `caught_up` and give the last one to `restore`, or nothing when you never got one (0 in
-  TypeScript and C). A program that is stopped before that event then still finds everybody who wrote.
+- `restore` has a second argument, and it is required: the `at_ms` of the last `caught_up` you got, so store each
+  one. Give nothing when you never got one, which is 0 in TypeScript and C. A program that is stopped before that
+  event then still finds everybody who wrote.
+- Store which conversation you let go of with `forget_conversation`, and the time of its `newest`. After a restart
+  history can bring it back, so let go of it again when it comes back with nothing later.
 - Handle `ModelChange::MessageReplaced`, `message_replaced`: remove the message at `key` and store the new one,
   without announcing it.
 - Answer our `PING` in a test server of your own, or `caught_up` does not come and we join late.
@@ -31,7 +34,8 @@ What is new:
   show nothing for it.
 - The server's own copy of a pushed message replaces it in a `message_replaced`, since a push can hold only a part
   of the text or a wrong time.
-- An encrypted message in a push has the `encryption` `unreadable` and no text until that copy comes.
+- An encrypted message in a push has the `encryption` `unreadable` and no text until that copy comes. A long one can
+  be several pushes, and one that comes after that copy is announced and counted once more.
 - How far you have read your private chats arrives before the member details of your channels. A chat you
   have read to its end is asked about only once something new comes, right after that message.
 - Coming back to many channels takes fewer lines: the engine joins several with one line, joins none that the server

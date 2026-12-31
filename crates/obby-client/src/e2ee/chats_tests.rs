@@ -832,7 +832,7 @@ fn history_opens_what_it_can_and_moves_nothing() {
 #[test]
 fn a_nick_change_takes_the_chat_along_and_leaves_the_old_nick_closed() {
     let (mut alice, mut bob) = encrypted_pair();
-    alice.run(|chats, env| chats.renamed("peer", "renamed", env));
+    alice.run(|chats, env| chats.renamed("peer", "renamed", false, env));
     let to_new = alice.run(|chats, env| chats.seal("renamed", Body::Text("hi"), env));
     let Ok(values) = to_new else {
         panic!("still encrypted, got {to_new:?}");
@@ -853,7 +853,7 @@ fn a_nick_we_know_under_another_key_has_to_be_reviewed() {
     other.safety_number = Some("0000 ".repeat(8));
     saved.peers.push(other);
     alice.chats.load(saved);
-    alice.run(|chats, env| chats.renamed("peer", "other", env));
+    alice.run(|chats, env| chats.renamed("peer", "other", false, env));
     let sealed = alice.run(|chats, env| chats.seal("other", Body::Text("hi"), env));
     assert_eq!(sealed, Err(WithheldReason::KeyChanged));
 }
@@ -867,7 +867,7 @@ fn a_stranger_who_takes_a_friends_nick_cannot_pass_for_the_friend() {
     stranger.start();
     let offer = stranger.out.remove(0);
     alice.run(|chats, env| chats.receive("stranger", &offer, Carrier::Control, false, env));
-    alice.run(|chats, env| chats.renamed("stranger", "peer", env));
+    alice.run(|chats, env| chats.renamed("stranger", "peer", false, env));
 
     let changed = EncryptionState::KeyChanged {
         previous_safety_number: friend,
@@ -1128,7 +1128,7 @@ fn a_nick_change_forgets_no_encrypted_chat_however_many_there_are() {
         ..known.clone()
     }));
     let mut alice = Side::with_keys(9, saved);
-    alice.run(|chats, env| chats.renamed("peer", "renamed", env));
+    alice.run(|chats, env| chats.renamed("peer", "renamed", false, env));
     assert_eq!(alice.say("hi"), NOT_READY);
     let sealed = alice.run(|chats, env| chats.seal("renamed", Body::Text("hi"), env));
     assert_eq!(sealed, NOT_READY);

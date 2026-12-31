@@ -893,6 +893,10 @@ class CommandForgetConversation(TypedDict):
 
     Encryption goes on as it was. While there is something to show or to decide about it, such as
     an offer or a changed key, they stay in `targets`, without messages.
+
+    We remember this until your program ends. After a restart a page of history can bring the
+    conversation back, so store the nick with the time of `newest`, and let go of it again when it
+    comes back with nothing later.
     """
     type: Literal["forget_conversation"]
     nick: str
@@ -915,7 +919,8 @@ class CommandReadPushed(TypedDict):
       `ModelChangeMessageReplaced`.
     - An encrypted message arrives as `Unreadable` with no
       text, also with the keys loaded, because the session that opens it ends with the connection.
-      The text comes with the server's copy, when that can be opened.
+      The text comes with the server's copy, when that can be opened. A long one can be several
+      pushes, and one that comes after the server's copy is announced and counted once more.
     - `MARKREAD` moves our marker up to the newest message we hold there, because we read the chat
       elsewhere, and `INVITE` arrives in `ObbyEventInvited` unless we are
       connected, since the server says it there too.
@@ -2205,7 +2210,8 @@ class ObbyEventHistoryPage(TypedDict):
     messages: list[ChatMessage]
     """The messages, oldest first, with every edit the page holds for them applied. The host may
     have some of them, since we ask for the edge of a page twice. Its own copy stays the
-    right one.
+    right one, but for a stored one with `pushed` and the same `msgid`:
+    replace that one, unless it is encrypted and this one is not.
     """
     edits: list[HistoryEdit]
     """What the page says happened to messages that are not in it."""

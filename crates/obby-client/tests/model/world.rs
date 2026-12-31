@@ -71,6 +71,13 @@ pub(crate) enum Step {
         seat: usize,
         back: usize,
     },
+    /// Somebody writes a few messages while a seat is away, and a push brings the last one after
+    /// this many lines of the next connection.
+    PushOnReturn {
+        seat: usize,
+        from: Chat,
+        lines: usize,
+    },
     Read {
         seat: usize,
         chat: Chat,
@@ -234,14 +241,20 @@ impl World {
             Step::Drop { seat } => self.drop_link(seat),
             Step::Connect { seat } => self.connect(seat),
             Step::Restart { seat } => self.restart(seat),
-            Step::Push { seat, back } => {
-                let now = self.now();
-                if let Some(line) = self.pushed(seat, back) {
-                    let line = line.into();
-                    self.seats[seat]
-                        .client
-                        .send(Command::ReadPushed { line }, now);
+            Step::Push { seat, back } => self.push(seat, back),
+            Step::PushOnReturn { seat, from, lines } => {
+                self.drop_link(seat);
+                for _ in 0..3 {
+                    self.pass(1_000);
+                    self.say(from, person(seat));
                 }
+                self.connect(seat);
+                self.drain(seat);
+                for _ in 0..lines {
+                    self.up(seat);
+                    self.down(seat);
+                }
+                self.push(seat, 0);
             }
             Step::Read { seat, chat } => self.read(seat, chat),
             Step::ReadElsewhere { seat, chat } => {
@@ -319,6 +332,15 @@ impl World {
             },
             now,
         );
+    }
+
+    fn push(&mut self, seat: usize, back: usize) {
+        let now = self.now();
+        if let Some(line) = self.pushed(seat, back) {
+            let line = line.into();
+            let client = &mut self.seats[seat].client;
+            client.send(Command::ReadPushed { line }, now);
+        }
     }
 
     fn read(&mut self, seat: usize, chat: Chat) {
