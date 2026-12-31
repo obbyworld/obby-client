@@ -224,6 +224,9 @@ pub enum Parted {
         code: String,
         /// What it says to a person.
         text: String,
+        /// The channel the server puts us in for it. Its [`ModelChange::ChannelJoined`] follows, or
+        /// a refusal of its own.
+        forwarded_to: Option<String>,
     },
 }
 

@@ -7361,11 +7361,13 @@ class PartedRefused extends Parted {
   const PartedRefused({
     required this.code,
     required this.text,
+    this.forwardedTo,
   });
 
   factory PartedRefused.fromJson(Map<String, dynamic> json) => PartedRefused(
     code: json['code'] as String,
     text: json['text'] as String,
+    forwardedTo: json['forwarded_to'] == null ? null : json['forwarded_to'] as String,
   );
 
   @override
@@ -7373,6 +7375,7 @@ class PartedRefused extends Parted {
     'type': 'refused',
     'code': code,
     'text': text,
+    'forwarded_to': forwardedTo,
   };
 
   @override
@@ -7380,16 +7383,21 @@ class PartedRefused extends Parted {
       identical(this, other) ||
       other is PartedRefused &&
       code == other.code &&
-      text == other.text;
+      text == other.text &&
+      forwardedTo == other.forwardedTo;
 
   @override
-  int get hashCode => Object.hashAll([code, text]);
+  int get hashCode => Object.hashAll([code, text, forwardedTo]);
 
   /// The numeric or the code the server answered with, such as `475` for a missing key.
   final String code;
 
   /// What it says to a person.
   final String text;
+
+  /// The channel the server puts us in for it. Its `ModelChangeChannelJoined` follows, or
+  /// a refusal of its own.
+  final String? forwardedTo;
 }
 
 /// What the account asks of the server for the time nobody is connected.

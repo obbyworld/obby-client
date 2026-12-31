@@ -371,10 +371,21 @@ impl Client {
         if held.is_some() && message.is(TOO_MANY_JOINS) {
             self.pending_joins.retry(key, self.monotonic_ms);
         }
+        let forwarded_to = message.param(2).filter(|_| message.is(FORWARDED));
+        if let Some(next) = forwarded_to {
+            let next = self.isupport.fold(next);
+            if !self.is_member(&next) {
+                self.pending_joins.start(next, self.monotonic_ms);
+            }
+        }
         self.events.push_back(Event::ModelChanged {
             change: ModelChange::ChannelParted {
                 channel: held.unwrap_or_else(|| channel.to_string()),
-                why: Parted::Refused { code, text },
+                why: Parted::Refused {
+                    code,
+                    text,
+                    forwarded_to: forwarded_to.map(ToString::to_string),
+                },
             },
         });
         true
@@ -547,12 +558,15 @@ fn renamed_chat(message: &RawMessage) -> Option<[&str; 2]> {
 /// What a server says when we joined too many channels in a short time.
 const TOO_MANY_JOINS: &str = "500";
 
+/// What a server says when it puts us in another channel: `470 <client> <channel> <other channel>`.
+const FORWARDED: &str = "470";
+
 /// The channel a server refused us, when this line can be a refusal of a JOIN.
 fn refused_join(message: &RawMessage) -> Option<&str> {
     const REFUSALS: [&str; 13] = [
         "403",
         "405",
-        "470",
+        FORWARDED,
         "471",
         "473",
         "474",

@@ -29,6 +29,7 @@ fn refused(code: &str, text: &str) -> Parted {
     Parted::Refused {
         code: code.into(),
         text: text.into(),
+        forwarded_to: None,
     }
 }
 
@@ -126,6 +127,40 @@ fn a_refused_join_says_why() {
     assert_eq!(events.len(), 1, "{events:?}");
     let why = refused("CHANNEL_CLOSED", "closed");
     assert_eq!(parted(events), [("#gone".to_string(), why)]);
+}
+
+#[test]
+fn a_forwarded_join_names_the_channel_we_come_to() {
+    let forward = ":s 470 me #old #new :Forwarding to another channel";
+    let join = |channel: &str| Command::Join {
+        channel: channel.into(),
+        key: None,
+    };
+    let why = Parted::Refused {
+        code: "470".into(),
+        text: "Forwarding to another channel".into(),
+        forwarded_to: Some("#new".into()),
+    };
+    let mut client = registered("");
+    client.send(join("#old"), NOW);
+    let events = hear(&mut client, &[forward]);
+    assert_eq!(parted(events), [("#old".to_string(), why)]);
+
+    // our JOIN goes on in the other channel, and the server can refuse us that one too
+    written(&mut client);
+    client.send(join("#new"), NOW);
+    assert_eq!(written(&mut client), [] as [&str; 0]);
+    let events = hear(&mut client, &[":s 473 me #new :Cannot join channel (+i)"]);
+    let why = refused("473", "Cannot join channel (+i)");
+    assert_eq!(parted(events), [("#new".to_string(), why)]);
+
+    client.send(join("#old"), NOW);
+    let events = hear(&mut client, &[forward, ":me!u@h JOIN #new"]);
+    let is_in = |change: &ModelChange| {
+        matches!(change, ModelChange::ChannelJoined { channel, .. } if channel == "#new")
+    };
+    assert!(changes(events).iter().any(is_in));
+    assert_eq!(client.targets().len(), 1);
 }
 
 #[test]

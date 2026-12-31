@@ -2830,7 +2830,12 @@ code: string,
 /**
  * What it says to a person.
  */
-text: string, };
+text: string, 
+/**
+ * The channel the server puts us in for it. Its `"channel_joined"` follows, or
+ * a refusal of its own.
+ */
+forwarded_to: string | null, };
 
 /**
  * What the account asks of the server for the time nobody is connected.

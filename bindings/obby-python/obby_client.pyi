@@ -2059,6 +2059,10 @@ class PartedRefused(TypedDict):
     """The numeric or the code the server answered with, such as `475` for a missing key."""
     text: str
     """What it says to a person."""
+    forwarded_to: str | None
+    """The channel the server puts us in for it. Its `ModelChangeChannelJoined` follows, or
+    a refusal of its own.
+    """
 
 # Why we are not in a channel.
 Parted = Union[PartedLeft, PartedKicked, PartedRefused]
