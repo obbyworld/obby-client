@@ -298,6 +298,7 @@ impl Client {
             Paced {
                 lines: alloc::vec![line],
                 ticket: Some(Ticket::History { serial }),
+                is_answered: false,
             },
         );
         self.release_paced();

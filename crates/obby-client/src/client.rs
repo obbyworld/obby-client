@@ -829,7 +829,7 @@ impl Client {
             self.pending_joins.next_deadline(),
             self.sending.next_deadline(),
             self.history.next_deadline(),
-            self.pacer.next_at(),
+            self.pacer.next_at(self.sending.unanswered_bytes()),
             #[cfg(feature = "e2ee")]
             self.chats.next_deadline(),
         ]

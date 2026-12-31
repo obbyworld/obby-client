@@ -3,6 +3,13 @@
 This is for Rust, TypeScript, Python and C. The Dart package has
 [its own](bindings/obby-dart/CHANGELOG.md), which also lists what is new in the engine.
 
+## 0.5.1
+
+- What you send goes out as soon as the server can take it. Long lines, and with them every encrypted
+  text, waited for about 5 seconds each. Now the first one leaves at once, and the ones after it as the
+  server answers. On a server without `echo-message` and `labeled-response` they wait as before.
+- A long text no longer makes `UnrealIRCd` and `ObbyIRCd` disconnect you for sending too much.
+
 ## 0.5.0
 
 Change your code for these, in every language:

@@ -14,6 +14,10 @@ const BURST_MS: u64 = 10_000;
 /// A line costs the same again for every so many bytes, the way `UnrealIRCd` counts them.
 const BYTES_AT_ONE_COST: usize = 90;
 
+/// How many bytes of what the user said may be without an answer. A server that reads slower than we
+/// think keeps them in a queue, and the smallest queue is 4,096 bytes, in `InspIRCd`.
+const MAX_UNANSWERED_BYTES: usize = 2_000;
+
 /// Which queue a line waits in. The first one here goes out first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Lane {
@@ -48,6 +52,15 @@ pub(super) enum Ticket {
 pub(super) struct Paced {
     pub(super) lines: Vec<RawMessage>,
     pub(super) ticket: Option<Ticket>,
+    /// The server answers these lines, which tells us how far it got.
+    pub(super) is_answered: bool,
+}
+
+impl Paced {
+    fn bytes(&self) -> usize {
+        let bytes = |line: &RawMessage| alloc::format!("{line}").len();
+        self.lines.iter().map(bytes).sum()
+    }
 }
 
 impl From<RawMessage> for Paced {
@@ -55,6 +68,7 @@ impl From<RawMessage> for Paced {
         Self {
             lines: alloc::vec![line],
             ticket: None,
+            is_answered: false,
         }
     }
 }
@@ -65,6 +79,8 @@ pub(super) struct Pacer {
     next: u64,
     /// When the server will have caught up with everything we sent, by our own estimate.
     caught_up_at_ms: u64,
+    /// The same when only the number of lines counts, and not how long they are.
+    lines_caught_up_at_ms: u64,
 }
 
 impl Pacer {
@@ -91,25 +107,37 @@ impl Pacer {
     /// Count a line of this many bytes that went out. However much we send directly, it only delays
     /// the rest for a while.
     pub(super) fn spend(&mut self, bytes: usize, now_ms: u64) {
-        let cost = LINE_MS.saturating_mul(1 + (bytes / BYTES_AT_ONE_COST) as u64);
-        self.caught_up_at_ms = self
-            .caught_up_at_ms
-            .max(now_ms)
-            .saturating_add(cost)
-            .min(now_ms.saturating_add(2 * BURST_MS));
+        let lines = 1 + (bytes / BYTES_AT_ONE_COST) as u64;
+        let after = |at_ms: u64, lines: u64| {
+            at_ms
+                .max(now_ms)
+                .saturating_add(LINE_MS.saturating_mul(lines))
+                .min(now_ms.saturating_add(2 * BURST_MS))
+        };
+        self.caught_up_at_ms = after(self.caught_up_at_ms, lines);
+        self.lines_caught_up_at_ms = after(self.lines_caught_up_at_ms, 1);
     }
 
-    /// The next lines the server has room for.
-    pub(super) fn pop_due(&mut self, now_ms: u64) -> Option<Paced> {
-        if self.caught_up_at_ms.saturating_sub(now_ms) >= BURST_MS {
+    /// The next lines the server has room for, when this much of what we said has no answer yet.
+    pub(super) fn pop_due(&mut self, unanswered: usize, now_ms: u64) -> Option<Paced> {
+        let at_ms = self.next_at(unanswered)?;
+        (at_ms <= now_ms)
+            .then(|| self.waiting.pop_first())?
+            .map(|(_, paced)| paced)
+    }
+
+    /// When the next waiting lines may go out. `None` while they wait for an answer.
+    pub(super) fn next_at(&self, unanswered: usize) -> Option<u64> {
+        let (_, paced) = self.waiting.first_key_value()?;
+        if unanswered > 0 && unanswered + paced.bytes() > MAX_UNANSWERED_BYTES {
             return None;
         }
-        self.waiting.pop_first().map(|(_, paced)| paced)
-    }
-
-    /// When the next waiting lines may go out.
-    pub(super) fn next_at(&self) -> Option<u64> {
-        (!self.waiting.is_empty()).then(|| self.caught_up_at_ms.saturating_sub(BURST_MS - 1))
+        let caught_up_at_ms = if paced.is_answered {
+            self.lines_caught_up_at_ms
+        } else {
+            self.caught_up_at_ms
+        };
+        Some(caught_up_at_ms.saturating_sub(BURST_MS - 1))
     }
 
     /// Drop what is left of a message that failed, and the line that asks about it.
@@ -133,6 +161,7 @@ impl Pacer {
     /// Start with a full burst, because registration is not counted against it.
     pub(super) fn refill(&mut self) {
         self.caught_up_at_ms = 0;
+        self.lines_caught_up_at_ms = 0;
     }
 
     /// Forget everything, because the link it was meant for is gone.
@@ -152,7 +181,7 @@ mod tests {
 
     fn release(pacer: &mut Pacer, now_ms: u64) -> Vec<alloc::string::String> {
         let mut out = Vec::new();
-        while let Some(paced) = pacer.pop_due(now_ms) {
+        while let Some(paced) = pacer.pop_due(0, now_ms) {
             for line in paced.lines {
                 pacer.spend(alloc::format!("{line}").len(), now_ms);
                 out.push(line.command);
@@ -178,11 +207,11 @@ mod tests {
             pacer.queue(Lane::Send, line("PRIVMSG"));
         }
         assert_eq!(release(&mut pacer, 5_000).len(), 10);
-        let next = pacer.next_at().expect("three are waiting");
+        let next = pacer.next_at(0).expect("three are waiting");
         assert_eq!(release(&mut pacer, next - 1).len(), 0);
         assert_eq!(release(&mut pacer, next).len(), 1);
         assert_eq!(release(&mut pacer, next + 60_000).len(), 2);
-        assert_eq!(pacer.next_at(), None);
+        assert_eq!(pacer.next_at(0), None);
     }
 
     #[test]
@@ -209,6 +238,6 @@ mod tests {
         let mut pacer = Pacer::default();
         pacer.spend(1_000_000, 0);
         pacer.queue(Lane::Send, line("PRIVMSG"));
-        assert!(pacer.next_at().is_some_and(|at| at <= BURST_MS + 1));
+        assert!(pacer.next_at(0).is_some_and(|at| at <= BURST_MS + 1));
     }
 }

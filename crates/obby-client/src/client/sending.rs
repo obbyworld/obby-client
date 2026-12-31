@@ -121,6 +121,8 @@ struct Part {
     echo: RawMessage,
     is_batch: bool,
     is_sent: bool,
+    /// How long it was on the wire.
+    bytes: usize,
     is_done: bool,
 }
 
@@ -181,6 +183,17 @@ impl Sending {
     /// True while the server has something of ours and has not said what became of it.
     pub(super) fn is_unanswered(&self) -> bool {
         self.part(|_, _| true).is_some()
+    }
+
+    /// How much the server has of ours that it will answer and did not answer yet.
+    pub(super) fn unanswered_bytes(&self) -> usize {
+        self.outgoing
+            .iter()
+            .filter(|send| send.proof != Proof::Pong)
+            .flat_map(|send| &send.parts)
+            .filter(|part| part.is_sent && !part.is_done)
+            .map(|part| part.bytes)
+            .sum()
     }
 
     /// The host's id for the message this part is of, while the host waits for it.
@@ -445,6 +458,7 @@ impl Client {
                 Paced {
                     lines,
                     ticket: Some(Ticket::Part { serial, index }),
+                    is_answered: proof != Proof::Pong,
                 },
             );
             waiting.push(Part {
@@ -452,6 +466,7 @@ impl Client {
                 echo,
                 is_batch,
                 is_sent: false,
+                bytes: 0,
                 is_done: false,
             });
         }
@@ -475,11 +490,17 @@ impl Client {
 
     /// Send as much of what is waiting as the server has room for.
     pub(super) fn release_paced(&mut self) {
-        while let Some(paced) = self.pacer.pop_due(self.monotonic_ms) {
+        while let Some(paced) = self
+            .pacer
+            .pop_due(self.sending.unanswered_bytes(), self.monotonic_ms)
+        {
+            let before = self.outbox.len();
             let is_out = self.release(&paced);
+            let bytes = self.outbox.iter().skip(before).map(Vec::len).sum();
             let deadline_ms = self.monotonic_ms.saturating_add(ANSWER_TIMEOUT_MS);
             match paced.ticket {
                 Some(Ticket::Part { serial, index }) => {
+                    let is_out = is_out.map(|()| bytes);
                     self.part_went_out(serial, index, is_out, deadline_ms);
                 }
                 Some(Ticket::History { serial }) => self.history.went_out(serial, deadline_ms),
@@ -507,22 +528,23 @@ impl Client {
         &mut self,
         serial: u64,
         index: usize,
-        is_out: Result<(), SendFailure>,
+        is_out: Result<usize, SendFailure>,
         deadline_ms: u64,
     ) {
         let is_it = |send: &Outgoing| send.serial == serial;
         let Some(at) = self.sending.outgoing.iter().position(is_it) else {
             return;
         };
-        if let Err(reason) = is_out {
-            self.fail_send(at, reason);
-            return;
-        }
+        let bytes = match is_out {
+            Ok(bytes) => bytes,
+            Err(reason) => return self.fail_send(at, reason),
+        };
         if let Some(send) = self.sending.outgoing.get_mut(at) {
             send.deadline_ms = Some(deadline_ms);
             send.is_chased = send.proof == Proof::Pong;
             if let Some(part) = send.parts.get_mut(index) {
                 part.is_sent = true;
+                part.bytes = bytes;
             }
         }
     }
