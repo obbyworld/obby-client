@@ -1211,6 +1211,56 @@ fn after_a_nick_change_the_chat_list_has_both_names_until_the_user_lets_go_of_th
     }
 }
 
+/// The nick the chat list says somebody has now.
+fn renamed_to(person: &Person, name: &str) -> Option<String> {
+    let mut targets = person.client.targets().into_iter();
+    targets.find(|target| target.name == name)?.renamed_to
+}
+
+#[test]
+fn an_old_name_says_who_has_it_no_more_until_somebody_uses_it() {
+    let (mut alice, _) = pair(ECHO);
+    alice.feed(":bob!u@h NICK robert");
+    assert_eq!(renamed_to(&alice, "bob").as_deref(), Some("robert"));
+    assert_eq!(renamed_to(&alice, "robert"), None);
+
+    let restart = |person: &Person| {
+        let saved = person.saved.clone().expect("the choice was stored");
+        Person::new("alice", 3, saved)
+    };
+    let mut restarted = restart(&alice);
+    assert_eq!(renamed_to(&restarted, "bob").as_deref(), Some("robert"));
+    assert_eq!(renamed_to(&restarted, "robert"), None, "a contact");
+    restarted.connect(ECHO);
+    restarted.feed(":robert!u@h NICK bobby");
+    assert_eq!(
+        renamed_to(&restarted, "robert"),
+        None,
+        "anybody can be robert"
+    );
+
+    alice.feed(":robert!u@h NICK bob");
+    assert_eq!(renamed_to(&alice, "bob"), None);
+    assert_eq!(renamed_to(&alice, "robert").as_deref(), Some("bob"));
+    assert_eq!(renamed_to(&restart(&alice), "bob"), None);
+
+    alice.say("robert", "hi");
+    assert_eq!(renamed_to(&alice, "robert"), None, "we write to them");
+    assert_eq!(renamed_to(&restart(&alice), "robert"), None);
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn keys_stored_without_the_new_name_of_somebody_still_load() {
+    let (alice, _) = pair(ECHO);
+    let saved = alice.saved.expect("the choice was stored");
+    let mut json = serde_json::to_value(&saved).expect("json");
+    let peer = json["peers"][0].as_object_mut().expect("a peer");
+    assert!(peer.remove("renamed_to").is_some());
+    let loaded: SavedKeys = serde_json::from_value(json).expect("keys");
+    assert_eq!(loaded, saved);
+}
+
 #[test]
 fn the_chat_list_says_what_happens_to_the_next_message_when_a_server_folds_names_another_way() {
     let mut alice = Person::new("alice", 1, SavedKeys::default());

@@ -65,6 +65,9 @@ pub struct SavedPeer {
     pub verified: bool,
     /// True while the chat is one the user encrypts. Plain text to them is refused.
     pub encrypted: bool,
+    /// The nick they changed this one for, until one of us uses this one again.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub renamed_to: Option<String>,
 }
 
 /// Why saved keys could not be used.
@@ -153,6 +156,7 @@ impl SavedPeer {
             safety_number: pin.map(Fingerprint::safety_number),
             verified: false,
             encrypted: false,
+            renamed_to: None,
         }
     }
 }

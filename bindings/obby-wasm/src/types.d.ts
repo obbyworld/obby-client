@@ -3703,7 +3703,11 @@ verified: boolean,
 /**
  * True while the chat is one the user encrypts. Plain text to them is refused.
  */
-encrypted: boolean, };
+encrypted: boolean, 
+/**
+ * The nick they changed this one for, until one of us uses this one again.
+ */
+renamed_to: string | null, };
 
 /**
  * A chat a host stored and hands back to a new client.
@@ -3968,7 +3972,13 @@ encryption: EncryptionState,
 /**
  * The number of the key they use, for the user to compare with them.
  */
-safety_number: string | null, };
+safety_number: string | null, 
+/**
+ * The nick they changed this one for, when we saw them do it in an encrypted chat. It is nothing
+ * again once anything is encrypted here. A list of chats can leave out a name that has one and
+ * has no `newest` message, because the person is in the list under the new nick.
+ */
+renamed_to: string | null, };
 
 /**
  * What a bearer token is, in the words `IRCV3BEARER` uses.

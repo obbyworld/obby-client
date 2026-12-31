@@ -2680,6 +2680,8 @@ class SavedPeer(TypedDict):
     """True when the user compared the number with them."""
     encrypted: bool
     """True while the chat is one the user encrypts. Plain text to them is refused."""
+    renamed_to: str | None
+    """The nick they changed this one for, until one of us uses this one again."""
 
 
 class SavedTarget(TypedDict):
@@ -2852,6 +2854,11 @@ class TargetSummary(TypedDict):
     """
     safety_number: str | None
     """The number of the key they use, for the user to compare with them."""
+    renamed_to: str | None
+    """The nick they changed this one for, when we saw them do it in an encrypted chat. It is nothing
+    again once anything is encrypted here. A list of chats can leave out a name that has one and
+    has no `newest` message, because the person is in the list under the new nick.
+    """
 
 
 # What a bearer token is, in the words `IRCV3BEARER` uses.

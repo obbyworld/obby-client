@@ -173,6 +173,8 @@ pub(super) struct Peer {
     pub(super) protected: bool,
     /// They came by this nick by themselves, and the user never wrote to it.
     pub(super) is_passing: bool,
+    /// The nick they changed this one for.
+    pub(super) renamed_to: Option<String>,
     pub(super) link: Link,
     /// What the host was last told.
     pub(super) reported: (EncryptionState, Option<Fingerprint>),
@@ -220,6 +222,7 @@ impl Peer {
             verified: false,
             protected: false,
             is_passing: false,
+            renamed_to: None,
             link: Link::default(),
             reported: (EncryptionState::None, None),
         }
@@ -229,6 +232,7 @@ impl Peer {
         SavedPeer {
             verified: self.verified,
             encrypted: self.protected,
+            renamed_to: self.renamed_to.clone(),
             ..SavedPeer::new(&self.nick, self.pin)
         }
     }

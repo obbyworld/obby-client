@@ -9162,6 +9162,7 @@ class SavedPeer {
     this.safetyNumber,
     required this.verified,
     required this.encrypted,
+    this.renamedTo,
   });
 
   factory SavedPeer.fromJson(Map<String, dynamic> json) => SavedPeer(
@@ -9169,6 +9170,7 @@ class SavedPeer {
     safetyNumber: json['safety_number'] == null ? null : json['safety_number'] as String,
     verified: json['verified'] as bool? ?? false,
     encrypted: json['encrypted'] as bool? ?? false,
+    renamedTo: json['renamed_to'] == null ? null : json['renamed_to'] as String,
   );
 
   Map<String, dynamic> toJson() => {
@@ -9176,6 +9178,7 @@ class SavedPeer {
     'safety_number': safetyNumber,
     'verified': verified,
     'encrypted': encrypted,
+    'renamed_to': renamedTo,
   };
 
   @override
@@ -9185,10 +9188,11 @@ class SavedPeer {
       nick == other.nick &&
       safetyNumber == other.safetyNumber &&
       verified == other.verified &&
-      encrypted == other.encrypted;
+      encrypted == other.encrypted &&
+      renamedTo == other.renamedTo;
 
   @override
-  int get hashCode => Object.hashAll([nick, safetyNumber, verified, encrypted]);
+  int get hashCode => Object.hashAll([nick, safetyNumber, verified, encrypted, renamedTo]);
 
   /// Their nick.
   final String nick;
@@ -9201,6 +9205,9 @@ class SavedPeer {
 
   /// True while the chat is one the user encrypts. Plain text to them is refused.
   final bool encrypted;
+
+  /// The nick they changed this one for, until one of us uses this one again.
+  final String? renamedTo;
 }
 
 /// A chat a host stored and hands back to a new client.
@@ -9570,6 +9577,7 @@ class TargetSummary {
     this.newest,
     required this.encryption,
     this.safetyNumber,
+    this.renamedTo,
   });
 
   factory TargetSummary.fromJson(Map<String, dynamic> json) => TargetSummary(
@@ -9597,6 +9605,7 @@ class TargetSummary {
     newest: json['newest'] == null ? null : MessageKey.fromJson(json['newest'] as Map<String, dynamic>),
     encryption: EncryptionState.fromJson(json['encryption'] as Map<String, dynamic>),
     safetyNumber: json['safety_number'] == null ? null : json['safety_number'] as String,
+    renamedTo: json['renamed_to'] == null ? null : json['renamed_to'] as String,
   );
 
   Map<String, dynamic> toJson() => {
@@ -9624,6 +9633,7 @@ class TargetSummary {
     'newest': newest?.toJson(),
     'encryption': encryption.toJson(),
     'safety_number': safetyNumber,
+    'renamed_to': renamedTo,
   };
 
   @override
@@ -9653,10 +9663,11 @@ class TargetSummary {
       _isSame(typing, other.typing) &&
       newest == other.newest &&
       encryption == other.encryption &&
-      safetyNumber == other.safetyNumber;
+      safetyNumber == other.safetyNumber &&
+      renamedTo == other.renamedTo;
 
   @override
-  int get hashCode => Object.hashAll([name, isChannel, callKind, topic, topicBy, topicAtMs, _hashOf(modes), _hashOf(namedModes), mayWrite, maySetTopic, mayChangeModes, mayInvite, mayDeleteOthers, _hashOf(channelMetadata), person, online, memberCount, unread, mentions, readMarker, _hashOf(typing), newest, encryption, safetyNumber]);
+  int get hashCode => Object.hashAll([name, isChannel, callKind, topic, topicBy, topicAtMs, _hashOf(modes), _hashOf(namedModes), mayWrite, maySetTopic, mayChangeModes, mayInvite, mayDeleteOthers, _hashOf(channelMetadata), person, online, memberCount, unread, mentions, readMarker, _hashOf(typing), newest, encryption, safetyNumber, renamedTo]);
 
   /// The channel name or the nick, as the server spells it.
   final String name;
@@ -9739,6 +9750,11 @@ class TargetSummary {
 
   /// The number of the key they use, for the user to compare with them.
   final String? safetyNumber;
+
+  /// The nick they changed this one for, when we saw them do it in an encrypted chat. It is nothing
+  /// again once anything is encrypted here. A list of chats can leave out a name that has one and
+  /// has no `newest` message, because the person is in the list under the new nick.
+  final String? renamedTo;
 }
 
 /// What a bearer token is, in the words `IRCV3BEARER` uses.

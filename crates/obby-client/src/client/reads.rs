@@ -151,6 +151,11 @@ pub struct TargetSummary {
     /// The number of the key they use, for the user to compare with them.
     #[cfg(feature = "e2ee")]
     pub safety_number: Option<String>,
+    /// The nick they changed this one for, when we saw them do it in an encrypted chat. It is nothing
+    /// again once anything is encrypted here. A list of chats can leave out a name that has one and
+    /// has no `newest` message, because the person is in the list under the new nick.
+    #[cfg(feature = "e2ee")]
+    pub renamed_to: Option<String>,
 }
 
 impl Client {
@@ -205,8 +210,7 @@ impl Client {
     /// [`EncryptionState::Stopped`](crate::EncryptionState::Stopped): somebody else can take it, so
     /// no text leaves for it until the user ends encryption there. Of the names the user never wrote
     /// to we keep the last ten of each person, and [`Event::EncryptionChanged`](crate::Event::EncryptionChanged)
-    /// says when one goes. A list of chats can leave out the ones that are stopped and have no `newest`
-    /// message.
+    /// says when one goes. [`TargetSummary::renamed_to`] tells them apart from a contact.
     pub fn targets(&self) -> Vec<TargetSummary> {
         let channels = self
             .model
@@ -237,7 +241,11 @@ impl Client {
             }
             #[cfg(feature = "e2ee")]
             {
-                (summary.encryption, summary.safety_number) = state_of(&summary.name);
+                (
+                    summary.encryption,
+                    summary.safety_number,
+                    summary.renamed_to,
+                ) = state_of(&summary.name);
             }
         }
         channels.chain(people.into_values()).collect()
@@ -278,6 +286,8 @@ impl Client {
             encryption: crate::e2ee::EncryptionState::None,
             #[cfg(feature = "e2ee")]
             safety_number: None,
+            #[cfg(feature = "e2ee")]
+            renamed_to: None,
         }
     }
 

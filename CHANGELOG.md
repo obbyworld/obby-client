@@ -46,6 +46,9 @@ What is new:
   `stopped`, and the next message to it offers to encrypt, which shows a changed key if it is somebody else.
 - Of the old names of a person in an encrypted chat we keep the last ten, and every one the user wrote to. An
   `encryption_changed` with `none` says when one goes, and a text to that name then leaves as it is.
+- `renamed_to` of a chat in `targets` is the new nick of somebody who changed it in an encrypted chat, also after a
+  restart. A list of chats can leave out the old name while it has one and its `newest` is null. One that is
+  `stopped` without it is a contact.
 
 ## 0.7.1
 

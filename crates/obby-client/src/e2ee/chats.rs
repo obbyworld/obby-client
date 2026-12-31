@@ -210,6 +210,7 @@ impl Chats {
             }
             peer.verified = entry.verified && peer.pin.is_some();
             peer.protected = entry.encrypted;
+            peer.renamed_to = entry.renamed_to;
             self.peers.push(peer);
         }
         for known in before {
@@ -255,6 +256,9 @@ impl Chats {
         outputs.extend(lost.map(|nick| Output::Lost { nick }));
         for peer in &mut self.peers {
             let now = (peer.state(), peer.key_in_question());
+            if !matches!(now.0, EncryptionState::Stopped { .. }) {
+                self.unsaved |= peer.renamed_to.take().is_some();
+            }
             if now != peer.reported {
                 outputs.push(Output::Changed {
                     nick: peer.nick.clone(),
@@ -531,6 +535,7 @@ impl Chats {
         let mut link = Link::default();
         link.problem = Some(EncryptionProblem::SessionLost);
         if !old.link.may_be_another {
+            old.renamed_to = old.is_live().then(|| to.to_string());
             core::mem::swap(&mut old.link, &mut link);
         }
         let (pin, verified, protected) = (old.pin, old.verified, old.protected);
@@ -540,6 +545,7 @@ impl Chats {
 
         let mut new = self.take(to, env.casemapping);
         new.is_passing |= !new.is_saved();
+        new.renamed_to = None;
         self.unsaved |= pin.is_some() || protected;
         // somebody we hold no key of yet may have offered one, and it says who they are as well
         let key = pin.or(link.incoming.as_ref().map(|incoming| incoming.key));
@@ -873,11 +879,12 @@ impl Chats {
         matches!(self.keys, Keys::Rejected)
     }
 
-    /// How encrypted the chat with a person is, and the number of the key that is about.
+    /// How encrypted the chat with a person is, the number of the key that is about, and the nick they
+    /// have now.
     pub(crate) fn states(
         &self,
         casemapping: Casemapping,
-    ) -> impl Fn(&str) -> (EncryptionState, Option<String>) {
+    ) -> impl Fn(&str) -> (EncryptionState, Option<String>, Option<String>) {
         let mut by_name = BTreeMap::<_, Vec<_>>::new();
         for (index, peer) in (0..).zip(&self.peers) {
             let same = by_name.entry(casemapping.fold(&peer.nick)).or_default();
@@ -886,8 +893,10 @@ impl Chats {
         move |nick| {
             let same = by_name.get(&casemapping.fold(nick));
             pick(same.into_iter().flatten().copied(), nick)
-                .map(|(_, peer)| (peer.state(), peer.key_in_question()))
-                .map(|(state, key)| (state, key.map(Fingerprint::safety_number)))
+                .map(|(_, peer)| {
+                    let number = peer.key_in_question().map(Fingerprint::safety_number);
+                    (peer.state(), number, peer.renamed_to.clone())
+                })
                 .unwrap_or_default()
         }
     }

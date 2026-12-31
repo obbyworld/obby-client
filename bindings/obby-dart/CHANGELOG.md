@@ -43,6 +43,9 @@ What is new:
 - Of the old names of a person in an encrypted chat we keep the last ten, and every one the user wrote to. An
   `ObbyEventEncryptionChanged` with `EncryptionStateNone` says when one goes, and a text to that name then leaves as
   it is.
+- `TargetSummary.renamedTo` is the new nick of somebody who changed it in an encrypted chat, also after a restart. A
+  list of chats can leave out the old name while it has one and its `newest` is null. One that is
+  `EncryptionStateStopped` without it is a contact.
 
 ## 0.7.1
 
