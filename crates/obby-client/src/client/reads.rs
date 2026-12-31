@@ -43,8 +43,9 @@ pub struct ClientState {
     pub caps: Vec<Capability>,
     /// What we can do here.
     pub can: Abilities,
-    /// Whether a kick, an invitation, a topic or a change of modes may have an `id`, by which you
-    /// hear how it ends.
+    /// Whether the server says itself how a command with an `id` ended. Where it does not, we hear
+    /// of a refusal only when it names the command, the channel, the person or the mode, so look at
+    /// the channel after an [`Event::SendConfirmed`](crate::Event::SendConfirmed).
     pub confirms_commands: bool,
     /// What the server said about itself, by token name.
     pub isupport: BTreeMap<String, Option<String>>,

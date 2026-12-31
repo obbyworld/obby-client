@@ -5,6 +5,9 @@
 //! label on the echo or on an `ACK`, an unlabelled echo, or nothing at all, and then the answer to a
 //! `PING` sent right behind the message tells us the server got that far without complaining.
 //!
+//! A command with an id ends the same way: by the label on its reply, or else by the answer to a
+//! `PING` behind it, when no refusal before that named what the command is about.
+//!
 //! A server that answers each message and stays silent about one gets the same `PING` later. Only
 //! when it answers that first do we know the message will never arrive.
 
@@ -19,6 +22,7 @@ use super::abilities::{REACT, UNREACT};
 use super::compose::{BatchLimits, Piece, batches, cut, joined, lines_of};
 #[cfg(feature = "e2ee")]
 use super::encryption::{Gate, Private, private_parts, stays_readable};
+use super::inbound::refused_join;
 use super::pacing::{Lane, Paced, Ticket};
 use super::{Client, Event, Refusal, checks};
 use crate::command::{Command, SendKind, SendOptions};
@@ -149,6 +153,8 @@ pub(super) enum Proof {
     Reply,
     /// The server does neither, and we go by its answer to the `PING` behind the message.
     Pong,
+    /// The same for a command that is no message.
+    CommandPong,
 }
 
 /// One line or one batch of a message.
@@ -190,6 +196,40 @@ impl Part {
             _ => None,
         }
     }
+
+    /// Whether a refusal without a label is of this command: it names the command, or first the
+    /// channel, the person or the mode the command is about, and no other channel.
+    fn is_command_refused_by(&self, message: &RawMessage, isupport: &Isupport) -> bool {
+        let is_of_a_message = message.is("404");
+        let is_of_a_join = refused_join(message).is_some() && !message.is("403");
+        // the last one is the text for people
+        let Some((_, params)) = message.params.split_last() else {
+            return false;
+        };
+        let (names, is_about_us) = if message.is("FAIL") {
+            let command = message.param(0).unwrap_or_default();
+            (params.get(2..), self.echo.is(command))
+        } else {
+            let names = params.get(1..);
+            let first = names.and_then(<[String]>::first);
+            (names, first.is_some_and(|name| self.names(name, isupport)))
+        };
+        let is_elsewhere = |name: &String| isupport.is_channel(name) && !self.names(name, isupport);
+        is_about_us
+            && !is_of_a_message
+            && !is_of_a_join
+            && !names.unwrap_or_default().iter().any(is_elsewhere)
+    }
+
+    fn names(&self, name: &str, isupport: &Isupport) -> bool {
+        let modes = self.echo.param(1).filter(|_| self.echo.is("MODE"));
+        let is_mode = name.len() == 1 && modes.is_some_and(|modes| modes.contains(name));
+        let name = isupport.fold(name);
+        let mut params = self.echo.params.iter();
+        is_mode
+            || isupport.fold(&self.echo.command) == name
+            || params.any(|param| isupport.fold(param) == name)
+    }
 }
 
 /// A message, a reaction, a deletion or a command the host wants to hear about, on its way out.
@@ -216,11 +256,16 @@ struct Outgoing {
 }
 
 impl Outgoing {
+    /// The answer to the `PING` right behind it ends this.
+    fn is_pinged(&self) -> bool {
+        matches!(self.proof, Proof::Pong | Proof::CommandPong)
+    }
+
     /// The `PING` behind this message. A server takes our lines in order, so once it answers this
     /// one it is done with every line before it. It counts the parts before it, because we may send
     /// more of them until the answer comes.
     fn ping(&self) -> RawMessage {
-        let is_before = |part: &&Part| part.is_sent || self.proof == Proof::Pong;
+        let is_before = |part: &&Part| part.is_sent || self.is_pinged();
         let parts = self.parts.iter().filter(is_before).count();
         let token = alloc::format!("{PING_PREFIX}{}-{parts}", self.serial);
         RawMessage::new("PING", [token])
@@ -242,9 +287,10 @@ impl Sending {
             .min()
     }
 
-    /// The first part of a message like this. Only its label says which command an answer is for.
+    /// The first part of a message like this.
     fn part(&self, matches: impl Fn(&Outgoing, &Part) -> bool) -> Option<(usize, usize)> {
-        self.waiting(|send, part| send.proof != Proof::Reply && matches(send, part))
+        let is_message = |send: &Outgoing| !matches!(send.proof, Proof::Reply | Proof::CommandPong);
+        self.waiting(|send, part| is_message(send) && matches(send, part))
     }
 
     fn waiting(&self, matches: impl Fn(&Outgoing, &Part) -> bool) -> Option<(usize, usize)> {
@@ -328,11 +374,17 @@ impl Sending {
         self.part(|_, part| part.echo.is(&message.command) && said(&part.echo) == heard)
     }
 
-    /// The part a refusal is about.
+    /// The part a refusal is about. One that is `taken` is about a JOIN or a WHOIS, and at most
+    /// about a command as well.
     ///
-    /// A server that labels its replies still leaves the label off some refusals, so we fall back
-    /// to the target it names, and for a refusal that names none to the oldest message.
-    fn refused(&self, message: &RawMessage, isupport: &Isupport) -> Option<(usize, usize)> {
+    /// A server takes our lines in order, so of a message and a command it can be about, it is
+    /// about the older one.
+    fn refused(
+        &self,
+        message: &RawMessage,
+        isupport: &Isupport,
+        is_taken: bool,
+    ) -> Option<(usize, usize)> {
         if let Some(label) = message.tag("label") {
             return self.labelled(label);
         }
@@ -345,6 +397,19 @@ impl Sending {
         if OPERATOR_REFUSALS.contains(&code) || subject == Some(OPERATOR_LOGIN) {
             return self.operator_login();
         }
+        let command = self.waiting(|send, part| {
+            send.proof == Proof::CommandPong && part.is_command_refused_by(message, isupport)
+        });
+        let said = (!is_taken).then(|| self.refused_message(message, isupport));
+        command.into_iter().chain(said.flatten()).min()
+    }
+
+    /// The part of a message a refusal is about.
+    ///
+    /// A server that labels its replies still leaves the label off some refusals, so we fall back
+    /// to the target it names, and for a refusal that names none to the oldest message.
+    fn refused_message(&self, message: &RawMessage, isupport: &Isupport) -> Option<(usize, usize)> {
+        let code = message.command.as_str();
         if message.is("FAIL") {
             let command = message.param(0)?;
             let is_ours = |part: &Part| match command {
@@ -632,27 +697,40 @@ impl Client {
         if let Some(label) = &label {
             line.tags.set(MessageTag::new("label", label.clone()));
         }
-        // the rest of the line can hold a password
-        let kept = RawMessage::new(&line.command, line.params.first().cloned());
+        let mut kept = RawMessage::new(&line.command, line.params.clone());
+        // a login says in a line of its own that it worked
+        let proof = if line.is(OPERATOR_LOGIN) {
+            // the second one is the password
+            kept.params.truncate(1);
+            Proof::Reply
+        } else if label.is_some() {
+            Proof::Reply
+        } else {
+            Proof::CommandPong
+        };
         let serial = self.sending.next_serial;
         self.sending.next_serial += 1;
-        self.sending.outgoing.push_back(Outgoing {
+        let send = Outgoing {
             id: Some(id),
             serial,
             target: chat_key(line.param(0).unwrap_or_default(), &self.isupport),
             parts: alloc::vec![Part::new(label, kept, false)],
-            proof: Proof::Reply,
+            proof,
             #[cfg(feature = "e2ee")]
             private: None,
             deadline_ms: None,
             is_chased: false,
             is_over: false,
             is_forgotten: false,
-        });
-        let paced = Paced {
+        };
+        let mut paced = Paced {
             ticket: Some(Ticket::Part { serial, index: 0 }),
             ..line.into()
         };
+        if send.is_pinged() {
+            paced.lines.push(send.ping());
+        }
+        self.sending.outgoing.push_back(send);
         if self.takes_command() {
             self.send_paced(&paced);
         } else {
@@ -747,7 +825,7 @@ impl Client {
         };
         if let Some(send) = self.sending.outgoing.get_mut(at) {
             send.deadline_ms = Some(deadline_ms);
-            send.is_chased = send.proof == Proof::Pong;
+            send.is_chased = send.is_pinged();
             if let Some(part) = send.parts.get_mut(index) {
                 part.is_sent = true;
                 part.bytes = bytes;
@@ -758,19 +836,25 @@ impl Client {
     }
 
     /// Fail what this line refuses. True for a message, and then the host hears about it as the end
-    /// of that message. It hears the refusal of a reaction or a deletion as the server put it.
-    pub(super) fn settle_refused(&mut self, message: &RawMessage) -> bool {
+    /// of that message. It hears the refusal of a reaction or a deletion as the server put it, and
+    /// what else a server refuses of a command.
+    pub(super) fn settle_refused(&mut self, message: &RawMessage, is_taken: bool) -> bool {
         let Some((code, text)) = refusal(message) else {
             return false;
         };
-        let Some(found) = self.sending.refused(message, &self.isupport) else {
+        let Some(found) = self.sending.refused(message, &self.isupport, is_taken) else {
             return false;
         };
         let send = self.sending.outgoing.get(found.0);
         let is_message = send.is_some_and(|send| send.id.is_some());
+        // more refusals of the same command can follow, up to the answer to our `PING`
+        let has_more = send.is_some_and(|send| send.proof == Proof::CommandPong);
+        let is_repeated = has_more && self.sending.id_at(found).is_none();
         self.give_up(found.0, SendFailure::Refused { code, text });
-        self.finish_part(found);
-        is_message
+        if !has_more {
+            self.finish_part(found);
+        }
+        is_message && !is_repeated
     }
 
     /// Tell the host that this message failed, and keep the parts the server still has.
@@ -876,11 +960,14 @@ impl Client {
         };
         while let Some(found) = self.sending.before_ping(serial, parts) {
             let send = self.sending.outgoing.get(found.0);
-            if send.is_some_and(|send| send.proof == Proof::Pong && !send.is_over) {
-                self.record_part(found);
-            } else {
-                self.give_up(found.0, SendFailure::Unanswered);
-                self.finish_part(found);
+            let proof = send.filter(|send| !send.is_over).map(|send| send.proof);
+            match proof {
+                Some(Proof::Pong) => self.record_part(found),
+                Some(Proof::CommandPong) => self.finish_part(found),
+                _ => {
+                    self.give_up(found.0, SendFailure::Unanswered);
+                    self.finish_part(found);
+                }
             }
         }
     }

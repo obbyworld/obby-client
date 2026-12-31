@@ -480,8 +480,13 @@ pub enum Event {
         text: String,
     },
     /// A message sent with [`Command::Send`] arrived. Each row it left in its chat came before this
-    /// as a [`ModelChange::MessageAdded`] with the same id. For another command with an id it means
-    /// that the server did it, or that there was nothing to change.
+    /// as a [`ModelChange::MessageAdded`] with the same id.
+    ///
+    /// For another command with an id it means that the server is done with it and did not refuse
+    /// it. It can still have done less than you asked for: a server cuts a long topic, and leaves out
+    /// a ban that another one covers. So show the topic, the modes, the members and the bans as they
+    /// are now. Where [`ClientState::confirms_commands`](crate::ClientState::confirms_commands) is
+    /// false it can also have refused in a sentence, or without a word on what it refused.
     SendConfirmed {
         /// The host's id for it.
         #[cfg_attr(feature = "ts", ts(type = "number"))]
@@ -1136,8 +1141,10 @@ impl Client {
         }
         // what a label answers is the command that has it, and our JOIN and WHOIS have none
         let is_labelled = message.tag("label").is_some();
-        if !is_labelled && (self.handle_absent(message) || self.handle_refused_join(message))
-            || self.settle_refused(message)
+        let is_taken =
+            !is_labelled && (self.handle_absent(message) || self.handle_refused_join(message));
+        if self.settle_refused(message, is_taken)
+            || is_taken
             || self.settle_refused_history(message)
         {
             return;

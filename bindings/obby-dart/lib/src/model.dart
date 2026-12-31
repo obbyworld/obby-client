@@ -1314,8 +1314,9 @@ class ClientState {
   /// What we can do here.
   final Abilities can;
 
-  /// Whether a kick, an invitation, a topic or a change of modes may have an `id`, by which you
-  /// hear how it ends.
+  /// Whether the server says itself how a command with an `id` ended. Where it does not, we hear
+  /// of a refusal only when it names the command, the channel, the person or the mode, so look at
+  /// the channel after an `ObbyEventSendConfirmed`.
   final bool confirmsCommands;
 
   /// What the server said about itself, by token name.
@@ -1993,9 +1994,8 @@ class CommandKick extends Command {
 
   /// Your own id for it, to hear how it ends in exactly one
   /// `ObbyEventSendConfirmed` or
-  /// `ObbyEventSendFailed`, also when we do not send it. Where
-  /// `ClientState.confirms_commands` is false every
-  /// command with an id fails. Messages and commands share their ids.
+  /// `ObbyEventSendFailed`, also when we do not send it. Messages
+  /// and commands share their ids.
   final int? id;
 
   /// The channel.
@@ -7331,8 +7331,13 @@ class ObbyEventServerReply extends ObbyEvent {
 }
 
 /// A message sent with `CommandSend` arrived. Each row it left in its chat came before this
-/// as a `ModelChangeMessageAdded` with the same id. For another command with an id it means
-/// that the server did it, or that there was nothing to change.
+/// as a `ModelChangeMessageAdded` with the same id.
+///
+/// For another command with an id it means that the server is done with it and did not refuse
+/// it. It can still have done less than you asked for: a server cuts a long topic, and leaves out
+/// a ban that another one covers. So show the topic, the modes, the members and the bans as they
+/// are now. Where `ClientState.confirms_commands` is
+/// false it can also have refused in a sentence, or without a word on what it refused.
 class ObbyEventSendConfirmed extends ObbyEvent {
   const ObbyEventSendConfirmed({
     required this.id,

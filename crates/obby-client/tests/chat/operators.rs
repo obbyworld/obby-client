@@ -281,13 +281,9 @@ mod bots {
         let missing = |capability: &str| SendFailure::MissingCapability {
             capability: capability.into(),
         };
-        for (caps, reason) in [
-            (LABELS, missing("obby.world/channel-bots")),
-            ("obby.world/channel-bots", missing("labeled-response")),
-        ] {
-            let mut client = registered(caps);
-            assert_eq!(manage(&mut client, BotChange::Delete), [] as [&str; 0]);
-            assert_eq!(hear(&mut client, &[]), [failed(reason)]);
-        }
+        let mut client = registered(LABELS);
+        assert_eq!(manage(&mut client, BotChange::Delete), [] as [&str; 0]);
+        let reason = missing("obby.world/channel-bots");
+        assert_eq!(hear(&mut client, &[]), [failed(reason)]);
     }
 }

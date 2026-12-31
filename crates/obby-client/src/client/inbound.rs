@@ -642,7 +642,7 @@ const TOO_MANY_JOINS: &str = "500";
 const FORWARDED: &str = "470";
 
 /// The channel a server refused us, when this line can be a refusal of a JOIN.
-fn refused_join(message: &RawMessage) -> Option<&str> {
+pub(super) fn refused_join(message: &RawMessage) -> Option<&str> {
     const REFUSALS: [&str; 13] = [
         "403",
         "405",

@@ -1,3 +1,15 @@
+## 0.7.1
+
+- A command with an id also ends on a server without `labeled-response`: a kick, an invitation, a topic, a
+  change of modes and `CommandManageBot`. It ends in `ObbyEventSendFailed` with the code and the text of a refusal
+  that names the command, the channel, the person or the mode, and otherwise in `ObbyEventSendConfirmed` once the
+  server is done with it. Send the id on every server now, and leave out what you sent behind a command to find
+  its end.
+- `ObbyEventSendConfirmed` for a command means that the server is done with it and did not refuse it. It can have
+  done less, such as cut a topic or leave out a ban that another one covers, so show what is there now. Where
+  `ClientState.confirmsCommands` is false, look also to see that it happened, since a server can refuse in a
+  sentence alone.
+
 ## 0.7.0
 
 `Bot.commands` can be null now: null means that we asked and have no answer yet, and an empty list that it
