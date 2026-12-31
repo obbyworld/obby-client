@@ -802,6 +802,24 @@ fn no_server_disconnects_us_when_we_come_back_to_many_chats() {
 }
 
 #[test]
+fn what_we_say_while_we_catch_up_goes_out_soon() {
+    for kind in KINDS.into_iter().filter(|kind| !kind.is_slowest()) {
+        for since_ms in [1_000, 3_000, 6_000, 12_000] {
+            let mut world = World::new(kind, 20);
+            world.come_back_to(12);
+            world.pass(500);
+            world.take(Step::History { chat: 0 });
+            world.pass(since_ms - 500);
+            let said_at_ms = world.now_ms;
+            world.say(0, words(30));
+            world.finish();
+            let waited_ms = world.now_ms - said_at_ms;
+            assert!(waited_ms < 2_500, "{kind:?} after {since_ms}: {waited_ms}");
+        }
+    }
+}
+
+#[test]
 fn a_channel_we_leave_before_its_join_goes_out_stays_left() {
     let mut world = World::new(Kind::Ergo, 20);
     world.take(Step::Join { channels: 100 });

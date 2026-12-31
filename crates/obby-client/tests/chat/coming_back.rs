@@ -233,7 +233,10 @@ fn what_we_missed_comes_before_who_is_in_the_channels() {
         hear_at(&mut client, NOW, &[&line]);
     }
     list(&mut client, "", &[]);
-    client.tick(NOW);
+    client.tick(Now {
+        monotonic_ms: 20_000,
+        ..NOW
+    });
     assert!(written(&mut client).iter().any(is_who));
 }
 

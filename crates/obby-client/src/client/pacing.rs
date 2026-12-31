@@ -11,6 +11,9 @@ use obby_proto::RawMessage;
 const LINE_MS: u64 = 1_000;
 const BURST_MS: u64 = 10_000;
 
+/// How much of the burst we leave for what the user does next, while we ask for things ourselves.
+const KEPT_FREE_MS: u64 = 3_000;
+
 /// How far ahead a command may be that does not wait behind others, so that a kick goes out in the
 /// middle of a long text.
 const DIRECT_MS: u64 = 15_000;
@@ -85,14 +88,22 @@ impl From<RawMessage> for Paced {
     }
 }
 
+/// A time counted in what our lines cost the server.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Cost {
+    all_ms: u64,
+    /// The same when lines the server answers count as short ones.
+    lines_ms: u64,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Pacer {
     waiting: BTreeMap<(Lane, u64), Paced>,
     next: u64,
     /// When the server will have caught up with everything we sent, by our own estimate.
-    caught_up_at_ms: u64,
-    /// The same when lines the server answers count as short ones.
-    lines_caught_up_at_ms: u64,
+    caught_up_at: Cost,
+    /// What everything we sent so far cost.
+    spent: Cost,
     /// True after a line of the user, so that neither they nor a long row of commands waits for the
     /// end of the other.
     is_command_next: bool,
@@ -121,21 +132,44 @@ impl Pacer {
 
     /// Count a line of this many bytes that went out. However much we send directly, it only delays
     /// the rest for a while.
-    pub(super) fn spend(&mut self, bytes: usize, is_answered: bool, now_ms: u64) {
-        let lines = 1 + (bytes / BYTES_AT_ONE_COST) as u64;
+    pub(super) fn spend(
+        &mut self,
+        line: &RawMessage,
+        bytes: usize,
+        is_answered: bool,
+        now_ms: u64,
+    ) {
+        // `InspIRCd` counts a JOIN like two other lines
+        let least = if line.is("JOIN") { 2 } else { 1 };
+        let lines = least + (bytes / BYTES_AT_ONE_COST) as u64;
         let after = |at_ms: u64, lines: u64| {
             at_ms
                 .max(now_ms)
                 .saturating_add(LINE_MS.saturating_mul(lines))
                 .min(now_ms.saturating_add(2 * BURST_MS))
         };
-        self.caught_up_at_ms = after(self.caught_up_at_ms, lines);
+        self.caught_up_at.all_ms = after(self.caught_up_at.all_ms, lines);
+        self.spent.all_ms += LINE_MS * lines;
         let lines = if is_answered {
-            1
+            least
         } else {
-            1 + (bytes / LEAST_BYTES_AT_ONE_COST) as u64
+            least + (bytes / LEAST_BYTES_AT_ONE_COST) as u64
         };
-        self.lines_caught_up_at_ms = after(self.lines_caught_up_at_ms, lines);
+        self.caught_up_at.lines_ms = after(self.caught_up_at.lines_ms, lines);
+        self.spent.lines_ms += LINE_MS * lines;
+    }
+
+    pub(super) const fn spent(&self) -> Cost {
+        self.spent
+    }
+
+    /// The server answered the last line of what had cost this much. It reads on only while it is
+    /// less than a burst behind, so that and what we sent since is all it can have left.
+    pub(super) fn answered(&mut self, then: Cost, now_ms: u64) {
+        let at_most = |spent_ms: u64, then_ms| now_ms + BURST_MS + spent_ms.saturating_sub(then_ms);
+        let at = &mut self.caught_up_at;
+        at.all_ms = at.all_ms.min(at_most(self.spent.all_ms, then.all_ms));
+        at.lines_ms = at.lines_ms.min(at_most(self.spent.lines_ms, then.lines_ms));
     }
 
     /// Take the next lines, once [`Pacer::next_at`] has come.
@@ -158,11 +192,16 @@ impl Pacer {
         } else if unanswered > 0 && unanswered + paced.bytes() > MAX_UNANSWERED_BYTES {
             return None;
         } else if paced.is_answered {
-            self.lines_caught_up_at_ms
+            self.caught_up_at.lines_ms
         } else {
-            self.caught_up_at_ms
+            self.caught_up_at.all_ms
         };
-        Some(caught_up_at_ms.saturating_sub(BURST_MS - 1))
+        let kept_free_ms = if at.0 > Lane::Command {
+            KEPT_FREE_MS
+        } else {
+            0
+        };
+        Some(caught_up_at_ms.saturating_sub(BURST_MS - kept_free_ms - 1))
     }
 
     fn head(&self) -> Option<(&(Lane, u64), &Paced)> {
@@ -178,9 +217,9 @@ impl Pacer {
     /// A server that answered everything we said is done with it, however long it was.
     fn commands_caught_up_at_ms(&self, unanswered: usize) -> u64 {
         if unanswered == 0 {
-            self.lines_caught_up_at_ms
+            self.caught_up_at.lines_ms
         } else {
-            self.caught_up_at_ms.max(self.lines_caught_up_at_ms)
+            self.caught_up_at.all_ms.max(self.caught_up_at.lines_ms)
         }
     }
 
@@ -245,8 +284,7 @@ impl Pacer {
 
     /// Start with a full burst, because registration is not counted against it.
     pub(super) fn refill(&mut self) {
-        self.caught_up_at_ms = 0;
-        self.lines_caught_up_at_ms = 0;
+        self.caught_up_at = Cost::default();
     }
 
     /// Forget everything, because the link it was meant for is gone.
@@ -270,7 +308,8 @@ mod tests {
             && let Some(paced) = pacer.pop()
         {
             for line in paced.lines {
-                pacer.spend(alloc::format!("{line}").len(), paced.is_answered, now_ms);
+                let bytes = alloc::format!("{line}").len();
+                pacer.spend(&line, bytes, paced.is_answered, now_ms);
                 out.push(line.command);
             }
         }
@@ -372,9 +411,28 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_says_that_the_server_is_a_burst_behind_at_most() {
+        let mut pacer = Pacer::default();
+        let mut asked = Vec::new();
+        for _ in 0..16 {
+            pacer.spend(&RawMessage::new("CHATHISTORY", ["x"]), 1, false, 0);
+            asked.push(pacer.spent());
+        }
+        pacer.queue(Lane::Send, line("PRIVMSG"));
+        pacer.answered(asked[13], 0);
+        assert_eq!(pacer.next_at(0), Some(2_001));
+        pacer.answered(asked[14], 0);
+        assert_eq!(pacer.next_at(0), Some(1_001));
+        pacer.answered(asked[14], 0);
+        assert_eq!(pacer.next_at(0), Some(1_001));
+        pacer.answered(asked[0], 0);
+        assert_eq!(pacer.next_at(0), Some(1_001));
+    }
+
+    #[test]
     fn lines_sent_directly_never_hold_the_queue_back_for_long() {
         let mut pacer = Pacer::default();
-        pacer.spend(1_000_000, false, 0);
+        pacer.spend(&RawMessage::new("PRIVMSG", ["x"]), 1_000_000, false, 0);
         pacer.queue(Lane::Send, line("PRIVMSG"));
         assert!(pacer.next_at(0).is_some_and(|at| at <= BURST_MS + 1));
     }

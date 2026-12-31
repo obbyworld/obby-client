@@ -451,8 +451,13 @@ fn a_bot_goes_with_the_last_channel_we_share() {
 
     hear(&mut client, &[":me!u@h JOIN #obby"]);
     written(&mut client);
-    let asked = in_channel(&mut client, &["helper"]);
-    assert_eq!(asked, ["@+draft/bot-cmds-query TAGMSG helper"]);
+    let mut asked = in_channel(&mut client, &["helper"]);
+    client.tick(Now {
+        monotonic_ms: 20_000,
+        ..NOW
+    });
+    asked.extend(written(&mut client));
+    assert_eq!(asked, ["WHO #obby", "@+draft/bot-cmds-query TAGMSG helper"]);
     assert_eq!(nicks(&client), all);
 }
 

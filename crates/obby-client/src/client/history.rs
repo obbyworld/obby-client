@@ -18,7 +18,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use obby_proto::{CaseFolded, Isupport, MessageTag, RawMessage, parse_server_time};
 
-use super::pacing::{Lane, Paced, Ticket};
+use super::pacing::{Cost, Lane, Paced, Ticket};
 use super::sending::refusal;
 use super::{Client, ConnectionPhase, Event, SendFailure, checks};
 use crate::batch::ClosedBatch;
@@ -269,6 +269,8 @@ struct Request {
     limit: u16,
     /// Set once the request went out.
     deadline_ms: Option<u64>,
+    /// What everything we sent by then cost.
+    spent: Cost,
     /// The deadline passed. A server answers in order, so without labels the next answer about this
     /// chat is still for this request.
     is_given_up: bool,
@@ -316,10 +318,11 @@ impl History {
         requests.any(|request| request.id.is_none() && !request.is_given_up)
     }
 
-    pub(super) fn went_out(&mut self, serial: u64, deadline_ms: u64) {
+    pub(super) fn went_out(&mut self, serial: u64, deadline_ms: u64, spent: Cost) {
         let at = self.requests.iter().position(|it| it.serial == serial);
         if let Some(mut request) = at.and_then(|at| self.requests.remove(at)) {
             request.deadline_ms = Some(deadline_ms);
+            request.spent = spent;
             self.requests.push_back(request);
         }
     }
@@ -422,6 +425,7 @@ impl Client {
             held,
             limit,
             deadline_ms: None,
+            spent: Cost::default(),
             is_given_up: false,
         });
         self.pacer.queue(
@@ -517,13 +521,22 @@ impl Client {
         self.ask_history(None, Some(name), ask, Vec::new(), CATCH_UP_LIMIT);
     }
 
+    /// A server reads in order, so with this it read everything we sent before it too.
+    fn note_answer(&mut self, request: Option<&Request>) {
+        if let Some(request) = request {
+            self.pacer.answered(request.spent, self.monotonic_ms);
+        }
+    }
+
     /// Take in which chats have something new.
     pub(super) fn finish_targets(&mut self, batch: &ClosedBatch) {
         let label = batch.tags.get("label");
         let is_it = |request: &Request| {
             request.target.is_none() && (label.is_none() || request.label.as_deref() == label)
         };
-        match self.history.take(is_it) {
+        let request = self.history.take(is_it);
+        self.note_answer(request.as_ref());
+        match request {
             Some(request) if request.ask.is_about_channels => {
                 self.catch_up_channels(Some(batch));
             }
@@ -669,6 +682,7 @@ impl Client {
             Some(label) => self.history.take_labelled(label),
             None => self.history.take_for(target, &self.isupport),
         };
+        self.note_answer(request.as_ref());
         let latest_ms = self.wall_clock.latest_ms();
         let is_stuck =
             |request: &mut Request| !request.is_given_up && request.ask.is_stuck(&batch, latest_ms);
@@ -847,6 +861,7 @@ impl Client {
         } else {
             None
         };
+        self.note_answer(request.as_ref());
         let Some(mut request) = request else {
             return false;
         };

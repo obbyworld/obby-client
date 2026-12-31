@@ -794,7 +794,10 @@ impl Client {
                 let is_out = is_out.map(|()| bytes);
                 self.part_went_out(serial, index, is_out, deadline_ms);
             }
-            Some(Ticket::History { serial }) => self.history.went_out(serial, deadline_ms),
+            Some(Ticket::History { serial }) => {
+                let spent = self.pacer.spent();
+                self.history.went_out(serial, deadline_ms, spent);
+            }
             None => paced
                 .lines
                 .iter()

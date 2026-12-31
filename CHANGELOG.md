@@ -3,6 +3,13 @@
 This is for Rust, TypeScript, Python and C. The Dart package has
 [its own](bindings/obby-dart/CHANGELOG.md), which also lists what is new in the engine.
 
+## 0.8.2
+
+- A message goes out at once also while the engine still asks about many channels after a login. It could wait up to
+  9 seconds.
+- `InspIRCd` no longer disconnects us after a long row of joins and reactions.
+- After a restart, history has no gap in front of messages we sent ourselves.
+
 ## 0.8.1
 
 - A pushed `MARKREAD` arrives in `read_marker_moved` also where the engine holds no message, so take away the

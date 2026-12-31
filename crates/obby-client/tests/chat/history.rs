@@ -613,6 +613,7 @@ fn a_reconnect_asks_each_channel_what_it_missed_and_the_server_who_wrote_to_us()
             ":s BATCH -t",
         ],
     );
+    client.tick(at(10_000));
     assert_eq!(
         asked(&mut client),
         [
@@ -689,6 +690,7 @@ fn a_list_of_chats_that_is_cut_off_says_nothing_about_the_ones_it_leaves_out() {
                 ":s BATCH -t",
             ],
         );
+        client.tick(at(10_000));
         let lines = asked(&mut client);
         for more in [
             "CHATHISTORY LATEST bob ",
