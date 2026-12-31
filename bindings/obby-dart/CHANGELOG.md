@@ -3,15 +3,18 @@
 - A command with an id also ends on a server without `labeled-response`: a kick, an invitation, a topic, a
   change of modes and `CommandManageBot`. It ends in `ObbyEventSendFailed` with the code and the text of a refusal
   that names the command, the channel, the person or the mode, and otherwise in `ObbyEventSendConfirmed` once the
-  server is done with it. Send the id on every server now, and leave out what you sent behind a command to find
-  its end.
+  server is done with it. If you sent a `PING` of your own behind a command, you no longer need it.
+- Give every command an id, on every server, or the refusal of a command without one can end the next.
+- Without `labeled-response` each command with an id costs two lines, so a long row of them takes about twice as
+  long.
 - `ObbyEventSendConfirmed` for a command means that the server is done with it and did not refuse it. It can have
   done less, such as cut a topic or leave out a ban that another one covers, so show what is there now. Where
   `ClientState.confirmsCommands` is false, look also to see that it happened, since a server can refuse in a
-  sentence alone.
+  sentence alone. A bouncer can answer our `PING` there before the server answers the command, and then a refusal
+  comes after `ObbyEventSendConfirmed` as an `ObbyEventRawLine`.
 - `targets()` keeps the old name of an encrypted chat after a change of nick, as `EncryptionStateStopped`. A text
   to it was held back before as well, since somebody else can take the name. End encryption there to let go of it.
-  A list of chats that shows only those with messages can leave out the ones whose `newest` is null.
+  A list of chats can leave out the ones that are `EncryptionStateStopped` and whose `newest` is null.
 - `TargetSummary.encryption` says for each name whether a text to it leaves as it is: with `EncryptionStateNone`
   and `EncryptionStateOfferReceived`, and to somebody who is not in the list. That includes services, for which
   `mayKeep` is false. After `ObbyEventKeysRejected` no private text leaves.

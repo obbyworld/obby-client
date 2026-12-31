@@ -281,7 +281,8 @@ pub enum Command {
         /// Your own id for it, to hear how it ends in exactly one
         /// [`Event::SendConfirmed`](crate::Event::SendConfirmed) or
         /// [`Event::SendFailed`](crate::Event::SendFailed), also when we do not send it. Messages
-        /// and commands share their ids.
+        /// and commands share their ids. Give every command one, or the refusal of a command that
+        /// has none can end the next.
         #[cfg_attr(feature = "ts", ts(optional = nullable, type = "number | null"))]
         id: Option<u64>,
         /// The channel.

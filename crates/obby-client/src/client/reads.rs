@@ -45,7 +45,8 @@ pub struct ClientState {
     pub can: Abilities,
     /// Whether the server says itself how a command with an `id` ended. Where it does not, we hear
     /// of a refusal only when it names the command, the channel, the person or the mode, so look at
-    /// the channel after an [`Event::SendConfirmed`](crate::Event::SendConfirmed).
+    /// the channel after an [`Event::SendConfirmed`](crate::Event::SendConfirmed). Each command with an
+    /// `id` costs two lines there, so a long row of them takes about twice as long.
     pub confirms_commands: bool,
     /// What the server said about itself, by token name.
     pub isupport: BTreeMap<String, Option<String>>,
@@ -141,9 +142,9 @@ pub struct TargetSummary {
     pub newest: Option<MessageKey>,
     /// How far a private chat has got towards being encrypted. A channel is never encrypted.
     ///
-    /// A text leaves as it is with [`None`](crate::EncryptionState::None) and
-    /// [`OfferReceived`](crate::EncryptionState::OfferReceived), and to somebody who is not in the
-    /// list. In every other state it leaves encrypted or not at all, and after an
+    /// A text leaves as it is with [`EncryptionState::None`](crate::EncryptionState::None) and
+    /// [`EncryptionState::OfferReceived`](crate::EncryptionState::OfferReceived), and to somebody who is
+    /// not in the list. In every other state it leaves encrypted or not at all, and after an
     /// [`Event::KeysRejected`](crate::Event::KeysRejected) that goes for everybody.
     #[cfg(feature = "e2ee")]
     pub encryption: crate::e2ee::EncryptionState,
@@ -202,7 +203,8 @@ impl Client {
     /// Somebody who offers to encrypt, or whose chat the user encrypts, is here before the first
     /// message. After a change of nick so is their old name, as
     /// [`EncryptionState::Stopped`](crate::EncryptionState::Stopped): somebody else can take it, so
-    /// no text leaves for it until the user ends encryption there.
+    /// no text leaves for it until the user ends encryption there. A list of chats can leave out the
+    /// ones that are stopped and have no `newest` message.
     pub fn targets(&self) -> Vec<TargetSummary> {
         let channels = self
             .model

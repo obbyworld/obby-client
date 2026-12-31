@@ -1316,7 +1316,8 @@ class ClientState {
 
   /// Whether the server says itself how a command with an `id` ended. Where it does not, we hear
   /// of a refusal only when it names the command, the channel, the person or the mode, so look at
-  /// the channel after an `ObbyEventSendConfirmed`.
+  /// the channel after an `ObbyEventSendConfirmed`. Each command with an
+  /// `id` costs two lines there, so a long row of them takes about twice as long.
   final bool confirmsCommands;
 
   /// What the server said about itself, by token name.
@@ -1995,7 +1996,8 @@ class CommandKick extends Command {
   /// Your own id for it, to hear how it ends in exactly one
   /// `ObbyEventSendConfirmed` or
   /// `ObbyEventSendFailed`, also when we do not send it. Messages
-  /// and commands share their ids.
+  /// and commands share their ids. Give every command one, or the refusal of a command that
+  /// has none can end the next.
   final int? id;
 
   /// The channel.
@@ -7337,7 +7339,9 @@ class ObbyEventServerReply extends ObbyEvent {
 /// it. It can still have done less than you asked for: a server cuts a long topic, and leaves out
 /// a ban that another one covers. So show the topic, the modes, the members and the bans as they
 /// are now. Where `ClientState.confirms_commands` is
-/// false it can also have refused in a sentence, or without a word on what it refused.
+/// false it can also have refused in a sentence, or without a word on what it refused. A bouncer can
+/// answer our `PING` there before the server answers the command, and then a refusal comes after
+/// this as an `ObbyEventRawLine`.
 class ObbyEventSendConfirmed extends ObbyEvent {
   const ObbyEventSendConfirmed({
     required this.id,
@@ -9555,9 +9559,9 @@ class TargetSummary {
 
   /// How far a private chat has got towards being encrypted. A channel is never encrypted.
   ///
-  /// A text leaves as it is with `None` and
-  /// `OfferReceived`, and to somebody who is not in the
-  /// list. In every other state it leaves encrypted or not at all, and after an
+  /// A text leaves as it is with `EncryptionStateNone` and
+  /// `EncryptionStateOfferReceived`, and to somebody who is
+  /// not in the list. In every other state it leaves encrypted or not at all, and after an
   /// `ObbyEventKeysRejected` that goes for everybody.
   final EncryptionState encryption;
 

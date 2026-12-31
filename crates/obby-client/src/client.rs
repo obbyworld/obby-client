@@ -486,7 +486,9 @@ pub enum Event {
     /// it. It can still have done less than you asked for: a server cuts a long topic, and leaves out
     /// a ban that another one covers. So show the topic, the modes, the members and the bans as they
     /// are now. Where [`ClientState::confirms_commands`](crate::ClientState::confirms_commands) is
-    /// false it can also have refused in a sentence, or without a word on what it refused.
+    /// false it can also have refused in a sentence, or without a word on what it refused. A bouncer can
+    /// answer our `PING` there before the server answers the command, and then a refusal comes after
+    /// this as an [`Event::RawLine`].
     SendConfirmed {
         /// The host's id for it.
         #[cfg_attr(feature = "ts", ts(type = "number"))]
