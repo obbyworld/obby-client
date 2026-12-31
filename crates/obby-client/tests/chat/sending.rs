@@ -467,6 +467,25 @@ fn a_silent_server_fails_a_message_only_once_it_went_past_it() {
 }
 
 #[test]
+fn a_refusal_that_comes_too_late_is_for_the_message_we_gave_up_on() {
+    for caps in ["", "echo-message"] {
+        let mut client = connected(caps);
+        say(&mut client, 1, "slow");
+        let mut ended = Vec::new();
+        for monotonic_ms in [31_000, 62_000] {
+            client.tick(at(monotonic_ms));
+            ended.extend(ends(&hear_at(&mut client, at(monotonic_ms), &[])));
+        }
+        assert_eq!(ended, [(1, Some(SendFailure::Unanswered))]);
+
+        say(&mut client, 2, "fast");
+        client.tick(at(62_000));
+        let late = hear_at(&mut client, at(62_000), &[":s 404 me #obby :Muted"]);
+        assert_eq!(ends(&late), [], "{caps}");
+    }
+}
+
+#[test]
 fn an_answer_to_a_ping_says_nothing_about_what_left_after_it() {
     let mut client = connected("echo-message");
     let long = vec!["word ".repeat(60); 7].join("\n");

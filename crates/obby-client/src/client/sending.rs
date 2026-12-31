@@ -1086,7 +1086,7 @@ impl Client {
     }
 
     /// Ask about every message the server has been silent about for too long, and give up on the
-    /// ones we asked about.
+    /// ones we asked about. A late answer still finds them, up to the one to our `PING`.
     ///
     /// Silence alone says nothing: a server holds back a client that sends a lot, so the message
     /// may still be waiting its turn.
@@ -1095,8 +1095,13 @@ impl Client {
         let is_overdue = |send: &Outgoing| send.deadline_ms.is_some_and(|due| due <= now_ms);
         let is_lost = |send: &Outgoing| is_overdue(send) && send.is_chased;
         while let Some(at) = self.sending.outgoing.iter().position(is_lost) {
-            self.fail_send(at, SendFailure::Unanswered);
+            self.give_up(at, SendFailure::Unanswered);
+            if let Some(send) = self.sending.outgoing.get_mut(at) {
+                send.deadline_ms = None;
+            }
         }
+        let is_waiting = |send: &Outgoing| send.parts.iter().any(|part| !part.is_done);
+        (self.sending.outgoing).retain(|send| !send.is_over || is_waiting(send));
         let mut pings = Vec::new();
         for send in &mut self.sending.outgoing {
             if is_overdue(send) {
