@@ -127,6 +127,8 @@ pub(super) fn name(command: &Command) -> &'static str {
         Command::RequestCallOffer { .. } => "request_call_offer",
         Command::AnswerLogin { .. } => "answer_login",
         Command::LogInAsOperator { .. } => "log_in_as_operator",
+        #[cfg(feature = "obby")]
+        Command::ManageBot { .. } => "manage_bot",
         Command::Register { .. } => "register",
         Command::Verify { .. } => "verify",
         Command::RequestRecovery { .. } => "request_recovery",
@@ -159,6 +161,8 @@ pub(super) fn needed_capabilities(command: &Command) -> &'static [&'static str] 
         #[cfg(feature = "obby")]
         Command::GenerateToken { .. } => &["draft/authtoken"],
         #[cfg(feature = "obby")]
+        Command::ManageBot { .. } => &["obby.world/channel-bots"],
+        #[cfg(feature = "obby")]
         Command::RegisterPush { .. } | Command::UnregisterPush { .. } => {
             &["draft/webpush", "soju.im/webpush"]
         }
@@ -181,6 +185,8 @@ pub(super) fn wanted_id(command: &Command) -> Option<u64> {
         | Command::SetMode { id, .. }
         | Command::SetNamedMode { id, .. }
         | Command::Invite { id, .. } => *id,
+        #[cfg(feature = "obby")]
+        Command::ManageBot { id, .. } => Some(*id),
         _ => None,
     }
 }
@@ -287,6 +293,7 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
         Command::RegisterPush { .. }
         | Command::UnregisterPush { .. }
         | Command::RunBotCommand { .. }
+        | Command::ManageBot { .. }
         | Command::GenerateToken { .. } => return bad_service_argument(command),
         Command::LogInAsOperator { .. }
         | Command::Register { .. }
@@ -326,6 +333,7 @@ fn bad_service_argument(command: &Command) -> Option<&'static str> {
         ],
         Command::UnregisterPush { endpoint } => &[("endpoint", is_safe_service_url(endpoint))],
         Command::GenerateToken { service } => &[("service", is_name(service))],
+        Command::ManageBot { nick, .. } => &[("nick", is_name(nick))],
         Command::RunBotCommand { target, bot, .. } => &[
             ("target", is_name(target)),
             ("bot", bot.as_deref().is_none_or(is_name)),

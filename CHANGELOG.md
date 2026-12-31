@@ -25,6 +25,8 @@ list that it has none. In Rust a `Bot` literal needs its new fields.
   or in `send_failed` with what the server says. The code is `NOTICE` when the server only wrote a sentence.
 - A command with an id that carries a password ends in `send_failed` with `insecure_link` when the link is not
   encrypted.
+- `manage_bot` approves, suspends, unsuspends or deletes a bot, for an operator. It ends as `log_in_as_operator`
+  does, after a `bots_changed` with what the bot is now.
 
 ## 0.6.0
 

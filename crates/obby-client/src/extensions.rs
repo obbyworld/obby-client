@@ -145,6 +145,22 @@ pub enum BotStatus {
     Deleted,
 }
 
+/// What an operator does with a bot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum BotChange {
+    /// Let a bot that waits for it work.
+    Approve,
+    /// Stop it until an operator lets it work again.
+    Suspend,
+    /// Let it work again.
+    Unsuspend,
+    /// Take it off the server.
+    Delete,
+}
+
 /// How a server reaches a bot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

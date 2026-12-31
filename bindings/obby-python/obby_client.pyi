@@ -168,6 +168,14 @@ class Bot(TypedDict):
     """
 
 
+# What an operator does with a bot.
+# - "approve": Let a bot that waits for it work.
+# - "suspend": Stop it until an operator lets it work again.
+# - "unsuspend": Let it work again.
+# - "delete": Take it off the server.
+BotChange = Literal["approve", "suspend", "unsuspend", "delete"]
+
+
 class BotCommand(TypedDict):
     """One command a bot offers."""
     name: str
@@ -780,6 +788,21 @@ class CommandRedeemInviteCode(TypedDict):
     code: str
     """The code, which is the share id of the link that carried it."""
 
+class CommandManageBot(TypedDict):
+    """Approve, stop or delete a bot. Only an operator can.
+
+    It ends in an `ObbyEventSendConfirmed`, after an
+    `ObbyEventBotsChanged` that says what the bot is now, and in an
+    `ObbyEventSendFailed` with what the server says when it refuses.
+    """
+    type: Literal["manage_bot"]
+    id: int
+    """Your own id for it, as in `CommandSend`."""
+    nick: str
+    """The bot."""
+    change: BotChange
+    """What to do with it."""
+
 class CommandRunBotCommand(TypedDict):
     """Run a command that a bot in this chat offers.
 
@@ -1064,7 +1087,7 @@ class CommandSendRawLine(TypedDict):
 #
 # One that has an id always ends in an event with that id. Any other that still waits its turn when
 # the connection goes is dropped without one.
-Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandHistory, CommandKick, CommandSetMode, CommandSetNamedMode, CommandRequestModes, CommandListMasks, CommandListChannels, CommandInvite, CommandSetRealname, CommandFetchMetadata, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandRunBotCommand, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandForgetConversation, CommandSetHighlights, CommandSetIgnored, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandLogInAsOperator, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandEncryption, CommandResetEncryptionIdentity, CommandSendRawLine]
+Command = Union[CommandJoin, CommandPart, CommandSend, CommandSetNick, CommandSetTopic, CommandSetAway, CommandSetTyping, CommandAddReaction, CommandRemoveReaction, CommandRedactMessage, CommandMarkRead, CommandHistory, CommandKick, CommandSetMode, CommandSetNamedMode, CommandRequestModes, CommandListMasks, CommandListChannels, CommandInvite, CommandSetRealname, CommandFetchMetadata, CommandSetMetadata, CommandSubscribeMetadata, CommandWhois, CommandRenameChannel, CommandCreateInviteLink, CommandListInviteLinks, CommandDeleteInviteLink, CommandRedeemInviteCode, CommandManageBot, CommandRunBotCommand, CommandGenerateToken, CommandRegisterPush, CommandUnregisterPush, CommandWatchNicks, CommandUnwatchNicks, CommandForgetConversation, CommandSetHighlights, CommandSetIgnored, CommandSendVoiceSignal, CommandRequestCallOffer, CommandAnswerLogin, CommandLogInAsOperator, CommandRegister, CommandVerify, CommandRequestRecovery, CommandConfirmRecovery, CommandSetPassword, CommandManageTwoFactor, CommandSetPersistence, CommandManageBouncer, CommandQuit, CommandEncryption, CommandResetEncryptionIdentity, CommandSendRawLine]
 
 
 class Config(TypedDict):

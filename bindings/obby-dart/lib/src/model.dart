@@ -353,6 +353,25 @@ class Bot {
   final List<BotCommand>? commands;
 }
 
+/// What an operator does with a bot.
+enum BotChange {
+  /// Let a bot that waits for it work.
+  approve('approve'),
+  /// Stop it until an operator lets it work again.
+  suspend('suspend'),
+  /// Let it work again.
+  unsuspend('unsuspend'),
+  /// Take it off the server.
+  delete('delete');
+
+  const BotChange(this.wire);
+
+  static BotChange fromWire(String wire) =>
+      values.firstWhere((value) => value.wire == wire);
+
+  final String wire;
+}
+
 /// One command a bot offers.
 class BotCommand {
   const BotCommand({
@@ -1382,6 +1401,7 @@ sealed class Command {
       'list_invite_links' => CommandListInviteLinks.fromJson(json),
       'delete_invite_link' => CommandDeleteInviteLink.fromJson(json),
       'redeem_invite_code' => CommandRedeemInviteCode.fromJson(json),
+      'manage_bot' => CommandManageBot.fromJson(json),
       'run_bot_command' => CommandRunBotCommand.fromJson(json),
       'generate_token' => CommandGenerateToken.fromJson(json),
       'register_push' => CommandRegisterPush.fromJson(json),
@@ -2541,6 +2561,53 @@ class CommandRedeemInviteCode extends Command {
 
   /// The code, which is the share id of the link that carried it.
   final String code;
+}
+
+/// Approve, stop or delete a bot. Only an operator can.
+///
+/// It ends in an `ObbyEventSendConfirmed`, after an
+/// `ObbyEventBotsChanged` that says what the bot is now, and in an
+/// `ObbyEventSendFailed` with what the server says when it refuses.
+class CommandManageBot extends Command {
+  const CommandManageBot({
+    required this.id,
+    required this.nick,
+    required this.change,
+  });
+
+  factory CommandManageBot.fromJson(Map<String, dynamic> json) => CommandManageBot(
+    id: json['id'] as int,
+    nick: json['nick'] as String,
+    change: BotChange.fromWire(json['change'] as String),
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'manage_bot',
+    'id': id,
+    'nick': nick,
+    'change': change.wire,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandManageBot &&
+      id == other.id &&
+      nick == other.nick &&
+      change == other.change;
+
+  @override
+  int get hashCode => Object.hashAll([id, nick, change]);
+
+  /// Your own id for it, as in `CommandSend`.
+  final int id;
+
+  /// The bot.
+  final String nick;
+
+  /// What to do with it.
+  final BotChange change;
 }
 
 /// Run a command that a bot in this chat offers.

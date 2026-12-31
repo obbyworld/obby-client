@@ -150,6 +150,27 @@ prefix: string | null,
 commands: Array<BotCommand> | null, };
 
 /**
+ * What an operator does with a bot.
+ */
+export type BotChange = 
+/**
+ * Let a bot that waits for it work.
+ */
+"approve" | 
+/**
+ * Stop it until an operator lets it work again.
+ */
+"suspend" | 
+/**
+ * Let it work again.
+ */
+"unsuspend" | 
+/**
+ * Take it off the server.
+ */
+"delete";
+
+/**
  * One command a bot offers.
  */
 export type BotCommand = { 
@@ -1076,6 +1097,26 @@ share_id: string, } |
  * The code, which is the share id of the link that carried it.
  */
 code: string, } | 
+/**
+ * Approve, stop or delete a bot. Only an operator can.
+ *
+ * It ends in an `"send_confirmed"`, after an
+ * `"bots_changed"` that says what the bot is now, and in an
+ * `"send_failed"` with what the server says when it refuses.
+ */
+{ "type": "manage_bot", 
+/**
+ * Your own id for it, as in `"send"`.
+ */
+id: number, 
+/**
+ * The bot.
+ */
+nick: string, 
+/**
+ * What to do with it.
+ */
+change: BotChange, } | 
 /**
  * Run a command that a bot in this chat offers.
  *

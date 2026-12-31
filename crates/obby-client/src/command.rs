@@ -388,6 +388,21 @@ pub enum Command {
         /// The code, which is the share id of the link that carried it.
         code: String,
     },
+    /// Approve, stop or delete a bot. Only an operator can.
+    ///
+    /// It ends in an [`Event::SendConfirmed`](crate::Event::SendConfirmed), after an
+    /// [`Event::BotsChanged`](crate::Event::BotsChanged) that says what the bot is now, and in an
+    /// [`Event::SendFailed`](crate::Event::SendFailed) with what the server says when it refuses.
+    #[cfg(feature = "obby")]
+    ManageBot {
+        /// Your own id for it, as in [`Command::Send`].
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        id: u64,
+        /// The bot.
+        nick: String,
+        /// What to do with it.
+        change: crate::BotChange,
+    },
     /// Run a command that a bot in this chat offers.
     ///
     /// The bot answers with a message, which says what it answers in

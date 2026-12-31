@@ -67,6 +67,7 @@ fn speaks_to_a_person(command: &Command) -> bool {
         Command::RunBotCommand { .. } => true,
         #[cfg(feature = "obby")]
         Command::GenerateToken { .. }
+        | Command::ManageBot { .. }
         | Command::RegisterPush { .. }
         | Command::UnregisterPush { .. } => false,
         #[cfg(feature = "voice")]

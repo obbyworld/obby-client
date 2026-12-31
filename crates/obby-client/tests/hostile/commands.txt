@@ -65,6 +65,7 @@
 {"type":"rename_channel","channel":"<c>","new_name":"<c>","reason":"<t>"}
 {"type":"create_invite_link","channel":"<c>","description":"<t>"}
 {"type":"list_invite_links"}
+{"type":"manage_bot","id":<id>,"nick":"bob","change":"approve"}
 {"type":"run_bot_command","target":"<c>","bot":"bob","name":"weather","options":{"city":"<t>"},"private":false}
 {"type":"run_bot_command","target":"<to>","name":"weather","options":{"days":"3","pass":"<text>"},"private":true}
 {"type":"run_bot_command","target":"bob","name":"weather","options":{"city":"<t>","days":"3"},"private":true}

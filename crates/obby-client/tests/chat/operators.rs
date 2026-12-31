@@ -148,3 +148,107 @@ fn a_login_as_operator_that_cannot_work_never_leaves() {
     let ended = ends(hear(&mut client, &[]));
     assert_eq!(ended, [failed(SendFailure::InsecureLink)]);
 }
+
+#[cfg(feature = "obby")]
+mod bots {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+    use obby_client::{BotChange, BotStatus};
+
+    use super::*;
+
+    const BOTS: &str = "message-tags batch labeled-response obby.world/channel-bots";
+
+    fn manage(client: &mut Client, change: BotChange) -> Vec<String> {
+        let nick = "helper".into();
+        client.send(
+            Command::ManageBot {
+                id: 7,
+                nick,
+                change,
+            },
+            NOW,
+        );
+        written(client)
+    }
+
+    fn announcement(event: &str, status: &str) -> String {
+        let json = format!(r#"{{"event":"{event}","nick":"helper","status":"{status}"}}"#);
+        let payload = STANDARD.encode(json);
+        format!("@obby.world/bot-info={payload} :s TAGMSG me")
+    }
+
+    /// An operator who sees a bot that waits for an approval.
+    fn operator() -> Client {
+        let mut client = registered(BOTS);
+        hear(
+            &mut client,
+            &[":me MODE me :+o", &announcement("add", "pending")],
+        );
+        client
+    }
+
+    #[test]
+    fn what_an_operator_does_with_a_bot_ends_after_the_server_says_what_it_is_now() {
+        for (change, verb, event, status) in [
+            (BotChange::Approve, "APPROVE", "update", BotStatus::Active),
+            (
+                BotChange::Suspend,
+                "SUSPEND",
+                "update",
+                BotStatus::Suspended,
+            ),
+            (
+                BotChange::Unsuspend,
+                "UNSUSPEND",
+                "update",
+                BotStatus::Active,
+            ),
+            (BotChange::Delete, "DELETE", "remove", BotStatus::Deleted),
+        ] {
+            let mut client = operator();
+            let line = manage(&mut client, change).concat();
+            assert_eq!(line, format!("@label=l1 PUSHBOT {verb} helper"));
+            let info = announcement(event, &format!("{status:?}").to_lowercase());
+            let info = info.replace("@obby", "@batch=r;obby");
+            let reply = [
+                "@label=l1 :s BATCH +r labeled-response",
+                "@batch=r :s NOTICE me :Bot helper status: pending -> other",
+                &info,
+                ":s BATCH -r",
+            ];
+            let events = hear(&mut client, &reply);
+            let nick = "helper".into();
+            let done = [Event::BotsChanged { nick }, Event::SendConfirmed { id: 7 }];
+            assert!(events.ends_with(&done), "{events:?}");
+            let bots = client.state().bots;
+            let left = bots.first().and_then(|bot| bot.status);
+            assert_eq!(left, (change != BotChange::Delete).then_some(status));
+        }
+    }
+
+    #[test]
+    fn what_an_operator_may_not_do_with_a_bot_ends_with_what_the_server_says() {
+        let unknown = ":s NOTICE me :No such bot: helper";
+        for (line, end) in [
+            (":s 481 me :No", refused("481", "No")),
+            (unknown, refused("NOTICE", "No such bot: helper")),
+        ] {
+            let mut client = operator();
+            manage(&mut client, BotChange::Approve);
+            let events = hear_all(&mut client, &labelled("l1", &[line]));
+            assert_eq!(ends(events), [end]);
+        }
+        let missing = |capability: &str| SendFailure::MissingCapability {
+            capability: capability.into(),
+        };
+        for (caps, reason) in [
+            (LABELS, missing("obby.world/channel-bots")),
+            ("obby.world/channel-bots", missing("labeled-response")),
+        ] {
+            let mut client = registered(caps);
+            assert_eq!(manage(&mut client, BotChange::Delete), [] as [&str; 0]);
+            assert_eq!(hear(&mut client, &[]), [failed(reason)]);
+        }
+    }
+}

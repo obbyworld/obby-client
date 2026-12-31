@@ -7,8 +7,12 @@ use obby_proto::{CaseFolded, RawMessage};
 use super::abilities::TYPING;
 use super::link::AfterLoss;
 use super::pacing::Lane;
+#[cfg(feature = "obby")]
+use super::sending::BOT_CHANGE;
 use super::{Client, ConnectionPhase, Event, SendFailure, checks};
 use crate::command::Command;
+#[cfg(feature = "obby")]
+use crate::extensions::BotChange;
 use crate::monitor;
 use crate::secret::Secret;
 use crate::session::{ModelChange, Parted, read_marker_moved};
@@ -368,6 +372,16 @@ impl Client {
                 RawMessage::new("MODE", [channel, mode.to_string()])
             }
             Command::Invite { nick, channel, .. } => RawMessage::new("INVITE", [nick, channel]),
+            #[cfg(feature = "obby")]
+            Command::ManageBot { nick, change, .. } => {
+                let verb = match change {
+                    BotChange::Approve => "APPROVE",
+                    BotChange::Suspend => "SUSPEND",
+                    BotChange::Unsuspend => "UNSUSPEND",
+                    BotChange::Delete => "DELETE",
+                };
+                RawMessage::new(BOT_CHANGE, [verb, nick.as_str()])
+            }
             Command::SetRealname { realname } => RawMessage::new("SETNAME", [realname]),
             Command::Quit { reason } => match reason {
                 Some(reason) => RawMessage::new("QUIT", [reason]),

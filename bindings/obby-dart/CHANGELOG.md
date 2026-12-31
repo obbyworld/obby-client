@@ -23,6 +23,8 @@ has none.
   server only wrote a sentence.
 - A command with an id that carries a password ends in `SendFailureInsecureLink` when the link is not encrypted.
   A `switch` over a `SendFailure` needs a case for it.
+- `CommandManageBot` approves, suspends, unsuspends or deletes a bot, for an operator. It ends as
+  `CommandLogInAsOperator` does, after an `ObbyEventBotsChanged` with what the bot is now.
 
 ## 0.6.0
 

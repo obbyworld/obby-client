@@ -129,6 +129,10 @@ const NOT_OPERATOR: &str = "482";
 const OPERATOR_LOGIN: &str = "OPER";
 const NOW_OPERATOR: &str = "381";
 
+/// What an operator does with a bot. The server announces the bot again once it did.
+#[cfg(feature = "obby")]
+pub(super) const BOT_CHANGE: &str = "PUSHBOT";
+
 /// The refusals of an operator login that name nothing: a wrong password, and nobody by this name who
 /// may log in from here.
 const OPERATOR_REFUSALS: [&str; 2] = ["464", "491"];
@@ -180,6 +184,8 @@ impl Part {
     fn is_done_by(&self, line: &RawMessage) -> Option<bool> {
         match self.echo.command.as_str() {
             OPERATOR_LOGIN => Some(line.is(NOW_OPERATOR)),
+            #[cfg(feature = "obby")]
+            BOT_CHANGE => Some(line.tags.contains(crate::extensions::BOT_INFO_TAG)),
             _ => None,
         }
     }

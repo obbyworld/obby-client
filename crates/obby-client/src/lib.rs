@@ -80,8 +80,8 @@ pub use e2ee::{
 };
 #[cfg(feature = "obby")]
 pub use extensions::{
-    Bot, BotCommand, BotInvocation, BotOption, BotOptionKind, BotOptionProblem, BotStatus,
-    BotTransport, LinkPreview, PRIVILEGED_COMMANDS, is_privileged,
+    Bot, BotChange, BotCommand, BotInvocation, BotOption, BotOptionKind, BotOptionProblem,
+    BotStatus, BotTransport, LinkPreview, PRIVILEGED_COMMANDS, is_privileged,
 };
 #[cfg(feature = "serde")]
 pub use input::{InputError, from_json};
