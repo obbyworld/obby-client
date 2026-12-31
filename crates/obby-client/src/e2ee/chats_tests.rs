@@ -461,7 +461,7 @@ fn the_lower_key_keeps_its_offer_until_it_runs_out() {
     let negotiating = EncryptionState::Negotiating;
     assert_eq!((&low.state, &high.state), (&negotiating, &negotiating));
 
-    low.wait(1_000);
+    low.wait(20_000);
     high.wait(20_000);
     high.start();
     exchange(&mut low, &mut high);

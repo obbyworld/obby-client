@@ -342,9 +342,11 @@ impl Link {
         self.answers <= MAX_AUTOMATIC_ANSWERS
     }
 
-    /// They offered while ours is on its way, or lost.
+    /// They offered while ours is on its way, or lost. They are here now and wait for ours, so the time
+    /// they have to answer it starts again.
     pub(super) fn cross(&mut self, now_ms: u64) {
         if let Some(outgoing) = &mut self.outgoing {
+            outgoing.sent_ms = now_ms;
             let at_ms = now_ms.saturating_add(CROSSING_MS);
             outgoing.repeat_at_ms.get_or_insert(at_ms);
         }

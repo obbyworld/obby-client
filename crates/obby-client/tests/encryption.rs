@@ -1605,6 +1605,60 @@ fn a_reconnect_resumes_and_a_restart_resumes_on_the_next_message() {
     assert_eq!(alice.last_text("bob"), Some("and now you can"));
 }
 
+/// Two people come back to a server that went away, each at its own moment counted from then. A line
+/// takes `delay_ms` to arrive, and gets a 401 when its reader is still away by then.
+fn come_back(people: &mut [Person; 2], back_ms: [u64; 2], delay_ms: u64) {
+    const STEP_MS: usize = 250;
+    for person in people.iter_mut() {
+        person.client.handle_disconnected();
+        person.take_lines();
+    }
+    let mut under_way = Vec::<(u64, usize, RawMessage)>::new();
+    let [alice_ms, bob_ms] = back_ms;
+    for at_ms in (0..alice_ms.max(bob_ms) + 60_000).step_by(STEP_MS) {
+        for (person, back_ms) in people.iter_mut().zip(back_ms) {
+            if back_ms == at_ms {
+                person.connect(ECHO);
+            }
+        }
+        for (_, who, line) in under_way.extract_if(.., |(due_ms, ..)| *due_ms <= at_ms) {
+            let [alice, bob] = &mut *people;
+            let (from, to, to_ms) = if who == 0 {
+                (alice, bob, bob_ms)
+            } else {
+                (bob, alice, alice_ms)
+            };
+            if to_ms <= at_ms || line.is("PING") {
+                deliver(from, to, line, from.sent.len(), ECHO);
+            } else if line.param(0) == Some(to.nick.as_str()) {
+                from.feed(&format!(":srv 401 {} {} :No such nick", from.nick, to.nick));
+            }
+        }
+        for (who, person) in people.iter_mut().enumerate() {
+            let lines = person.take_lines().into_iter();
+            under_way.extend(lines.map(|line| (at_ms + delay_ms, who, line)));
+            person.wait(STEP_MS as u64);
+        }
+    }
+}
+
+#[test]
+fn a_chat_is_encrypted_again_however_much_later_the_other_one_comes_back() {
+    let mut open = Vec::new();
+    for delay_ms in [0, 1_000] {
+        for gap_ms in (0..=30_000).step_by(1_000) {
+            for back_ms in [[0, gap_ms], [gap_ms, 0]] {
+                let mut people: [Person; 2] = pair(ECHO).into();
+                come_back(&mut people, back_ms, delay_ms);
+                if !people.iter().all(Person::is_live) {
+                    open.push((back_ms, delay_ms));
+                }
+            }
+        }
+    }
+    assert_eq!(open, []);
+}
+
 #[test]
 fn an_offer_nobody_answers_wakes_the_host_when_it_runs_out() {
     let mut alice = Person::new("alice", 1, SavedKeys::default());
