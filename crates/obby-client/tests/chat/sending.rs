@@ -990,3 +990,26 @@ fn a_message_sent_after_a_long_sleep_gets_its_full_time_to_be_answered() {
     assert!(!asks_about_it_at(3_629_999));
     assert!(asks_about_it_at(3_630_000));
 }
+
+#[cfg(not(feature = "e2ee"))]
+#[test]
+fn a_build_that_cannot_encrypt_never_sends_what_has_to_be_encrypted() {
+    let mut client = connected("echo-message");
+    client.send(
+        Command::Send {
+            id: 1,
+            target: "bob".into(),
+            text: "hunter2".into(),
+            options: SendOptions {
+                encrypted_only: true,
+                ..SendOptions::default()
+            },
+        },
+        NOW,
+    );
+    assert_eq!(written(&mut client), Vec::<String>::new());
+    let invalid = SendFailure::Invalid {
+        argument: "encrypted_only".into(),
+    };
+    assert_eq!(ends(&hear(&mut client, &[])), [(1, Some(invalid))]);
+}

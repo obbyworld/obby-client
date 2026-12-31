@@ -81,9 +81,9 @@ pub struct SendOptions {
     #[cfg(feature = "e2ee")]
     pub file: Option<crate::e2ee::EncryptedFile>,
     /// Send it encrypted or not at all. In a chat that is not encrypted it ends in
-    /// [`WithheldReason::NotEncrypted`](crate::WithheldReason::NotEncrypted). Set it to send again
-    /// what was written in an encrypted chat, which may be encrypted no longer.
-    #[cfg(feature = "e2ee")]
+    /// [`WithheldReason::NotEncrypted`](crate::WithheldReason::NotEncrypted), and in a build without
+    /// encryption in [`SendFailure::Invalid`](crate::SendFailure::Invalid). Set it to send again what
+    /// was written in an encrypted chat, which may be encrypted no longer.
     #[cfg_attr(feature = "ts", ts(as = "Option<bool>"))]
     #[cfg_attr(feature = "serde", serde(deserialize_with = "null_as_default"))]
     pub encrypted_only: bool,

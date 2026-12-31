@@ -538,8 +538,9 @@ class CommandSend(TypedDict):
     """
     encrypted_only: NotRequired[bool | None]
     """Send it encrypted or not at all. In a chat that is not encrypted it ends in
-    `"not_encrypted"`. Set it to send again
-    what was written in an encrypted chat, which may be encrypted no longer.
+    `"not_encrypted"`, and in a build without
+    encryption in `SendFailureInvalid`. Set it to send again what
+    was written in an encrypted chat, which may be encrypted no longer.
     """
 
 class CommandSetNick(TypedDict):

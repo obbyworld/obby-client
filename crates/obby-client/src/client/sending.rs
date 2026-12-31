@@ -453,6 +453,10 @@ impl Client {
                 reason: crate::e2ee::WithheldReason::NotEncrypted,
             });
         }
+        #[cfg(not(feature = "e2ee"))]
+        if options.encrypted_only {
+            return Err(invalid("encrypted_only"));
+        }
         let lines = lines_of(text);
         #[cfg(feature = "e2ee")]
         let has_file = options.file.is_some();

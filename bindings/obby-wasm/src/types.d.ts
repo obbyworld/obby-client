@@ -747,8 +747,9 @@ tags?: { [key in string]: string } | null,
 file?: EncryptedFile | null, 
 /**
  * Send it encrypted or not at all. In a chat that is not encrypted it ends in
- * `"not_encrypted"`. Set it to send again
- * what was written in an encrypted chat, which may be encrypted no longer.
+ * `"not_encrypted"`, and in a build without
+ * encryption in `"invalid"`. Set it to send again what
+ * was written in an encrypted chat, which may be encrypted no longer.
  */
 encrypted_only?: boolean | null, } | 
 /**

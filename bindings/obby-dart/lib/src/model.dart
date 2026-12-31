@@ -1591,8 +1591,9 @@ class CommandSend extends Command {
   final EncryptedFile? file;
 
   /// Send it encrypted or not at all. In a chat that is not encrypted it ends in
-  /// `WithheldReason.notEncrypted`. Set it to send again
-  /// what was written in an encrypted chat, which may be encrypted no longer.
+  /// `WithheldReason.notEncrypted`, and in a build without
+  /// encryption in `SendFailureInvalid`. Set it to send again what
+  /// was written in an encrypted chat, which may be encrypted no longer.
   final bool? encryptedOnly;
 }
 
