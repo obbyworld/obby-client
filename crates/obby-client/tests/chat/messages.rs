@@ -599,7 +599,8 @@ mod bots {
         assert!(client.state().bots.is_empty(), "we are not in that channel");
 
         hear(&mut client, &[&offer("alice", "#obby")]);
-        assert_eq!(client.state().bots[0].commands.len(), 1);
+        let commands = client.state().bots[0].commands.clone();
+        assert_eq!(commands.map(|commands| commands.len()), Some(1));
     }
 
     // {"nick":"alice","name":"weather","options":

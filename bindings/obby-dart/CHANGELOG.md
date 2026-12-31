@@ -1,7 +1,12 @@
 ## 0.7.0
 
+`Bot.commands` can be null now: null means that we asked and have no answer yet, and an empty list that it
+has none.
+
 - A bot command whose name is more than one word is left out: one with a space, an `@`, or a character
   that does not show.
+- `Bot` has its `status`, whether it is `online`, its `realname`, its `channels` and its `transport`, each
+  one null where the server does not say it.
 
 ## 0.6.0
 

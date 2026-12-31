@@ -2805,6 +2805,11 @@ mod bot_tests {
         alloc::format!("@{extra}{tag}={payload} :{from} TAGMSG me\r\n").into_bytes()
     }
 
+    fn names(bot: &crate::extensions::Bot) -> Vec<&str> {
+        let commands = bot.commands.iter().flatten();
+        commands.map(|command| command.name.as_str()).collect()
+    }
+
     #[test]
     fn a_discovery_batch_fills_the_registry_without_filling_the_conversation() {
         let mut client = joined();
@@ -2821,11 +2826,10 @@ mod bot_tests {
         assert_eq!(bot.nick, "WeatherBot");
         assert_eq!(bot.id.as_deref(), Some("b1"));
         assert_eq!(
-            bot.commands.len(),
-            1,
+            names(bot),
+            ["forecast"],
             "a bot that registered itself must not shadow a privileged name"
         );
-        assert_eq!(bot.commands[0].name, "forecast");
         assert!(
             client
                 .model()
@@ -2899,8 +2903,11 @@ mod bot_tests {
             client.clock(),
         );
         let bot = client.bots.get("weatherbot").expect("the bot");
-        let names: Vec<&str> = bot.commands.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["forecast"], "a privileged name never goes to a bot");
+        assert_eq!(
+            names(bot),
+            ["forecast"],
+            "a privileged name never goes to a bot"
+        );
     }
 
     #[test]

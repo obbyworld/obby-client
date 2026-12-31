@@ -5,8 +5,13 @@ This is for Rust, TypeScript, Python and C. The Dart package has
 
 ## 0.7.0
 
+`commands` of a `Bot` can be null now: null means that we asked and have no answer yet, and an empty
+list that it has none. In Rust a `Bot` literal needs its new fields.
+
 - A bot command whose name is more than one word is left out: one with a space, an `@`, or a character
   that does not show.
+- A `Bot` has its `status`, whether it is `online`, its `realname`, its `channels` and its `transport`,
+  each one only where the server says it.
 
 ## 0.6.0
 

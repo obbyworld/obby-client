@@ -74,7 +74,12 @@ fn render(client: &Client, sent: &[String], events: &[Event]) -> String {
 
     let state = client.state();
     for bot in &state.bots {
-        let commands: Vec<&str> = bot.commands.iter().map(|c| c.name.as_str()).collect();
+        let commands: Vec<&str> = bot
+            .commands
+            .iter()
+            .flatten()
+            .map(|c| c.name.as_str())
+            .collect();
         let _ = writeln!(
             out,
             "\n== bot {0} ==\n{0} (id {1:?}, from config {2})  commands: {3}",

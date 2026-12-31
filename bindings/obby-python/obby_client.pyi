@@ -148,10 +148,24 @@ class Bot(TypedDict):
     """True when it serves the whole network, and false when it serves its channels."""
     from_config: bool
     """True when an operator configured this bot, rather than it registering itself."""
+    status: BotStatus | None
+    """Whether an operator lets it work, when the server says. Only operators hear of one that may
+    not.
+    """
+    online: bool | None
+    """True when it is there to answer, when the server says."""
+    realname: str | None
+    """The name it shows beside its nick, when it has one and the server says."""
+    channels: list[str] | None
+    """The channels it is in, when the server says. It can name some that we are not in."""
+    transport: BotTransport | None
+    """How the server reaches it, when the server says."""
     prefix: str | None
     """What people type before its commands in clients that know nothing of bots, such as `!`."""
-    commands: list[BotCommand]
-    """The commands it offers, without the ones in `PRIVILEGED_COMMANDS`."""
+    commands: list[BotCommand] | None
+    """The commands it offers, without the ones in `PRIVILEGED_COMMANDS`. Nothing while we asked
+    for them and have no answer yet, and empty when it has none.
+    """
 
 
 class BotCommand(TypedDict):
@@ -219,6 +233,21 @@ BotOptionKind = Literal["text", "integer", "number", "boolean", "user", "channel
 # - "not_boolean": It has to be yes or no.
 # - "not_a_choice": It has to be one of the choices.
 BotOptionProblem = Literal["missing", "unknown", "not_integer", "not_number", "not_boolean", "not_a_choice"]
+
+
+# Whether an operator lets a bot work.
+# - "active": It works.
+# - "pending": It waits for an operator to approve it.
+# - "suspended": An operator stopped it.
+# - "deleted": An operator deleted it.
+BotStatus = Literal["active", "pending", "suspended", "deleted"]
+
+
+# How a server reaches a bot.
+# - "gateway": Over a connection that the bot keeps open.
+# - "webhook": Over an address that the server calls.
+# - "both": Over both.
+BotTransport = Literal["gateway", "webhook", "both"]
 
 
 class BouncerNetwork(TypedDict):

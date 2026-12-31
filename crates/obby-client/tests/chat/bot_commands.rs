@@ -3,7 +3,8 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use obby_client::{
-    BotOptionKind, BotOptionProblem, Client, Command, Config, Event, Refusal, Secret,
+    Bot, BotCommand, BotOptionKind, BotOptionProblem, BotStatus, BotTransport, Client, Command,
+    Config, Event, Refusal, Secret,
 };
 
 use super::{NOW, hear, hear_at, register, registered, written};
@@ -43,6 +44,11 @@ fn announced(client: &mut Client, json: &str) {
     let payload = STANDARD.encode(json);
     let line = format!("@obby.world/bot-info={payload} :s TAGMSG me");
     hear(client, &[&line]);
+}
+
+/// What the first bot offers.
+fn commands_of(client: &Client) -> Vec<BotCommand> {
+    client.state().bots[0].commands.clone().unwrap_or_default()
 }
 
 fn run(target: &str, bot: Option<&str>, name: &str, options: &[(&str, &str)]) -> Command {
@@ -123,7 +129,7 @@ fn a_command_says_all_a_host_needs_to_ask_for_its_options() {
         panic!("{bots:?}")
     };
     assert_eq!(bot.prefix.as_deref(), Some("!"));
-    let command = &bot.commands[0];
+    let command = &commands_of(&client)[0];
     assert_eq!(command.description.as_deref(), Some("The weather"));
     assert_eq!(
         (command.public, command.private, command.pm),
@@ -177,7 +183,7 @@ fn a_command_runs_where_its_bot_says_in_the_new_words_and_the_old_ones() {
             "helper",
             &format!(r#"{{"commands":[{json}]}}"#),
         );
-        let command = client.state().bots[0].commands[0].clone();
+        let command = commands_of(&client)[0].clone();
         assert_eq!(
             (command.public, command.private, command.pm),
             expected,
@@ -348,8 +354,7 @@ fn a_name_that_belongs_to_operators_and_services_never_goes_to_a_bot() {
             commands(&names)
         ),
     );
-    let offered = client.state().bots[0].commands.clone();
-    assert_eq!(offered.len(), 1);
+    assert_eq!(commands_of(&client).len(), 1);
     for name in &names[..6] {
         let command = run("#obby", Some("helper"), name, &[]);
         assert_eq!(
@@ -357,6 +362,52 @@ fn a_name_that_belongs_to_operators_and_services_never_goes_to_a_bot() {
             Some(Refusal::UnknownBotCommand)
         );
     }
+}
+
+#[test]
+fn a_bot_says_whether_it_told_us_its_commands() {
+    let mut client = joined();
+    in_channel(&mut client, &["helper"]);
+    assert_eq!(client.state().bots[0].commands, None, "asked, no answer");
+    offers(&mut client, "helper", r#"{"prefix":"!","commands":[]}"#);
+    assert_eq!(client.state().bots[0].commands, Some(vec![]), "it has none");
+    announced(&mut client, r#"{"nick":"helper","online":true}"#);
+    let bot = client.state().bots[0].clone();
+    assert_eq!((bot.online, bot.commands), (Some(true), Some(vec![])));
+    assert_eq!(bot.prefix.as_deref(), Some("!"));
+}
+
+#[test]
+fn a_bot_has_what_the_server_says_of_it_and_nothing_more() {
+    let mut client = joined();
+    announced(
+        &mut client,
+        r##"{"event":"add","bot_id":"b1","nick":"helper","realname":"Weather for all",
+        "scope":"server","transport":"both","status":"suspended","online":false,
+        "from_config":false,"channels":["#obby","#other"],"commands":[]}"##,
+    );
+    announced(
+        &mut client,
+        r#"{"nick":"plain","scope":"server","realname":"","status":"asleep","transport":"pigeon"}"#,
+    );
+    let told = Bot {
+        nick: "helper".into(),
+        id: Some("b1".into()),
+        network: true,
+        status: Some(BotStatus::Suspended),
+        online: Some(false),
+        realname: Some("Weather for all".into()),
+        channels: Some(vec!["#obby".into(), "#other".into()]),
+        transport: Some(BotTransport::Both),
+        commands: Some(vec![]),
+        ..Bot::default()
+    };
+    let silent = Bot {
+        nick: "plain".into(),
+        network: true,
+        ..Bot::default()
+    };
+    assert_eq!(client.state().bots, [told, silent]);
 }
 
 #[test]
@@ -383,7 +434,7 @@ fn a_command_is_one_word_that_shows() {
         "helper",
         &format!(r#"{{"commands":[{}]}}"#, listed.join(",")),
     );
-    let commands = client.state().bots[0].commands.clone();
+    let commands = commands_of(&client);
     let kept: Vec<_> = commands.iter().map(|it| it.name.as_str()).collect();
     assert_eq!(kept, ["wetter-für_2"]);
 }
@@ -591,9 +642,9 @@ fn a_list_too_long_for_one_line_arrives_in_pieces() {
     let bots = client.state().bots;
     let commands: Vec<_> = bots
         .iter()
-        .map(|bot| (bot.nick.as_str(), bot.commands.len()))
+        .map(|bot| (bot.nick.as_str(), bot.commands.as_ref().map(Vec::len)))
         .collect();
-    assert_eq!(commands, [("helper", 1), ("other", 0)]);
+    assert_eq!(commands, [("helper", Some(1)), ("other", None)]);
 }
 
 #[test]

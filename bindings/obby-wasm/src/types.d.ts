@@ -119,13 +119,35 @@ network: boolean,
  */
 from_config: boolean, 
 /**
+ * Whether an operator lets it work, when the server says. Only operators hear of one that may
+ * not.
+ */
+status: BotStatus | null, 
+/**
+ * True when it is there to answer, when the server says.
+ */
+online: boolean | null, 
+/**
+ * The name it shows beside its nick, when it has one and the server says.
+ */
+realname: string | null, 
+/**
+ * The channels it is in, when the server says. It can name some that we are not in.
+ */
+channels: Array<string> | null, 
+/**
+ * How the server reaches it, when the server says.
+ */
+transport: BotTransport | null, 
+/**
  * What people type before its commands in clients that know nothing of bots, such as `!`.
  */
 prefix: string | null, 
 /**
- * The commands it offers, without the ones in `PRIVILEGED_COMMANDS`.
+ * The commands it offers, without the ones in `PRIVILEGED_COMMANDS`. Nothing while we asked
+ * for them and have no answer yet, and empty when it has none.
  */
-commands: Array<BotCommand>, };
+commands: Array<BotCommand> | null, };
 
 /**
  * One command a bot offers.
@@ -263,6 +285,44 @@ export type BotOptionProblem =
  * It has to be one of the choices.
  */
 "not_a_choice";
+
+/**
+ * Whether an operator lets a bot work.
+ */
+export type BotStatus = 
+/**
+ * It works.
+ */
+"active" | 
+/**
+ * It waits for an operator to approve it.
+ */
+"pending" | 
+/**
+ * An operator stopped it.
+ */
+"suspended" | 
+/**
+ * An operator deleted it.
+ */
+"deleted";
+
+/**
+ * How a server reaches a bot.
+ */
+export type BotTransport = 
+/**
+ * Over a connection that the bot keeps open.
+ */
+"gateway" | 
+/**
+ * Over an address that the server calls.
+ */
+"webhook" | 
+/**
+ * Over both.
+ */
+"both";
 
 /**
  * A network the bouncer connects to.

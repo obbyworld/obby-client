@@ -111,10 +111,52 @@ pub struct Bot {
     pub network: bool,
     /// True when an operator configured this bot, rather than it registering itself.
     pub from_config: bool,
+    /// Whether an operator lets it work, when the server says. Only operators hear of one that may
+    /// not.
+    pub status: Option<BotStatus>,
+    /// True when it is there to answer, when the server says.
+    pub online: Option<bool>,
+    /// The name it shows beside its nick, when it has one and the server says.
+    pub realname: Option<String>,
+    /// The channels it is in, when the server says. It can name some that we are not in.
+    pub channels: Option<Vec<String>>,
+    /// How the server reaches it, when the server says.
+    pub transport: Option<BotTransport>,
     /// What people type before its commands in clients that know nothing of bots, such as `!`.
     pub prefix: Option<String>,
-    /// The commands it offers, without the ones in [`PRIVILEGED_COMMANDS`].
-    pub commands: Vec<BotCommand>,
+    /// The commands it offers, without the ones in [`PRIVILEGED_COMMANDS`]. Nothing while we asked
+    /// for them and have no answer yet, and empty when it has none.
+    pub commands: Option<Vec<BotCommand>>,
+}
+
+/// Whether an operator lets a bot work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum BotStatus {
+    /// It works.
+    Active,
+    /// It waits for an operator to approve it.
+    Pending,
+    /// An operator stopped it.
+    Suspended,
+    /// An operator deleted it.
+    Deleted,
+}
+
+/// How a server reaches a bot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum BotTransport {
+    /// Over a connection that the bot keeps open.
+    Gateway,
+    /// Over an address that the server calls.
+    Webhook,
+    /// Over both.
+    Both,
 }
 
 impl Bot {
@@ -283,7 +325,8 @@ impl BotCommand {
         }
         let options = value.field("options").and_then(Json::as_array);
         Some(Self {
-            name: field_string(value, "name").filter(|name| is_one_word(name))?,
+            name: field_string(value, "name")
+                .filter(|name| is_one_word(name) && !is_privileged(name))?,
             description: field_string(value, "description"),
             public,
             private,
@@ -528,11 +571,8 @@ fn is_loopback(host: &str) -> bool {
 pub(crate) struct BotInfo {
     /// True when the server is withdrawing the bot.
     pub removed: bool,
-    /// The bot, with no commands on it yet: those go through [`Bots::set_commands`], which is where
-    /// the privileged-name rule lives.
+    /// The bot.
     pub bot: Bot,
-    /// The commands the announcement carried.
-    pub commands: Vec<BotCommand>,
 }
 
 impl BotInfo {
@@ -540,6 +580,7 @@ impl BotInfo {
     pub(crate) fn decode(payload: &str) -> Option<Self> {
         let value = decode_tag_json(payload)?;
         let nick = field_string(&value, "nick")?;
+        let word = |name| value.field(name).and_then(Json::as_str);
         Some(Self {
             removed: field_string(&value, "event").as_deref() == Some("remove"),
             bot: Bot {
@@ -547,10 +588,28 @@ impl BotInfo {
                 id: field_string(&value, "bot_id"),
                 network: field_string(&value, "scope").as_deref() == Some("server"),
                 from_config: value.field("from_config") == Some(&Json::Bool(true)),
+                status: match word("status") {
+                    Some("active") => Some(BotStatus::Active),
+                    Some("pending") => Some(BotStatus::Pending),
+                    Some("suspended") => Some(BotStatus::Suspended),
+                    Some("deleted") => Some(BotStatus::Deleted),
+                    _ => None,
+                },
+                online: match value.field("online") {
+                    Some(Json::Bool(online)) => Some(*online),
+                    _ => None,
+                },
+                realname: field_string(&value, "realname").filter(|name| !name.is_empty()),
+                channels: value.field("channels").map(|_| texts(&value, "channels")),
+                transport: match word("transport") {
+                    Some("gateway") => Some(BotTransport::Gateway),
+                    Some("webhook") => Some(BotTransport::Webhook),
+                    Some("both") => Some(BotTransport::Both),
+                    _ => None,
+                },
                 prefix: field_string(&value, "prefix"),
-                commands: Vec::new(),
+                commands: value.field("commands").map(|_| bot_commands(&value)),
             },
-            commands: bot_commands(&value),
         })
     }
 }
@@ -588,7 +647,8 @@ fn decode_tag_json(payload: &str) -> Option<Json> {
     Json::parse(core::str::from_utf8(&bytes).ok()?)
 }
 
-/// The `commands` array of a bot payload, skipping any entry whose name is not one word to type.
+/// The `commands` array of a bot payload, skipping any entry whose name is not one word to type
+/// or never goes to a bot.
 fn bot_commands(value: &Json) -> Vec<BotCommand> {
     value
         .field("commands")
@@ -653,30 +713,15 @@ impl Bots {
 
     /// Take the passwords out of what a bot says it was asked.
     pub(crate) fn hide_passwords(&self, key: &str, invoked: &mut BotInvocation) {
-        let commands = self.known.get(key).map_or(&[][..], |bot| &bot.commands);
+        let commands = self.known.get(key).and_then(|bot| bot.commands.as_ref());
         let command = commands
-            .iter()
+            .into_iter()
+            .flatten()
             .find(|command| command.name.eq_ignore_ascii_case(&invoked.command));
         if let Some(command) = command {
             let options = &mut invoked.options;
             options.retain(|name, _| !command.takes_password(name));
         }
-    }
-
-    /// Record the commands a bot offers, without the names that never go to a bot.
-    ///
-    /// A bot we have never been told about is refused outright. Accepting a command list from an
-    /// arbitrary nick would let anyone put entries in the command menu, and the reference client
-    /// has exactly that gap on its parallel workflow protocol.
-    pub(crate) fn set_commands(&mut self, key: &str, commands: Vec<BotCommand>) -> bool {
-        let Some(bot) = self.known.get_mut(key) else {
-            return false;
-        };
-        bot.commands = commands
-            .into_iter()
-            .filter(|command| !is_privileged(&command.name))
-            .collect();
-        true
     }
 }
 
@@ -783,45 +828,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_bot_cannot_claim_a_privileged_name() {
-        let mut bots = Bots::default();
-        bots.insert(
-            "helper".to_string(),
-            Bot {
-                nick: "helper".to_string(),
-                from_config: false,
-                ..Bot::default()
-            },
-        );
-        assert!(bots.set_commands(
-            "helper",
-            alloc::vec![
-                BotCommand {
-                    name: "weather".to_string(),
-                    ..BotCommand::default()
-                },
-                BotCommand {
-                    name: "IdentIfy".to_string(),
-                    ..BotCommand::default()
-                },
-            ]
-        ));
-        let commands = &bots.get("helper").expect("the bot").commands;
-        assert_eq!(commands.len(), 1);
-        assert_eq!(commands[0].name, "weather");
-    }
-
-    #[test]
-    fn commands_from_a_nick_we_never_heard_of_are_refused() {
-        let mut bots = Bots::default();
-        assert!(
-            !bots.set_commands("stranger", alloc::vec![]),
-            "anyone could otherwise put entries in the command menu"
-        );
-        assert_eq!(bots.by_rank(), [] as [&Bot; 0]);
-    }
-
     fn base64(text: &str) -> String {
         use base64::Engine as _;
         base64::engine::general_purpose::STANDARD.encode(text)
@@ -837,9 +843,10 @@ mod tests {
         assert_eq!(info.bot.nick, "weatherbot");
         assert_eq!(info.bot.id.as_deref(), Some("b1"));
         assert!(info.bot.from_config);
-        assert_eq!(info.commands.len(), 2);
-        assert_eq!(info.commands[0].description.as_deref(), Some("the weather"));
-        assert_eq!(info.commands[1].description, None);
+        let commands = info.bot.commands.expect("its commands");
+        assert_eq!(commands.len(), 2);
+        assert_eq!(commands[0].description.as_deref(), Some("the weather"));
+        assert_eq!(commands[1].description, None);
     }
 
     #[test]

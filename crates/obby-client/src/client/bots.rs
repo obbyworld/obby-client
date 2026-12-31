@@ -50,24 +50,28 @@ impl Client {
         let mut bot = self.bots.get(key.as_str()).cloned().unwrap_or_default();
         bot.nick.clone_from(&nick);
         bot.prefix = prefix;
-        if self.bots.insert(key.as_str().to_string(), bot) {
-            self.bots.set_commands(key.as_str(), commands);
+        bot.commands = Some(commands);
+        if self.bots.insert(key.into_string(), bot) {
             self.events.push_back(Event::BotsChanged { nick });
         }
         true
     }
 
     fn apply_announcement(&mut self, payload: &str) {
-        let Some(info) = BotInfo::decode(payload) else {
+        let Some(BotInfo { removed, mut bot }) = BotInfo::decode(payload) else {
             self.dropped_lines = self.dropped_lines.saturating_add(1);
             return;
         };
-        let nick = info.bot.nick.clone();
+        let nick = bot.nick.clone();
         let key = self.isupport.fold(&nick).into_string();
-        if info.removed {
-            self.bots.remove(&key);
-        } else if self.bots.insert(key.clone(), info.bot) {
-            self.bots.set_commands(&key, info.commands);
+        let held = self.bots.remove(&key);
+        if !removed {
+            // what the bot told us itself stays where the server says nothing about it
+            if let Some(held) = held {
+                bot.prefix = bot.prefix.or(held.prefix);
+                bot.commands = bot.commands.or(held.commands);
+            }
+            self.bots.insert(key, bot);
         }
         self.events.push_back(Event::BotsChanged { nick });
     }
@@ -171,7 +175,7 @@ impl Client {
                 return None;
             }
             let is_it = |command: &&BotCommand| command.name.eq_ignore_ascii_case(name);
-            Some((bot, bot.commands.iter().find(is_it)?))
+            Some((bot, bot.commands.iter().flatten().find(is_it)?))
         })
     }
 

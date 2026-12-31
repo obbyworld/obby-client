@@ -261,8 +261,13 @@ class Bot {
     this.id,
     required this.network,
     required this.fromConfig,
+    this.status,
+    this.online,
+    this.realname,
+    this.channels,
+    this.transport,
     this.prefix,
-    required this.commands,
+    this.commands,
   });
 
   factory Bot.fromJson(Map<String, dynamic> json) => Bot(
@@ -270,8 +275,13 @@ class Bot {
     id: json['id'] == null ? null : json['id'] as String,
     network: json['network'] as bool? ?? false,
     fromConfig: json['from_config'] as bool? ?? false,
+    status: json['status'] == null ? null : BotStatus.fromWire(json['status'] as String),
+    online: json['online'] == null ? null : json['online'] as bool? ?? false,
+    realname: json['realname'] == null ? null : json['realname'] as String,
+    channels: json['channels'] == null ? null : (json['channels'] as List? ?? const []).map((e) => e as String).toList(),
+    transport: json['transport'] == null ? null : BotTransport.fromWire(json['transport'] as String),
     prefix: json['prefix'] == null ? null : json['prefix'] as String,
-    commands: (json['commands'] as List? ?? const []).map((e) => BotCommand.fromJson(e as Map<String, dynamic>)).toList(),
+    commands: json['commands'] == null ? null : (json['commands'] as List? ?? const []).map((e) => BotCommand.fromJson(e as Map<String, dynamic>)).toList(),
   );
 
   Map<String, dynamic> toJson() => {
@@ -279,8 +289,13 @@ class Bot {
     'id': id,
     'network': network,
     'from_config': fromConfig,
+    'status': status?.wire,
+    'online': online,
+    'realname': realname,
+    'channels': channels?.map((e) => e).toList(),
+    'transport': transport?.wire,
     'prefix': prefix,
-    'commands': commands.map((e) => e.toJson()).toList(),
+    'commands': commands?.map((e) => e.toJson()).toList(),
   };
 
   @override
@@ -291,11 +306,16 @@ class Bot {
       id == other.id &&
       network == other.network &&
       fromConfig == other.fromConfig &&
+      status == other.status &&
+      online == other.online &&
+      realname == other.realname &&
+      _isSame(channels, other.channels) &&
+      transport == other.transport &&
       prefix == other.prefix &&
       _isSame(commands, other.commands);
 
   @override
-  int get hashCode => Object.hashAll([nick, id, network, fromConfig, prefix, _hashOf(commands)]);
+  int get hashCode => Object.hashAll([nick, id, network, fromConfig, status, online, realname, _hashOf(channels), transport, prefix, _hashOf(commands)]);
 
   /// The bot's nick.
   final String nick;
@@ -309,11 +329,28 @@ class Bot {
   /// True when an operator configured this bot, rather than it registering itself.
   final bool fromConfig;
 
+  /// Whether an operator lets it work, when the server says. Only operators hear of one that may
+  /// not.
+  final BotStatus? status;
+
+  /// True when it is there to answer, when the server says.
+  final bool? online;
+
+  /// The name it shows beside its nick, when it has one and the server says.
+  final String? realname;
+
+  /// The channels it is in, when the server says. It can name some that we are not in.
+  final List<String>? channels;
+
+  /// How the server reaches it, when the server says.
+  final BotTransport? transport;
+
   /// What people type before its commands in clients that know nothing of bots, such as `!`.
   final String? prefix;
 
-  /// The commands it offers, without the ones in `PRIVILEGED_COMMANDS`.
-  final List<BotCommand> commands;
+  /// The commands it offers, without the ones in `PRIVILEGED_COMMANDS`. Nothing while we asked
+  /// for them and have no answer yet, and empty when it has none.
+  final List<BotCommand>? commands;
 }
 
 /// One command a bot offers.
@@ -521,6 +558,42 @@ enum BotOptionProblem {
   const BotOptionProblem(this.wire);
 
   static BotOptionProblem fromWire(String wire) =>
+      values.firstWhere((value) => value.wire == wire);
+
+  final String wire;
+}
+
+/// Whether an operator lets a bot work.
+enum BotStatus {
+  /// It works.
+  active('active'),
+  /// It waits for an operator to approve it.
+  pending('pending'),
+  /// An operator stopped it.
+  suspended('suspended'),
+  /// An operator deleted it.
+  deleted('deleted');
+
+  const BotStatus(this.wire);
+
+  static BotStatus fromWire(String wire) =>
+      values.firstWhere((value) => value.wire == wire);
+
+  final String wire;
+}
+
+/// How a server reaches a bot.
+enum BotTransport {
+  /// Over a connection that the bot keeps open.
+  gateway('gateway'),
+  /// Over an address that the server calls.
+  webhook('webhook'),
+  /// Over both.
+  both('both');
+
+  const BotTransport(this.wire);
+
+  static BotTransport fromWire(String wire) =>
       values.firstWhere((value) => value.wire == wire);
 
   final String wire;
