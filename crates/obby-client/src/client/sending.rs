@@ -142,16 +142,20 @@ struct Outgoing {
     deadline_ms: Option<u64>,
     /// The `PING` is out behind everything we sent of this.
     is_chased: bool,
-    /// The host knows that this failed. We wait for the answers to the parts that went out with the
-    /// refused one, so that no later message gets them.
+    /// The host knows that this failed. We wait for the answers to the parts that went out, so that
+    /// no later message gets them.
     is_over: bool,
 }
 
 impl Outgoing {
     /// The `PING` behind this message. A server takes our lines in order, so once it answers this
-    /// one it is done with every line before it.
+    /// one it is done with every line before it. It counts the parts before it, because we may send
+    /// more of them until the answer comes.
     fn ping(&self) -> RawMessage {
-        RawMessage::new("PING", [alloc::format!("{PING_PREFIX}{}", self.serial)])
+        let is_before = |part: &&Part| part.is_sent || self.proof == Proof::Pong;
+        let parts = self.parts.iter().filter(is_before).count();
+        let token = alloc::format!("{PING_PREFIX}{}-{parts}", self.serial);
+        RawMessage::new("PING", [token])
     }
 }
 
@@ -178,6 +182,17 @@ impl Sending {
                 .position(|part| part.is_sent && !part.is_done && matches(send, part))?;
             Some((at, part))
         })
+    }
+
+    /// The first part without an answer among this many of a message.
+    fn before_ping(&self, serial: u64, parts: usize) -> Option<(usize, usize)> {
+        let at = self
+            .outgoing
+            .iter()
+            .position(|send| send.serial == serial)?;
+        let mut before = self.outgoing.get(at)?.parts.iter().take(parts);
+        let part = before.position(|part| part.is_sent && !part.is_done)?;
+        Some((at, part))
     }
 
     /// True while the server has something of ours and has not said what became of it.
@@ -558,19 +573,24 @@ impl Client {
         let Some(found) = self.sending.refused(message, &self.isupport) else {
             return false;
         };
-        if let Some(id) = self.sending.id_at(found) {
-            let reason = SendFailure::Refused { code, text };
-            self.events.push_back(Event::SendFailed { id, reason });
-        }
-        let mut is_message = false;
-        if let Some(send) = self.sending.outgoing.get_mut(found.0) {
-            self.pacer.forget_send(send.serial, None);
-            send.parts.retain(|part| part.is_sent);
-            send.is_over = true;
-            is_message = send.id.is_some();
-        }
+        let send = self.sending.outgoing.get(found.0);
+        let is_message = send.is_some_and(|send| send.id.is_some());
+        self.give_up(found.0, SendFailure::Refused { code, text });
         self.finish_part(found);
         is_message
+    }
+
+    /// Tell the host that this message failed, and keep the parts the server still has.
+    fn give_up(&mut self, at: usize, reason: SendFailure) {
+        let Some(send) = self.sending.outgoing.get_mut(at) else {
+            return;
+        };
+        if let Some(id) = send.id.filter(|_| !send.is_over) {
+            self.events.push_back(Event::SendFailed { id, reason });
+        }
+        self.pacer.forget_send(send.serial, None);
+        send.parts.retain(|part| part.is_sent);
+        send.is_over = true;
     }
 
     /// Fold a line into the model and settle the part of a message it answers.
@@ -615,17 +635,21 @@ impl Client {
 
     /// The server answered the `PING` behind a message, so it is done with everything before it.
     pub(super) fn settle_pong(&mut self, token: &str) {
-        let serial = token.strip_prefix(PING_PREFIX).map(str::parse::<u64>);
-        let Some(Ok(serial)) = serial else { return };
-        let past = |send: &Outgoing| send.serial == serial && send.is_chased;
-        let lost = self
-            .sending
-            .part(|send, _| past(send) && (send.is_over || send.proof != Proof::Pong));
-        if let Some((at, _)) = lost {
-            self.fail_send(at, SendFailure::Unanswered);
-        }
-        while let Some(found) = self.sending.part(|send, _| past(send)) {
-            self.record_part(found);
+        let numbers = token.strip_prefix(PING_PREFIX);
+        let Some((serial, parts)) = numbers.and_then(|numbers| numbers.split_once('-')) else {
+            return;
+        };
+        let (Ok(serial), Ok(parts)) = (serial.parse::<u64>(), parts.parse()) else {
+            return;
+        };
+        while let Some(found) = self.sending.before_ping(serial, parts) {
+            let send = self.sending.outgoing.get(found.0);
+            if send.is_some_and(|send| send.proof == Proof::Pong && !send.is_over) {
+                self.record_part(found);
+            } else {
+                self.give_up(found.0, SendFailure::Unanswered);
+                self.finish_part(found);
+            }
         }
     }
 

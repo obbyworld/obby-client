@@ -231,9 +231,9 @@ fn each_refusal_is_for_one_part_and_never_for_a_later_message() {
             &[
                 refused,
                 refused,
-                ":s PONG s :obby-sent-0",
+                ":s PONG s :obby-sent-0-1",
                 ":me!u@h PRIVMSG #obby :three",
-                ":s PONG s :obby-sent-1",
+                ":s PONG s :obby-sent-1-1",
             ],
         );
         let ends = ends(&events);
@@ -388,7 +388,7 @@ fn a_refusal_fails_the_message_it_names_and_records_nothing() {
             &mut client,
             &[
                 ":s 404 me #obby :Cannot send to channel",
-                ":s PONG s :obby-sent-0",
+                ":s PONG s :obby-sent-0-1",
             ],
         );
         assert_eq!(
@@ -464,6 +464,33 @@ fn a_silent_server_fails_a_message_only_once_it_went_past_it() {
             [(1, end)]
         );
     }
+}
+
+#[test]
+fn an_answer_to_a_ping_says_nothing_about_what_left_after_it() {
+    let mut client = connected("echo-message");
+    let long = vec!["word ".repeat(60); 7].join("\n");
+    let first = say(&mut client, 1, &long);
+    client.tick(at(30_000));
+    let asked = written(&mut client);
+    let echo = |line: &String| format!(":me!u@h {line}");
+    let answers: Vec<String> = first.iter().map(echo).collect();
+    let answers: Vec<&str> = answers.iter().map(String::as_str).collect();
+    let mut events = hear_at(&mut client, at(31_000), &answers);
+    client.tick(at(31_000));
+    let second = written(&mut client);
+    assert_eq!((first.len(), second.len()), (6, 1));
+    // the server is silent again, so we ask again
+    client.tick(at(61_000));
+
+    let token = asked.last().unwrap().strip_prefix("PING ").unwrap();
+    let answers = [format!(":s PONG s :{token}"), echo(&second[0])];
+    events.extend(hear_at(
+        &mut client,
+        at(62_000),
+        &answers.each_ref().map(String::as_str),
+    ));
+    assert_eq!(ends(&events), [(1, None)]);
 }
 
 #[test]

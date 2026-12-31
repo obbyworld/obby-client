@@ -313,7 +313,7 @@ fn without_an_echo_history_gives_our_own_message_its_id_and_shows_it_once() {
         },
         NOW,
     );
-    hear(&mut client, &[":s PONG s :obby-sent-0"]);
+    hear(&mut client, &[":s PONG s :obby-sent-0-1"]);
     let key = client.messages("#obby", None, 1)[0].key;
     client.send(
         Command::History {
@@ -624,7 +624,7 @@ fn we_catch_up_by_the_clock_of_the_server() {
         },
         now,
     );
-    hear(&mut client, &[":s PONG s :obby-sent-0"]);
+    hear(&mut client, &[":s PONG s :obby-sent-0-1"]);
     assert_eq!(held(&client, "#obby"), ["before", "with our own time"]);
     reconnect(&mut client, CAPS);
     assert_eq!(
@@ -896,7 +896,7 @@ fn a_gap_in_front_of_our_own_message_is_closed_too() {
         },
         now,
     );
-    let sent = ":s PONG s :obby-sent-0";
+    let sent = ":s PONG s :obby-sent-0-1";
     let gap = ("bob", time("12:05"), time("23:00"));
     assert_eq!(gaps(&hear_at(&mut client, now, &[sent])), [gap]);
     let list = [":s BATCH +t draft/chathistory-targets", ":s BATCH -t"];

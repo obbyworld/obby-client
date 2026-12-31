@@ -4,6 +4,7 @@
   text, waited for about 5 seconds each. Now the first one leaves at once, and the ones after it as the
   server answers. On a server without `echo-message` and `labeled-response` they wait as before.
 - A long text no longer makes `UnrealIRCd` and `ObbyIRCd` disconnect you for sending too much.
+- A long message on a slow server no longer ends with `ObbyEventSendFailed` while its last part is still on its way.
 
 ## 0.5.0
 
