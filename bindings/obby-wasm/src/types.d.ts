@@ -744,7 +744,13 @@ tags?: { [key in string]: string } | null,
  * A file to somebody we encrypt with, after the host uploaded it. The text is its caption, and
  * may be empty.
  */
-file?: EncryptedFile | null, } | 
+file?: EncryptedFile | null, 
+/**
+ * Send it encrypted or not at all. In a chat that is not encrypted it ends in
+ * `"not_encrypted"`. Set it to send again
+ * what was written in an encrypted chat, which may be encrypted no longer.
+ */
+encrypted_only?: boolean | null, } | 
 /**
  * Change our nick.
  */
@@ -4635,6 +4641,11 @@ export type WithheldReason =
  * The chat is encrypted and has no working session. We offered a new one.
  */
 "not_ready" | 
+/**
+ * The chat is not encrypted, and this must not go out as plain text: the host asked for that, or
+ * the user ended encryption while it waited its turn.
+ */
+"not_encrypted" | 
 /**
  * They use another key, and the user has to review it first.
  */

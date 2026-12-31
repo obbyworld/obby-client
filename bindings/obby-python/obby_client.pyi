@@ -536,6 +536,11 @@ class CommandSend(TypedDict):
     """A file to somebody we encrypt with, after the host uploaded it. The text is its caption, and
     may be empty.
     """
+    encrypted_only: NotRequired[bool | None]
+    """Send it encrypted or not at all. In a chat that is not encrypted it ends in
+    `"not_encrypted"`. Set it to send again
+    what was written in an encrypted chat, which may be encrypted no longer.
+    """
 
 class CommandSetNick(TypedDict):
     """Change our nick."""
@@ -3239,12 +3244,14 @@ class WhoisSession(TypedDict):
 
 # Why a message was not sent.
 # - "not_ready": The chat is encrypted and has no working session. We offered a new one.
+# - "not_encrypted": The chat is not encrypted, and this must not go out as plain text: the host asked for that, or
+#   the user ended encryption while it waited its turn.
 # - "key_changed": They use another key, and the user has to review it first.
 # - "keys_unavailable": The saved keys could not be read, so we do not know which chats are encrypted.
 # - "too_long": It is too long to encrypt as one message.
 # - "not_encryptable": It has no encrypted form, such as a notice or one line to several people.
 # - "unconfirmed": It went out encrypted and the server did not return it before the connection dropped, or
 #   before many others. It may have arrived.
-WithheldReason = Literal["not_ready", "key_changed", "keys_unavailable", "too_long", "not_encryptable", "unconfirmed"]
+WithheldReason = Literal["not_ready", "not_encrypted", "key_changed", "keys_unavailable", "too_long", "not_encryptable", "unconfirmed"]
 
 # --- generated model types: end ---

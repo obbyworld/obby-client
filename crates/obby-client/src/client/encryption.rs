@@ -258,7 +258,7 @@ impl Client {
         }
     }
 
-    fn is_withheld(&self, target: &str) -> bool {
+    pub(super) fn is_withheld(&self, target: &str) -> bool {
         let casemapping = self.isupport.casemapping();
         self.person_in(target)
             .is_some_and(|nick| self.chats.is_withheld(nick, casemapping))

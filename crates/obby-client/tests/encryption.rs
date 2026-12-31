@@ -529,8 +529,181 @@ fn what_was_said_in_private_stays_private_when_encryption_ends_before_its_turn()
     alice.assert_never_sent(SECRET);
     let endings = alice.endings();
     assert_eq!(endings.len(), 20);
-    let not_ready = withheld(WithheldReason::NotReady);
-    assert!(endings.contains(&(20, Some(not_ready))));
+    let not_encrypted = withheld(WithheldReason::NotEncrypted);
+    assert!(endings.contains(&(20, Some(not_encrypted))));
+}
+
+/// What happens to a message that has to be encrypted, or nothing when it goes out.
+fn verdict(state: &EncryptionState) -> Option<WithheldReason> {
+    match state {
+        EncryptionState::None | EncryptionState::OfferReceived => {
+            Some(WithheldReason::NotEncrypted)
+        }
+        EncryptionState::Established {
+            peer_closed: false, ..
+        } => None,
+        EncryptionState::Established {
+            peer_closed: true, ..
+        }
+        | EncryptionState::Negotiating
+        | EncryptionState::Stopped { .. } => Some(WithheldReason::NotReady),
+        EncryptionState::KeyChanged { .. } => Some(WithheldReason::KeyChanged),
+    }
+}
+
+/// Somebody who has a chat with bob, in every state that chat can be in.
+fn in_every_state() -> Vec<Person> {
+    let new = |caps: &str| {
+        let mut alice = Person::new("alice", 1, SavedKeys::default());
+        alice.connect(caps);
+        alice.feed(":bob!u@h PRIVMSG alice :hello");
+        alice
+    };
+    let started = |caps: &str| {
+        let mut alice = new(caps);
+        alice.act("bob", EncryptionAction::Start);
+        alice
+    };
+    let offered = || {
+        let mut alice = new(ECHO);
+        let mut bob = Person::new("bob", 2, SavedKeys::default());
+        bob.connect(ECHO);
+        bob.act("alice", EncryptionAction::Start);
+        relay(&mut alice, &mut bob, ECHO);
+        alice
+    };
+    let live = || pair(ECHO).0;
+
+    let mut without_keys = Person::unloaded("alice", 1);
+    without_keys.connect(ECHO);
+    let mut rejecting = offered();
+    rejecting.act("bob", EncryptionAction::Reject);
+    let mut ended = live();
+    ended.act("bob", EncryptionAction::End);
+
+    let mut unanswered = started(ECHO);
+    unanswered.wait(20_000);
+    let mut rejected = started(ECHO);
+    let mut bob = Person::new("bob", 2, SavedKeys::default());
+    bob.connect(ECHO);
+    relay(&mut rejected, &mut bob, ECHO);
+    bob.act("alice", EncryptionAction::Reject);
+    relay(&mut rejected, &mut bob, ECHO);
+    let mut reconnected = live();
+    reconnected.client.handle_disconnected();
+    reconnected.connect(ECHO);
+    let keys = live().saved.unwrap_or_default();
+    let mut restarted = Person::new("alice", 9, keys);
+    restarted.connect(ECHO);
+    let mut outdated = started(ECHO);
+    // an offer of a version we do not know
+    outdated.feed("@+obby.world/e2ee=eyJ0IjoiaW5pdCIsInYiOjJ9 :bob!u@h PRIVMSG alice :?obe2ee:");
+    let mut unseeded = Person::new("alice", 1, SavedKeys::default());
+    unseeded.client = Client::new(Config::new("alice"));
+    unseeded.client.load_keys(SavedKeys::default());
+    unseeded.connect(ECHO);
+    unseeded.act("bob", EncryptionAction::Start);
+
+    let mut verified = live();
+    let safety_number = verified.shown();
+    verified.act("bob", EncryptionAction::MarkVerified { safety_number });
+    let (mut closed, mut bob) = pair(ECHO);
+    bob.act("alice", EncryptionAction::End);
+    relay(&mut closed, &mut bob, ECHO);
+    let mut changed = live();
+    let mut other = Person::new("bob", 9, SavedKeys::default());
+    other.connect(ECHO);
+    other.act("alice", EncryptionAction::Start);
+    relay(&mut changed, &mut other, ECHO);
+
+    vec![
+        new(ECHO),
+        without_keys,
+        offered(),
+        rejecting,
+        ended,
+        started(ECHO),
+        started("batch"),
+        unanswered,
+        rejected,
+        reconnected,
+        restarted,
+        outdated,
+        unseeded,
+        live(),
+        verified,
+        closed,
+        changed,
+    ]
+}
+
+fn encrypted_only() -> SendOptions {
+    SendOptions {
+        encrypted_only: true,
+        ..SendOptions::default()
+    }
+}
+
+#[test]
+fn a_message_that_has_to_be_encrypted_is_or_never_leaves_in_any_state() {
+    let mut seen = Vec::new();
+    for mut alice in in_every_state() {
+        let state = chat(&alice).unwrap_or_default();
+        alice.take_lines();
+        let said = alice.said;
+        alice.send("bob", SECRET, encrypted_only());
+        while alice.catch_up() {}
+        alice.take_lines();
+        alice.assert_never_sent(SECRET);
+        let reason = verdict(&state);
+        let ended: Vec<_> = reason
+            .map(|reason| (said + 1, Some(withheld(reason))))
+            .into_iter()
+            .collect();
+        assert_eq!(alice.endings(), ended, "{state:?}");
+        seen.push(state);
+    }
+    let kinds = |state: &EncryptionState| core::mem::discriminant(state);
+    let distinct: std::collections::HashSet<_> = seen.iter().map(kinds).collect();
+    assert_eq!(distinct.len(), 6, "{seen:?}");
+    let has = |wanted: EncryptionProblem| {
+        let is_it = |state: &EncryptionState| *state == EncryptionState::Stopped { reason: wanted };
+        seen.iter().any(is_it)
+    };
+    for reason in [
+        EncryptionProblem::SessionLost,
+        EncryptionProblem::NoResponse,
+        EncryptionProblem::Rejected,
+        EncryptionProblem::UnsupportedVersion,
+        EncryptionProblem::UnsupportedServer,
+        EncryptionProblem::NotSeeded,
+    ] {
+        assert!(has(reason), "{reason:?} in {seen:?}");
+    }
+}
+
+#[test]
+fn a_message_that_has_to_be_encrypted_reaches_only_its_reader() {
+    let (mut alice, mut bob) = pair(ECHO);
+    alice.send("bob", SECRET, encrypted_only());
+    relay(&mut alice, &mut bob, ECHO);
+    assert_eq!(bob.last_text("alice"), Some(SECRET));
+    alice.assert_all_arrived();
+
+    for target in ["#room", "eve", "@#room"] {
+        let said = alice.said;
+        alice.send(target, SECRET, encrypted_only());
+        let failed = (said + 1, Some(withheld(WithheldReason::NotEncrypted)));
+        assert_eq!(alice.endings().pop(), Some(failed), "{target}");
+    }
+    let mut unreadable = Person::new("alice", 9, SavedKeys::malformed());
+    unreadable.connect(ECHO);
+    unreadable.send("bob", SECRET, encrypted_only());
+    assert_eq!(unreadable.refusals(), [WithheldReason::KeysUnavailable]);
+    for person in [&mut alice, &mut unreadable] {
+        person.take_lines();
+        person.assert_never_sent(SECRET);
+    }
 }
 
 #[test]

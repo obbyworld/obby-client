@@ -1519,6 +1519,7 @@ class CommandSend extends Command {
     this.context,
     this.tags,
     this.file,
+    this.encryptedOnly,
   });
 
   factory CommandSend.fromJson(Map<String, dynamic> json) => CommandSend(
@@ -1530,6 +1531,7 @@ class CommandSend extends Command {
     context: json['context'] == null ? null : json['context'] as String,
     tags: json['tags'] == null ? null : (json['tags'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v as String)),
     file: json['file'] == null ? null : EncryptedFile.fromJson(json['file'] as Map<String, dynamic>),
+    encryptedOnly: json['encrypted_only'] == null ? null : json['encrypted_only'] as bool? ?? false,
   );
 
   @override
@@ -1543,6 +1545,7 @@ class CommandSend extends Command {
     'context': context,
     'tags': tags?.map((k, v) => MapEntry(k, v)),
     'file': file?.toJson(),
+    'encrypted_only': encryptedOnly,
   };
 
   @override
@@ -1556,10 +1559,11 @@ class CommandSend extends Command {
       replyTo == other.replyTo &&
       context == other.context &&
       _isSame(tags, other.tags) &&
-      file == other.file;
+      file == other.file &&
+      encryptedOnly == other.encryptedOnly;
 
   @override
-  int get hashCode => Object.hashAll([id, target, text, kind, replyTo, context, _hashOf(tags), file]);
+  int get hashCode => Object.hashAll([id, target, text, kind, replyTo, context, _hashOf(tags), file, encryptedOnly]);
 
   /// The host's own id for this message.
   final int id;
@@ -1585,6 +1589,11 @@ class CommandSend extends Command {
   /// A file to somebody we encrypt with, after the host uploaded it. The text is its caption, and
   /// may be empty.
   final EncryptedFile? file;
+
+  /// Send it encrypted or not at all. In a chat that is not encrypted it ends in
+  /// `WithheldReason.notEncrypted`. Set it to send again
+  /// what was written in an encrypted chat, which may be encrypted no longer.
+  final bool? encryptedOnly;
 }
 
 /// Change our nick.
@@ -11320,6 +11329,9 @@ class WhoisSession {
 enum WithheldReason {
   /// The chat is encrypted and has no working session. We offered a new one.
   notReady('not_ready'),
+  /// The chat is not encrypted, and this must not go out as plain text: the host asked for that, or
+  /// the user ended encryption while it waited its turn.
+  notEncrypted('not_encrypted'),
   /// They use another key, and the user has to review it first.
   keyChanged('key_changed'),
   /// The saved keys could not be read, so we do not know which chats are encrypted.

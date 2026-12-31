@@ -5,6 +5,7 @@
 {"type":"send","id":<id>,"target":"<to>","text":"<text>","kind":"action","context":"<c>"}
 {"type":"send","id":<id>,"target":"<to>!u@h","text":"<text>","tags":{"+x":"<text>"}}
 {"type":"send","id":<id>,"target":"<c>","text":"<t>"}
+{"type":"send","id":<id>,"target":"<to>","text":"<text>","encrypted_only":true}
 {"type":"send_raw_line","line":"PRIVMSG <to> :<text>"}
 {"type":"send_raw_line","line":"@+x=1 privmsg #a,<to> :<text>"}
 {"type":"send_raw_line","line":"NOTICE <to> :<text>"}

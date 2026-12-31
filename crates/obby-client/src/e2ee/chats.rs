@@ -110,6 +110,9 @@ pub(crate) enum Body<'a> {
 pub enum WithheldReason {
     /// The chat is encrypted and has no working session. We offered a new one.
     NotReady,
+    /// The chat is not encrypted, and this must not go out as plain text: the host asked for that, or
+    /// the user ended encryption while it waited its turn.
+    NotEncrypted,
     /// They use another key, and the user has to review it first.
     KeyChanged,
     /// The saved keys could not be read, so we do not know which chats are encrypted.

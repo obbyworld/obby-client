@@ -27,6 +27,9 @@ list that it has none. In Rust a `Bot` literal needs its new fields.
   encrypted.
 - `manage_bot` approves, suspends, unsuspends or deletes a bot, for an operator. It ends as `log_in_as_operator`
   does, after a `bots_changed` with what the bot is now.
+- `encrypted_only` in the options of a `send` sends the message encrypted or not at all. In a chat that is not
+  encrypted it ends in `send_failed`, withheld as `not_encrypted`. The same new reason ends a message of an
+  encrypted chat that waited its turn while you ended encryption, which was `not_ready`.
 
 ## 0.6.0
 

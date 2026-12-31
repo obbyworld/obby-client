@@ -25,6 +25,10 @@ has none.
   A `switch` over a `SendFailure` needs a case for it.
 - `CommandManageBot` approves, suspends, unsuspends or deletes a bot, for an operator. It ends as
   `CommandLogInAsOperator` does, after an `ObbyEventBotsChanged` with what the bot is now.
+- `encryptedOnly` in `SendOptions` sends the message encrypted or not at all. In a chat that is not encrypted it
+  ends in `ObbyEventSendFailed`, withheld as `WithheldReason.notEncrypted`. The same new reason ends a message
+  of an encrypted chat that waited its turn while you ended encryption, which was `notReady`. A `switch` over a
+  `WithheldReason` needs a case for it.
 
 ## 0.6.0
 

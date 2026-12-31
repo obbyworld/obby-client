@@ -447,6 +447,12 @@ impl Client {
         if self.phase != super::ConnectionPhase::Registered {
             return Err(SendFailure::Disconnected);
         }
+        #[cfg(feature = "e2ee")]
+        if options.encrypted_only && !self.is_withheld(target) {
+            return Err(SendFailure::Withheld {
+                reason: crate::e2ee::WithheldReason::NotEncrypted,
+            });
+        }
         let lines = lines_of(text);
         #[cfg(feature = "e2ee")]
         let has_file = options.file.is_some();
@@ -998,7 +1004,7 @@ impl Client {
             }),
             // the user ended encryption while this waited its turn
             Gate::Open if is_private => Err(SendFailure::Withheld {
-                reason: crate::e2ee::WithheldReason::NotReady,
+                reason: crate::e2ee::WithheldReason::NotEncrypted,
             }),
             Gate::Open => Ok(false),
             Gate::Changed(_) => Ok(true),
