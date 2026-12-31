@@ -2239,9 +2239,11 @@ class Person(TypedDict):
     bot: bool
     """True when the server marks them as a bot."""
     username: str | None
-    """Their username, from WHO or a hostmask."""
+    """Their username. We know it from their join, `NAMES`, `WHO` or `CHGHOST`, as long as we share
+    a channel with them.
+    """
     host: str | None
-    """Their host, from WHO or a hostmask."""
+    """Their host, known as the username is."""
     realname: str | None
     """Their realname, from WHO."""
     operator: bool

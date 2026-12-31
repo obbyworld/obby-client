@@ -791,9 +791,10 @@ pub struct Person {
     pub away: Option<String>,
     /// True when the server marks them as a bot.
     pub bot: bool,
-    /// Their username, from WHO or a hostmask.
+    /// Their username. We know it from their join, `NAMES`, `WHO` or `CHGHOST`, as long as we share
+    /// a channel with them.
     pub username: Option<String>,
-    /// Their host, from WHO or a hostmask.
+    /// Their host, known as the username is.
     pub host: Option<String>,
     /// Their realname, from WHO.
     pub realname: Option<String>,
@@ -804,6 +805,14 @@ pub struct Person {
     /// These are plain `draft/metadata-2` keys with no vendor prefix, despite everything else Obby
     /// adds being namespaced.
     pub metadata: BTreeMap<String, String>,
+}
+
+impl Person {
+    /// Returns whether we knew one.
+    fn forget_host(&mut self) -> bool {
+        self.username = None;
+        self.host.take().is_some()
+    }
 }
 
 /// One person in one channel: who they are, and what they hold there.
@@ -1366,16 +1375,30 @@ impl Model {
         true
     }
 
-    /// Forget someone who left a channel, unless we share another one or a conversation with them.
-    pub(crate) fn forget_stranger(&mut self, who: &CaseFolded) {
+    /// Forget someone who left a channel, unless we share another one. Of somebody we have a
+    /// conversation with only the address goes. Returns whether we still know them and it did.
+    pub(crate) fn forget_stranger(&mut self, who: &CaseFolded) -> bool {
         let is_member = |channel: &Channel| channel.members.contains_key(who);
+        if self.channels.values().any(is_member) {
+            return false;
+        }
         let is_me = |person: &Person| person.nick == self.me.nick;
-        if !self.people.get(who).is_some_and(is_me)
-            && !self.conversations.contains_key(who)
-            && !self.channels.values().any(is_member)
-        {
-            self.people.remove(who);
-            self.whois.remove(who);
+        if self.people.get(who).is_some_and(is_me) || self.conversations.contains_key(who) {
+            return self.people.get_mut(who).is_some_and(Person::forget_host);
+        }
+        self.people.remove(who);
+        self.whois.remove(who);
+        false
+    }
+
+    /// Forget the address of everyone we share no channel with, because the server no longer tells
+    /// us when somebody else takes their nick.
+    pub(crate) fn forget_hosts(&mut self) {
+        for (who, person) in &mut self.people {
+            let is_member = |channel: &Channel| channel.members.contains_key(who);
+            if !self.channels.values().any(is_member) {
+                person.forget_host();
+            }
         }
     }
 

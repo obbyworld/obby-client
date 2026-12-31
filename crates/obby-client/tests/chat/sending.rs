@@ -714,9 +714,14 @@ fn without_multiline_each_line_goes_alone_and_fits() {
     let lines = say(&mut client, 1, &format!("one\n\n{long}"));
     assert_eq!(lines[0], "PRIVMSG #obby one");
     assert!(lines.len() > 2);
-    let longest = lines.iter().map(String::len).max().unwrap();
-    // ":me!" and an eleven byte username, "@" and a 63 byte host, a space and the line ending
-    assert!(longest + 4 + 11 + 1 + 63 + 1 + 2 <= 512, "{longest}");
+    let longest = |lines: &[String]| lines.iter().map(String::len).max().unwrap();
+    let fits = 512 - ":me!u@h ".len() - "\r\n".len();
+    assert!(longest(&lines) <= fits, "{lines:?}");
+    // before a server showed us our address, we leave room for the longest username and host
+    let mut stranger = registered("message-tags echo-message");
+    let fits = 512 - ":me!@ ".len() - 11 - 63 - "\r\n".len();
+    let unsure = say(&mut stranger, 1, &long);
+    assert!(longest(&unsure) <= fits, "{unsure:?}");
 
     let echoes: Vec<String> = lines.iter().map(|line| format!(":me!u@h {line}")).collect();
     let echoes: Vec<&str> = echoes.iter().map(String::as_str).collect();

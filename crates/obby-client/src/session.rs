@@ -390,7 +390,6 @@ fn join(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<ModelChange>> {
         }
     }
 
-    let account = line.param(1).filter(|a| *a != "*").map(ToString::to_string);
     // only our own JOIN brings a channel into being. A server naming channels we are not in would
     // otherwise grow the model without limit, and every one of them would be a lie
     let key = ctx.isupport.fold(&who);
@@ -398,8 +397,11 @@ fn join(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<ModelChange>> {
     let person = ctx.model.person_or_insert(key.clone(), &who);
     person.nick = who;
     // extended-join carries the account on the JOIN itself, sparing us a WHO for it
-    if account.is_some() {
-        person.account = account;
+    if let Some(account) = line.param(1) {
+        person.account = Some(account.to_string()).filter(|name| name != "*");
+    }
+    if let Some(source) = line.source.as_ref().filter(|source| source.host.is_some()) {
+        (person.username, person.host) = (source.user.clone(), source.host.clone());
     }
     person.bot |= line.tags.contains("bot");
     if let Some(channel) = ctx.model.channel_mut(&folded) {
@@ -429,6 +431,7 @@ fn part(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<ModelChange>> {
 
 fn we_left(ctx: &mut Context<'_>, channel: String, why: Parted) -> Option<Vec<ModelChange>> {
     ctx.model.remove_channel(&ctx.isupport.fold(&channel))?;
+    ctx.model.forget_hosts();
     Some(alloc::vec![ModelChange::ChannelParted { channel, why }])
 }
 
@@ -441,8 +444,11 @@ fn member_left(
 ) -> Option<Vec<ModelChange>> {
     let (folded, who) = (ctx.fold(&channel), ctx.fold(&nick));
     ctx.model.channel_mut(&folded)?.members.remove(&who);
-    ctx.model.forget_stranger(&who);
+    let is_changed = ctx.model.forget_stranger(&who);
     let mut changes = alloc::vec![ModelChange::MemberLeft { channel, nick }];
+    if is_changed {
+        changes.extend(ctx.person_changed(&who));
+    }
     changes.extend(messages::channel_row(ctx, &folded, line));
     Some(changes)
 }
@@ -454,7 +460,7 @@ fn quit(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<ModelChange>> {
     if left.is_empty() {
         return None;
     }
-    ctx.model.forget_stranger(&folded);
+    let is_changed = ctx.model.forget_stranger(&folded);
     let mut changes: Vec<ModelChange> = left
         .iter()
         .filter_map(|key| ctx.model.channel(key))
@@ -463,6 +469,9 @@ fn quit(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<ModelChange>> {
             nick: who.clone(),
         })
         .collect();
+    if is_changed {
+        changes.extend(ctx.person_changed(&folded));
+    }
     for channel in &left {
         changes.extend(messages::channel_row(ctx, channel, line));
     }
@@ -604,19 +613,22 @@ fn names(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<ModelChange>> {
     for entry in entries {
         let (prefixes, nick) = ctx.isupport.prefix().split(&entry);
         // userhost-in-names turns the entry into a full hostmask
-        let nick = nick.split('!').next().unwrap_or(nick);
+        let (nick, address) = nick.split_once('!').unwrap_or((nick, ""));
         if nick.is_empty() {
             continue;
         }
+        let address = address.split_once('@');
+        let address = address.map(|(user, host)| (user.to_string(), host.to_string()));
         let (prefixes, nick, key) = (
             prefixes.to_string(),
             nick.to_string(),
             ctx.isupport.fold(nick),
         );
-        ctx.model
-            .person_or_insert(key.clone(), &nick)
-            .nick
-            .clone_from(&nick);
+        let person = ctx.model.person_or_insert(key.clone(), &nick);
+        person.nick.clone_from(&nick);
+        if let Some((username, host)) = address {
+            (person.username, person.host) = (Some(username), Some(host));
+        }
         if let Some(channel) = ctx.model.channel_mut(&folded)
             && let Some(member) = channel.member_or_insert(key)
         {
@@ -1427,6 +1439,50 @@ mod tests {
             channel.members.contains_key(&h.isupport.fold("carol")),
             "userhost-in-names must not become part of the nick"
         );
+    }
+
+    #[test]
+    fn a_join_and_names_say_the_address_of_a_person() {
+        let mut h = Harness::new().joined("#obby");
+        let address = |h: &Harness, nick: &str| {
+            let person = h.person(nick);
+            (person.username.clone(), person.host.clone())
+        };
+        let known = |user: &str, host: &str| (Some(user.to_string()), Some(host.to_string()));
+        h.feed(":s 353 me = #obby :@amy!a@one.example bob");
+        assert_eq!(address(&h, "amy"), known("a", "one.example"));
+        assert_eq!(address(&h, "bob"), (None, None));
+        h.feed(":bob!~b@two.example JOIN #obby");
+        assert_eq!(address(&h, "bob"), known("~b", "two.example"));
+        h.feed(":bob!~b@two.example CHGHOST b cloak.example");
+        h.feed(":s 353 me = #obby :bob");
+        assert_eq!(address(&h, "bob"), known("b", "cloak.example"));
+    }
+
+    #[test]
+    fn a_new_person_does_not_inherit_the_address_or_the_login_of_an_old_one() {
+        for gone in [
+            ":bob!u@old.example QUIT",
+            ":bob!u@old.example PART #obby",
+            ":me!u@h PART #obby",
+        ] {
+            let mut h = Harness::new().joined("#obby");
+            h.feed(":bob!u@old.example JOIN #obby bobby :Bob");
+            h.feed(":bob!u@old.example PRIVMSG me :hi");
+            let changes = h.feed(gone);
+            assert_eq!(h.person("bob").host, None, "after {gone}");
+            assert_eq!(h.person("bob").username, None, "after {gone}");
+            let tells = |change: &ModelChange| matches!(change, ModelChange::PersonChanged { person } if person.host.is_none());
+            assert!(
+                gone.contains("me!") || changes.iter().any(tells),
+                "{changes:?}"
+            );
+
+            h.feed(":me!u@h JOIN #obby");
+            h.feed(":bob JOIN #obby * :Somebody");
+            assert_eq!(h.person("bob").host, None);
+            assert_eq!(h.person("bob").account, None);
+        }
     }
 
     #[test]

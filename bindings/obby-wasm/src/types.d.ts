@@ -3069,11 +3069,12 @@ away: string | null,
  */
 bot: boolean, 
 /**
- * Their username, from WHO or a hostmask.
+ * Their username. We know it from their join, `NAMES`, `WHO` or `CHGHOST`, as long as we share
+ * a channel with them.
  */
 username: string | null, 
 /**
- * Their host, from WHO or a hostmask.
+ * Their host, known as the username is.
  */
 host: string | null, 
 /**

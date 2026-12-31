@@ -9,6 +9,9 @@ This is for Rust, TypeScript, Python and C. The Dart package has
   `channel_joined` of it follows as the answer to your join.
 - A message has the `username` of its sender beside the `host`. Your own message has neither where the
   server does not echo it, and messages you stored before have no `username`.
+- The `username` and `host` of a person are known from their join and from the member list, without a
+  question to the server. They go when you no longer share a channel, so a new person with the same nick does not have
+  them.
 - `member` reads one person in a channel, and says whether you may kick or ban them and which ranks you
   may give and take. `targets` says whether you may set the topic, change the modes, invite and delete
   what others said. The answer is `yes`, `no`, or `unknown` where servers differ and yours does not say.

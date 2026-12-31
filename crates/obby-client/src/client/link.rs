@@ -276,6 +276,7 @@ impl Client {
             channel.modes.clear();
             channel.named_modes.clear();
         }
+        self.model.forget_hosts();
         #[cfg(feature = "e2ee")]
         self.encryption_disconnected();
         self.pending_joins.clear();

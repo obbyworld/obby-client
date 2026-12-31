@@ -7932,10 +7932,11 @@ class Person {
   /// True when the server marks them as a bot.
   final bool bot;
 
-  /// Their username, from WHO or a hostmask.
+  /// Their username. We know it from their join, `NAMES`, `WHO` or `CHGHOST`, as long as we share
+  /// a channel with them.
   final String? username;
 
-  /// Their host, from WHO or a hostmask.
+  /// Their host, known as the username is.
   final String? host;
 
   /// Their realname, from WHO.

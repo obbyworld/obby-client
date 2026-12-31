@@ -4,6 +4,9 @@
   `ModelChangeChannelJoined` follows as the answer to your join.
 - `ChatMessage` has the `username` of its sender beside the `host`. Your own message has neither where the
   server does not echo it, and messages you stored before have no `username`.
+- The `username` and `host` of a person are known from their join and from the member list, without a
+  question to the server. They go when you no longer share a channel, so a new person with the same nick does not have
+  them.
 - `ObbyClient.member` reads one person in a channel, and says whether you may kick or ban them and which
   ranks you may give and take. `TargetSummary` says whether you may set the topic, change the modes, invite
   and delete what others said. The answer is `Allowed.yes`, `Allowed.no`, or `Allowed.unknown` where servers
