@@ -8,6 +8,9 @@
 - Paging through history no longer misses messages that several people wrote in the same moment. A page
   can now hold a message you have, so look it up by its `msgid` before you add it.
 - History before and after a message works on a server that takes only times, such as soju.
+- Two values of a class of the model are equal when all they hold is equal, so a `ValueNotifier` stays
+  quiet when you read the same again. `List` and `Map` themselves still need `listEquals` and
+  `mapEquals`. Write a class without fields with `const`, and it is always the same value.
 
 ## 0.5.0
 

@@ -723,6 +723,62 @@ def _encoded_entry(field: NamedField) -> str:
     return f"'{field.name}': {dart_encode_expr(field.type, camel(field.name))},"
 
 
+def _is_collection(ref) -> bool:
+    if isinstance(ref, OptionalType):
+        return _is_collection(ref.inner)
+    is_alias = isinstance(ref, ReferenceType) and ref.name in DART_ARRAY_ALIAS_ELEMENT
+    return is_alias or isinstance(ref, (ArrayType, RecordType))
+
+
+def dart_equality(cls: str, fields: list[NamedField]) -> list[str]:
+    """`==` and `hashCode` by value. Two lists or maps are equal in Dart only when they are the same
+    one, so those go through helpers."""
+    equal, hashes = [f"other is {cls}"], []
+    for name, is_collection in [(camel(f.name), _is_collection(f.type)) for f in fields]:
+        equal.append(f"_isSame({name}, other.{name})" if is_collection else f"{name} == other.{name}")
+        hashes.append(f"_hashOf({name})" if is_collection else name)
+    return [
+        "  @override",
+        "  bool operator ==(Object other) =>",
+        "      identical(this, other) ||",
+        "      " + " &&\n      ".join(equal) + ";",
+        "",
+        "  @override",
+        f"  int get hashCode => Object.hashAll([{', '.join(hashes)}]);",
+        "",
+    ]
+
+
+DART_EQUALITY_HELPERS = """
+bool _isSame(Object? one, Object? other) {
+  if (identical(one, other)) return true;
+  if (one is List && other is List) {
+    if (one.length != other.length) return false;
+    for (var i = 0; i < one.length; i++) {
+      if (!_isSame(one[i], other[i])) return false;
+    }
+    return true;
+  }
+  if (one is Map && other is Map) {
+    if (one.length != other.length) return false;
+    for (final MapEntry(:key, :value) in one.entries) {
+      if (!other.containsKey(key) || !_isSame(value, other[key])) return false;
+    }
+    return true;
+  }
+  return one == other;
+}
+
+int _hashOf(Object? value) => switch (value) {
+  final List list => Object.hashAll(list.map(_hashOf)),
+  final Map map => Object.hashAllUnordered(
+    map.entries.map((entry) => Object.hash(entry.key, _hashOf(entry.value))),
+  ),
+  _ => value.hashCode,
+};
+"""
+
+
 def dart_object_decl(decl: ObjectDecl) -> list[str]:
     lines = dart_doc(decl.doc)
     lines.append(f"class {decl.name} {{")
@@ -743,6 +799,7 @@ def dart_object_decl(decl: ObjectDecl) -> list[str]:
         lines.append(f"    {_encoded_entry(field)}")
     lines.append("  };")
     lines.append("")
+    lines += dart_equality(decl.name, decl.fields)
     for field in decl.fields:
         lines += dart_doc(field.doc, "  ")
         lines.append(f"  final {dart_type(field.type)} {camel(field.name)};")
@@ -828,6 +885,7 @@ def dart_union_decl(decl: UnionDecl) -> list[str]:
             lines.append(f"    {_encoded_entry(field)}")
         lines.append("  };")
         lines.append("")
+        lines += dart_equality(cls, variant.fields)
         for field in variant.fields:
             lines += dart_doc(field.doc, "  ")
             lines.append(f"  final {dart_type(field.type)} {camel(field.name)};")
@@ -890,7 +948,7 @@ def render_dart_model(decls: list) -> str:
             lines += rendered
         else:
             raise GeneratorError(f"unhandled decl {decl!r}")
-    lines.append("")
+    lines.append(DART_EQUALITY_HELPERS)
     return "\n".join(lines)
 
 

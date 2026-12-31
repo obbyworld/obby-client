@@ -29,6 +29,30 @@ void main() {
     expect(json, {'nick': 'me'});
   });
 
+  test('two messages are equal when all they hold is, in their lists and maps too', () {
+    ChatMessage reactedTo(String emoji, List<String> by) => ChatMessage.fromJson({
+      'key': {'time_ms': 1, 'seq': 2},
+      'sender': 'bob',
+      'kind': {'type': 'privmsg'},
+      'text': 'hi',
+      'reactions': {
+        emoji: by,
+        '🎉': ['bob'],
+      },
+    });
+    final message = reactedTo('👍', ['amy', 'me']);
+    final again = reactedTo('👍', ['amy', 'me']);
+    expect(message, again);
+    expect({message, again}, hasLength(1));
+    for (final other in [
+      reactedTo('👎', ['amy', 'me']),
+      reactedTo('👍', ['amy', 'bob']),
+      reactedTo('👍', ['amy']),
+    ]) {
+      expect(message, isNot(other));
+    }
+  });
+
   test('only the nick is required to build a client', () {
     expect(ObbyClient.version, isNotEmpty);
   });

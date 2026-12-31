@@ -32,6 +32,18 @@ class Abilities {
     'delete': delete,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Abilities &&
+      reply == other.reply &&
+      react == other.react &&
+      unreact == other.unreact &&
+      delete == other.delete;
+
+  @override
+  int get hashCode => Object.hashAll([reply, react, unreact, delete]);
+
   /// Say which message ours answers.
   final bool reply;
 
@@ -84,6 +96,15 @@ class AccountUpdateRegistered extends AccountUpdate {
     'account': account,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AccountUpdateRegistered &&
+      account == other.account;
+
+  @override
+  int get hashCode => Object.hashAll([account]);
+
   /// Its name.
   final String account;
 }
@@ -103,6 +124,15 @@ class AccountUpdateVerificationRequired extends AccountUpdate {
     'type': 'verification_required',
     'account': account,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AccountUpdateVerificationRequired &&
+      account == other.account;
+
+  @override
+  int get hashCode => Object.hashAll([account]);
 
   /// Its name.
   final String account;
@@ -125,6 +155,15 @@ class AccountUpdateVerified extends AccountUpdate {
     'account': account,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AccountUpdateVerified &&
+      account == other.account;
+
+  @override
+  int get hashCode => Object.hashAll([account]);
+
   /// The account's name.
   final String account;
 }
@@ -145,6 +184,15 @@ class AccountUpdateRecoveryCodeSent extends AccountUpdate {
     'account': account,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AccountUpdateRecoveryCodeSent &&
+      account == other.account;
+
+  @override
+  int get hashCode => Object.hashAll([account]);
+
   /// The account's name.
   final String account;
 }
@@ -164,6 +212,15 @@ class AccountUpdateRecoveryVerified extends AccountUpdate {
     'type': 'recovery_verified',
     'account': account,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AccountUpdateRecoveryVerified &&
+      account == other.account;
+
+  @override
+  int get hashCode => Object.hashAll([account]);
 
   /// The account's name.
   final String account;
@@ -208,6 +265,20 @@ class Bot {
     'prefix': prefix,
     'commands': commands.map((e) => e.toJson()).toList(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Bot &&
+      nick == other.nick &&
+      id == other.id &&
+      network == other.network &&
+      fromConfig == other.fromConfig &&
+      prefix == other.prefix &&
+      _isSame(commands, other.commands);
+
+  @override
+  int get hashCode => Object.hashAll([nick, id, network, fromConfig, prefix, _hashOf(commands)]);
 
   /// The bot's nick.
   final String nick;
@@ -257,6 +328,20 @@ class BotCommand {
     'options': options.map((e) => e.toJson()).toList(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BotCommand &&
+      name == other.name &&
+      description == other.description &&
+      public == other.public &&
+      private == other.private &&
+      pm == other.pm &&
+      _isSame(options, other.options);
+
+  @override
+  int get hashCode => Object.hashAll([name, description, public, private, pm, _hashOf(options)]);
+
   /// What to type, without its leading slash.
   final String name;
 
@@ -299,6 +384,17 @@ class BotInvocation {
     'options': options.map((k, v) => MapEntry(k, v)),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BotInvocation &&
+      nick == other.nick &&
+      command == other.command &&
+      _isSame(options, other.options);
+
+  @override
+  int get hashCode => Object.hashAll([nick, command, _hashOf(options)]);
+
   /// Who ran the command, by the word of the sender alone.
   final String nick;
 
@@ -335,6 +431,19 @@ class BotOption {
     'required': required,
     'choices': choices.map((e) => e).toList(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BotOption &&
+      name == other.name &&
+      description == other.description &&
+      kind == other.kind &&
+      required == other.required &&
+      _isSame(choices, other.choices);
+
+  @override
+  int get hashCode => Object.hashAll([name, description, kind, required, _hashOf(choices)]);
 
   /// Its name.
   final String name;
@@ -417,6 +526,16 @@ class BouncerNetwork {
     'attributes': attributes.map((k, v) => MapEntry(k, v)),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BouncerNetwork &&
+      id == other.id &&
+      _isSame(attributes, other.attributes);
+
+  @override
+  int get hashCode => Object.hashAll([id, _hashOf(attributes)]);
+
   /// Its id, which `bouncer_network` in the config takes to connect to it.
   final String id;
 
@@ -469,6 +588,15 @@ class BouncerRequestAdd extends BouncerRequest {
     'attributes': attributes.map((k, v) => MapEntry(k, v)),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BouncerRequestAdd &&
+      _isSame(attributes, other.attributes);
+
+  @override
+  int get hashCode => Object.hashAll([_hashOf(attributes)]);
+
   /// At least its `host`.
   final Map<String, Secret> attributes;
 }
@@ -492,6 +620,16 @@ class BouncerRequestChange extends BouncerRequest {
     'attributes': attributes.map((k, v) => MapEntry(k, v)),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BouncerRequestChange &&
+      id == other.id &&
+      _isSame(attributes, other.attributes);
+
+  @override
+  int get hashCode => Object.hashAll([id, _hashOf(attributes)]);
+
   /// Which one.
   final String id;
 
@@ -514,6 +652,15 @@ class BouncerRequestDelete extends BouncerRequest {
     'type': 'delete',
     'id': id,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BouncerRequestDelete &&
+      id == other.id;
+
+  @override
+  int get hashCode => Object.hashAll([id]);
 
   /// Which one.
   final String id;
@@ -585,6 +732,16 @@ class CallEndKicked extends CallEnd {
     'reason': reason,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CallEndKicked &&
+      by == other.by &&
+      reason == other.reason;
+
+  @override
+  int get hashCode => Object.hashAll([by, reason]);
+
   /// Who did.
   final String? by;
 
@@ -628,6 +785,15 @@ class CallEndChannelRenamed extends CallEnd {
     'to': to,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CallEndChannelRenamed &&
+      to == other.to;
+
+  @override
+  int get hashCode => Object.hashAll([to]);
+
   /// The new name, to join the call again under.
   final String to;
 }
@@ -657,6 +823,15 @@ class CallEndRefused extends CallEnd {
     'type': 'refused',
     'error': error,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CallEndRefused &&
+      error == other.error;
+
+  @override
+  int get hashCode => Object.hashAll([error]);
 
   /// What the server said.
   final String? error;
@@ -728,6 +903,16 @@ class Capability {
     'name': name,
     'value': value,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Capability &&
+      name == other.name &&
+      value == other.value;
+
+  @override
+  int get hashCode => Object.hashAll([name, value]);
 
   /// The capability name, without any `=value` suffix.
   final String name;
@@ -815,6 +1000,33 @@ class ChatMessage {
     'encryption': encryption?.toJson(),
     'redacted': redacted?.toJson(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ChatMessage &&
+      key == other.key &&
+      msgid == other.msgid &&
+      sender == other.sender &&
+      kind == other.kind &&
+      text == other.text &&
+      account == other.account &&
+      host == other.host &&
+      context == other.context &&
+      recipient == other.recipient &&
+      mentionsMe == other.mentionsMe &&
+      _isSame(tags, other.tags) &&
+      historical == other.historical &&
+      own == other.own &&
+      replyTo == other.replyTo &&
+      _isSame(reactions, other.reactions) &&
+      invokedBy == other.invokedBy &&
+      linkPreview == other.linkPreview &&
+      encryption == other.encryption &&
+      redacted == other.redacted;
+
+  @override
+  int get hashCode => Object.hashAll([key, msgid, sender, kind, text, account, host, context, recipient, mentionsMe, _hashOf(tags), historical, own, replyTo, _hashOf(reactions), invokedBy, linkPreview, encryption, redacted]);
 
   /// Where it sits in the log.
   final MessageKey key;
@@ -932,6 +1144,28 @@ class ClientState {
     'watched': watched.map((e) => e.toJson()).toList(),
     'call': call?.toJson(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ClientState &&
+      phase == other.phase &&
+      me == other.me &&
+      _isSame(caps, other.caps) &&
+      can == other.can &&
+      _isSame(isupport, other.isupport) &&
+      _isSame(commands, other.commands) &&
+      _isSame(bots, other.bots) &&
+      services == other.services &&
+      loginStep == other.loginStep &&
+      persistence == other.persistence &&
+      _isSame(bouncerNetworks, other.bouncerNetworks) &&
+      _isSame(offeredModes, other.offeredModes) &&
+      _isSame(watched, other.watched) &&
+      call == other.call;
+
+  @override
+  int get hashCode => Object.hashAll([phase, me, _hashOf(caps), can, _hashOf(isupport), _hashOf(commands), _hashOf(bots), services, loginStep, persistence, _hashOf(bouncerNetworks), _hashOf(offeredModes), _hashOf(watched), call]);
 
   /// How far registration has got.
   final ConnectionPhase phase;
@@ -1064,6 +1298,16 @@ class CommandJoin extends Command {
     'key': key,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandJoin &&
+      channel == other.channel &&
+      key == other.key;
+
+  @override
+  int get hashCode => Object.hashAll([channel, key]);
+
   /// The channel to join.
   final String channel;
 
@@ -1089,6 +1333,16 @@ class CommandPart extends Command {
     'channel': channel,
     'reason': reason,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandPart &&
+      channel == other.channel &&
+      reason == other.reason;
+
+  @override
+  int get hashCode => Object.hashAll([channel, reason]);
 
   /// The channel to leave.
   final String channel;
@@ -1138,6 +1392,22 @@ class CommandSend extends Command {
     'file': file?.toJson(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandSend &&
+      id == other.id &&
+      target == other.target &&
+      text == other.text &&
+      kind == other.kind &&
+      replyTo == other.replyTo &&
+      context == other.context &&
+      _isSame(tags, other.tags) &&
+      file == other.file;
+
+  @override
+  int get hashCode => Object.hashAll([id, target, text, kind, replyTo, context, _hashOf(tags), file]);
+
   /// The host's own id for this message.
   final int id;
 
@@ -1180,6 +1450,15 @@ class CommandSetNick extends Command {
     'nick': nick,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandSetNick &&
+      nick == other.nick;
+
+  @override
+  int get hashCode => Object.hashAll([nick]);
+
   /// The nick to take.
   final String nick;
 }
@@ -1202,6 +1481,16 @@ class CommandSetTopic extends Command {
     'channel': channel,
     'topic': topic,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandSetTopic &&
+      channel == other.channel &&
+      topic == other.topic;
+
+  @override
+  int get hashCode => Object.hashAll([channel, topic]);
 
   /// The channel.
   final String channel;
@@ -1226,6 +1515,15 @@ class CommandSetAway extends Command {
     'message': message,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandSetAway &&
+      message == other.message;
+
+  @override
+  int get hashCode => Object.hashAll([message]);
+
   /// The away message, or nothing to come back.
   final String? message;
 }
@@ -1248,6 +1546,16 @@ class CommandSetTyping extends Command {
     'target': target,
     'state': state.wire,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandSetTyping &&
+      target == other.target &&
+      state == other.state;
+
+  @override
+  int get hashCode => Object.hashAll([target, state]);
 
   /// Who we are typing to.
   final String target;
@@ -1277,6 +1585,17 @@ class CommandAddReaction extends Command {
     'msgid': msgid,
     'emoji': emoji,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandAddReaction &&
+      target == other.target &&
+      msgid == other.msgid &&
+      emoji == other.emoji;
+
+  @override
+  int get hashCode => Object.hashAll([target, msgid, emoji]);
 
   /// The channel or person the message is in.
   final String target;
@@ -1310,6 +1629,17 @@ class CommandRemoveReaction extends Command {
     'emoji': emoji,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandRemoveReaction &&
+      target == other.target &&
+      msgid == other.msgid &&
+      emoji == other.emoji;
+
+  @override
+  int get hashCode => Object.hashAll([target, msgid, emoji]);
+
   /// The channel or person the message is in.
   final String target;
 
@@ -1342,6 +1672,17 @@ class CommandRedactMessage extends Command {
     'reason': reason,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandRedactMessage &&
+      target == other.target &&
+      msgid == other.msgid &&
+      reason == other.reason;
+
+  @override
+  int get hashCode => Object.hashAll([target, msgid, reason]);
+
   /// Where the message is.
   final String target;
 
@@ -1370,6 +1711,16 @@ class CommandMarkRead extends Command {
     'target': target,
     'at_ms': atMs,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandMarkRead &&
+      target == other.target &&
+      atMs == other.atMs;
+
+  @override
+  int get hashCode => Object.hashAll([target, atMs]);
 
   /// The channel or person.
   final String target;
@@ -1407,6 +1758,18 @@ class CommandHistory extends Command {
     'limit': limit,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandHistory &&
+      id == other.id &&
+      target == other.target &&
+      range == other.range &&
+      limit == other.limit;
+
+  @override
+  int get hashCode => Object.hashAll([id, target, range, limit]);
+
   /// The host's own id for this request.
   final int id;
 
@@ -1443,6 +1806,17 @@ class CommandKick extends Command {
     'reason': reason,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandKick &&
+      channel == other.channel &&
+      nick == other.nick &&
+      reason == other.reason;
+
+  @override
+  int get hashCode => Object.hashAll([channel, nick, reason]);
+
   /// The channel.
   final String channel;
 
@@ -1474,6 +1848,17 @@ class CommandSetMode extends Command {
     'modes': modes,
     'args': args.map((e) => e).toList(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandSetMode &&
+      target == other.target &&
+      modes == other.modes &&
+      _isSame(args, other.args);
+
+  @override
+  int get hashCode => Object.hashAll([target, modes, _hashOf(args)]);
 
   /// The channel, or our nick.
   final String target;
@@ -1511,6 +1896,18 @@ class CommandSetNamedMode extends Command {
     'value': value,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandSetNamedMode &&
+      channel == other.channel &&
+      name == other.name &&
+      set == other.set &&
+      value == other.value;
+
+  @override
+  int get hashCode => Object.hashAll([channel, name, set, value]);
+
   /// The channel.
   final String channel;
 
@@ -1541,6 +1938,15 @@ class CommandRequestModes extends Command {
     'channel': channel,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandRequestModes &&
+      channel == other.channel;
+
+  @override
+  int get hashCode => Object.hashAll([channel]);
+
   /// The channel.
   final String channel;
 }
@@ -1565,6 +1971,16 @@ class CommandListMasks extends Command {
     'channel': channel,
     'mode': mode,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandListMasks &&
+      channel == other.channel &&
+      mode == other.mode;
+
+  @override
+  int get hashCode => Object.hashAll([channel, mode]);
 
   /// The channel.
   final String channel;
@@ -1592,6 +2008,15 @@ class CommandListChannels extends Command {
     'filters': filters.map((e) => e).toList(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandListChannels &&
+      _isSame(filters, other.filters);
+
+  @override
+  int get hashCode => Object.hashAll([_hashOf(filters)]);
+
   /// Which ones, in the forms the `ELIST` token offers, such as `>10` or `*obby*`. Empty for
   /// all of them.
   final List<String> filters;
@@ -1616,6 +2041,16 @@ class CommandInvite extends Command {
     'channel': channel,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandInvite &&
+      nick == other.nick &&
+      channel == other.channel;
+
+  @override
+  int get hashCode => Object.hashAll([nick, channel]);
+
   /// Who.
   final String nick;
 
@@ -1639,6 +2074,15 @@ class CommandSetRealname extends Command {
     'realname': realname,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandSetRealname &&
+      realname == other.realname;
+
+  @override
+  int get hashCode => Object.hashAll([realname]);
+
   /// The new one.
   final String realname;
 }
@@ -1661,6 +2105,15 @@ class CommandFetchMetadata extends Command {
     'type': 'fetch_metadata',
     'targets': targets.map((e) => e).toList(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandFetchMetadata &&
+      _isSame(targets, other.targets);
+
+  @override
+  int get hashCode => Object.hashAll([_hashOf(targets)]);
 
   /// The nicks and channels.
   final List<String> targets;
@@ -1688,6 +2141,17 @@ class CommandSetMetadata extends Command {
     'value': value,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandSetMetadata &&
+      target == other.target &&
+      key == other.key &&
+      value == other.value;
+
+  @override
+  int get hashCode => Object.hashAll([target, key, value]);
+
   /// The channel, or nothing for ourselves.
   final String? target;
 
@@ -1714,6 +2178,15 @@ class CommandSubscribeMetadata extends Command {
     'keys': keys.map((e) => e).toList(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandSubscribeMetadata &&
+      _isSame(keys, other.keys);
+
+  @override
+  int get hashCode => Object.hashAll([_hashOf(keys)]);
+
   /// The keys to watch.
   final List<String> keys;
 }
@@ -1736,6 +2209,15 @@ class CommandWhois extends Command {
     'type': 'whois',
     'nick': nick,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandWhois &&
+      nick == other.nick;
+
+  @override
+  int get hashCode => Object.hashAll([nick]);
 
   /// Who to ask about.
   final String nick;
@@ -1762,6 +2244,17 @@ class CommandRenameChannel extends Command {
     'new_name': newName,
     'reason': reason,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandRenameChannel &&
+      channel == other.channel &&
+      newName == other.newName &&
+      reason == other.reason;
+
+  @override
+  int get hashCode => Object.hashAll([channel, newName, reason]);
 
   /// The channel as it is called now.
   final String channel;
@@ -1791,6 +2284,16 @@ class CommandCreateInviteLink extends Command {
     'channel': channel,
     'description': description,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandCreateInviteLink &&
+      channel == other.channel &&
+      description == other.description;
+
+  @override
+  int get hashCode => Object.hashAll([channel, description]);
 
   /// The channel it joins, or nothing to invite to the network.
   final String? channel;
@@ -1825,6 +2328,15 @@ class CommandDeleteInviteLink extends Command {
     'share_id': shareId,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandDeleteInviteLink &&
+      shareId == other.shareId;
+
+  @override
+  int get hashCode => Object.hashAll([shareId]);
+
   /// Which one, from `CommandListInviteLinks`.
   final String shareId;
 }
@@ -1844,6 +2356,15 @@ class CommandRedeemInviteCode extends Command {
     'type': 'redeem_invite_code',
     'code': code,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandRedeemInviteCode &&
+      code == other.code;
+
+  @override
+  int get hashCode => Object.hashAll([code]);
 
   /// The code, which is the share id of the link that carried it.
   final String code;
@@ -1880,6 +2401,19 @@ class CommandRunBotCommand extends Command {
     'private': private,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandRunBotCommand &&
+      target == other.target &&
+      bot == other.bot &&
+      name == other.name &&
+      _isSame(options, other.options) &&
+      private == other.private;
+
+  @override
+  int get hashCode => Object.hashAll([target, bot, name, _hashOf(options), private]);
+
   /// The channel, or the bot in a private chat with it.
   final String target;
 
@@ -1915,6 +2449,15 @@ class CommandGenerateToken extends Command {
     'service': service,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandGenerateToken &&
+      service == other.service;
+
+  @override
+  int get hashCode => Object.hashAll([service]);
+
   /// Which service the token is for, such as `FILEHOST`.
   final String service;
 }
@@ -1943,6 +2486,17 @@ class CommandRegisterPush extends Command {
     'auth': auth,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandRegisterPush &&
+      endpoint == other.endpoint &&
+      p256dh == other.p256dh &&
+      auth == other.auth;
+
+  @override
+  int get hashCode => Object.hashAll([endpoint, p256dh, auth]);
+
   /// Where to push to, as the platform gave it.
   final String endpoint;
 
@@ -1970,6 +2524,15 @@ class CommandUnregisterPush extends Command {
     'endpoint': endpoint,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandUnregisterPush &&
+      endpoint == other.endpoint;
+
+  @override
+  int get hashCode => Object.hashAll([endpoint]);
+
   /// The address it was registered with.
   final String endpoint;
 }
@@ -1990,6 +2553,15 @@ class CommandWatchNicks extends Command {
     'nicks': nicks.map((e) => e).toList(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandWatchNicks &&
+      _isSame(nicks, other.nicks);
+
+  @override
+  int get hashCode => Object.hashAll([_hashOf(nicks)]);
+
   /// The nicks to watch.
   final List<String> nicks;
 }
@@ -2009,6 +2581,15 @@ class CommandUnwatchNicks extends Command {
     'type': 'unwatch_nicks',
     'nicks': nicks.map((e) => e).toList(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandUnwatchNicks &&
+      _isSame(nicks, other.nicks);
+
+  @override
+  int get hashCode => Object.hashAll([_hashOf(nicks)]);
 
   /// The nicks to stop watching.
   final List<String> nicks;
@@ -2061,6 +2642,16 @@ class CommandSendVoiceSignal extends Command {
     'signal': signal.toJson(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandSendVoiceSignal &&
+      channel == other.channel &&
+      signal == other.signal;
+
+  @override
+  int get hashCode => Object.hashAll([channel, signal]);
+
   /// The channel to signal in.
   final String channel;
 
@@ -2086,6 +2677,15 @@ class CommandRequestCallOffer extends Command {
     'channel': channel,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandRequestCallOffer &&
+      channel == other.channel;
+
+  @override
+  int get hashCode => Object.hashAll([channel]);
+
   /// The channel the call is in.
   final String channel;
 }
@@ -2105,6 +2705,15 @@ class CommandAnswerLogin extends Command {
     'type': 'answer_login',
     'answer': answer.toJson(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandAnswerLogin &&
+      answer == other.answer;
+
+  @override
+  int get hashCode => Object.hashAll([answer]);
 
   /// The answer.
   final LoginAnswer answer;
@@ -2129,6 +2738,15 @@ class CommandRegister extends Command {
     'type': 'register',
     'registration': registration.toJson(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandRegister &&
+      registration == other.registration;
+
+  @override
+  int get hashCode => Object.hashAll([registration]);
 
   /// The new account.
   final Registration registration;
@@ -2158,6 +2776,16 @@ class CommandVerify extends Command {
     'code': code,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandVerify &&
+      account == other.account &&
+      code == other.code;
+
+  @override
+  int get hashCode => Object.hashAll([account, code]);
+
   /// The account.
   final String account;
 
@@ -2180,6 +2808,15 @@ class CommandRequestRecovery extends Command {
     'type': 'request_recovery',
     'account': account,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandRequestRecovery &&
+      account == other.account;
+
+  @override
+  int get hashCode => Object.hashAll([account]);
 
   /// The account.
   final String account;
@@ -2204,6 +2841,16 @@ class CommandConfirmRecovery extends Command {
     'code': code,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandConfirmRecovery &&
+      account == other.account &&
+      code == other.code;
+
+  @override
+  int get hashCode => Object.hashAll([account, code]);
+
   /// The account.
   final String account;
 
@@ -2227,6 +2874,15 @@ class CommandSetPassword extends Command {
     'password': password,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandSetPassword &&
+      password == other.password;
+
+  @override
+  int get hashCode => Object.hashAll([password]);
+
   /// The new password.
   final Secret password;
 }
@@ -2247,6 +2903,15 @@ class CommandManageTwoFactor extends Command {
     'type': 'manage_two_factor',
     'request': request.toJson(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandManageTwoFactor &&
+      request == other.request;
+
+  @override
+  int get hashCode => Object.hashAll([request]);
 
   /// What to do.
   final TwoFactorRequest request;
@@ -2269,6 +2934,15 @@ class CommandSetPersistence extends Command {
     'type': 'set_persistence',
     'setting': setting.wire,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandSetPersistence &&
+      setting == other.setting;
+
+  @override
+  int get hashCode => Object.hashAll([setting]);
 
   /// The choice.
   final Persistence setting;
@@ -2293,6 +2967,15 @@ class CommandManageBouncer extends Command {
     'request': request.toJson(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandManageBouncer &&
+      request == other.request;
+
+  @override
+  int get hashCode => Object.hashAll([request]);
+
   /// What to do.
   final BouncerRequest request;
 }
@@ -2312,6 +2995,15 @@ class CommandQuit extends Command {
     'type': 'quit',
     'reason': reason,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandQuit &&
+      reason == other.reason;
+
+  @override
+  int get hashCode => Object.hashAll([reason]);
 
   /// Why.
   final String? reason;
@@ -2335,6 +3027,16 @@ class CommandEncryption extends Command {
     'nick': nick,
     'action': action.toJson(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandEncryption &&
+      nick == other.nick &&
+      action == other.action;
+
+  @override
+  int get hashCode => Object.hashAll([nick, action]);
 
   /// The other person.
   final String nick;
@@ -2381,6 +3083,15 @@ class CommandSendRawLine extends Command {
     'type': 'send_raw_line',
     'line': line,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandSendRawLine &&
+      line == other.line;
+
+  @override
+  int get hashCode => Object.hashAll([line]);
 
   /// The line, without its terminator.
   final Secret line;
@@ -2429,6 +3140,24 @@ class Config {
     'retention': retention,
     'alt_nicks': altNicks?.map((e) => e).toList(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Config &&
+      nick == other.nick &&
+      username == other.username &&
+      realname == other.realname &&
+      password == other.password &&
+      sasl == other.sasl &&
+      register == other.register &&
+      bouncerNetwork == other.bouncerNetwork &&
+      allowInsecureLogin == other.allowInsecureLogin &&
+      retention == other.retention &&
+      _isSame(altNicks, other.altNicks);
+
+  @override
+  int get hashCode => Object.hashAll([nick, username, realname, password, sasl, register, bouncerNetwork, allowInsecureLogin, retention, _hashOf(altNicks)]);
 
   /// The nick to register with.
   final String nick;
@@ -2519,6 +3248,20 @@ class EncryptedFile {
     'size': size,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EncryptedFile &&
+      url == other.url &&
+      key == other.key &&
+      nonce == other.nonce &&
+      mime == other.mime &&
+      name == other.name &&
+      size == other.size;
+
+  @override
+  int get hashCode => Object.hashAll([url, key, nonce, mime, name, size]);
+
   /// Where the sealed bytes are.
   final String url;
 
@@ -2589,6 +3332,15 @@ class EncryptionActionAccept extends EncryptionAction {
     'safety_number': safetyNumber,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EncryptionActionAccept &&
+      safetyNumber == other.safetyNumber;
+
+  @override
+  int get hashCode => Object.hashAll([safetyNumber]);
+
   /// The number shown with the offer.
   final String safetyNumber;
 }
@@ -2629,6 +3381,15 @@ class EncryptionActionTrustNewKey extends EncryptionAction {
     'safety_number': safetyNumber,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EncryptionActionTrustNewKey &&
+      safetyNumber == other.safetyNumber;
+
+  @override
+  int get hashCode => Object.hashAll([safetyNumber]);
+
   /// The number shown for the new key.
   final String safetyNumber;
 }
@@ -2648,6 +3409,15 @@ class EncryptionActionMarkVerified extends EncryptionAction {
     'type': 'mark_verified',
     'safety_number': safetyNumber,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EncryptionActionMarkVerified &&
+      safetyNumber == other.safetyNumber;
+
+  @override
+  int get hashCode => Object.hashAll([safetyNumber]);
 
   /// The number they compared.
   final String safetyNumber;
@@ -2760,6 +3530,16 @@ class EncryptionStateEstablished extends EncryptionState {
     'peer_closed': peerClosed,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EncryptionStateEstablished &&
+      verified == other.verified &&
+      peerClosed == other.peerClosed;
+
+  @override
+  int get hashCode => Object.hashAll([verified, peerClosed]);
+
   /// True when the user compared the safety number with them.
   final bool verified;
 
@@ -2786,6 +3566,15 @@ class EncryptionStateKeyChanged extends EncryptionState {
     'previous_safety_number': previousSafetyNumber,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EncryptionStateKeyChanged &&
+      previousSafetyNumber == other.previousSafetyNumber;
+
+  @override
+  int get hashCode => Object.hashAll([previousSafetyNumber]);
+
   /// The number of the key we know. The event carries the number of the new one.
   final String? previousSafetyNumber;
 }
@@ -2807,6 +3596,15 @@ class EncryptionStateStopped extends EncryptionState {
     'reason': reason.wire,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EncryptionStateStopped &&
+      reason == other.reason;
+
+  @override
+  int get hashCode => Object.hashAll([reason]);
+
   /// Why there is no session.
   final EncryptionProblem reason;
 }
@@ -2827,6 +3625,16 @@ class HistoryEdit {
     'msgid': msgid,
     'edit': edit.toJson(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HistoryEdit &&
+      msgid == other.msgid &&
+      edit == other.edit;
+
+  @override
+  int get hashCode => Object.hashAll([msgid, edit]);
 
   /// The message it happened to.
   final String msgid;
@@ -2851,6 +3659,16 @@ class HistoryPoint {
     'msgid': msgid,
     'time_ms': timeMs,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HistoryPoint &&
+      msgid == other.msgid &&
+      timeMs == other.timeMs;
+
+  @override
+  int get hashCode => Object.hashAll([msgid, timeMs]);
 
   /// The id of the message, when it has one. Many servers give none.
   final String? msgid;
@@ -2906,6 +3724,15 @@ class HistoryRangeBefore extends HistoryRange {
     'at': at.toJson(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HistoryRangeBefore &&
+      at == other.at;
+
+  @override
+  int get hashCode => Object.hashAll([at]);
+
   /// The place.
   final HistoryPoint at;
 }
@@ -2926,6 +3753,15 @@ class HistoryRangeAfter extends HistoryRange {
     'at': at.toJson(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HistoryRangeAfter &&
+      at == other.at;
+
+  @override
+  int get hashCode => Object.hashAll([at]);
+
   /// The place.
   final HistoryPoint at;
 }
@@ -2945,6 +3781,15 @@ class HistoryRangeAround extends HistoryRange {
     'type': 'around',
     'at': at.toJson(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HistoryRangeAround &&
+      at == other.at;
+
+  @override
+  int get hashCode => Object.hashAll([at]);
 
   /// The place.
   final HistoryPoint at;
@@ -2968,6 +3813,16 @@ class HistoryRangeBetween extends HistoryRange {
     'from': from.toJson(),
     'to': to.toJson(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HistoryRangeBetween &&
+      from == other.from &&
+      to == other.to;
+
+  @override
+  int get hashCode => Object.hashAll([from, to]);
 
   /// Where to start.
   final HistoryPoint from;
@@ -3004,6 +3859,20 @@ class Invitation {
     'redeemed': redeemed,
     'description': description,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Invitation &&
+      shareId == other.shareId &&
+      channel == other.channel &&
+      url == other.url &&
+      createdMs == other.createdMs &&
+      redeemed == other.redeemed &&
+      description == other.description;
+
+  @override
+  int get hashCode => Object.hashAll([shareId, channel, url, createdMs, redeemed, description]);
 
   /// The identifier used to delete it.
   final String shareId;
@@ -3064,6 +3933,17 @@ class LinkPreview {
     'image': image,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LinkPreview &&
+      title == other.title &&
+      snippet == other.snippet &&
+      image == other.image;
+
+  @override
+  int get hashCode => Object.hashAll([title, snippet, image]);
+
   /// The page title. Always present when a preview exists at all.
   final String title;
 
@@ -3094,6 +3974,17 @@ class ListedChannel {
     'topic': topic,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ListedChannel &&
+      name == other.name &&
+      users == other.users &&
+      topic == other.topic;
+
+  @override
+  int get hashCode => Object.hashAll([name, users, topic]);
+
   /// Its name.
   final String name;
 
@@ -3123,6 +4014,17 @@ class ListedMask {
     'by': by,
     'set_ms': setMs,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ListedMask &&
+      mask == other.mask &&
+      by == other.by &&
+      setMs == other.setMs;
+
+  @override
+  int get hashCode => Object.hashAll([mask, by, setMs]);
 
   /// Who it matches, such as `*!*@spam.example`.
   final String mask;
@@ -3159,6 +4061,19 @@ class LocalUser {
     'metadata': metadata.map((k, v) => MapEntry(k, v)),
     'away': away,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LocalUser &&
+      nick == other.nick &&
+      account == other.account &&
+      modes == other.modes &&
+      _isSame(metadata, other.metadata) &&
+      away == other.away;
+
+  @override
+  int get hashCode => Object.hashAll([nick, account, modes, _hashOf(metadata), away]);
 
   /// Our current nick.
   final String nick;
@@ -3213,6 +4128,15 @@ class LoginAnswerCode extends LoginAnswer {
     'code': code,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LoginAnswerCode &&
+      code == other.code;
+
+  @override
+  int get hashCode => Object.hashAll([code]);
+
   /// The code.
   final Secret code;
 }
@@ -3232,6 +4156,15 @@ class LoginAnswerPasskey extends LoginAnswer {
     'type': 'passkey',
     'response': response,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LoginAnswerPasskey &&
+      response == other.response;
+
+  @override
+  int get hashCode => Object.hashAll([response]);
 
   /// JSON with `credentialId`, `authenticatorData`, `clientDataJSON` and `signature`.
   final String response;
@@ -3258,6 +4191,17 @@ class LoginAnswerBearer extends LoginAnswer {
     'kind': kind.wire,
     'provider': provider,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LoginAnswerBearer &&
+      token == other.token &&
+      kind == other.kind &&
+      provider == other.provider;
+
+  @override
+  int get hashCode => Object.hashAll([token, kind, provider]);
 
   /// The token.
   final Secret token;
@@ -3322,6 +4266,15 @@ class LoginStepPasskey extends LoginStep {
     'challenge': challenge,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LoginStepPasskey &&
+      challenge == other.challenge;
+
+  @override
+  int get hashCode => Object.hashAll([challenge]);
+
   /// The server's challenge, as the JSON a `WebAuthn` API takes.
   final String challenge;
 }
@@ -3342,6 +4295,16 @@ class Member {
     'person': person.toJson(),
     'prefixes': prefixes,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Member &&
+      person == other.person &&
+      prefixes == other.prefixes;
+
+  @override
+  int get hashCode => Object.hashAll([person, prefixes]);
 
   /// Who they are.
   final Person person;
@@ -3387,6 +4350,16 @@ class MessageEditReact extends MessageEdit {
     'emoji': emoji,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MessageEditReact &&
+      by == other.by &&
+      emoji == other.emoji;
+
+  @override
+  int get hashCode => Object.hashAll([by, emoji]);
+
   /// Who, as they spell their nick.
   final String by;
 
@@ -3412,6 +4385,16 @@ class MessageEditUnreact extends MessageEdit {
     'by': by,
     'emoji': emoji,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MessageEditUnreact &&
+      by == other.by &&
+      emoji == other.emoji;
+
+  @override
+  int get hashCode => Object.hashAll([by, emoji]);
 
   /// Who, as they spell their nick.
   final String by;
@@ -3439,6 +4422,16 @@ class MessageEditRedact extends MessageEdit {
     'reason': reason,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MessageEditRedact &&
+      by == other.by &&
+      reason == other.reason;
+
+  @override
+  int get hashCode => Object.hashAll([by, reason]);
+
   /// Who, as they spell their nick.
   final String by;
 
@@ -3461,6 +4454,15 @@ class MessageEditPreview extends MessageEdit {
     'type': 'preview',
     'preview': preview.toJson(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MessageEditPreview &&
+      preview == other.preview;
+
+  @override
+  int get hashCode => Object.hashAll([preview]);
 
   /// The preview.
   final LinkPreview preview;
@@ -3510,6 +4512,15 @@ class MessageEncryptionFile extends MessageEncryption {
     'file': file.toJson(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MessageEncryptionFile &&
+      file == other.file;
+
+  @override
+  int get hashCode => Object.hashAll([file]);
+
   /// Where the file is and what opens it.
   final EncryptedFile file;
 }
@@ -3555,6 +4566,16 @@ class MessageKey {
     'time_ms': timeMs,
     'seq': seq,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MessageKey &&
+      timeMs == other.timeMs &&
+      seq == other.seq;
+
+  @override
+  int get hashCode => Object.hashAll([timeMs, seq]);
 
   /// Milliseconds since the epoch, from `server-time` when the server sent one.
   final int timeMs;
@@ -3623,6 +4644,15 @@ class MessageKindCtcp extends MessageKind {
     'command': command,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MessageKindCtcp &&
+      command == other.command;
+
+  @override
+  int get hashCode => Object.hashAll([command]);
+
   /// The CTCP command, uppercased, such as `ACTION`.
   final String command;
 }
@@ -3642,6 +4672,15 @@ class MessageKindJoin extends MessageKind {
     'type': 'join',
     'netjoin': netjoin,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MessageKindJoin &&
+      netjoin == other.netjoin;
+
+  @override
+  int get hashCode => Object.hashAll([netjoin]);
 
   /// True when they came back because two servers found each other again.
   final bool netjoin;
@@ -3673,6 +4712,15 @@ class MessageKindQuit extends MessageKind {
     'netsplit': netsplit,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MessageKindQuit &&
+      netsplit == other.netsplit;
+
+  @override
+  int get hashCode => Object.hashAll([netsplit]);
+
   /// True when two servers lost each other, which takes everybody on the other side away at
   /// once.
   final bool netsplit;
@@ -3694,6 +4742,15 @@ class MessageKindKick extends MessageKind {
     'target': target,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MessageKindKick &&
+      target == other.target;
+
+  @override
+  int get hashCode => Object.hashAll([target]);
+
   /// Who was removed.
   final String target;
 }
@@ -3713,6 +4770,15 @@ class MessageKindNick extends MessageKind {
     'type': 'nick',
     'new_nick': newNick,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MessageKindNick &&
+      newNick == other.newNick;
+
+  @override
+  int get hashCode => Object.hashAll([newNick]);
 
   /// What they changed it to.
   final String newNick;
@@ -3761,6 +4827,17 @@ class MessageSource {
     'host': host,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MessageSource &&
+      name == other.name &&
+      user == other.user &&
+      host == other.host;
+
+  @override
+  int get hashCode => Object.hashAll([name, user, host]);
+
   /// The nick, or the server name when there is no `!` or `@`.
   final String name;
 
@@ -3788,6 +4865,16 @@ class MessageTag {
     'key': key,
     'value': value,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MessageTag &&
+      key == other.key &&
+      value == other.value;
+
+  @override
+  int get hashCode => Object.hashAll([key, value]);
 
   /// The tag name, including a leading `+` on a client-only tag and any vendor prefix.
   final String key;
@@ -3865,6 +4952,19 @@ class ModelChangeMessageAdded extends ModelChange {
     'mentions': mentions,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ModelChangeMessageAdded &&
+      target == other.target &&
+      message == other.message &&
+      sendId == other.sendId &&
+      unread == other.unread &&
+      mentions == other.mentions;
+
+  @override
+  int get hashCode => Object.hashAll([target, message, sendId, unread, mentions]);
+
   /// The channel or nick it belongs to, as the server spells it.
   final String target;
 
@@ -3906,6 +5006,17 @@ class ModelChangeMessageEdited extends ModelChange {
     'edit': edit.toJson(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ModelChangeMessageEdited &&
+      target == other.target &&
+      msgid == other.msgid &&
+      edit == other.edit;
+
+  @override
+  int get hashCode => Object.hashAll([target, msgid, edit]);
+
   /// Where the message is.
   final String target;
 
@@ -3935,6 +5046,16 @@ class ModelChangeChannelJoined extends ModelChange {
     'at_ms': atMs,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ModelChangeChannelJoined &&
+      channel == other.channel &&
+      atMs == other.atMs;
+
+  @override
+  int get hashCode => Object.hashAll([channel, atMs]);
+
   /// The channel.
   final String channel;
 
@@ -3960,6 +5081,16 @@ class ModelChangeChannelParted extends ModelChange {
     'channel': channel,
     'why': why.toJson(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ModelChangeChannelParted &&
+      channel == other.channel &&
+      why == other.why;
+
+  @override
+  int get hashCode => Object.hashAll([channel, why]);
 
   /// The channel.
   final String channel;
@@ -3987,6 +5118,16 @@ class ModelChangeMemberChanged extends ModelChange {
     'member': member.toJson(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ModelChangeMemberChanged &&
+      channel == other.channel &&
+      member == other.member;
+
+  @override
+  int get hashCode => Object.hashAll([channel, member]);
+
   /// The channel.
   final String channel;
 
@@ -4013,6 +5154,16 @@ class ModelChangeMemberLeft extends ModelChange {
     'nick': nick,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ModelChangeMemberLeft &&
+      channel == other.channel &&
+      nick == other.nick;
+
+  @override
+  int get hashCode => Object.hashAll([channel, nick]);
+
   /// The channel.
   final String channel;
 
@@ -4036,6 +5187,15 @@ class ModelChangeMembersReset extends ModelChange {
     'channel': channel,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ModelChangeMembersReset &&
+      channel == other.channel;
+
+  @override
+  int get hashCode => Object.hashAll([channel]);
+
   /// The channel.
   final String channel;
 }
@@ -4055,6 +5215,15 @@ class ModelChangePersonChanged extends ModelChange {
     'type': 'person_changed',
     'person': person.toJson(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ModelChangePersonChanged &&
+      person == other.person;
+
+  @override
+  int get hashCode => Object.hashAll([person]);
 
   /// Who they are now.
   final Person person;
@@ -4084,6 +5253,18 @@ class ModelChangeChannelTopicChanged extends ModelChange {
     'by': by,
     'at_ms': atMs,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ModelChangeChannelTopicChanged &&
+      channel == other.channel &&
+      topic == other.topic &&
+      by == other.by &&
+      atMs == other.atMs;
+
+  @override
+  int get hashCode => Object.hashAll([channel, topic, by, atMs]);
 
   /// The channel.
   final String channel;
@@ -4118,6 +5299,16 @@ class ModelChangeNickChanged extends ModelChange {
     'to': to,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ModelChangeNickChanged &&
+      from == other.from &&
+      to == other.to;
+
+  @override
+  int get hashCode => Object.hashAll([from, to]);
+
   /// What they were called.
   final String from;
 
@@ -4146,6 +5337,17 @@ class ModelChangeChannelModesChanged extends ModelChange {
     'modes': modes.map((k, v) => MapEntry(k, v)),
     'named_modes': namedModes.map((k, v) => MapEntry(k, v)),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ModelChangeChannelModesChanged &&
+      channel == other.channel &&
+      _isSame(modes, other.modes) &&
+      _isSame(namedModes, other.namedModes);
+
+  @override
+  int get hashCode => Object.hashAll([channel, _hashOf(modes), _hashOf(namedModes)]);
 
   /// The channel.
   final String channel;
@@ -4182,6 +5384,18 @@ class ModelChangeReadMarkerMoved extends ModelChange {
     'mentions': mentions,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ModelChangeReadMarkerMoved &&
+      target == other.target &&
+      readMarker == other.readMarker &&
+      unread == other.unread &&
+      mentions == other.mentions;
+
+  @override
+  int get hashCode => Object.hashAll([target, readMarker, unread, mentions]);
+
   /// The channel or person.
   final String target;
 
@@ -4217,6 +5431,17 @@ class ModelChangeMetadataChanged extends ModelChange {
     'value': value,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ModelChangeMetadataChanged &&
+      target == other.target &&
+      key == other.key &&
+      value == other.value;
+
+  @override
+  int get hashCode => Object.hashAll([target, key, value]);
+
   /// Whose metadata changed.
   final String target;
 
@@ -4246,6 +5471,16 @@ class ModelChangeWhoisReceived extends ModelChange {
     'whois': whois.toJson(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ModelChangeWhoisReceived &&
+      nick == other.nick &&
+      whois == other.whois;
+
+  @override
+  int get hashCode => Object.hashAll([nick, whois]);
+
   /// Who it describes.
   final String nick;
 
@@ -4271,6 +5506,16 @@ class ModelChangeChannelRenamed extends ModelChange {
     'from': from,
     'to': to,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ModelChangeChannelRenamed &&
+      from == other.from &&
+      to == other.to;
+
+  @override
+  int get hashCode => Object.hashAll([from, to]);
 
   /// What it was called.
   final String from;
@@ -4298,6 +5543,17 @@ class NamedMode {
     'kind': kind.wire,
     'letter': letter,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NamedMode &&
+      name == other.name &&
+      kind == other.kind &&
+      letter == other.letter;
+
+  @override
+  int get hashCode => Object.hashAll([name, kind, letter]);
 
   /// Its name, such as `limit` or `obsidianirc/nocolor`.
   final String name;
@@ -4412,6 +5668,15 @@ class ObbyEventCapabilitiesAcknowledged extends ObbyEvent {
     'names': names.map((e) => e).toList(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventCapabilitiesAcknowledged &&
+      _isSame(names, other.names);
+
+  @override
+  int get hashCode => Object.hashAll([_hashOf(names)]);
+
   /// The capability names, as acknowledged.
   final List<String> names;
 }
@@ -4431,6 +5696,15 @@ class ObbyEventRegistered extends ObbyEvent {
     'type': 'registered',
     'nick': nick,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventRegistered &&
+      nick == other.nick;
+
+  @override
+  int get hashCode => Object.hashAll([nick]);
 
   /// The nick the server actually gave us, which may differ from the one we asked for.
   final String nick;
@@ -4455,6 +5729,16 @@ class ObbyEventIsupportToken extends ObbyEvent {
     'value': value,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventIsupportToken &&
+      token == other.token &&
+      value == other.value;
+
+  @override
+  int get hashCode => Object.hashAll([token, value]);
+
   /// The token name, such as `CHANMODES`.
   final String token;
 
@@ -4477,6 +5761,15 @@ class ObbyEventLoggedIn extends ObbyEvent {
     'type': 'logged_in',
     'account': account,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventLoggedIn &&
+      account == other.account;
+
+  @override
+  int get hashCode => Object.hashAll([account]);
 
   /// The account the server logged us in as.
   final String account;
@@ -4509,6 +5802,15 @@ class ObbyEventLoginStep extends ObbyEvent {
     'step': step.toJson(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventLoginStep &&
+      step == other.step;
+
+  @override
+  int get hashCode => Object.hashAll([step]);
+
   /// What it needs.
   final LoginStep step;
 }
@@ -4533,6 +5835,15 @@ class ObbyEventSaslFailed extends ObbyEvent {
     'reason': reason.wire,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventSaslFailed &&
+      reason == other.reason;
+
+  @override
+  int get hashCode => Object.hashAll([reason]);
+
   /// Why it ended.
   final SaslFailure reason;
 }
@@ -4556,6 +5867,15 @@ class ObbyEventAccount extends ObbyEvent {
     'update': update.toJson(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventAccount &&
+      update == other.update;
+
+  @override
+  int get hashCode => Object.hashAll([update]);
+
   /// The step.
   final AccountUpdate update;
 }
@@ -4575,6 +5895,15 @@ class ObbyEventTwoFactor extends ObbyEvent {
     'type': 'two_factor',
     'update': update.toJson(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventTwoFactor &&
+      update == other.update;
+
+  @override
+  int get hashCode => Object.hashAll([update]);
 
   /// What it said.
   final TwoFactorUpdate update;
@@ -4596,6 +5925,15 @@ class ObbyEventPersistenceChanged extends ObbyEvent {
     'status': status.toJson(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventPersistenceChanged &&
+      status == other.status;
+
+  @override
+  int get hashCode => Object.hashAll([status]);
+
   /// What it said.
   final PersistenceStatus status;
 }
@@ -4616,6 +5954,15 @@ class ObbyEventBouncerNetworkChanged extends ObbyEvent {
     'network': network.toJson(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventBouncerNetworkChanged &&
+      network == other.network;
+
+  @override
+  int get hashCode => Object.hashAll([network]);
+
   /// All we know of it by now.
   final BouncerNetwork network;
 }
@@ -4635,6 +5982,15 @@ class ObbyEventBouncerNetworkRemoved extends ObbyEvent {
     'type': 'bouncer_network_removed',
     'id': id,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventBouncerNetworkRemoved &&
+      id == other.id;
+
+  @override
+  int get hashCode => Object.hashAll([id]);
 
   /// Which one.
   final String id;
@@ -4663,6 +6019,16 @@ class ObbyEventStsPolicy extends ObbyEvent {
     'duration_s': durationS,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventStsPolicy &&
+      port == other.port &&
+      durationS == other.durationS;
+
+  @override
+  int get hashCode => Object.hashAll([port, durationS]);
+
   /// The port to connect to over TLS.
   final int? port;
 
@@ -4689,6 +6055,16 @@ class ObbyEventNickInUse extends ObbyEvent {
     'trying': trying,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventNickInUse &&
+      refused == other.refused &&
+      trying == other.trying;
+
+  @override
+  int get hashCode => Object.hashAll([refused, trying]);
+
   /// The nick that was refused.
   final String refused;
 
@@ -4711,6 +6087,15 @@ class ObbyEventModelChanged extends ObbyEvent {
     'type': 'model_changed',
     'change': change.toJson(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventModelChanged &&
+      change == other.change;
+
+  @override
+  int get hashCode => Object.hashAll([change]);
 
   /// What changed.
   final ModelChange change;
@@ -4743,6 +6128,15 @@ class ObbyEventReconnectAfter extends ObbyEvent {
     'after_ms': afterMs,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventReconnectAfter &&
+      afterMs == other.afterMs;
+
+  @override
+  int get hashCode => Object.hashAll([afterMs]);
+
   /// How long the host should wait first.
   final int afterMs;
 }
@@ -4773,6 +6167,15 @@ class ObbyEventBotsChanged extends ObbyEvent {
     'nick': nick,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventBotsChanged &&
+      nick == other.nick;
+
+  @override
+  int get hashCode => Object.hashAll([nick]);
+
   /// The bot.
   final String nick;
 }
@@ -4798,6 +6201,17 @@ class ObbyEventAuthToken extends ObbyEvent {
     'endpoint': endpoint,
     'token': token,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventAuthToken &&
+      service == other.service &&
+      endpoint == other.endpoint &&
+      token == other.token;
+
+  @override
+  int get hashCode => Object.hashAll([service, endpoint, token]);
 
   /// The service it is for, as the server spells it.
   final String service;
@@ -4837,6 +6251,15 @@ class ObbyEventPushRegistered extends ObbyEvent {
     'endpoint': endpoint,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventPushRegistered &&
+      endpoint == other.endpoint;
+
+  @override
+  int get hashCode => Object.hashAll([endpoint]);
+
   /// The address.
   final String endpoint;
 }
@@ -4856,6 +6279,15 @@ class ObbyEventPushUnregistered extends ObbyEvent {
     'type': 'push_unregistered',
     'endpoint': endpoint,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventPushUnregistered &&
+      endpoint == other.endpoint;
+
+  @override
+  int get hashCode => Object.hashAll([endpoint]);
 
   /// The address.
   final String endpoint;
@@ -4883,6 +6315,16 @@ class ObbyEventVoice extends ObbyEvent {
     'signal': signal.toJson(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventVoice &&
+      channel == other.channel &&
+      signal == other.signal;
+
+  @override
+  int get hashCode => Object.hashAll([channel, signal]);
+
   /// The channel the call is in.
   final String channel;
 
@@ -4907,6 +6349,15 @@ class ObbyEventCallOfferNeeded extends ObbyEvent {
     'channel': channel,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventCallOfferNeeded &&
+      channel == other.channel;
+
+  @override
+  int get hashCode => Object.hashAll([channel]);
+
   /// The channel the call is in.
   final String channel;
 }
@@ -4929,6 +6380,16 @@ class ObbyEventCallEnded extends ObbyEvent {
     'channel': channel,
     'reason': reason.toJson(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventCallEnded &&
+      channel == other.channel &&
+      reason == other.reason;
+
+  @override
+  int get hashCode => Object.hashAll([channel, reason]);
 
   /// The channel the call was in.
   final String channel;
@@ -4959,6 +6420,17 @@ class ObbyEventEncryptionChanged extends ObbyEvent {
     'safety_number': safetyNumber,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventEncryptionChanged &&
+      nick == other.nick &&
+      state == other.state &&
+      safetyNumber == other.safetyNumber;
+
+  @override
+  int get hashCode => Object.hashAll([nick, state, safetyNumber]);
+
   /// The other person.
   final String nick;
 
@@ -4985,6 +6457,15 @@ class ObbyEventKeysChanged extends ObbyEvent {
     'saved': saved.toJson(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventKeysChanged &&
+      saved == other.saved;
+
+  @override
+  int get hashCode => Object.hashAll([saved]);
+
   /// Everything to store, private keys included.
   final SavedKeys saved;
 }
@@ -5004,6 +6485,15 @@ class ObbyEventKeysRejected extends ObbyEvent {
     'type': 'keys_rejected',
     'reason': reason.wire,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventKeysRejected &&
+      reason == other.reason;
+
+  @override
+  int get hashCode => Object.hashAll([reason]);
 
   /// What is wrong with them.
   final KeysProblem reason;
@@ -5038,6 +6528,17 @@ class ObbyEventMessageWithheld extends ObbyEvent {
     'reason': reason.wire,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventMessageWithheld &&
+      nick == other.nick &&
+      text == other.text &&
+      reason == other.reason;
+
+  @override
+  int get hashCode => Object.hashAll([nick, text, reason]);
+
   /// Who it was for.
   final String nick;
 
@@ -5070,6 +6571,17 @@ class ObbyEventTypingChanged extends ObbyEvent {
     'active': active,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventTypingChanged &&
+      target == other.target &&
+      nick == other.nick &&
+      active == other.active;
+
+  @override
+  int get hashCode => Object.hashAll([target, nick, active]);
+
   /// The channel or conversation they are composing in.
   final String target;
 
@@ -5098,6 +6610,16 @@ class ObbyEventPresenceChanged extends ObbyEvent {
     'nick': nick,
     'online': online,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventPresenceChanged &&
+      nick == other.nick &&
+      online == other.online;
+
+  @override
+  int get hashCode => Object.hashAll([nick, online]);
 
   /// Who.
   final String nick;
@@ -5134,6 +6656,19 @@ class ObbyEventServerReply extends ObbyEvent {
     'text': text,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventServerReply &&
+      severity == other.severity &&
+      command == other.command &&
+      code == other.code &&
+      _isSame(context, other.context) &&
+      text == other.text;
+
+  @override
+  int get hashCode => Object.hashAll([severity, command, code, _hashOf(context), text]);
+
   /// How serious it is.
   final Severity severity;
 
@@ -5167,6 +6702,15 @@ class ObbyEventSendConfirmed extends ObbyEvent {
     'id': id,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventSendConfirmed &&
+      id == other.id;
+
+  @override
+  int get hashCode => Object.hashAll([id]);
+
   /// The host's id for it.
   final int id;
 }
@@ -5190,6 +6734,16 @@ class ObbyEventSendFailed extends ObbyEvent {
     'id': id,
     'reason': reason.toJson(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventSendFailed &&
+      id == other.id &&
+      reason == other.reason;
+
+  @override
+  int get hashCode => Object.hashAll([id, reason]);
 
   /// The host's id for it.
   final int id;
@@ -5234,6 +6788,21 @@ class ObbyEventHistoryPage extends ObbyEvent {
     'after_ms': afterMs,
     'before_ms': beforeMs,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventHistoryPage &&
+      id == other.id &&
+      target == other.target &&
+      _isSame(messages, other.messages) &&
+      _isSame(edits, other.edits) &&
+      isEmpty == other.isEmpty &&
+      afterMs == other.afterMs &&
+      beforeMs == other.beforeMs;
+
+  @override
+  int get hashCode => Object.hashAll([id, target, _hashOf(messages), _hashOf(edits), isEmpty, afterMs, beforeMs]);
 
   /// The host's id for the request, or nothing for messages we missed while we were away and
   /// for those a server sends unasked.
@@ -5284,6 +6853,17 @@ class ObbyEventHistoryFailed extends ObbyEvent {
     'reason': reason.toJson(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventHistoryFailed &&
+      id == other.id &&
+      target == other.target &&
+      reason == other.reason;
+
+  @override
+  int get hashCode => Object.hashAll([id, target, reason]);
+
   /// The host's id for the request.
   final int id;
 
@@ -5321,6 +6901,17 @@ class ObbyEventHistoryGap extends ObbyEvent {
     'before_ms': beforeMs,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventHistoryGap &&
+      target == other.target &&
+      afterMs == other.afterMs &&
+      beforeMs == other.beforeMs;
+
+  @override
+  int get hashCode => Object.hashAll([target, afterMs, beforeMs]);
+
   /// The channel or person.
   final String target;
 
@@ -5353,6 +6944,17 @@ class ObbyEventMasksListed extends ObbyEvent {
     'masks': masks.map((e) => e.toJson()).toList(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventMasksListed &&
+      channel == other.channel &&
+      mode == other.mode &&
+      _isSame(masks, other.masks);
+
+  @override
+  int get hashCode => Object.hashAll([channel, mode, _hashOf(masks)]);
+
   /// The channel.
   final String channel;
 
@@ -5379,6 +6981,15 @@ class ObbyEventChannelsListed extends ObbyEvent {
     'channels': channels.map((e) => e.toJson()).toList(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventChannelsListed &&
+      _isSame(channels, other.channels);
+
+  @override
+  int get hashCode => Object.hashAll([_hashOf(channels)]);
+
   /// The channels.
   final List<ListedChannel> channels;
 }
@@ -5400,6 +7011,15 @@ class ObbyEventInviteLinks extends ObbyEvent {
     'links': links.map((e) => e.toJson()).toList(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventInviteLinks &&
+      _isSame(links, other.links);
+
+  @override
+  int get hashCode => Object.hashAll([_hashOf(links)]);
+
   /// The links, in the order of the server.
   final List<Invitation> links;
 }
@@ -5419,6 +7039,15 @@ class ObbyEventNamedModesOffered extends ObbyEvent {
     'type': 'named_modes_offered',
     'modes': modes.map((e) => e.toJson()).toList(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventNamedModesOffered &&
+      _isSame(modes, other.modes);
+
+  @override
+  int get hashCode => Object.hashAll([_hashOf(modes)]);
 
   /// The modes.
   final List<NamedMode> modes;
@@ -5445,6 +7074,17 @@ class ObbyEventInvited extends ObbyEvent {
     'nick': nick,
     'by': by,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventInvited &&
+      channel == other.channel &&
+      nick == other.nick &&
+      by == other.by;
+
+  @override
+  int get hashCode => Object.hashAll([channel, nick, by]);
 
   /// The channel.
   final String channel;
@@ -5475,6 +7115,16 @@ class ObbyEventCommandRefused extends ObbyEvent {
     'reason': reason.toJson(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventCommandRefused &&
+      command == other.command &&
+      reason == other.reason;
+
+  @override
+  int get hashCode => Object.hashAll([command, reason]);
+
   /// The `type` of the `Command`, such as `redact_message`, or `bouncer_network` for that
   /// part of the settings.
   final String command;
@@ -5499,6 +7149,15 @@ class ObbyEventLineRefused extends ObbyEvent {
     'command': command,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventLineRefused &&
+      command == other.command;
+
+  @override
+  int get hashCode => Object.hashAll([command]);
+
   /// The IRC command it started with. The rest may hold a secret.
   final String command;
 }
@@ -5519,6 +7178,15 @@ class ObbyEventRawLine extends ObbyEvent {
     'type': 'raw_line',
     'message': message.toJson(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventRawLine &&
+      message == other.message;
+
+  @override
+  int get hashCode => Object.hashAll([message]);
 
   /// The parsed line.
   final RawMessage message;
@@ -5548,6 +7216,18 @@ class ObbyEventTagMessage extends ObbyEvent {
     'tags': tags.map((k, v) => MapEntry(k, v)),
     'historical': historical,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventTagMessage &&
+      target == other.target &&
+      sender == other.sender &&
+      _isSame(tags, other.tags) &&
+      historical == other.historical;
+
+  @override
+  int get hashCode => Object.hashAll([target, sender, _hashOf(tags), historical]);
 
   /// The channel or conversation it was sent in.
   final String target;
@@ -5581,6 +7261,15 @@ class ObbyEventEventsLost extends ObbyEvent {
     'type': 'events_lost',
     'count': count,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ObbyEventEventsLost &&
+      count == other.count;
+
+  @override
+  int get hashCode => Object.hashAll([count]);
 
   /// How many.
   final int count;
@@ -5647,6 +7336,16 @@ class PartedKicked extends Parted {
     'reason': reason,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PartedKicked &&
+      by == other.by &&
+      reason == other.reason;
+
+  @override
+  int get hashCode => Object.hashAll([by, reason]);
+
   /// Who.
   final String by;
 
@@ -5675,6 +7374,16 @@ class PartedRefused extends Parted {
     'code': code,
     'text': text,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PartedRefused &&
+      code == other.code &&
+      text == other.text;
+
+  @override
+  int get hashCode => Object.hashAll([code, text]);
 
   /// The numeric or the code the server answered with, such as `475` for a missing key.
   final String code;
@@ -5716,6 +7425,16 @@ class PersistenceStatus {
     'setting': setting.wire,
     'active': active,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PersistenceStatus &&
+      setting == other.setting &&
+      active == other.active;
+
+  @override
+  int get hashCode => Object.hashAll([setting, active]);
 
   /// What the account asks for.
   final Persistence setting;
@@ -5761,6 +7480,23 @@ class Person {
     'operator': operator,
     'metadata': metadata.map((k, v) => MapEntry(k, v)),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Person &&
+      nick == other.nick &&
+      account == other.account &&
+      away == other.away &&
+      bot == other.bot &&
+      username == other.username &&
+      host == other.host &&
+      realname == other.realname &&
+      operator == other.operator &&
+      _isSame(metadata, other.metadata);
+
+  @override
+  int get hashCode => Object.hashAll([nick, account, away, bot, username, host, realname, operator, _hashOf(metadata)]);
 
   /// Their nick, as they spell it.
   final String nick;
@@ -5819,6 +7555,18 @@ class RawMessage {
     'command': command,
     'params': params.map((e) => e).toList(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RawMessage &&
+      _isSame(tags, other.tags) &&
+      source == other.source &&
+      command == other.command &&
+      _isSame(params, other.params);
+
+  @override
+  int get hashCode => Object.hashAll([_hashOf(tags), source, command, _hashOf(params)]);
 
   /// The tag section, empty when the line carried no `@`.
   final MessageTags tags;
@@ -5887,6 +7635,15 @@ class ReadMarkerAt extends ReadMarker {
     'time_ms': timeMs,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ReadMarkerAt &&
+      timeMs == other.timeMs;
+
+  @override
+  int get hashCode => Object.hashAll([timeMs]);
+
   /// Milliseconds since the Unix epoch.
   final int timeMs;
 }
@@ -5907,6 +7664,16 @@ class Redaction {
     'by': by,
     'reason': reason,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Redaction &&
+      by == other.by &&
+      reason == other.reason;
+
+  @override
+  int get hashCode => Object.hashAll([by, reason]);
 
   /// Who deleted it.
   final String by;
@@ -5963,6 +7730,15 @@ class RefusalNotOffered extends Refusal {
     'capability': capability,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RefusalNotOffered &&
+      capability == other.capability;
+
+  @override
+  int get hashCode => Object.hashAll([capability]);
+
   /// The capability it needs, or the client tag that the server drops, such as
   /// `+draft/unreact`.
   final String capability;
@@ -5993,6 +7769,15 @@ class RefusalInvalid extends Refusal {
     'type': 'invalid',
     'argument': argument,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RefusalInvalid &&
+      argument == other.argument;
+
+  @override
+  int get hashCode => Object.hashAll([argument]);
 
   /// Which argument.
   final String argument;
@@ -6037,6 +7822,16 @@ class RefusalBotOption extends Refusal {
     'problem': problem.wire,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RefusalBotOption &&
+      option == other.option &&
+      problem == other.problem;
+
+  @override
+  int get hashCode => Object.hashAll([option, problem]);
+
   /// The name of the option.
   final String option;
 
@@ -6074,6 +7869,17 @@ class Registration {
     'email': email,
     'password': password,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Registration &&
+      account == other.account &&
+      email == other.email &&
+      password == other.password;
+
+  @override
+  int get hashCode => Object.hashAll([account, email, password]);
 
   /// The account's name, or nothing for the nick.
   final String? account;
@@ -6127,6 +7933,16 @@ class SaslCredentialsPassword extends SaslCredentials {
     'password': password,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SaslCredentialsPassword &&
+      username == other.username &&
+      password == other.password;
+
+  @override
+  int get hashCode => Object.hashAll([username, password]);
+
   /// The account to log in as.
   final String username;
 
@@ -6167,6 +7983,16 @@ class SaslCredentialsScram extends SaslCredentials {
     'password': password,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SaslCredentialsScram &&
+      username == other.username &&
+      password == other.password;
+
+  @override
+  int get hashCode => Object.hashAll([username, password]);
+
   /// The account to log in as.
   final String username;
 
@@ -6196,6 +8022,17 @@ class SaslCredentialsBearer extends SaslCredentials {
     'provider': provider,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SaslCredentialsBearer &&
+      token == other.token &&
+      kind == other.kind &&
+      provider == other.provider;
+
+  @override
+  int get hashCode => Object.hashAll([token, kind, provider]);
+
   /// The token.
   final Secret token;
 
@@ -6221,6 +8058,15 @@ class SaslCredentialsPasskey extends SaslCredentials {
     'type': 'passkey',
     'username': username,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SaslCredentialsPasskey &&
+      username == other.username;
+
+  @override
+  int get hashCode => Object.hashAll([username]);
 
   /// The account to log in as.
   final String username;
@@ -6291,6 +8137,16 @@ class SavedIdentity {
     'signing_key': signingKey,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SavedIdentity &&
+      agreementKey == other.agreementKey &&
+      signingKey == other.signingKey;
+
+  @override
+  int get hashCode => Object.hashAll([agreementKey, signingKey]);
+
   /// The X25519 private key.
   final Secret agreementKey;
 
@@ -6321,6 +8177,17 @@ class SavedKeys {
     'identity': identity?.toJson(),
     'peers': peers.map((e) => e.toJson()).toList(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SavedKeys &&
+      version == other.version &&
+      identity == other.identity &&
+      _isSame(peers, other.peers);
+
+  @override
+  int get hashCode => Object.hashAll([version, identity, _hashOf(peers)]);
 
   /// The version of this shape, which is 1 when this engine wrote it.
   final int version;
@@ -6354,6 +8221,18 @@ class SavedPeer {
     'verified': verified,
     'encrypted': encrypted,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SavedPeer &&
+      nick == other.nick &&
+      safetyNumber == other.safetyNumber &&
+      verified == other.verified &&
+      encrypted == other.encrypted;
+
+  @override
+  int get hashCode => Object.hashAll([nick, safetyNumber, verified, encrypted]);
 
   /// Their nick.
   final String nick;
@@ -6396,6 +8275,20 @@ class SavedTarget {
     'read_marker': readMarker.toJson(),
     'messages': messages.map((e) => e.toJson()).toList(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SavedTarget &&
+      name == other.name &&
+      isChannel == other.isChannel &&
+      key == other.key &&
+      topic == other.topic &&
+      readMarker == other.readMarker &&
+      _isSame(messages, other.messages);
+
+  @override
+  int get hashCode => Object.hashAll([name, isChannel, key, topic, readMarker, _hashOf(messages)]);
 
   /// The channel name or the nick.
   final String name;
@@ -6460,6 +8353,16 @@ class SendFailureRefused extends SendFailure {
     'text': text,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SendFailureRefused &&
+      code == other.code &&
+      text == other.text;
+
+  @override
+  int get hashCode => Object.hashAll([code, text]);
+
   /// Its code, a numeric such as `404` or a word such as `MULTILINE_MAX_LINES`.
   final String code;
 
@@ -6483,6 +8386,15 @@ class SendFailureMissingCapability extends SendFailure {
     'capability': capability,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SendFailureMissingCapability &&
+      capability == other.capability;
+
+  @override
+  int get hashCode => Object.hashAll([capability]);
+
   /// The capability it would need, or the client tag that the server drops, such as
   /// `+draft/reply`.
   final String capability;
@@ -6503,6 +8415,15 @@ class SendFailureInvalid extends SendFailure {
     'type': 'invalid',
     'argument': argument,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SendFailureInvalid &&
+      argument == other.argument;
+
+  @override
+  int get hashCode => Object.hashAll([argument]);
 
   /// Which argument.
   final String argument;
@@ -6544,6 +8465,15 @@ class SendFailureWithheld extends SendFailure {
     'type': 'withheld',
     'reason': reason.wire,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SendFailureWithheld &&
+      reason == other.reason;
+
+  @override
+  int get hashCode => Object.hashAll([reason]);
 
   /// Why.
   final WithheldReason reason;
@@ -6590,6 +8520,18 @@ class Services {
     'token_services': tokenServices.map((k, v) => MapEntry(k, v)),
     'push_key': pushKey,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Services &&
+      fileHost == other.fileHost &&
+      _isSame(openFileHosts, other.openFileHosts) &&
+      _isSame(tokenServices, other.tokenServices) &&
+      pushKey == other.pushKey;
+
+  @override
+  int get hashCode => Object.hashAll([fileHost, _hashOf(openFileHosts), _hashOf(tokenServices), pushKey]);
 
   /// Where to upload files with a token from `CommandGenerateToken`.
   final String? fileHost;
@@ -6691,6 +8633,34 @@ class TargetSummary {
     'encryption': encryption.toJson(),
     'safety_number': safetyNumber,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TargetSummary &&
+      name == other.name &&
+      isChannel == other.isChannel &&
+      callKind == other.callKind &&
+      topic == other.topic &&
+      topicBy == other.topicBy &&
+      topicAtMs == other.topicAtMs &&
+      _isSame(modes, other.modes) &&
+      _isSame(namedModes, other.namedModes) &&
+      mayWrite == other.mayWrite &&
+      _isSame(channelMetadata, other.channelMetadata) &&
+      person == other.person &&
+      online == other.online &&
+      memberCount == other.memberCount &&
+      unread == other.unread &&
+      mentions == other.mentions &&
+      readMarker == other.readMarker &&
+      _isSame(typing, other.typing) &&
+      newest == other.newest &&
+      encryption == other.encryption &&
+      safetyNumber == other.safetyNumber;
+
+  @override
+  int get hashCode => Object.hashAll([name, isChannel, callKind, topic, topicBy, topicAtMs, _hashOf(modes), _hashOf(namedModes), mayWrite, _hashOf(channelMetadata), person, online, memberCount, unread, mentions, readMarker, _hashOf(typing), newest, encryption, safetyNumber]);
 
   /// The channel name or the nick, as the server spells it.
   final String name;
@@ -6799,6 +8769,17 @@ class TurnCredentials {
     'password': password,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TurnCredentials &&
+      _isSame(urls, other.urls) &&
+      username == other.username &&
+      password == other.password;
+
+  @override
+  int get hashCode => Object.hashAll([_hashOf(urls), username, password]);
+
   /// The `turn:`, `turns:` and `stun:` addresses to try, in order.
   ///
   /// We check only that each is well formed. Whether to connect to one is the host's decision,
@@ -6905,6 +8886,16 @@ class TwoFactorRequestConfirmTotp extends TwoFactorRequest {
     'code': code,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TwoFactorRequestConfirmTotp &&
+      name == other.name &&
+      code == other.code;
+
+  @override
+  int get hashCode => Object.hashAll([name, code]);
+
   /// A name for it, without spaces.
   final String name;
 
@@ -6941,6 +8932,16 @@ class TwoFactorRequestConfirmPasskey extends TwoFactorRequest {
     'response': response,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TwoFactorRequestConfirmPasskey &&
+      name == other.name &&
+      response == other.response;
+
+  @override
+  int get hashCode => Object.hashAll([name, response]);
+
   /// A name for it, without spaces.
   final String name;
 
@@ -6969,6 +8970,17 @@ class TwoFactorRequestLinkProvider extends TwoFactorRequest {
     'name': name,
     'token': token,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TwoFactorRequestLinkProvider &&
+      provider == other.provider &&
+      name == other.name &&
+      token == other.token;
+
+  @override
+  int get hashCode => Object.hashAll([provider, name, token]);
 
   /// The provider's name on this server.
   final String provider;
@@ -6999,6 +9011,16 @@ class TwoFactorRequestAddCertificate extends TwoFactorRequest {
     'fingerprint': fingerprint,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TwoFactorRequestAddCertificate &&
+      name == other.name &&
+      fingerprint == other.fingerprint;
+
+  @override
+  int get hashCode => Object.hashAll([name, fingerprint]);
+
   /// A name for it, without spaces.
   final String name;
 
@@ -7021,6 +9043,15 @@ class TwoFactorRequestRemove extends TwoFactorRequest {
     'type': 'remove',
     'id': id,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TwoFactorRequestRemove &&
+      id == other.id;
+
+  @override
+  int get hashCode => Object.hashAll([id]);
 
   /// Which one, from `TwoFactorUpdateCredential`.
   final String id;
@@ -7054,6 +9085,16 @@ class TwoFactorRequestDisable extends TwoFactorRequest {
     'kind': kind.wire,
     'proof': proof,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TwoFactorRequestDisable &&
+      kind == other.kind &&
+      proof == other.proof;
+
+  @override
+  int get hashCode => Object.hashAll([kind, proof]);
 
   /// The kind of factor the proof is from.
   final TwoFactorKind kind;
@@ -7099,6 +9140,15 @@ class TwoFactorUpdateStatus extends TwoFactorUpdate {
     'enabled': enabled,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TwoFactorUpdateStatus &&
+      enabled == other.enabled;
+
+  @override
+  int get hashCode => Object.hashAll([enabled]);
+
   /// True when it does.
   final bool enabled;
 }
@@ -7127,6 +9177,18 @@ class TwoFactorUpdateCredential extends TwoFactorUpdate {
     'name': name,
     'added': added,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TwoFactorUpdateCredential &&
+      id == other.id &&
+      kind == other.kind &&
+      name == other.name &&
+      added == other.added;
+
+  @override
+  int get hashCode => Object.hashAll([id, kind, name, added]);
 
   /// What to remove it by.
   final String id;
@@ -7170,6 +9232,16 @@ class TwoFactorUpdateChallenge extends TwoFactorUpdate {
     'data': data,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TwoFactorUpdateChallenge &&
+      kind == other.kind &&
+      data == other.data;
+
+  @override
+  int get hashCode => Object.hashAll([kind, data]);
+
   /// What is being added.
   final TwoFactorKind kind;
 
@@ -7197,6 +9269,16 @@ class TwoFactorUpdateAdded extends TwoFactorUpdate {
     'kind': kind.wire,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TwoFactorUpdateAdded &&
+      id == other.id &&
+      kind == other.kind;
+
+  @override
+  int get hashCode => Object.hashAll([id, kind]);
+
   /// What to remove it by.
   final String id;
 
@@ -7220,6 +9302,15 @@ class TwoFactorUpdateAlreadyLinked extends TwoFactorUpdate {
     'provider': provider,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TwoFactorUpdateAlreadyLinked &&
+      provider == other.provider;
+
+  @override
+  int get hashCode => Object.hashAll([provider]);
+
   /// The provider's name.
   final String provider;
 }
@@ -7239,6 +9330,15 @@ class TwoFactorUpdateRemoved extends TwoFactorUpdate {
     'type': 'removed',
     'id': id,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TwoFactorUpdateRemoved &&
+      id == other.id;
+
+  @override
+  int get hashCode => Object.hashAll([id]);
 
   /// Which one.
   final String id;
@@ -7298,6 +9398,22 @@ class VoiceParticipant {
     'deaf': deaf?.wire,
     'speaking': speaking.wire,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VoiceParticipant &&
+      nick == other.nick &&
+      role == other.role &&
+      mic == other.mic &&
+      video == other.video &&
+      screen == other.screen &&
+      hand == other.hand &&
+      deaf == other.deaf &&
+      speaking == other.speaking;
+
+  @override
+  int get hashCode => Object.hashAll([nick, role, mic, video, screen, hand, deaf, speaking]);
 
   /// Their nick as the server spells it, since the map that holds them is keyed by a fold that
   /// throws that spelling away.
@@ -7397,6 +9513,20 @@ class VoiceRoom {
     'tracks': tracks.map((e) => e.toJson()).toList(),
     'turn': turn?.toJson(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VoiceRoom &&
+      channel == other.channel &&
+      kind == other.kind &&
+      joined == other.joined &&
+      _isSame(participants, other.participants) &&
+      _isSame(tracks, other.tracks) &&
+      turn == other.turn;
+
+  @override
+  int get hashCode => Object.hashAll([channel, kind, joined, _hashOf(participants), _hashOf(tracks), turn]);
 
   /// The channel the call is in, as the server spells it.
   final String channel;
@@ -7520,6 +9650,20 @@ class VoiceSignalJoined extends VoiceSignal {
     'tracks': tracks?.map((e) => e.toJson()).toList(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VoiceSignalJoined &&
+      _isSame(members, other.members) &&
+      mode == other.mode &&
+      role == other.role &&
+      _isSame(streamers, other.streamers) &&
+      turn == other.turn &&
+      _isSame(tracks, other.tracks);
+
+  @override
+  int get hashCode => Object.hashAll([_hashOf(members), mode, role, _hashOf(streamers), turn, _hashOf(tracks)]);
+
   /// The nick of everyone who was in the call before us.
   final List<String> members;
 
@@ -7558,6 +9702,16 @@ class VoiceSignalOffer extends VoiceSignal {
     'tracks': tracks?.map((e) => e.toJson()).toList(),
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VoiceSignalOffer &&
+      sdp == other.sdp &&
+      _isSame(tracks, other.tracks);
+
+  @override
+  int get hashCode => Object.hashAll([sdp, _hashOf(tracks)]);
+
   /// The whole offer SDP, whatever its size.
   final String sdp;
 
@@ -7583,6 +9737,16 @@ class VoiceSignalAnswer extends VoiceSignal {
     'sdp': sdp,
     'tracks': tracks?.map((e) => e.toJson()).toList(),
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VoiceSignalAnswer &&
+      sdp == other.sdp &&
+      _isSame(tracks, other.tracks);
+
+  @override
+  int get hashCode => Object.hashAll([sdp, _hashOf(tracks)]);
 
   /// The whole answer SDP, whatever its size.
   final String sdp;
@@ -7612,6 +9776,17 @@ class VoiceSignalIce extends VoiceSignal {
     'mid': mid,
     'mlineidx': mlineidx,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VoiceSignalIce &&
+      cand == other.cand &&
+      mid == other.mid &&
+      mlineidx == other.mlineidx;
+
+  @override
+  int get hashCode => Object.hashAll([cand, mid, mlineidx]);
 
   /// The candidate string.
   final String cand;
@@ -7648,6 +9823,18 @@ class VoiceSignalPresence extends VoiceSignal {
     'role': role?.wire,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VoiceSignalPresence &&
+      member == other.member &&
+      state == other.state &&
+      kind == other.kind &&
+      role == other.role;
+
+  @override
+  int get hashCode => Object.hashAll([member, state, kind, role]);
+
   /// Who this is about.
   final String member;
 
@@ -7677,6 +9864,15 @@ class VoiceSignalMic extends VoiceSignal {
     'state': state.wire,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VoiceSignalMic &&
+      state == other.state;
+
+  @override
+  int get hashCode => Object.hashAll([state]);
+
   /// The new state.
   final OnOff state;
 }
@@ -7696,6 +9892,15 @@ class VoiceSignalVideo extends VoiceSignal {
     'type': 'video',
     'state': state.wire,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VoiceSignalVideo &&
+      state == other.state;
+
+  @override
+  int get hashCode => Object.hashAll([state]);
 
   /// The new state.
   final OnOff state;
@@ -7717,6 +9922,15 @@ class VoiceSignalScreen extends VoiceSignal {
     'state': state.wire,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VoiceSignalScreen &&
+      state == other.state;
+
+  @override
+  int get hashCode => Object.hashAll([state]);
+
   /// The new state.
   final OnOff state;
 }
@@ -7737,6 +9951,15 @@ class VoiceSignalHand extends VoiceSignal {
     'state': state.wire,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VoiceSignalHand &&
+      state == other.state;
+
+  @override
+  int get hashCode => Object.hashAll([state]);
+
   /// The new state.
   final OnOff state;
 }
@@ -7756,6 +9979,15 @@ class VoiceSignalDeaf extends VoiceSignal {
     'type': 'deaf',
     'state': state.wire,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VoiceSignalDeaf &&
+      state == other.state;
+
+  @override
+  int get hashCode => Object.hashAll([state]);
 
   /// The new state.
   final OnOff state;
@@ -7801,6 +10033,16 @@ class VoiceSignalReact extends VoiceSignal {
     'emoji': emoji,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VoiceSignalReact &&
+      member == other.member &&
+      emoji == other.emoji;
+
+  @override
+  int get hashCode => Object.hashAll([member, emoji]);
+
   /// Who reacted, present only on the inbound broadcast.
   final String? member;
 
@@ -7828,6 +10070,15 @@ class VoiceSignalPromote extends VoiceSignal {
     'target': target,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VoiceSignalPromote &&
+      target == other.target;
+
+  @override
+  int get hashCode => Object.hashAll([target]);
+
   /// The member to promote.
   final String target;
 }
@@ -7847,6 +10098,15 @@ class VoiceSignalDemote extends VoiceSignal {
     'type': 'demote',
     'target': target,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VoiceSignalDemote &&
+      target == other.target;
+
+  @override
+  int get hashCode => Object.hashAll([target]);
 
   /// The member to demote.
   final String target;
@@ -7871,6 +10131,16 @@ class VoiceSignalRole extends VoiceSignal {
     'role': role.wire,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VoiceSignalRole &&
+      member == other.member &&
+      role == other.role;
+
+  @override
+  int get hashCode => Object.hashAll([member, role]);
+
   /// Whose role changed.
   final String member;
 
@@ -7893,6 +10163,15 @@ class VoiceSignalError extends VoiceSignal {
     'type': 'error',
     'error': error,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VoiceSignalError &&
+      error == other.error;
+
+  @override
+  int get hashCode => Object.hashAll([error]);
 
   /// A human-readable reason, when the server gave one.
   final String? error;
@@ -7945,6 +10224,18 @@ class VoiceTrackHint {
     'mid': mid,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VoiceTrackHint &&
+      trackId == other.trackId &&
+      member == other.member &&
+      kind == other.kind &&
+      mid == other.mid;
+
+  @override
+  int get hashCode => Object.hashAll([trackId, member, kind, mid]);
+
   /// The track's id, as the media stack reports it.
   final String trackId;
 
@@ -7974,6 +10265,16 @@ class Watched {
     'nick': nick,
     'online': online,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Watched &&
+      nick == other.nick &&
+      online == other.online;
+
+  @override
+  int get hashCode => Object.hashAll([nick, online]);
 
   /// Their nick, the way the host spelled it.
   final String nick;
@@ -8041,6 +10342,29 @@ class Whois {
     'sessions': sessions.map((e) => e.toJson()).toList(),
     'complete': complete,
   };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Whois &&
+      nick == other.nick &&
+      username == other.username &&
+      host == other.host &&
+      realname == other.realname &&
+      server == other.server &&
+      serverInfo == other.serverInfo &&
+      operator == other.operator &&
+      _isSame(channels, other.channels) &&
+      account == other.account &&
+      away == other.away &&
+      modes == other.modes &&
+      _isSame(securityGroups, other.securityGroups) &&
+      _isSame(notes, other.notes) &&
+      _isSame(sessions, other.sessions) &&
+      complete == other.complete;
+
+  @override
+  int get hashCode => Object.hashAll([nick, username, host, realname, server, serverInfo, operator, _hashOf(channels), account, away, modes, _hashOf(securityGroups), _hashOf(notes), _hashOf(sessions), complete]);
 
   /// Their nick, as the server spells it.
   final String nick;
@@ -8126,6 +10450,23 @@ class WhoisSession {
     'network': network,
   };
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WhoisSession &&
+      host == other.host &&
+      ip == other.ip &&
+      secure == other.secure &&
+      certificate == other.certificate &&
+      idleS == other.idleS &&
+      signonMs == other.signonMs &&
+      countryCode == other.countryCode &&
+      country == other.country &&
+      network == other.network;
+
+  @override
+  int get hashCode => Object.hashAll([host, ip, secure, certificate, idleS, signonMs, countryCode, country, network]);
+
   /// The host it really comes from, often with a username, from `338` or `378`.
   final String? host;
 
@@ -8177,3 +10518,30 @@ enum WithheldReason {
 
   final String wire;
 }
+
+bool _isSame(Object? one, Object? other) {
+  if (identical(one, other)) return true;
+  if (one is List && other is List) {
+    if (one.length != other.length) return false;
+    for (var i = 0; i < one.length; i++) {
+      if (!_isSame(one[i], other[i])) return false;
+    }
+    return true;
+  }
+  if (one is Map && other is Map) {
+    if (one.length != other.length) return false;
+    for (final MapEntry(:key, :value) in one.entries) {
+      if (!other.containsKey(key) || !_isSame(value, other[key])) return false;
+    }
+    return true;
+  }
+  return one == other;
+}
+
+int _hashOf(Object? value) => switch (value) {
+  final List list => Object.hashAll(list.map(_hashOf)),
+  final Map map => Object.hashAllUnordered(
+    map.entries.map((entry) => Object.hash(entry.key, _hashOf(entry.value))),
+  ),
+  _ => value.hashCode,
+};
