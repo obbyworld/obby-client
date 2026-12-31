@@ -438,7 +438,7 @@ fn a_server_without_extensions_still_runs_a_channel() {
     let whois = events.iter().find_map(|event| match event {
         Event::ModelChanged {
             change: ModelChange::WhoisReceived { whois, .. },
-        } => Some(whois.sessions.len()),
+        } => whois.as_ref().map(|whois| whois.sessions.len()),
         _ => None,
     });
     assert_eq!(whois, Some(1));

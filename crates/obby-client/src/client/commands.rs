@@ -151,6 +151,10 @@ impl Client {
                 self.send_line(&RawMessage::new("PROP", [channel.clone()]));
             }
             Command::SetNick { .. } => self.keep_this_nick(),
+            Command::Whois { nick } => {
+                let key = self.isupport.fold(nick);
+                self.model.whois_or_insert(key, nick);
+            }
             Command::SetAway { message } => self.away.clone_from(message),
             _ => {}
         }

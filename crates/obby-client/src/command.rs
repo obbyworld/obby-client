@@ -351,8 +351,8 @@ pub enum Command {
     },
     /// Ask the server everything it will say about someone.
     ///
-    /// The record lands in the model under the folded nick and arrives as one
-    /// [`ModelChange::WhoisReceived`](crate::ModelChange::WhoisReceived) when the reply finishes.
+    /// It arrives as one [`ModelChange::WhoisReceived`](crate::ModelChange::WhoisReceived) when the
+    /// reply finishes, also when nobody has this nick.
     Whois {
         /// Who to ask about.
         nick: String,

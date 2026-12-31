@@ -10,8 +10,10 @@ This is for Rust, TypeScript, Python and C. The Dart package has
 - A message has the `username` of its sender beside the `host`. Your own message has neither where the
   server does not echo it, and messages you stored before have no `username`.
 - The `username` and `host` of a person are known from their join and from the member list, without a
-  question to the server. They go when you no longer share a channel, so a new person with the same nick does not have
-  them.
+  question to the server. They go when you no longer share a channel, and the `account`, `realname` and
+  `operator` with them, so somebody else who takes the nick never has them.
+- A `whois` of a nick that nobody has is answered: `whois` is empty in `whois_received`. A `whois` also
+  no longer brings back what an earlier one said about somebody who is gone.
 - `member` reads one person in a channel, and says whether you may kick or ban them and which ranks you
   may give and take. `targets` says whether you may set the topic, change the modes, invite and delete
   what others said. The answer is `yes`, `no`, or `unknown` where servers differ and yours does not say.
@@ -31,7 +33,7 @@ This is for Rust, TypeScript, Python and C. The Dart package has
   `secure`. A server can keep that from you, so say nothing about an unknown one. `session_count` is how
   many connections somebody has, also where you may not see them.
 - `channel_list_failed` comes when the server refuses your `list_channels`, stops in the middle of it for
-  half a minute, or hangs up.
+  half a minute, or hangs up. The refusal is in it, and no other event brings it.
 - `message_of_the_day` brings the whole message at once, or nothing when the server has none. Its lines no
   longer come as raw lines.
 - Many joins, reactions, deletions or raw lines at once no longer make a server disconnect you. The first

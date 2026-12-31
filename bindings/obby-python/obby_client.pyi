@@ -707,8 +707,8 @@ class CommandSubscribeMetadata(TypedDict):
 class CommandWhois(TypedDict):
     """Ask the server everything it will say about someone.
 
-    The record lands in the model under the folded nick and arrives as one
-    `ModelChangeWhoisReceived` when the reply finishes.
+    It arrives as one `ModelChangeWhoisReceived` when the
+    reply finishes, also when nobody has this nick.
     """
     type: Literal["whois"]
     nick: str
@@ -1694,8 +1694,8 @@ class ModelChangeWhoisReceived(TypedDict):
     type: Literal["whois_received"]
     nick: str
     """Who it describes."""
-    whois: Whois
-    """Everything the server said about them."""
+    whois: Whois | None
+    """Everything the server said about them, or nothing when nobody has this nick."""
 
 # A channel changed its name and is the same channel, with the same people and messages.
 ModelChangeChannelRenamed = TypedDict("ModelChangeChannelRenamed", {"type": Literal["channel_renamed"], "from": str, "to": str})
@@ -2085,7 +2085,9 @@ class ObbyEventChannelsListed(TypedDict):
     """The channels."""
 
 class ObbyEventChannelListFailed(TypedDict):
-    """The list asked for with `CommandListChannels` will not come."""
+    """The list asked for with `CommandListChannels` will not come. This is the only event for
+    it, also when the server said no.
+    """
     type: Literal["channel_list_failed"]
     reason: SendFailure
     """Why."""
@@ -2233,17 +2235,17 @@ class Person(TypedDict):
     nick: str
     """Their nick, as they spell it."""
     account: str | None
-    """The account they are logged in as."""
+    """The account they are logged in as. This, their username, host, realname and whether they are an
+    operator go when we no longer share a channel, so somebody else with the nick never has them.
+    """
     away: str | None
     """Their away message, when they are away."""
     bot: bool
     """True when the server marks them as a bot."""
     username: str | None
-    """Their username. We know it from their join, `NAMES`, `WHO` or `CHGHOST`, as long as we share
-    a channel with them.
-    """
+    """Their username, from their join, `NAMES`, `WHO` or `CHGHOST`."""
     host: str | None
-    """Their host, known as the username is."""
+    """Their host, from the same."""
     realname: str | None
     """Their realname, from WHO."""
     operator: bool

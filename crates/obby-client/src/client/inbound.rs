@@ -1,5 +1,6 @@
 //! What a registered connection hears: batches, tag-only messages, presence and standard replies.
 
+use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -345,10 +346,31 @@ impl Client {
                 self.monitor.mark_online(folded, nick.clone());
             } else {
                 self.monitor.mark_offline(&folded);
+                let is_changed = self.model.forget_stranger(&folded);
+                if let Some(person) = self.model.person(&folded).filter(|_| is_changed) {
+                    let person = Box::new(person.clone());
+                    let change = ModelChange::PersonChanged { person };
+                    self.events.push_back(Event::ModelChanged { change });
+                }
             }
             self.events
                 .push_back(Event::PresenceChanged { nick, online });
         }
+    }
+
+    /// `401 <client> <nick>`: nobody has it. True when that answers a `WHOIS`, which on some servers
+    /// has no other end.
+    pub(super) fn handle_absent(&mut self, message: &RawMessage) -> bool {
+        let Some(nick) = message.param(1).filter(|_| message.is("401")) else {
+            return false;
+        };
+        let is_awaited = self.model.forget_whois_of(&self.isupport.fold(nick));
+        if is_awaited {
+            let nick = nick.to_string();
+            let change = ModelChange::WhoisReceived { nick, whois: None };
+            self.events.push_back(Event::ModelChanged { change });
+        }
+        is_awaited
     }
 
     /// Apply `305` (we are back) or `306` (we are away), as the `AWAY` everybody else gets.

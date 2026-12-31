@@ -568,7 +568,8 @@ pub enum Event {
         /// The channels.
         channels: Vec<ListedChannel>,
     },
-    /// The list asked for with [`Command::ListChannels`] will not come.
+    /// The list asked for with [`Command::ListChannels`] will not come. This is the only event for
+    /// it, also when the server said no.
     ChannelListFailed {
         /// Why.
         reason: SendFailure,
@@ -1102,8 +1103,9 @@ impl Client {
     }
 
     fn act_on(&mut self, message: &RawMessage) {
-        // what a label answers is the command that has it, and our JOIN has none
-        if message.tag("label").is_none() && self.handle_refused_join(message)
+        // what a label answers is the command that has it, and our JOIN and WHOIS have none
+        let is_labelled = message.tag("label").is_some();
+        if !is_labelled && (self.handle_absent(message) || self.handle_refused_join(message))
             || self.settle_refused(message)
             || self.settle_refused_history(message)
         {

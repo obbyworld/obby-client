@@ -5,8 +5,10 @@
 - `ChatMessage` has the `username` of its sender beside the `host`. Your own message has neither where the
   server does not echo it, and messages you stored before have no `username`.
 - The `username` and `host` of a person are known from their join and from the member list, without a
-  question to the server. They go when you no longer share a channel, so a new person with the same nick does not have
-  them.
+  question to the server. They go when you no longer share a channel, and the `account`, `realname` and
+  `operator` with them, so somebody else who takes the nick never has them.
+- A `whois` of a nick that nobody has is answered: `ModelChangeWhoisReceived.whois` is null. A `whois` also
+  no longer brings back what an earlier one said about somebody who is gone.
 - `ObbyClient.member` reads one person in a channel, and says whether you may kick or ban them and which
   ranks you may give and take. `TargetSummary` says whether you may set the topic, change the modes, invite
   and delete what others said. The answer is `Allowed.yes`, `Allowed.no`, or `Allowed.unknown` where servers
@@ -27,7 +29,7 @@
   A server can keep that from you, so say nothing about an unknown one. `Whois.sessionCount` is how many
   connections somebody has, also where you may not see them.
 - `EventChannelListFailed` comes when the server refuses your `CommandListChannels`, stops in the middle of
-  it for half a minute, or hangs up.
+  it for half a minute, or hangs up. The refusal is in it, and no other event brings it.
 - `EventMessageOfTheDay` brings the whole message at once, or null when the server has none. Its lines no
   longer come as raw lines.
 - Many joins, reactions, deletions or raw lines at once no longer make a server disconnect you. The first

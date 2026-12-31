@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use super::{NOW, hear, registered, written};
 use obby_client::{
-    Client, Command, Event, LinkEncryption, ModelChange, Now, Parted, SavedTarget, TargetSummary,
-    Whois, WhoisSession,
+    Client, Command, Event, LinkEncryption, ModelChange, Now, Parted, Person, SavedTarget,
+    SendOptions, TargetSummary, Whois, WhoisSession,
 };
 
 fn changes(events: Vec<Event>) -> Vec<ModelChange> {
@@ -426,7 +426,7 @@ fn a_whois_keeps_each_connection_apart() {
         changes(events),
         [ModelChange::WhoisReceived {
             nick: "bob".into(),
-            whois: Box::new(expected),
+            whois: Some(Box::new(expected)),
         }]
     );
 }
@@ -440,4 +440,89 @@ fn a_reply_from_someone_away_says_so() {
     );
     let away = client.person("bob").and_then(|bob| bob.away.clone());
     assert_eq!(away.as_deref(), Some("on holiday"));
+}
+
+fn whois(client: &mut Client, nick: &str, lines: &[&str]) -> Vec<Event> {
+    client.send(Command::Whois { nick: nick.into() }, NOW);
+    hear(client, lines)
+}
+
+/// The host each finished `WHOIS` gave, or nothing for a nick that nobody has.
+fn whois_hosts(events: &[Event]) -> Vec<Option<String>> {
+    let host = |event: &Event| match event {
+        Event::ModelChanged {
+            change: ModelChange::WhoisReceived { whois, .. },
+        } => Some(whois.as_ref().and_then(|whois| whois.host.clone())),
+        _ => None,
+    };
+    events.iter().filter_map(host).collect()
+}
+
+#[test]
+fn a_whois_of_a_nick_that_nobody_has_says_so_once() {
+    let mut client = registered("");
+    let there = [":s 311 me bob u old.example * :Bob", ":s 318 me bob :End"];
+    let gone = [":s 401 me Bob :No such nick", ":s 318 me Bob :End"];
+    let events = whois(&mut client, "bob", &there);
+    assert_eq!(whois_hosts(&events), [Some("old.example".into())]);
+    for lines in [&gone[..], &gone[1..], &gone[..1], &gone[..]] {
+        let events = whois(&mut client, "Bob", lines);
+        assert_eq!(whois_hosts(&events), [None]);
+        assert_eq!(events.len(), 1, "{events:?}");
+    }
+    // a message to them is refused as well, whichever answer comes first
+    client.send(
+        Command::Send {
+            id: 1,
+            target: "bob".into(),
+            text: "hi".into(),
+            options: SendOptions::default(),
+        },
+        NOW,
+    );
+    let refusals = [gone[0], gone[0], gone[1]];
+    let events = whois(&mut client, "bob", &refusals);
+    assert_eq!(whois_hosts(&events), [None]);
+    let is_failed = |event: &&Event| matches!(event, Event::SendFailed { id: 1, .. });
+    assert_eq!(events.iter().filter(is_failed).count(), 1, "{events:?}");
+}
+
+#[test]
+fn a_new_person_never_has_the_name_and_login_of_an_old_one() {
+    let known = [
+        ":me!u@h JOIN #obby",
+        ":bob!u@h JOIN #obby",
+        ":s 354 me 332 #obby u old.example bob H* bobby :Bob Smith",
+        ":s 315 me #obby :End",
+        ":bob!u@h PRIVMSG me :hi",
+        ":s 311 me bob u old.example * :Bob",
+        ":s 330 me bob bobby :is logged in as",
+        ":s 318 me bob :End",
+    ];
+    for gone in [
+        &[":bob!u@h QUIT :bye"][..],
+        &[":bob!u@h PART #obby"],
+        &[":me!u@h PART #obby"],
+        &[":me!u@h PART #obby", ":s 731 me :bob"],
+    ] {
+        let mut client = registered("extended-join");
+        hear(&mut client, &known);
+        let bob = client.person("bob").expect("a person").clone();
+        assert_eq!(bob.account.as_deref(), Some("bobby"));
+        hear(&mut client, gone);
+        let bob = client.person("bob").expect("our conversation").clone();
+        let kept = Person {
+            nick: "bob".into(),
+            ..Person::default()
+        };
+        assert_eq!(bob, kept, "after {gone:?}");
+    }
+
+    let mut client = registered("extended-join");
+    hear(&mut client, &known);
+    hear(&mut client, &[":bob!u@h NICK rob"]);
+    let key = |client: &Client, nick| client.isupport().fold(nick);
+    assert!(client.model().whois(&key(&client, "bob")).is_none());
+    let moved = client.model().whois(&key(&client, "rob")).expect("moved");
+    assert_eq!(moved.nick, "rob");
 }

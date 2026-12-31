@@ -23,11 +23,15 @@ pub(super) fn numeric(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<ModelCha
     let nick = line.param(1)?;
     let key = ctx.fold(nick);
     if line.is("318") {
-        let record = ctx.model.whois_mut(&key)?;
+        let record = ctx.model.whois_mut(&key);
+        // a reply can end twice, and end after a `401` that said it all
+        let Some(record) = record.filter(|record| !record.complete) else {
+            return Some(Vec::new());
+        };
         record.complete = true;
         return Some(alloc::vec![ModelChange::WhoisReceived {
             nick: nick.to_string(),
-            whois: Box::new(record.clone()),
+            whois: (!record.is_empty()).then(|| Box::new(record.clone())),
         }]);
     }
 

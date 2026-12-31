@@ -2285,8 +2285,8 @@ class CommandSubscribeMetadata extends Command {
 
 /// Ask the server everything it will say about someone.
 ///
-/// The record lands in the model under the folded nick and arrives as one
-/// `ModelChangeWhoisReceived` when the reply finishes.
+/// It arrives as one `ModelChangeWhoisReceived` when the
+/// reply finishes, also when nobody has this nick.
 class CommandWhois extends Command {
   const CommandWhois({
     required this.nick,
@@ -5805,19 +5805,19 @@ class ModelChangeMetadataChanged extends ModelChange {
 class ModelChangeWhoisReceived extends ModelChange {
   const ModelChangeWhoisReceived({
     required this.nick,
-    required this.whois,
+    this.whois,
   });
 
   factory ModelChangeWhoisReceived.fromJson(Map<String, dynamic> json) => ModelChangeWhoisReceived(
     nick: json['nick'] as String,
-    whois: Whois.fromJson(json['whois'] as Map<String, dynamic>),
+    whois: json['whois'] == null ? null : Whois.fromJson(json['whois'] as Map<String, dynamic>),
   );
 
   @override
   Map<String, dynamic> toJson() => {
     'type': 'whois_received',
     'nick': nick,
-    'whois': whois.toJson(),
+    'whois': whois?.toJson(),
   };
 
   @override
@@ -5833,8 +5833,8 @@ class ModelChangeWhoisReceived extends ModelChange {
   /// Who it describes.
   final String nick;
 
-  /// Everything the server said about them.
-  final Whois whois;
+  /// Everything the server said about them, or nothing when nobody has this nick.
+  final Whois? whois;
 }
 
 /// A channel changed its name and is the same channel, with the same people and messages.
@@ -7350,7 +7350,8 @@ class ObbyEventChannelsListed extends ObbyEvent {
   final List<ListedChannel> channels;
 }
 
-/// The list asked for with `CommandListChannels` will not come.
+/// The list asked for with `CommandListChannels` will not come. This is the only event for
+/// it, also when the server said no.
 class ObbyEventChannelListFailed extends ObbyEvent {
   const ObbyEventChannelListFailed({
     required this.reason,
@@ -7923,7 +7924,8 @@ class Person {
   /// Their nick, as they spell it.
   final String nick;
 
-  /// The account they are logged in as.
+  /// The account they are logged in as. This, their username, host, realname and whether they are an
+  /// operator go when we no longer share a channel, so somebody else with the nick never has them.
   final String? account;
 
   /// Their away message, when they are away.
@@ -7932,11 +7934,10 @@ class Person {
   /// True when the server marks them as a bot.
   final bool bot;
 
-  /// Their username. We know it from their join, `NAMES`, `WHO` or `CHGHOST`, as long as we share
-  /// a channel with them.
+  /// Their username, from their join, `NAMES`, `WHO` or `CHGHOST`.
   final String? username;
 
-  /// Their host, known as the username is.
+  /// Their host, from the same.
   final String? host;
 
   /// Their realname, from WHO.

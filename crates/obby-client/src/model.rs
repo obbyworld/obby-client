@@ -785,16 +785,16 @@ impl Membership {
 pub struct Person {
     /// Their nick, as they spell it.
     pub nick: String,
-    /// The account they are logged in as.
+    /// The account they are logged in as. This, their username, host, realname and whether they are an
+    /// operator go when we no longer share a channel, so somebody else with the nick never has them.
     pub account: Option<String>,
     /// Their away message, when they are away.
     pub away: Option<String>,
     /// True when the server marks them as a bot.
     pub bot: bool,
-    /// Their username. We know it from their join, `NAMES`, `WHO` or `CHGHOST`, as long as we share
-    /// a channel with them.
+    /// Their username, from their join, `NAMES`, `WHO` or `CHGHOST`.
     pub username: Option<String>,
-    /// Their host, known as the username is.
+    /// Their host, from the same.
     pub host: Option<String>,
     /// Their realname, from WHO.
     pub realname: Option<String>,
@@ -808,10 +808,27 @@ pub struct Person {
 }
 
 impl Person {
-    /// Returns whether we knew one.
-    fn forget_host(&mut self) -> bool {
-        self.username = None;
-        self.host.take().is_some()
+    /// Forget what makes this nick theirs. Returns whether we knew any of it.
+    fn forget_identity(&mut self) -> bool {
+        let known = [
+            self.username.take(),
+            self.host.take(),
+            self.realname.take(),
+            self.account.take(),
+        ];
+        core::mem::take(&mut self.operator) || known.iter().any(Option::is_some)
+    }
+}
+
+impl Whois {
+    /// True while no line of the reply said anything.
+    pub(crate) fn is_empty(&self) -> bool {
+        *self
+            == Self {
+                nick: self.nick.clone(),
+                complete: self.complete,
+                ..Self::default()
+            }
     }
 }
 
@@ -1284,6 +1301,13 @@ impl Model {
         self.whois.get(key)
     }
 
+    /// Forget the record of a nick nobody has. Returns whether a `WHOIS` still waited to fill it in.
+    pub(crate) fn forget_whois_of(&mut self, who: &CaseFolded) -> bool {
+        self.whois
+            .remove(who)
+            .is_some_and(|record| !record.complete)
+    }
+
     /// The record a `WHOIS` reply is filling in.
     ///
     /// A record whose `318` already arrived is replaced rather than added to, because the numerics a
@@ -1350,7 +1374,13 @@ impl Model {
         }
         if let Some(mut person) = self.people.remove(&old) {
             person.nick = to.to_string();
-            self.people.insert(new, person);
+            self.people.insert(new.clone(), person);
+        }
+        let whois = self.whois.remove(&old);
+        self.whois.remove(&new);
+        if let Some(mut whois) = whois {
+            whois.nick = to.to_string();
+            self.whois.insert(new, whois);
         }
         if casemapping.eq(&self.me.nick, from) {
             self.me.nick = to.to_string();
@@ -1375,29 +1405,29 @@ impl Model {
         true
     }
 
-    /// Forget someone who left a channel, unless we share another one. Of somebody we have a
-    /// conversation with only the address goes. Returns whether we still know them and it did.
+    /// Forget someone who left, unless we share a channel. Of somebody we have a conversation with
+    /// only what makes the nick theirs goes. Returns whether we still know them and any of it did.
     pub(crate) fn forget_stranger(&mut self, who: &CaseFolded) -> bool {
         let is_member = |channel: &Channel| channel.members.contains_key(who);
-        if self.channels.values().any(is_member) {
+        let is_me = |person: &Person| person.nick == self.me.nick;
+        if self.people.get(who).is_some_and(is_me) || self.channels.values().any(is_member) {
             return false;
         }
-        let is_me = |person: &Person| person.nick == self.me.nick;
-        if self.people.get(who).is_some_and(is_me) || self.conversations.contains_key(who) {
-            return self.people.get_mut(who).is_some_and(Person::forget_host);
+        self.whois.remove(who);
+        if self.conversations.contains_key(who) {
+            return (self.people.get_mut(who)).is_some_and(Person::forget_identity);
         }
         self.people.remove(who);
-        self.whois.remove(who);
         false
     }
 
-    /// Forget the address of everyone we share no channel with, because the server no longer tells
-    /// us when somebody else takes their nick.
-    pub(crate) fn forget_hosts(&mut self) {
+    /// Forget who has each nick we share no channel with, because the server no longer tells us when
+    /// somebody else takes it.
+    pub(crate) fn forget_identities(&mut self) {
         for (who, person) in &mut self.people {
             let is_member = |channel: &Channel| channel.members.contains_key(who);
-            if !self.channels.values().any(is_member) {
-                person.forget_host();
+            if person.nick != self.me.nick && !self.channels.values().any(is_member) {
+                person.forget_identity();
             }
         }
     }

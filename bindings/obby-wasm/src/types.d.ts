@@ -954,8 +954,8 @@ keys: Array<string>, } |
 /**
  * Ask the server everything it will say about someone.
  *
- * The record lands in the model under the folded nick and arrives as one
- * `"whois_received"` when the reply finishes.
+ * It arrives as one `"whois_received"` when the
+ * reply finishes, also when nobody has this nick.
  */
 { "type": "whois", 
 /**
@@ -2312,9 +2312,9 @@ value: string | null, } |
  */
 nick: string, 
 /**
- * Everything the server said about them.
+ * Everything the server said about them, or nothing when nobody has this nick.
  */
-whois: Whois, } | 
+whois: Whois | null, } | 
 /**
  * A channel changed its name and is the same channel, with the same people and messages.
  */
@@ -2853,7 +2853,8 @@ masks: Array<ListedMask>, } |
  */
 channels: Array<ListedChannel>, } | 
 /**
- * The list asked for with `"list_channels"` will not come.
+ * The list asked for with `"list_channels"` will not come. This is the only event for
+ * it, also when the server said no.
  */
 { "type": "channel_list_failed", 
 /**
@@ -3057,7 +3058,8 @@ export type Person = {
  */
 nick: string, 
 /**
- * The account they are logged in as.
+ * The account they are logged in as. This, their username, host, realname and whether they are an
+ * operator go when we no longer share a channel, so somebody else with the nick never has them.
  */
 account: string | null, 
 /**
@@ -3069,12 +3071,11 @@ away: string | null,
  */
 bot: boolean, 
 /**
- * Their username. We know it from their join, `NAMES`, `WHO` or `CHGHOST`, as long as we share
- * a channel with them.
+ * Their username, from their join, `NAMES`, `WHO` or `CHGHOST`.
  */
 username: string | null, 
 /**
- * Their host, known as the username is.
+ * Their host, from the same.
  */
 host: string | null, 
 /**

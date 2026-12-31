@@ -193,8 +193,8 @@ pub enum ModelChange {
     WhoisReceived {
         /// Who it describes.
         nick: String,
-        /// Everything the server said about them.
-        whois: Box<Whois>,
+        /// Everything the server said about them, or nothing when nobody has this nick.
+        whois: Option<Box<Whois>>,
     },
     /// A channel changed its name and is the same channel, with the same people and messages.
     ChannelRenamed {
@@ -431,7 +431,7 @@ fn part(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<ModelChange>> {
 
 fn we_left(ctx: &mut Context<'_>, channel: String, why: Parted) -> Option<Vec<ModelChange>> {
     ctx.model.remove_channel(&ctx.isupport.fold(&channel))?;
-    ctx.model.forget_hosts();
+    ctx.model.forget_identities();
     Some(alloc::vec![ModelChange::ChannelParted { channel, why }])
 }
 
@@ -1148,7 +1148,7 @@ mod tests {
 
         let changes = h.feed(":s 318 me bob :End of /WHOIS list.");
         assert!(
-            matches!(changes.first(), Some(ModelChange::WhoisReceived { nick, whois }) if nick == "bob" && whois.complete)
+            matches!(changes.first(), Some(ModelChange::WhoisReceived { nick, whois }) if nick == "bob" && whois.as_ref().is_some_and(|whois| whois.complete))
         );
 
         let whois = h.whois("BOB");
@@ -1218,12 +1218,12 @@ mod tests {
     }
 
     #[test]
-    fn the_end_of_a_whois_for_a_nick_with_no_record_reports_nothing() {
+    fn an_end_that_no_whois_waits_for_says_nothing() {
         let mut h = Harness::new();
-        assert_eq!(
-            h.feed(":s 318 me nobody :End of /WHOIS list."),
-            [] as [ModelChange; 0]
-        );
+        assert_eq!(h.feed(":s 318 me nobody :End of /WHOIS list."), []);
+        h.feed(":s 311 me bob u host.example * :Bob");
+        assert_eq!(h.feed(":s 318 me bob :End of /WHOIS list.").len(), 1);
+        assert_eq!(h.feed(":s 318 me bob :End of /WHOIS list."), []);
     }
 
     #[test]
