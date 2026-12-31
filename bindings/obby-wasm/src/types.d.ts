@@ -2209,6 +2209,14 @@ modes: { [key in string]: string | null },
  */
 named_modes: { [key in string]: string | null }, } | 
 /**
+ * Our own user modes changed.
+ */
+{ "type": "our_modes_changed", 
+/**
+ * The letter of every mode we have now.
+ */
+modes: string, } | 
+/**
  * How far we have read a chat changed, and the counts with it.
  */
 { "type": "read_marker_moved", 

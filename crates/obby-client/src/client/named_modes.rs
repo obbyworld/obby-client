@@ -70,26 +70,46 @@ pub(super) struct NamedModes {
     arriving: Vec<NamedMode>,
     /// The whole list.
     pub(super) offered: Vec<NamedMode>,
+    /// The modes a person can have.
+    of_people: Vec<NamedMode>,
 }
 
 impl NamedModes {
     fn letter(&self, name: &str) -> Option<char> {
-        self.offered.iter().find(|mode| mode.name == name)?.letter
+        letter_of(&self.offered, name)
     }
 }
 
+fn letter_of(modes: &[NamedMode], name: &str) -> Option<char> {
+    modes.iter().find(|mode| mode.name == name)?.letter
+}
+
+/// `<client> [*] <mode>...`
+fn listed(message: &RawMessage) -> impl Iterator<Item = NamedMode> {
+    let entries = message.params.iter().skip(1);
+    let entries = entries.flat_map(|param| param.split_whitespace());
+    entries.filter_map(NamedMode::parse)
+}
+
 impl Client {
-    /// `964 <client> [*] <mode>...`, with the star on every line but the last.
+    /// `964` for the modes of channels and `965` for those of people, with a star on every line but
+    /// the last.
     pub(super) fn handle_offered_modes(&mut self, message: &RawMessage) -> bool {
+        if message.is("965") {
+            let known = &mut self.named_modes.of_people;
+            for mode in listed(message) {
+                known.retain(|held| held.name != mode.name);
+                if known.len() < MAX_MODES {
+                    known.push(mode);
+                }
+            }
+            return true;
+        }
         if !message.is("964") {
             return false;
         }
         let arriving = &mut self.named_modes.arriving;
-        let entries = message.params.iter().skip(1);
-        let modes = entries
-            .flat_map(|param| param.split_whitespace())
-            .filter_map(NamedMode::parse);
-        arriving.extend(modes.take(MAX_MODES.saturating_sub(arriving.len())));
+        arriving.extend(listed(message).take(MAX_MODES.saturating_sub(arriving.len())));
         if message.param(1) != Some("*") {
             let modes = core::mem::take(arriving);
             self.named_modes.offered.clone_from(&modes);
@@ -98,7 +118,7 @@ impl Client {
         true
     }
 
-    /// `PROP <channel> <change>...`, or `961 <client> <channel> <mode>...` for the modes it has.
+    /// `PROP <target> <change>...`, or `961 <client> <channel> <mode>...` for the modes it has.
     pub(super) fn handle_named_modes(&mut self, message: &RawMessage) -> bool {
         let is_change = message.is("PROP");
         if !is_change && !message.is("961") {
@@ -106,6 +126,12 @@ impl Client {
         }
         let first = if is_change { 1 } else { 2 };
         let (target, entries) = message.params.split_at(first.min(message.params.len()));
+        let is_ours = is_change && !target.iter().any(|name| self.isupport.is_channel(name));
+        let known = if is_ours {
+            &self.named_modes.of_people
+        } else {
+            &self.named_modes.offered
+        };
         let mut named = target.to_vec();
         let (mut letters, mut args, mut last_sign) = (String::new(), Vec::new(), None);
         for entry in entries.iter().flat_map(|param| param.split_whitespace()) {
@@ -113,7 +139,7 @@ impl Client {
                 .split_once('=')
                 .map_or((entry, None), |(change, value)| (change, Some(value)));
             let name = change.trim_start_matches(['+', '-']);
-            if let Some(letter) = self.named_modes.letter(name) {
+            if let Some(letter) = letter_of(known, name) {
                 let sign = if change.starts_with('-') { '-' } else { '+' };
                 if last_sign.replace(sign) != Some(sign) {
                     letters.push(sign);

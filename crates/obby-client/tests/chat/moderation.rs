@@ -541,3 +541,30 @@ fn a_server_says_which_kinds_of_bans_it_has() {
     assert_eq!(bans("EXTBAN=~,GSacfjmnpqrt"), ["", "", ""]);
     assert_eq!(bans("NETWORK=x"), ["", "", ""]);
 }
+
+#[test]
+fn our_own_modes_are_one_state_however_the_server_says_them() {
+    let changed = |events: &[Event]| -> Vec<String> {
+        let changes = events.iter().filter_map(|event| match event {
+            Event::ModelChanged {
+                change: ModelChange::OurModesChanged { modes },
+            } => Some(modes.clone()),
+            _ => None,
+        });
+        changes.collect()
+    };
+    let mut client = registered(EVERYTHING);
+    let lines = [
+        ":s 965 me * :4:invisible=i 4:bot=B",
+        ":s 965 me :4:oper=o 4:vendor/unlettered",
+        ":me!u@h PROP me +invisible +bot +vendor/unlettered",
+        ":me!u@h MODE me :+i",
+        ":me!u@h PROP me -bot",
+        ":s 221 me +wi",
+        ":s 221 me +wi",
+        ":me!u@h MODE me :-w+o",
+    ];
+    let events = hear(&mut client, &lines);
+    assert_eq!(changed(&events), ["iB", "i", "wi", "io"]);
+    assert_eq!(client.state().me.modes, "io");
+}

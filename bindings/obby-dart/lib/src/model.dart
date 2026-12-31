@@ -5117,6 +5117,7 @@ sealed class ModelChange {
       'channel_topic_changed' => ModelChangeChannelTopicChanged.fromJson(json),
       'nick_changed' => ModelChangeNickChanged.fromJson(json),
       'channel_modes_changed' => ModelChangeChannelModesChanged.fromJson(json),
+      'our_modes_changed' => ModelChangeOurModesChanged.fromJson(json),
       'read_marker_moved' => ModelChangeReadMarkerMoved.fromJson(json),
       'metadata_changed' => ModelChangeMetadataChanged.fromJson(json),
       'whois_received' => ModelChangeWhoisReceived.fromJson(json),
@@ -5562,6 +5563,35 @@ class ModelChangeChannelModesChanged extends ModelChange {
 
   /// Every mode it has now, by name, with its argument.
   final Map<String, String?> namedModes;
+}
+
+/// Our own user modes changed.
+class ModelChangeOurModesChanged extends ModelChange {
+  const ModelChangeOurModesChanged({
+    required this.modes,
+  });
+
+  factory ModelChangeOurModesChanged.fromJson(Map<String, dynamic> json) => ModelChangeOurModesChanged(
+    modes: json['modes'] as String,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'our_modes_changed',
+    'modes': modes,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ModelChangeOurModesChanged &&
+      modes == other.modes;
+
+  @override
+  int get hashCode => Object.hashAll([modes]);
+
+  /// The letter of every mode we have now.
+  final String modes;
 }
 
 /// How far we have read a chat changed, and the counts with it.

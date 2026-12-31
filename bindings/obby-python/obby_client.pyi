@@ -1623,6 +1623,12 @@ class ModelChangeChannelModesChanged(TypedDict):
     named_modes: dict[str, str | None]
     """Every mode it has now, by name, with its argument."""
 
+class ModelChangeOurModesChanged(TypedDict):
+    """Our own user modes changed."""
+    type: Literal["our_modes_changed"]
+    modes: str
+    """The letter of every mode we have now."""
+
 class ModelChangeReadMarkerMoved(TypedDict):
     """How far we have read a chat changed, and the counts with it."""
     type: Literal["read_marker_moved"]
@@ -1660,7 +1666,7 @@ ModelChangeChannelRenamed = TypedDict("ModelChangeChannelRenamed", {"type": Lite
 #
 # Every change carries the new value, so a host applies it to its own copy without reading the
 # model back.
-ModelChange = Union[ModelChangeMessageAdded, ModelChangeMessageEdited, ModelChangeChannelJoined, ModelChangeChannelParted, ModelChangeMemberChanged, ModelChangeMemberLeft, ModelChangeMembersReset, ModelChangePersonChanged, ModelChangeChannelTopicChanged, ModelChangeNickChanged, ModelChangeChannelModesChanged, ModelChangeReadMarkerMoved, ModelChangeMetadataChanged, ModelChangeWhoisReceived, ModelChangeChannelRenamed]
+ModelChange = Union[ModelChangeMessageAdded, ModelChangeMessageEdited, ModelChangeChannelJoined, ModelChangeChannelParted, ModelChangeMemberChanged, ModelChangeMemberLeft, ModelChangeMembersReset, ModelChangePersonChanged, ModelChangeChannelTopicChanged, ModelChangeNickChanged, ModelChangeChannelModesChanged, ModelChangeOurModesChanged, ModelChangeReadMarkerMoved, ModelChangeMetadataChanged, ModelChangeWhoisReceived, ModelChangeChannelRenamed]
 
 
 class NamedMode(TypedDict):

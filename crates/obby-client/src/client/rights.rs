@@ -152,7 +152,8 @@ impl Client {
     /// Nothing for somebody who is not there, and every permission is a no for ourselves. The answer
     /// changes with their ranks, with ours and with what the server says about itself, so read it
     /// again after [`ModelChange::MemberChanged`](crate::ModelChange::MemberChanged),
-    /// [`ModelChange::MembersReset`](crate::ModelChange::MembersReset) and
+    /// [`ModelChange::MembersReset`](crate::ModelChange::MembersReset),
+    /// [`ModelChange::OurModesChanged`](crate::ModelChange::OurModesChanged) and
     /// [`Event::IsupportToken`](super::Event::IsupportToken).
     ///
     /// ```

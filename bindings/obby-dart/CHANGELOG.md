@@ -16,8 +16,11 @@
   `ignored` set and counts neither as unread nor as a mention, and nobody sees them typing.
 - `ObbyClient.mentions` and `ObbyClient.matchesMask` are the two rules themselves, beside
   `ObbyClient.fold`, for the messages you stored.
+- A nick right behind a colour code mentions you too.
 - Your nick mentions you right behind a colour code, in a `||spoiler||` and next to Chinese, Japanese,
   Thai or Korean too, and in any case of its letters.
+- `ModelChangeOurModesChanged` comes when your own user modes change, with all of them. The state has them
+  on a server with `draft/named-modes` too, and from the first line where one sends them with a `221`.
 
 ## 0.5.1
 

@@ -164,6 +164,11 @@ pub enum ModelChange {
         /// Every mode it has now, by name, with its argument.
         named_modes: BTreeMap<String, Option<String>>,
     },
+    /// Our own user modes changed.
+    OurModesChanged {
+        /// The letter of every mode we have now.
+        modes: String,
+    },
     /// How far we have read a chat changed, and the counts with it.
     ReadMarkerMoved {
         /// The channel or person.
@@ -341,6 +346,7 @@ pub(crate) fn apply(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<ModelChang
         "RENAME" => rename_channel(ctx, line),
         "TOPIC" => topic(ctx, line),
         "MODE" => mode(ctx, line),
+        "221" => our_modes(ctx, "", line.param(1)?),
         "324" => modes_reply(ctx, line),
         "331" | "332" => topic_reply(ctx, line),
         "333" => topic_author(ctx, line),
@@ -930,20 +936,28 @@ fn apply_named<'a>(
     Some(ctx.modes_changed(folded).into_iter().collect())
 }
 
+/// Apply a change to these modes of ours. `None` when we end up with the modes we had.
+fn our_modes(ctx: &mut Context<'_>, held: &str, change: &str) -> Option<Vec<ModelChange>> {
+    let mut modes = held.to_string();
+    for change in obby_proto::parse_user_modes(change) {
+        if !change.set {
+            modes.retain(|mode| mode != change.mode);
+        } else if !modes.contains(change.mode) && modes.chars().count() < MAX_MODES {
+            modes.push(change.mode);
+        }
+    }
+    let me = &mut ctx.model.me;
+    (modes != me.modes).then(|| {
+        me.modes.clone_from(&modes);
+        alloc::vec![ModelChange::OurModesChanged { modes }]
+    })
+}
+
 fn mode(ctx: &mut Context<'_>, line: &Line) -> Option<Vec<ModelChange>> {
     let target = line.param(0)?;
     if !ctx.isupport.is_channel(target) {
-        for change in obby_proto::parse_user_modes(line.param(1).unwrap_or_default()) {
-            if change.set {
-                let modes = &mut ctx.model.me.modes;
-                if !modes.contains(change.mode) && modes.chars().count() < MAX_MODES {
-                    modes.push(change.mode);
-                }
-            } else {
-                ctx.model.me.modes.retain(|m| m != change.mode);
-            }
-        }
-        return None;
+        let held = ctx.model.me.modes.clone();
+        return our_modes(ctx, &held, line.param(1)?);
     }
 
     let folded = ctx.fold(target);
