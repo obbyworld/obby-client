@@ -73,7 +73,7 @@ pub use login::{LoginAnswer, LoginStep};
 use markers::Markers;
 use named_modes::NamedModes;
 pub use named_modes::{NamedMode, NamedModeKind};
-use pacing::Pacer;
+use pacing::{Lane, Pacer};
 pub use persistence::{Persistence, PersistenceStatus};
 pub use reads::{ClientState, TargetSummary, Watched};
 pub use request::Refusal;
@@ -989,22 +989,33 @@ impl Client {
         event
     }
 
-    /// Write a line, and say whether it left. Text for somebody whose chat is encrypted goes out
-    /// encrypted or is refused.
+    /// Write a line, or queue it until the server has room. False when it cannot go. Text for
+    /// somebody whose chat is encrypted goes out encrypted or is refused.
     fn send_line(&mut self, message: &RawMessage) -> bool {
         #[cfg(feature = "e2ee")]
         if let Some(is_out) = self.send_privately(message) {
             return is_out;
         }
-        self.write_counted(message)
+        // the host closes the connection right after a QUIT
+        let is_paced = self.phase == ConnectionPhase::Registered && !message.is("QUIT");
+        if is_paced && !self.takes_command() {
+            self.pacer.queue(Lane::Command, message.clone().into());
+            return true;
+        }
+        self.write_counted(message, false)
+    }
+
+    fn takes_command(&self) -> bool {
+        let unanswered = self.sending.unanswered_bytes();
+        self.pacer.takes_command(unanswered, self.monotonic_ms)
     }
 
     /// Write a line and count it against what the server takes.
-    fn write_counted(&mut self, message: &RawMessage) -> bool {
+    fn write_counted(&mut self, message: &RawMessage, is_answered: bool) -> bool {
         let is_out = self.write_line(message);
         if is_out {
             let bytes = self.outbox.back().map_or(0, Vec::len);
-            self.pacer.spend(bytes, self.monotonic_ms);
+            self.pacer.spend(bytes, is_answered, self.monotonic_ms);
         }
         is_out
     }

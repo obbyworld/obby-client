@@ -194,7 +194,8 @@ impl Client {
 
     /// Ask for a sign of life, and take the link for dead when none comes in this time.
     pub(super) fn ping(&mut self, wait_ms: u64) {
-        self.send_line(&RawMessage::new("PING", [self.nick().to_string()]));
+        let ping = RawMessage::new("PING", [self.nick().to_string()]);
+        self.write_counted(&ping, false);
         self.timers.set(
             Deadline::DeadLink,
             self.monotonic_ms.saturating_add(wait_ms),

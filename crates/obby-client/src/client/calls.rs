@@ -25,7 +25,7 @@ impl Client {
                 Effect::Send { channel, json } => {
                     let mut line = RawMessage::new("TAGMSG", [channel]);
                     line.tags.set(MessageTag::new(RTC_TAG, json));
-                    self.send_line(&line);
+                    self.write_counted(&line, false);
                 }
                 Effect::Tell(event) => self.events.push_back(event),
             }

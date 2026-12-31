@@ -108,29 +108,30 @@ int main(void) {
     obby_client_handle_bytes(client, (const uint8_t *)kicked, strlen(kicked), 0, 0);
     expect_events(client, "{\"type\":\"call_offer_needed\"", "{\"type\":\"call_ended\"");
 
+    /* so much at once uses up what the server lets us send ahead, so a minute goes by */
     const char *offer = ":server CAP * LS :draft/account-registration\r\n"
                         ":server CAP * ACK :draft/account-registration\r\n"
                         ":server REGISTER VERIFICATION_REQUIRED alice :Check your mail\r\n";
-    obby_client_handle_bytes(client, (const uint8_t *)offer, strlen(offer), 0, 0);
+    obby_client_handle_bytes(client, (const uint8_t *)offer, strlen(offer), 60000, 0);
     expect_events(client, "\"verification_required\"", "\"account\":\"alice\"");
 
     assert(obby_client_send(
-        client, "{\"type\":\"verify\",\"account\":\"alice\",\"code\":\"123456\"}", 0, 0));
+        client, "{\"type\":\"verify\",\"account\":\"alice\",\"code\":\"123456\"}", 60000, 0));
     expect_sent(client, "VERIFY alice 123456");
-    assert(!obby_client_send(client, "{\"type\":\"verify\"}", 0, 0));
+    assert(!obby_client_send(client, "{\"type\":\"verify\"}", 60000, 0));
     assert(obby_client_send(
-        client, "{\"type\":\"manage_two_factor\",\"request\":{\"type\":\"list\"}}", 0, 0));
+        client, "{\"type\":\"manage_two_factor\",\"request\":{\"type\":\"list\"}}", 60000, 0));
     expect_events(client, "{\"type\":\"command_refused\"", "\"draft/account-2fa\"");
 
     assert(obby_client_send(client,
-        "{\"type\":\"watch_nicks\",\"nicks\":[\"alice\",\"bob\"]}", 0, 0));
+        "{\"type\":\"watch_nicks\",\"nicks\":[\"alice\",\"bob\"]}", 60000, 0));
     expect_sent(client, "MONITOR + alice,bob");
 
-    obby_client_check_link(client, 1000, 1788688800123);
+    obby_client_check_link(client, 61000, 1788688800123);
     expect_sent(client, "PING ctest");
     assert(obby_client_update_config(client, "{\"nick\":\"other\"}"));
     assert(!obby_client_update_config(client, "not a config"));
-    assert(obby_client_send(client, "{\"type\":\"quit\",\"reason\":\"bye\"}", 0, 0));
+    assert(obby_client_send(client, "{\"type\":\"quit\",\"reason\":\"bye\"}", 61000, 0));
     expect_sent(client, "QUIT bye");
     obby_client_reconnect_now(client);
 
@@ -167,7 +168,7 @@ int main(void) {
     obby_client_free_string(opener);
 
     const char *untimed = ":bob!u@h PRIVMSG other :hi\r\n";
-    obby_client_handle_bytes(client, (const uint8_t *)untimed, strlen(untimed), 2000,
+    obby_client_handle_bytes(client, (const uint8_t *)untimed, strlen(untimed), 62000,
                              1788688900456);
     char *messages = obby_client_messages_json(client, "bob", NULL, 1);
     assert(messages != NULL && strstr(messages, "\"time_ms\":1788688900456") != NULL);

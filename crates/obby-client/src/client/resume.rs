@@ -114,7 +114,7 @@ impl Client {
     pub(super) fn rejoin(&mut self, channel: CaseFolded) {
         if let Some(held) = self.model.channel(&channel) {
             let join = join_line(&held.name, self.channel_keys.get(&channel));
-            self.pending_joins.start(channel, self.monotonic_ms);
+            self.await_join(channel);
             self.send_line(&join);
         }
     }

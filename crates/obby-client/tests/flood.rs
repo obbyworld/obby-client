@@ -223,6 +223,7 @@ impl Server {
             }
             "PING" => out.us(format!(":s PONG s :{}", param(0))),
             "JOIN" => out.us(format!(":me!u@h JOIN {}", param(0))),
+            "PART" => out.us(format!(":me!u@h PART {}", param(0))),
             "MARKREAD" => out.us(format!(":s MARKREAD {} *", param(0))),
             "CHATHISTORY" => {
                 let label = label.map_or_else(String::new, |label| format!("@{label} "));
@@ -292,6 +293,19 @@ enum Step {
     /// The app shows a list of people.
     Profiles {
         people: usize,
+    },
+    /// The app opens this many channels.
+    Join {
+        channels: usize,
+    },
+    React {
+        chat: usize,
+        count: usize,
+    },
+    /// A script sends this many lines of its own.
+    Raw {
+        lines: usize,
+        bytes: usize,
     },
 }
 
@@ -410,6 +424,23 @@ impl World {
                     .map(|number| format!("person{number}"))
                     .collect(),
             }),
+            Step::Join { channels } => (0..channels).for_each(|number| {
+                self.ask(Command::Join {
+                    channel: format!("#room{number}"),
+                    key: None,
+                });
+            }),
+            Step::React { chat, count } => (0..count).for_each(|number| {
+                self.ask(Command::AddReaction {
+                    target: CHATS[chat].into(),
+                    msgid: format!("m{number}"),
+                    emoji: "👍".into(),
+                });
+            }),
+            Step::Raw { lines, bytes } => (0..lines).for_each(|_| {
+                let line = format!("TOPIC #one :{}", words(bytes));
+                self.ask(Command::SendRawLine { line: line.into() });
+            }),
         }
     }
 
@@ -480,7 +511,8 @@ impl World {
                 self.us.handle_bytes(format!("{line}\r\n").as_bytes(), now);
             } else {
                 self.server.read(self.now_ms, &mut out);
-                if out.to_us.is_empty() && !is_due(&self.us) && !is_due(&self.bob) {
+                let is_quiet = out.to_us.is_empty() && out.to_bob.is_empty();
+                if is_quiet && !is_due(&self.us) && !is_due(&self.bob) {
                     return;
                 }
             }
@@ -591,6 +623,9 @@ fn step() -> impl Strategy<Value = Step> {
         5 => ms.prop_map(|ms| Step::Wait { ms }),
         2 => chat.prop_map(|chat| Step::History { chat }),
         1 => (1..40_usize).prop_map(|people| Step::Profiles { people }),
+        1 => (1..40_usize).prop_map(|channels| Step::Join { channels }),
+        1 => (0..CHATS.len(), 1..40_usize).prop_map(|(chat, count)| Step::React { chat, count }),
+        1 => (1..40_usize, 1..400_usize).prop_map(|(lines, bytes)| Step::Raw { lines, bytes }),
     ]
 }
 
@@ -643,13 +678,62 @@ fn no_server_disconnects_us_however_long_a_text_is() {
 }
 
 #[test]
-fn the_first_encrypted_text_leaves_at_once() {
+fn no_server_disconnects_us_for_many_short_commands() {
+    for kind in KINDS {
+        for step in [
+            Step::Join { channels: 200 },
+            Step::React {
+                chat: 0,
+                count: 200,
+            },
+            Step::Raw {
+                lines: 60,
+                bytes: 400,
+            },
+        ] {
+            let mut world = World::new(kind, 20);
+            world.take(step);
+            world.pass(5_000);
+            // what the user says does not wait for all of them
+            world.say(0, words(30));
+            world.finish();
+        }
+    }
+}
+
+#[test]
+fn a_channel_we_leave_before_its_join_goes_out_stays_left() {
+    let mut world = World::new(Kind::Ergo, 20);
+    world.take(Step::Join { channels: 100 });
+    world.pass(300_000);
+    world.us.handle_disconnected();
+    world.server.is_registered = false;
+    let now = world.now();
+    world.us.handle_connected(true, now);
+    world.pass(40_000);
+    world.ask(Command::Part {
+        channel: "#room99".into(),
+        reason: None,
+    });
+    world.pass(300_000);
+    let is_held = |channel| {
+        let channel = world.us.casemapping().fold(channel);
+        world.us.model().channel(&channel).is_some()
+    };
+    assert!(is_held("#room98") && !is_held("#room99"));
+}
+
+#[test]
+fn the_first_encrypted_texts_leave_at_once() {
     for kind in KINDS {
         if kind.echoes() {
             let mut world = World::new(kind, 20);
             world.encrypt();
-            world.say(BOB, words(30));
-            assert_eq!(world.wrote_at_ms, world.now_ms, "{kind:?}");
+            for _ in 0..3 {
+                world.say(BOB, words(30));
+                assert_eq!(world.wrote_at_ms, world.now_ms, "{kind:?}");
+                world.pass(1_000);
+            }
         }
     }
 }

@@ -31,6 +31,8 @@ This is for Rust, TypeScript, Python and C. The Dart package has
   half a minute, or hangs up.
 - `message_of_the_day` brings the whole message at once, or nothing when the server has none. Its lines no
   longer come as raw lines.
+- Many joins, reactions, deletions or raw lines at once no longer make a server disconnect you. The first
+  ones go out right away and the rest one after another, and your messages go out between them.
 - Closing a gap, and catching up after a reconnect, no longer misses a message the server took in a few
   milliseconds late. Such a page can hold a message you have.
 

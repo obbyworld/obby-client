@@ -11,6 +11,10 @@ use obby_proto::{MessageSource, MessageTag, RawMessage};
 const TAG: &str = "+obby.world/e2ee";
 const PEOPLE: usize = 3;
 
+/// Says which text a raw line has, since it takes turns with the messages of its person. An
+/// encrypted line keeps this tag.
+const RAW: &str = "+draft/reply";
+
 /// A state and the number shown beside it.
 type Shown = (EncryptionState, Option<String>);
 
@@ -204,7 +208,7 @@ impl World {
     fn command(&mut self, me: usize, command: Command) {
         let now = self.now();
         self.people[me].client.send(command, now);
-        self.settle(me, None);
+        self.settle(me);
     }
 
     /// What this person sees of a chat. A server may take two spellings for one person, and then
@@ -317,13 +321,13 @@ impl World {
             1 => options.kind = SendKind::Action,
             2 => target.push_str("!u@h"),
             3 | 4 => {
-                let line = format!("PRIVMSG {target} :{text}").into();
+                let line = format!("@{RAW}={id} PRIVMSG {target} :{text}").into();
                 let now = self.now();
                 let client = &mut self.people[me].client;
                 // a raw line without a connection is refused
                 self.said[id].is_settled |= client.phase() == ConnectionPhase::Disconnected;
                 client.send(Command::SendRawLine { line }, now);
-                self.settle(me, Some(id));
+                self.settle(me);
                 let said = &self.said[id];
                 assert!(said.is_settled || said.keys.is_some(), "C: {id} never left");
                 return;
@@ -356,12 +360,12 @@ impl World {
             },
             now,
         );
-        self.settle(me, None);
+        self.settle(me);
     }
 
-    /// Read everything a client has to say, and hold it against the rules. `raw` is the text of the
-    /// raw line it was just asked to send, which waits for no turn.
-    fn settle(&mut self, me: usize, raw: Option<usize>) {
+    /// Read everything a client has to say, and hold it against the rules.
+    fn settle(&mut self, me: usize) {
+        let mut is_any_raw = false;
         while let Some(event) = self.people[me].client.poll_event() {
             hides_nothing(&format!("{event:?}"));
             self.hear(me, event);
@@ -378,6 +382,8 @@ impl World {
             let line = String::from_utf8(bytes).expect("text");
             assert!(!line.contains("secret-"), "A: {line}");
             let line = RawMessage::parse(line.trim_end()).expect("a line");
+            let raw = line.tag(RAW).and_then(|id| id.parse().ok());
+            is_any_raw |= raw.is_some();
             let said = (line.is("PRIVMSG") || line.is("NOTICE"))
                 .then(|| raw.or_else(|| self.next_queued(me)))
                 .flatten();
@@ -396,8 +402,8 @@ impl World {
             }
         }
         // the engine shows a raw line once we took it
-        if raw.is_some() {
-            self.settle(me, None);
+        if is_any_raw {
+            self.settle(me);
         }
     }
 
@@ -493,7 +499,7 @@ impl World {
     fn receive(&mut self, me: usize, lines: &str) {
         let now = self.now();
         self.people[me].client.handle_bytes(lines.as_bytes(), now);
-        self.settle(me, None);
+        self.settle(me);
     }
 
     fn load(&mut self, me: usize, saved: SavedKeys) {
@@ -506,7 +512,7 @@ impl World {
             person.saved.push(saved.clone());
         }
         person.client.load_keys(saved);
-        self.settle(me, None);
+        self.settle(me);
     }
 
     fn seed(&mut self, me: usize) {
@@ -560,7 +566,7 @@ impl World {
             }
         }
         self.people[me].client.handle_disconnected();
-        self.settle(me, None);
+        self.settle(me);
     }
 
     fn restart(&mut self, me: usize) {
@@ -697,7 +703,7 @@ impl World {
             let next = self.people[me].client.poll_timeout();
             let is_later = next.is_none_or(|due_ms| due_ms > self.now_ms);
             assert!(is_later, "the engine wakes the host without end");
-            self.settle(me, None);
+            self.settle(me);
         }
     }
 

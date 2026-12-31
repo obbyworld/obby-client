@@ -8,6 +8,7 @@ use obby_proto::{MessageSource, MessageTag, RawMessage};
 
 use super::compose::{Piece, packed};
 use super::reads::names_in;
+use super::sending::Proof;
 use super::{Client, ConnectionPhase, Event};
 use crate::command::SendOptions;
 use crate::e2ee::{
@@ -253,7 +254,7 @@ impl Client {
                     line.tags.set(tag.clone());
                 }
             }
-            self.write_counted(&line);
+            self.write_counted(&line, self.proof() != Proof::Pong);
         }
     }
 
@@ -360,7 +361,7 @@ impl Client {
             "REDACT" => {
                 let without_reason = self.without_reason(line.clone());
                 return (without_reason != *line)
-                    .then(|| Gate::Changed(self.write_counted(&without_reason)));
+                    .then(|| Gate::Changed(self.send_line(&without_reason)));
             }
             _ => return None,
         };

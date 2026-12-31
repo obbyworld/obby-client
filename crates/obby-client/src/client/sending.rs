@@ -22,7 +22,7 @@ use super::encryption::{Gate, Private, private_parts, stays_readable};
 use super::pacing::{Lane, Paced, Ticket};
 use super::{Client, Event, checks};
 use crate::command::{Command, SendKind, SendOptions};
-use crate::timer::ANSWER_TIMEOUT_MS;
+use crate::timer::{ANSWER_TIMEOUT_MS, Deadline};
 
 /// Why a message did not arrive, or a page of history or a list of channels did not come.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,7 +103,7 @@ const NOT_OPERATOR: &str = "482";
 
 /// What tells us that the server took a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Proof {
+pub(super) enum Proof {
     /// The server sends back everything we say.
     Echo,
     /// The server answers everything we label.
@@ -445,6 +445,17 @@ impl Client {
             .max(MIN_TEXT_BYTES)
     }
 
+    /// What tells us about a message on this server.
+    pub(super) fn proof(&self) -> Proof {
+        if self.caps.has("echo-message") {
+            Proof::Echo
+        } else if self.caps.has("labeled-response") {
+            Proof::Answer
+        } else {
+            Proof::Pong
+        }
+    }
+
     fn queue_parts(
         &mut self,
         id: Option<u64>,
@@ -453,14 +464,8 @@ impl Client {
     ) {
         let serial = self.sending.next_serial;
         self.sending.next_serial += 1;
-        let has_labels = self.caps.has("labeled-response");
-        let proof = if self.caps.has("echo-message") {
-            Proof::Echo
-        } else if has_labels {
-            Proof::Answer
-        } else {
-            Proof::Pong
-        };
+        let proof = self.proof();
+        self.join_before(target);
         let mut waiting = Vec::with_capacity(parts.len());
         for (index, (mut lines, echo)) in parts.into_iter().enumerate() {
             let label = self.next_label();
@@ -519,9 +524,31 @@ impl Client {
                     self.part_went_out(serial, index, is_out, deadline_ms);
                 }
                 Some(Ticket::History { serial }) => self.history.went_out(serial, deadline_ms),
-                None => {}
+                None => paced
+                    .lines
+                    .iter()
+                    .for_each(|line| self.command_went_out(line)),
             }
         }
+    }
+
+    /// Give the server its time to answer from now on, when this line waited its turn.
+    fn command_went_out(&mut self, line: &RawMessage) {
+        if let (true, Some(channel)) = (line.is("JOIN"), line.param(0)) {
+            let channel = self.isupport.fold(channel);
+            if self.pending_joins.is_pending(&channel) {
+                self.pending_joins.start(channel, self.monotonic_ms);
+            }
+        } else if line.is("LIST") && self.timers.is_set(&Deadline::ChannelList) {
+            self.await_channel_list();
+        }
+    }
+
+    /// Join a channel now that the user wants something there.
+    pub(super) fn join_before(&mut self, target: &str) {
+        let key = chat_key(target, &self.isupport);
+        self.pacer
+            .join_first(|channel| self.isupport.fold(channel) == key);
     }
 
     /// Write lines that waited their turn, up to the first one that cannot go.
@@ -531,7 +558,7 @@ impl Client {
             if self.release_private(line, paced.ticket)? {
                 continue;
             }
-            if !self.write_counted(line) {
+            if !self.write_counted(line, paced.is_answered) {
                 let argument = "text".to_string();
                 return Err(SendFailure::Invalid { argument });
             }
@@ -731,7 +758,7 @@ impl Client {
             }
         }
         for ping in pings {
-            self.send_line(&ping);
+            self.write_counted(&ping, false);
         }
     }
 
@@ -758,7 +785,7 @@ impl Client {
         ticket: Option<Ticket>,
     ) -> Result<bool, SendFailure> {
         let Some(Ticket::Part { serial, index }) = ticket else {
-            return Ok(false);
+            return Ok(self.send_privately(line).is_some());
         };
         let is_it = |send: &Outgoing| send.serial == serial;
         let at = self.sending.outgoing.iter().position(is_it);

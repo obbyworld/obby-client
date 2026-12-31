@@ -370,6 +370,9 @@ impl Client {
         if let Some(label) = &label {
             line.tags.set(MessageTag::new("label", label.clone()));
         }
+        if let (Some(_), Some(target)) = (id, &target) {
+            self.join_before(target);
+        }
         let serial = self.history.next_serial;
         self.history.next_serial += 1;
         self.history.requests.push_back(Request {

@@ -116,7 +116,7 @@ impl Client {
                 self.want_call_offer(&self.isupport.fold(&channel));
             }
             Command::Part { ref channel, .. } if self.leave_unjoined(channel) => {}
-            Command::SetTyping { .. } if self.missing_for(TYPING.iter().copied()).is_some() => {}
+            Command::SetTyping { .. } if !self.takes_typing() => {}
             // the answer to a labelled line comes in one batch, and a batch holds fewer lines than
             // a large network has channels
             Command::ListChannels { filters } => {
@@ -156,6 +156,11 @@ impl Client {
         }
     }
 
+    /// Somebody stopped typing before a server with no room for the line would read it.
+    fn takes_typing(&self) -> bool {
+        self.missing_for(TYPING.iter().copied()).is_none() && self.takes_command()
+    }
+
     fn subscribe_metadata(&mut self, keys: Vec<String>) {
         for key in &keys {
             if !self.metadata_subscriptions.contains(key) {
@@ -177,13 +182,23 @@ impl Client {
             if same_key && self.pending_joins.is_pending(&folded) {
                 return;
             }
-            self.pending_joins.start(folded.clone(), self.monotonic_ms);
+            self.await_join(folded.clone());
         }
         match key {
             Some(key) => self.channel_keys.insert(folded, key.clone()),
             None => self.channel_keys.remove(&folded),
         };
         self.send_line(&join_line(channel, key));
+    }
+
+    /// Wait for the answer to the `JOIN` we send next. It has no deadline before it goes out.
+    pub(super) fn await_join(&mut self, channel: CaseFolded) {
+        let goes_out_ms = if self.takes_command() {
+            self.monotonic_ms
+        } else {
+            u64::MAX
+        };
+        self.pending_joins.start(channel, goes_out_ms);
     }
 
     /// Forget a channel we hold and are not in. False when only the server can take us out of it.

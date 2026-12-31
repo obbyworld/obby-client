@@ -3,7 +3,7 @@
 //! A server lets a client send a burst and then about one command a second, and it disconnects one
 //! that keeps going. Everything that can come in bulk waits here, the most urgent first.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, btree_map};
 use alloc::vec::Vec;
 use obby_proto::RawMessage;
 
@@ -11,8 +11,16 @@ use obby_proto::RawMessage;
 const LINE_MS: u64 = 1_000;
 const BURST_MS: u64 = 10_000;
 
+/// How far ahead a command may be that does not wait behind others, so that a kick goes out in the
+/// middle of a long text.
+const DIRECT_MS: u64 = 15_000;
+
 /// A line costs the same again for every so many bytes, the way `UnrealIRCd` counts them.
 const BYTES_AT_ONE_COST: usize = 90;
+
+/// The least an admin of `ObbyIRCd` is offered for that. We count this way where no answer tells us
+/// how far the server got.
+const LEAST_BYTES_AT_ONE_COST: usize = 50;
 
 /// How many bytes of what the user said may be without an answer. A server that reads slower than we
 /// think keeps them in a queue, and the smallest queue is 4,096 bytes, in `InspIRCd`.
@@ -25,6 +33,8 @@ pub(super) enum Lane {
     Send,
     /// The history of a chat the host shows.
     History,
+    /// Everything else the host asks for, once there is more of it than the server takes at once.
+    Command,
     /// What we missed while we were away.
     CatchUp,
     /// Who is in a channel.
@@ -79,8 +89,11 @@ pub(super) struct Pacer {
     next: u64,
     /// When the server will have caught up with everything we sent, by our own estimate.
     caught_up_at_ms: u64,
-    /// The same when only the number of lines counts, and not how long they are.
+    /// The same when lines the server answers count as short ones.
     lines_caught_up_at_ms: u64,
+    /// True after a line of the user, so that neither they nor a long row of commands waits for the
+    /// end of the other.
+    is_command_next: bool,
 }
 
 impl Pacer {
@@ -92,11 +105,11 @@ impl Pacer {
     /// Queue a line unless the same one waits already. Over the limit the oldest gives way, since
     /// the host asked for the newest last.
     pub(super) fn queue_once(&mut self, lane: Lane, message: RawMessage) {
-        let mut waiting = self.waiting.range((lane, 0)..=(lane, u64::MAX));
+        let mut waiting = self.waiting_in(lane);
         if waiting.any(|(_, paced)| paced.lines.first() == Some(&message)) {
             return;
         }
-        let mut waiting = self.waiting.range((lane, 0)..=(lane, u64::MAX));
+        let mut waiting = self.waiting_in(lane);
         let oldest = waiting.nth_back(MAX_WAITING_ONCE - 1).map(|(at, _)| *at);
         if let Some(oldest) = oldest {
             self.waiting.remove(&oldest);
@@ -106,7 +119,7 @@ impl Pacer {
 
     /// Count a line of this many bytes that went out. However much we send directly, it only delays
     /// the rest for a while.
-    pub(super) fn spend(&mut self, bytes: usize, now_ms: u64) {
+    pub(super) fn spend(&mut self, bytes: usize, is_answered: bool, now_ms: u64) {
         let lines = 1 + (bytes / BYTES_AT_ONE_COST) as u64;
         let after = |at_ms: u64, lines: u64| {
             at_ms
@@ -115,29 +128,76 @@ impl Pacer {
                 .min(now_ms.saturating_add(2 * BURST_MS))
         };
         self.caught_up_at_ms = after(self.caught_up_at_ms, lines);
-        self.lines_caught_up_at_ms = after(self.lines_caught_up_at_ms, 1);
+        let lines = if is_answered {
+            1
+        } else {
+            1 + (bytes / LEAST_BYTES_AT_ONE_COST) as u64
+        };
+        self.lines_caught_up_at_ms = after(self.lines_caught_up_at_ms, lines);
     }
 
     /// The next lines the server has room for, when this much of what we said has no answer yet.
     pub(super) fn pop_due(&mut self, unanswered: usize, now_ms: u64) -> Option<Paced> {
         let at_ms = self.next_at(unanswered)?;
-        (at_ms <= now_ms)
-            .then(|| self.waiting.pop_first())?
-            .map(|(_, paced)| paced)
+        let (&at, _) = (at_ms <= now_ms).then(|| self.head())??;
+        self.is_command_next = at.0 < Lane::Command;
+        self.waiting.remove(&at)
     }
 
     /// When the next waiting lines may go out. `None` while they wait for an answer.
     pub(super) fn next_at(&self, unanswered: usize) -> Option<u64> {
-        let (_, paced) = self.waiting.first_key_value()?;
-        if unanswered > 0 && unanswered + paced.bytes() > MAX_UNANSWERED_BYTES {
+        let (at, paced) = self.head()?;
+        let caught_up_at_ms = if at.0 == Lane::Command {
+            self.commands_caught_up_at_ms(unanswered)
+        } else if unanswered > 0 && unanswered + paced.bytes() > MAX_UNANSWERED_BYTES {
             return None;
-        }
-        let caught_up_at_ms = if paced.is_answered {
+        } else if paced.is_answered {
             self.lines_caught_up_at_ms
         } else {
             self.caught_up_at_ms
         };
         Some(caught_up_at_ms.saturating_sub(BURST_MS - 1))
+    }
+
+    fn head(&self) -> Option<(&(Lane, u64), &Paced)> {
+        let mut commands = self.waiting_in(Lane::Command);
+        let command = commands.next().filter(|_| self.is_command_next);
+        command.or_else(|| self.waiting.first_key_value())
+    }
+
+    fn waiting_in(&self, lane: Lane) -> btree_map::Range<'_, (Lane, u64), Paced> {
+        self.waiting.range((lane, 0)..=(lane, u64::MAX))
+    }
+
+    /// A server that answered everything we said is done with it, however long it was.
+    fn commands_caught_up_at_ms(&self, unanswered: usize) -> u64 {
+        if unanswered == 0 {
+            self.lines_caught_up_at_ms
+        } else {
+            self.caught_up_at_ms.max(self.lines_caught_up_at_ms)
+        }
+    }
+
+    /// True when the server has room for a command, and no other waits.
+    pub(super) fn takes_command(&self, unanswered: usize, now_ms: u64) -> bool {
+        let caught_up_at_ms = self.commands_caught_up_at_ms(unanswered);
+        self.waiting_in(Lane::Command).next().is_none()
+            && caught_up_at_ms < now_ms.saturating_add(DIRECT_MS)
+    }
+
+    /// Put the `JOIN` of a channel in front of what we have to say there, when it still waits.
+    pub(super) fn join_first(&mut self, is_it: impl Fn(&str) -> bool) {
+        let is_join = |paced: &Paced| {
+            let line = paced.lines.first().filter(|line| line.is("JOIN"));
+            line.and_then(|line| line.param(0)).is_some_and(&is_it)
+        };
+        let mut commands = self.waiting_in(Lane::Command);
+        let at = commands
+            .find(|(_, paced)| is_join(paced))
+            .map(|(at, _)| *at);
+        if let Some(join) = at.and_then(|at| self.waiting.remove(&at)) {
+            self.queue(Lane::Send, join);
+        }
     }
 
     /// Drop what is left of a message that failed, and the line that asks about it.
@@ -183,7 +243,7 @@ mod tests {
         let mut out = Vec::new();
         while let Some(paced) = pacer.pop_due(0, now_ms) {
             for line in paced.lines {
-                pacer.spend(alloc::format!("{line}").len(), now_ms);
+                pacer.spend(alloc::format!("{line}").len(), paced.is_answered, now_ms);
                 out.push(line.command);
             }
         }
@@ -234,9 +294,34 @@ mod tests {
     }
 
     #[test]
+    fn a_message_and_a_long_row_of_commands_take_turns() {
+        let mut pacer = Pacer::default();
+        for command in ["JOIN", "PART", "KICK"] {
+            pacer.queue(Lane::Command, line(command));
+        }
+        pacer.queue(Lane::Send, line("PRIVMSG"));
+        pacer.queue(Lane::Send, line("NOTICE"));
+        let order = ["PRIVMSG", "JOIN", "NOTICE", "PART", "KICK"];
+        assert_eq!(release(&mut pacer, 0), order);
+    }
+
+    #[test]
+    fn a_join_that_waits_goes_before_what_we_say_there() {
+        let mut pacer = Pacer::default();
+        for channel in ["#a", "#b"] {
+            let join = RawMessage::new("JOIN", [channel]);
+            pacer.queue(Lane::Command, join.into());
+        }
+        pacer.join_first(|channel| channel == "#b");
+        pacer.queue(Lane::Send, line("PRIVMSG"));
+        assert_eq!(release(&mut pacer, 0), ["JOIN", "JOIN", "PRIVMSG"]);
+        assert!(pacer.takes_command(0, 0));
+    }
+
+    #[test]
     fn lines_sent_directly_never_hold_the_queue_back_for_long() {
         let mut pacer = Pacer::default();
-        pacer.spend(1_000_000, 0);
+        pacer.spend(1_000_000, false, 0);
         pacer.queue(Lane::Send, line("PRIVMSG"));
         assert!(pacer.next_at(0).is_some_and(|at| at <= BURST_MS + 1));
     }
