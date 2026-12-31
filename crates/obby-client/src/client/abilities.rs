@@ -3,6 +3,8 @@
 use super::Client;
 use crate::command::Command;
 
+/// What ties an answer to its command.
+pub(super) const LABELS: &str = "labeled-response";
 const REPLY: &[&str] = &["+draft/reply"];
 pub(super) const REACT: &[&str] = &["+draft/react", "+draft/reply"];
 pub(super) const UNREACT: &[&str] = &["+draft/unreact", "+draft/reply"];

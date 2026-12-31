@@ -56,6 +56,7 @@ impl Client {
             if let Some(label) = label.filter(|_| !message.tags.contains("batch")) {
                 self.settle_empty_history(&label);
                 self.settle_label(&label);
+                self.settle_command(&label);
             }
         }
     }

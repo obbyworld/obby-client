@@ -531,9 +531,14 @@ me: LocalUser,
  */
 caps: Array<Capability>, 
 /**
- * What we can do with messages here.
+ * What we can do here.
  */
 can: Abilities, 
+/**
+ * Whether a kick, an invitation, a topic or a change of modes may have an `id`, by which you
+ * hear how it ends.
+ */
+confirms_commands: boolean, 
 /**
  * What the server said about itself, by token name.
  */
@@ -666,6 +671,10 @@ nick: string, } |
  */
 { "type": "set_topic", 
 /**
+ * Your own id for it, as in `"kick"`.
+ */
+id: number | null, 
+/**
  * The channel.
  */
 channel: string, 
@@ -783,6 +792,14 @@ limit: number, } |
  */
 { "type": "kick", 
 /**
+ * Your own id for it, to hear how it ends in exactly one
+ * `"send_confirmed"` or
+ * `"send_failed"`. Where
+ * `ClientState.confirms_commands` is false an id
+ * is refused. Messages and commands share their ids.
+ */
+id: number | null, 
+/**
  * The channel.
  */
 channel: string, 
@@ -798,6 +815,10 @@ reason?: string | null, } |
  * Change the modes of a channel, or our own.
  */
 { "type": "set_mode", 
+/**
+ * Your own id for it, as in `"kick"`.
+ */
+id: number | null, 
 /**
  * The channel, or our nick.
  */
@@ -815,6 +836,10 @@ args: Array<string>, } |
  * `"named_modes_offered"` spells it.
  */
 { "type": "set_named_mode", 
+/**
+ * Your own id for it, as in `"kick"`.
+ */
+id: number | null, 
 /**
  * The channel.
  */
@@ -871,6 +896,10 @@ filters: Array<string>, } |
  * Invite someone to a channel.
  */
 { "type": "invite", 
+/**
+ * Your own id for it, as in `"kick"`.
+ */
+id: number | null, 
 /**
  * Who.
  */
@@ -2697,7 +2726,8 @@ context: Array<string>,
 text: string, } | 
 /**
  * A message sent with `"send"` arrived. Each row it left in its chat came before this
- * as a `"message_added"` with the same id.
+ * as a `"message_added"` with the same id. For another command with an id it means
+ * that the server did it, or that there was nothing to change.
  */
 { "type": "send_confirmed", 
 /**
@@ -2707,6 +2737,10 @@ id: number, } |
 /**
  * A message sent with `"send"` did not arrive, or not all of it. The parts that did
  * came before this as a `"message_added"` with the same id.
+ *
+ * For another command with an id the reason is the first thing the server refused. When it
+ * refused more, each of that is an event of its own, and what it did change came before this or
+ * follows it.
  */
 { "type": "send_failed", 
 /**

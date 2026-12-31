@@ -480,7 +480,8 @@ pub enum Event {
         text: String,
     },
     /// A message sent with [`Command::Send`] arrived. Each row it left in its chat came before this
-    /// as a [`ModelChange::MessageAdded`] with the same id.
+    /// as a [`ModelChange::MessageAdded`] with the same id. For another command with an id it means
+    /// that the server did it, or that there was nothing to change.
     SendConfirmed {
         /// The host's id for it.
         #[cfg_attr(feature = "ts", ts(type = "number"))]
@@ -488,6 +489,10 @@ pub enum Event {
     },
     /// A message sent with [`Command::Send`] did not arrive, or not all of it. The parts that did
     /// came before this as a [`ModelChange::MessageAdded`] with the same id.
+    ///
+    /// For another command with an id the reason is the first thing the server refused. When it
+    /// refused more, each of that is an event of its own, and what it did change came before this or
+    /// follows it.
     SendFailed {
         /// The host's id for it.
         #[cfg_attr(feature = "ts", ts(type = "number"))]
@@ -1085,7 +1090,17 @@ impl Client {
 
     /// Act on one line that is happening now.
     fn dispatch(&mut self, message: &RawMessage) {
-        if self.handle_refused_join(message)
+        self.act_on(message);
+        // a reply of several lines settles when its batch closes
+        let label = message.tag("label");
+        if let Some(label) = label.filter(|_| !message.tags.contains("batch")) {
+            self.settle_command(label);
+        }
+    }
+
+    fn act_on(&mut self, message: &RawMessage) {
+        // what a label answers is the command that has it, and our JOIN has none
+        if message.tag("label").is_none() && self.handle_refused_join(message)
             || self.settle_refused(message)
             || self.settle_refused_history(message)
         {
@@ -1409,6 +1424,7 @@ mod tests {
         let mut client = connected();
         client.send(
             Command::SetTopic {
+                id: None,
                 channel: "#c".into(),
                 topic: Some("new\n\ntopic\r".to_string()),
             },
@@ -2194,6 +2210,7 @@ mod command_tests {
         let mut client = ready(b":s CAP * NAK :echo-message\r\n");
         client.send(
             Command::SetTopic {
+                id: None,
                 channel: "#obby".to_string(),
                 topic: None,
             },

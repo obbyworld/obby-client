@@ -417,7 +417,11 @@ class ClientState(TypedDict):
     caps: list[Capability]
     """The capabilities we hold."""
     can: Abilities
-    """What we can do with messages here."""
+    """What we can do here."""
+    confirms_commands: bool
+    """Whether a kick, an invitation, a topic or a change of modes may have an `id`, by which you
+    hear how it ends.
+    """
     isupport: dict[str, str | None]
     """What the server said about itself, by token name."""
     commands: list[str]
@@ -502,6 +506,8 @@ class CommandSetNick(TypedDict):
 class CommandSetTopic(TypedDict):
     """Set or clear a channel topic."""
     type: Literal["set_topic"]
+    id: int | None
+    """Your own id for it, as in `CommandKick`."""
     channel: str
     """The channel."""
     topic: NotRequired[str | None]
@@ -582,6 +588,13 @@ class CommandHistory(TypedDict):
 class CommandKick(TypedDict):
     """Remove someone from a channel."""
     type: Literal["kick"]
+    id: int | None
+    """Your own id for it, to hear how it ends in exactly one
+    `ObbyEventSendConfirmed` or
+    `ObbyEventSendFailed`. Where
+    `ClientState.confirms_commands` is false an id
+    is refused. Messages and commands share their ids.
+    """
     channel: str
     """The channel."""
     nick: str
@@ -592,6 +605,8 @@ class CommandKick(TypedDict):
 class CommandSetMode(TypedDict):
     """Change the modes of a channel, or our own."""
     type: Literal["set_mode"]
+    id: int | None
+    """Your own id for it, as in `CommandKick`."""
     target: str
     """The channel, or our nick."""
     modes: str
@@ -604,6 +619,8 @@ class CommandSetNamedMode(TypedDict):
     `ObbyEventNamedModesOffered` spells it.
     """
     type: Literal["set_named_mode"]
+    id: int | None
+    """Your own id for it, as in `CommandKick`."""
     channel: str
     """The channel."""
     name: str
@@ -648,6 +665,8 @@ class CommandListChannels(TypedDict):
 class CommandInvite(TypedDict):
     """Invite someone to a channel."""
     type: Literal["invite"]
+    id: int | None
+    """Your own id for it, as in `CommandKick`."""
     nick: str
     """Who."""
     channel: str
@@ -1971,7 +1990,8 @@ class ObbyEventServerReply(TypedDict):
 
 class ObbyEventSendConfirmed(TypedDict):
     """A message sent with `CommandSend` arrived. Each row it left in its chat came before this
-    as a `ModelChangeMessageAdded` with the same id.
+    as a `ModelChangeMessageAdded` with the same id. For another command with an id it means
+    that the server did it, or that there was nothing to change.
     """
     type: Literal["send_confirmed"]
     id: int
@@ -1980,6 +2000,10 @@ class ObbyEventSendConfirmed(TypedDict):
 class ObbyEventSendFailed(TypedDict):
     """A message sent with `CommandSend` did not arrive, or not all of it. The parts that did
     came before this as a `ModelChangeMessageAdded` with the same id.
+
+    For another command with an id the reason is the first thing the server refused. When it
+    refused more, each of that is an event of its own, and what it did change came before this or
+    follows it.
     """
     type: Literal["send_failed"]
     id: int

@@ -29,6 +29,9 @@
   longer come as raw lines.
 - Many joins, reactions, deletions or raw lines at once no longer make a server disconnect you. The first
   ones go out right away and the rest one after another, and your messages go out between them.
+- Give a `CommandKick`, `CommandInvite`, `CommandSetTopic`, `CommandSetMode` or `CommandSetNamedMode` an
+  `id`, and `EventSendConfirmed` or `EventSendFailed` with that id says how it ended.
+  `ClientState.confirmsCommands` says whether the server can do this.
 - Closing a gap, and catching up after a reconnect, no longer misses a message the server took in a few
   milliseconds late. Such a page can hold a message you have.
 

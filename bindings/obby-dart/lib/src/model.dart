@@ -1134,6 +1134,7 @@ class ClientState {
     required this.me,
     required this.caps,
     required this.can,
+    required this.confirmsCommands,
     required this.isupport,
     required this.commands,
     required this.bots,
@@ -1152,6 +1153,7 @@ class ClientState {
     me: LocalUser.fromJson(json['me'] as Map<String, dynamic>),
     caps: (json['caps'] as List? ?? const []).map((e) => Capability.fromJson(e as Map<String, dynamic>)).toList(),
     can: Abilities.fromJson(json['can'] as Map<String, dynamic>),
+    confirmsCommands: json['confirms_commands'] as bool? ?? false,
     isupport: (json['isupport'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, v == null ? null : v as String)),
     commands: (json['commands'] as List? ?? const []).map((e) => e as String).toList(),
     bots: (json['bots'] as List? ?? const []).map((e) => Bot.fromJson(e as Map<String, dynamic>)).toList(),
@@ -1170,6 +1172,7 @@ class ClientState {
     'me': me.toJson(),
     'caps': caps.map((e) => e.toJson()).toList(),
     'can': can.toJson(),
+    'confirms_commands': confirmsCommands,
     'isupport': isupport.map((k, v) => MapEntry(k, v)),
     'commands': commands.map((e) => e).toList(),
     'bots': bots.map((e) => e.toJson()).toList(),
@@ -1191,6 +1194,7 @@ class ClientState {
       me == other.me &&
       _isSame(caps, other.caps) &&
       can == other.can &&
+      confirmsCommands == other.confirmsCommands &&
       _isSame(isupport, other.isupport) &&
       _isSame(commands, other.commands) &&
       _isSame(bots, other.bots) &&
@@ -1204,7 +1208,7 @@ class ClientState {
       call == other.call;
 
   @override
-  int get hashCode => Object.hashAll([phase, me, _hashOf(caps), can, _hashOf(isupport), _hashOf(commands), _hashOf(bots), services, loginStep, persistence, _hashOf(bouncerNetworks), _hashOf(offeredModes), extendedBans, _hashOf(watched), call]);
+  int get hashCode => Object.hashAll([phase, me, _hashOf(caps), can, confirmsCommands, _hashOf(isupport), _hashOf(commands), _hashOf(bots), services, loginStep, persistence, _hashOf(bouncerNetworks), _hashOf(offeredModes), extendedBans, _hashOf(watched), call]);
 
   /// How far registration has got.
   final ConnectionPhase phase;
@@ -1215,8 +1219,12 @@ class ClientState {
   /// The capabilities we hold.
   final List<Capability> caps;
 
-  /// What we can do with messages here.
+  /// What we can do here.
   final Abilities can;
+
+  /// Whether a kick, an invitation, a topic or a change of modes may have an `id`, by which you
+  /// hear how it ends.
+  final bool confirmsCommands;
 
   /// What the server said about itself, by token name.
   final Map<String, String?> isupport;
@@ -1510,11 +1518,13 @@ class CommandSetNick extends Command {
 /// Set or clear a channel topic.
 class CommandSetTopic extends Command {
   const CommandSetTopic({
+    this.id,
     required this.channel,
     this.topic,
   });
 
   factory CommandSetTopic.fromJson(Map<String, dynamic> json) => CommandSetTopic(
+    id: json['id'] == null ? null : json['id'] as int,
     channel: json['channel'] as String,
     topic: json['topic'] == null ? null : json['topic'] as String,
   );
@@ -1522,6 +1532,7 @@ class CommandSetTopic extends Command {
   @override
   Map<String, dynamic> toJson() => {
     'type': 'set_topic',
+    'id': id,
     'channel': channel,
     'topic': topic,
   };
@@ -1530,11 +1541,15 @@ class CommandSetTopic extends Command {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is CommandSetTopic &&
+      id == other.id &&
       channel == other.channel &&
       topic == other.topic;
 
   @override
-  int get hashCode => Object.hashAll([channel, topic]);
+  int get hashCode => Object.hashAll([id, channel, topic]);
+
+  /// Your own id for it, as in `CommandKick`.
+  final int? id;
 
   /// The channel.
   final String channel;
@@ -1831,12 +1846,14 @@ class CommandHistory extends Command {
 /// Remove someone from a channel.
 class CommandKick extends Command {
   const CommandKick({
+    this.id,
     required this.channel,
     required this.nick,
     this.reason,
   });
 
   factory CommandKick.fromJson(Map<String, dynamic> json) => CommandKick(
+    id: json['id'] == null ? null : json['id'] as int,
     channel: json['channel'] as String,
     nick: json['nick'] as String,
     reason: json['reason'] == null ? null : json['reason'] as String,
@@ -1845,6 +1862,7 @@ class CommandKick extends Command {
   @override
   Map<String, dynamic> toJson() => {
     'type': 'kick',
+    'id': id,
     'channel': channel,
     'nick': nick,
     'reason': reason,
@@ -1854,12 +1872,20 @@ class CommandKick extends Command {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is CommandKick &&
+      id == other.id &&
       channel == other.channel &&
       nick == other.nick &&
       reason == other.reason;
 
   @override
-  int get hashCode => Object.hashAll([channel, nick, reason]);
+  int get hashCode => Object.hashAll([id, channel, nick, reason]);
+
+  /// Your own id for it, to hear how it ends in exactly one
+  /// `ObbyEventSendConfirmed` or
+  /// `ObbyEventSendFailed`. Where
+  /// `ClientState.confirms_commands` is false an id
+  /// is refused. Messages and commands share their ids.
+  final int? id;
 
   /// The channel.
   final String channel;
@@ -1874,12 +1900,14 @@ class CommandKick extends Command {
 /// Change the modes of a channel, or our own.
 class CommandSetMode extends Command {
   const CommandSetMode({
+    this.id,
     required this.target,
     required this.modes,
     required this.args,
   });
 
   factory CommandSetMode.fromJson(Map<String, dynamic> json) => CommandSetMode(
+    id: json['id'] == null ? null : json['id'] as int,
     target: json['target'] as String,
     modes: json['modes'] as String,
     args: (json['args'] as List? ?? const []).map((e) => e as String).toList(),
@@ -1888,6 +1916,7 @@ class CommandSetMode extends Command {
   @override
   Map<String, dynamic> toJson() => {
     'type': 'set_mode',
+    'id': id,
     'target': target,
     'modes': modes,
     'args': args.map((e) => e).toList(),
@@ -1897,12 +1926,16 @@ class CommandSetMode extends Command {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is CommandSetMode &&
+      id == other.id &&
       target == other.target &&
       modes == other.modes &&
       _isSame(args, other.args);
 
   @override
-  int get hashCode => Object.hashAll([target, modes, _hashOf(args)]);
+  int get hashCode => Object.hashAll([id, target, modes, _hashOf(args)]);
+
+  /// Your own id for it, as in `CommandKick`.
+  final int? id;
 
   /// The channel, or our nick.
   final String target;
@@ -1918,6 +1951,7 @@ class CommandSetMode extends Command {
 /// `ObbyEventNamedModesOffered` spells it.
 class CommandSetNamedMode extends Command {
   const CommandSetNamedMode({
+    this.id,
     required this.channel,
     required this.name,
     required this.set,
@@ -1925,6 +1959,7 @@ class CommandSetNamedMode extends Command {
   });
 
   factory CommandSetNamedMode.fromJson(Map<String, dynamic> json) => CommandSetNamedMode(
+    id: json['id'] == null ? null : json['id'] as int,
     channel: json['channel'] as String,
     name: json['name'] as String,
     set: json['set'] as bool? ?? false,
@@ -1934,6 +1969,7 @@ class CommandSetNamedMode extends Command {
   @override
   Map<String, dynamic> toJson() => {
     'type': 'set_named_mode',
+    'id': id,
     'channel': channel,
     'name': name,
     'set': set,
@@ -1944,13 +1980,17 @@ class CommandSetNamedMode extends Command {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is CommandSetNamedMode &&
+      id == other.id &&
       channel == other.channel &&
       name == other.name &&
       set == other.set &&
       value == other.value;
 
   @override
-  int get hashCode => Object.hashAll([channel, name, set, value]);
+  int get hashCode => Object.hashAll([id, channel, name, set, value]);
+
+  /// Your own id for it, as in `CommandKick`.
+  final int? id;
 
   /// The channel.
   final String channel;
@@ -2070,11 +2110,13 @@ class CommandListChannels extends Command {
 /// Invite someone to a channel.
 class CommandInvite extends Command {
   const CommandInvite({
+    this.id,
     required this.nick,
     required this.channel,
   });
 
   factory CommandInvite.fromJson(Map<String, dynamic> json) => CommandInvite(
+    id: json['id'] == null ? null : json['id'] as int,
     nick: json['nick'] as String,
     channel: json['channel'] as String,
   );
@@ -2082,6 +2124,7 @@ class CommandInvite extends Command {
   @override
   Map<String, dynamic> toJson() => {
     'type': 'invite',
+    'id': id,
     'nick': nick,
     'channel': channel,
   };
@@ -2090,11 +2133,15 @@ class CommandInvite extends Command {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is CommandInvite &&
+      id == other.id &&
       nick == other.nick &&
       channel == other.channel;
 
   @override
-  int get hashCode => Object.hashAll([nick, channel]);
+  int get hashCode => Object.hashAll([id, nick, channel]);
+
+  /// Your own id for it, as in `CommandKick`.
+  final int? id;
 
   /// Who.
   final String nick;
@@ -6990,7 +7037,8 @@ class ObbyEventServerReply extends ObbyEvent {
 }
 
 /// A message sent with `CommandSend` arrived. Each row it left in its chat came before this
-/// as a `ModelChangeMessageAdded` with the same id.
+/// as a `ModelChangeMessageAdded` with the same id. For another command with an id it means
+/// that the server did it, or that there was nothing to change.
 class ObbyEventSendConfirmed extends ObbyEvent {
   const ObbyEventSendConfirmed({
     required this.id,
@@ -7021,6 +7069,10 @@ class ObbyEventSendConfirmed extends ObbyEvent {
 
 /// A message sent with `CommandSend` did not arrive, or not all of it. The parts that did
 /// came before this as a `ModelChangeMessageAdded` with the same id.
+///
+/// For another command with an id the reason is the first thing the server refused. When it
+/// refused more, each of that is an event of its own, and what it did change came before this or
+/// follows it.
 class ObbyEventSendFailed extends ObbyEvent {
   const ObbyEventSendFailed({
     required this.id,

@@ -21,6 +21,7 @@ fn wire(client: &mut Client, command: Command) -> Vec<String> {
 
 fn set_mode(modes: &str, args: &[&str]) -> Command {
     Command::SetMode {
+        id: None,
         target: "#obby".into(),
         modes: modes.into(),
         args: args.iter().map(ToString::to_string).collect(),
@@ -29,6 +30,7 @@ fn set_mode(modes: &str, args: &[&str]) -> Command {
 
 fn set_named_mode(name: &str, set: bool, value: Option<&str>) -> Command {
     Command::SetNamedMode {
+        id: None,
         channel: "#obby".into(),
         name: name.into(),
         set,
@@ -40,6 +42,7 @@ fn set_named_mode(name: &str, set: bool, value: Option<&str>) -> Command {
 fn each_way_to_run_a_channel_is_one_line() {
     let channel = || "#obby".to_string();
     let kick = |reason: Option<&str>| Command::Kick {
+        id: None,
         channel: channel(),
         nick: "bob".into(),
         reason: reason.map(Into::into),
@@ -68,6 +71,7 @@ fn each_way_to_run_a_channel_is_one_line() {
         ),
         (
             Command::Invite {
+                id: None,
                 nick: "bob".into(),
                 channel: channel(),
             },
@@ -117,6 +121,7 @@ fn an_argument_that_would_be_two_is_refused() {
             targets: vec!["bob * SET".into()],
         },
         Command::Kick {
+            id: None,
             channel: "#obby".into(),
             nick: "bob,amy".into(),
             reason: None,
@@ -409,6 +414,7 @@ fn a_server_without_extensions_still_runs_a_channel() {
         ["MODE #obby +l 20"]
     );
     let kick = Command::Kick {
+        id: None,
         channel: "#obby".into(),
         nick: "bob".into(),
         reason: None,
@@ -642,4 +648,152 @@ fn the_message_of_the_day_comes_whole_and_once() {
         hear(&mut client, &[":s 422 me :MOTD File is missing"]),
         [Event::MessageOfTheDay { text: None }]
     );
+}
+
+fn kick(id: u64) -> Command {
+    Command::Kick {
+        id: Some(id),
+        channel: "#obby".into(),
+        nick: "bob".into(),
+        reason: None,
+    }
+}
+
+/// How the commands with an id ended.
+fn endings(events: &[Event]) -> Vec<(u64, Option<SendFailure>)> {
+    let ending = |event: &Event| match event {
+        Event::SendConfirmed { id } => Some((*id, None)),
+        Event::SendFailed { id, reason } => Some((*id, Some(reason.clone()))),
+        _ => None,
+    };
+    events.iter().filter_map(ending).collect()
+}
+
+fn no(code: &str, text: &str) -> SendFailure {
+    SendFailure::Refused {
+        code: code.into(),
+        text: text.into(),
+    }
+}
+
+#[test]
+fn a_command_with_an_id_ends_once_the_way_the_server_says() {
+    let mut client = registered("labeled-response batch message-tags echo-message");
+    hear(&mut client, &[":me!u@h JOIN #obby", ":bob!u@h JOIN #obby"]);
+    assert!(client.state().confirms_commands);
+    let commands = [
+        kick(1),
+        Command::SetMode {
+            id: Some(2),
+            target: "#obby".into(),
+            modes: "+oz-l".into(),
+            args: vec!["amy".into()],
+        },
+        Command::Invite {
+            id: Some(3),
+            nick: "bob".into(),
+            channel: "#obby".into(),
+        },
+        Command::SetTopic {
+            id: Some(4),
+            channel: "#obby".into(),
+            topic: Some("tea".into()),
+        },
+        kick(5),
+    ];
+    written(&mut client);
+    for command in commands {
+        client.send(command, NOW);
+    }
+    let labels: Vec<String> = written(&mut client)
+        .iter()
+        .filter_map(|line| Some(line.strip_prefix("@label=")?.split_once(' ')?.0.to_string()))
+        .collect();
+    let [kicked, moded, invited, titled, again] = &labels[..] else {
+        panic!("{labels:?}");
+    };
+
+    // somebody else's trouble in the same channel, and a refusal of a raw line
+    assert_eq!(
+        endings(&hear(
+            &mut client,
+            &[
+                ":s 482 me #obby :Not an operator",
+                ":s FAIL KICK NO #obby :No",
+                ":op!u@h MODE #obby +l 5",
+            ],
+        )),
+        []
+    );
+    let events = hear(
+        &mut client,
+        &[
+            &format!("@label={kicked} :s 482 me #obby :Not an operator"),
+            &format!("@label={moded} :s BATCH +b labeled-response"),
+            "@batch=b :s 401 me amy :No such nick",
+            "@batch=b :s 472 me z :is unknown",
+            "@batch=b :me!u@h MODE #obby -l",
+            ":s BATCH -b",
+            &format!("@label={invited} :s 341 me bob #obby"),
+            &format!("@label={titled} :s ACK"),
+            &format!("@label={again} :me!u@h KICK #obby bob"),
+        ],
+    );
+    assert_eq!(
+        endings(&events),
+        [
+            (1, Some(no("482", "Not an operator"))),
+            (2, Some(no("401", "No such nick"))),
+            (3, None),
+            (4, None),
+            (5, None),
+        ]
+    );
+    let is_second_refusal =
+        |event: &Event| matches!(event, Event::RawLine { message } if message.is("472"));
+    assert!(events.iter().any(is_second_refusal), "{events:?}");
+    let has_changed = |event: &Event| {
+        matches!(event, Event::ModelChanged {
+            change: ModelChange::ChannelModesChanged { channel, .. }
+        } if channel == "#obby")
+    };
+    assert!(events.iter().any(has_changed), "{events:?}");
+    assert_eq!(client.members("#obby").len(), 1);
+}
+
+#[test]
+fn a_command_with_an_id_ends_when_the_connection_does() {
+    let mut client = registered("labeled-response batch");
+    for id in 0..40 {
+        client.send(kick(id), NOW);
+    }
+    let sent = written(&mut client).len();
+    assert!((1..40).contains(&sent));
+    client.handle_disconnected();
+    let ended = endings(&hear(&mut client, &[]));
+    let expected = (0..40).map(|id| {
+        let is_sent = usize::try_from(id).is_ok_and(|id| id < sent);
+        let reason = if is_sent {
+            SendFailure::Unanswered
+        } else {
+            SendFailure::Disconnected
+        };
+        (id, Some(reason))
+    });
+    assert_eq!(ended, expected.collect::<Vec<_>>());
+}
+
+#[test]
+fn an_id_is_refused_where_nothing_ties_an_answer_to_a_command() {
+    let mut client = registered("echo-message message-tags");
+    assert!(!client.state().confirms_commands);
+    client.send(kick(1), NOW);
+    let not_offered = Event::CommandRefused {
+        command: "kick".into(),
+        reason: Refusal::NotOffered {
+            capability: "labeled-response".into(),
+        },
+    };
+    assert_eq!(hear(&mut client, &[]), [not_offered]);
+    assert_eq!(written(&mut client), [] as [&str; 0]);
 }

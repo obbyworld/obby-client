@@ -172,6 +172,9 @@ pub enum Command {
     },
     /// Set or clear a channel topic.
     SetTopic {
+        /// Your own id for it, as in [`Command::Kick`].
+        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        id: Option<u64>,
         /// The channel.
         channel: String,
         /// The new topic, or nothing to clear it.
@@ -243,6 +246,13 @@ pub enum Command {
     },
     /// Remove someone from a channel.
     Kick {
+        /// Your own id for it, to hear how it ends in exactly one
+        /// [`Event::SendConfirmed`](crate::Event::SendConfirmed) or
+        /// [`Event::SendFailed`](crate::Event::SendFailed). Where
+        /// [`ClientState::confirms_commands`](crate::ClientState::confirms_commands) is false an id
+        /// is refused. Messages and commands share their ids.
+        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        id: Option<u64>,
         /// The channel.
         channel: String,
         /// Who.
@@ -252,6 +262,9 @@ pub enum Command {
     },
     /// Change the modes of a channel, or our own.
     SetMode {
+        /// Your own id for it, as in [`Command::Kick`].
+        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        id: Option<u64>,
         /// The channel, or our nick.
         target: String,
         /// The letters with their signs, such as `+o` or `+b-l`.
@@ -262,6 +275,9 @@ pub enum Command {
     /// Change one mode of a channel by its name, as an
     /// [`Event::NamedModesOffered`](crate::Event::NamedModesOffered) spells it.
     SetNamedMode {
+        /// Your own id for it, as in [`Command::Kick`].
+        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        id: Option<u64>,
         /// The channel.
         channel: String,
         /// The name, such as `obsidianirc/nocolor`.
@@ -298,6 +314,9 @@ pub enum Command {
     },
     /// Invite someone to a channel.
     Invite {
+        /// Your own id for it, as in [`Command::Kick`].
+        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        id: Option<u64>,
         /// Who.
         nick: String,
         /// The channel.

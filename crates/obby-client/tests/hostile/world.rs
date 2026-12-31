@@ -310,6 +310,10 @@ impl World {
                 | Event::SendFailed { id, .. }
                 | Event::HistoryPage { id: Some(id), .. }
                 | Event::HistoryFailed { id, .. } => seat.end(id),
+                // the command we just took, and its id with it
+                Event::CommandRefused { .. } if seat.ends.get(&self.ids) == Some(&0) => {
+                    seat.end(self.ids);
+                }
                 Event::ModelChanged { change } => seat.hear_change(change),
                 Event::KeysChanged { saved } => seat.saved = saved,
                 Event::EncryptionChanged {
@@ -409,10 +413,7 @@ impl World {
             seat.private.push(text.clone());
             text = text.repeat([1, 1, 80][self.random.below(3)]);
         }
-        if ["\"send\"", "\"history\""]
-            .iter()
-            .any(|kind| template.contains(kind))
-        {
+        if template.contains("<id>") {
             seat.ends.insert(id, 0);
         }
         let known = |gap: &str| match gap {

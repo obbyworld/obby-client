@@ -2,7 +2,7 @@
 //!
 //! - One write is one line, and holds no secret and no private text in the clear.
 //! - Nothing the host prints or reads in an event holds a secret.
-//! - Every send and every page of history the host asked for ends once.
+//! - Every send, page of history and other command with an id ends once.
 //! - The host is told every unread count, and knows the same ones the client does.
 //! - The client never wants to be woken for a moment that is over.
 //!

@@ -350,10 +350,12 @@ mod tests {
             },
             Command::SetNick { nick: nick() },
             Command::SetTopic {
+                id: None,
                 channel: channel(),
                 topic: None,
             },
             Command::Kick {
+                id: None,
                 channel: channel(),
                 nick: nick(),
                 reason: None,

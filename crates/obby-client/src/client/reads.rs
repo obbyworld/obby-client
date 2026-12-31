@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 
 use obby_proto::{CaseFolded, Casemapping};
 
+use super::abilities::LABELS;
 use super::{
     Abilities, Allowed, BouncerNetwork, Client, ConnectionPhase, ExtendedBans, LoginStep,
     NamedMode, PersistenceStatus,
@@ -40,8 +41,11 @@ pub struct ClientState {
     pub me: LocalUser,
     /// The capabilities we hold.
     pub caps: Vec<Capability>,
-    /// What we can do with messages here.
+    /// What we can do here.
     pub can: Abilities,
+    /// Whether a kick, an invitation, a topic or a change of modes may have an `id`, by which you
+    /// hear how it ends.
+    pub confirms_commands: bool,
     /// What the server said about itself, by token name.
     pub isupport: BTreeMap<String, Option<String>>,
     /// The commands the server says we may use.
@@ -145,6 +149,7 @@ impl Client {
             me: self.model.me.clone(),
             caps: self.caps.enabled().collect(),
             can: self.abilities(),
+            confirms_commands: self.caps.has(LABELS),
             isupport: self
                 .isupport
                 .tokens()

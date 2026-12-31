@@ -125,13 +125,14 @@ impl Client {
                 self.await_channel_list();
             }
             Command::SetNamedMode {
+                id,
                 channel,
                 name,
                 set,
                 value,
             } => {
                 let line = self.named_mode_line(channel, &name, set, value);
-                self.send_line(&line);
+                self.send_wanted(id, line);
             }
             Command::FetchMetadata { targets } => {
                 for target in targets {
@@ -140,19 +141,22 @@ impl Client {
                 }
                 self.release_paced();
             }
-            other => {
-                match &other {
-                    Command::RequestModes { channel } if self.caps.has("draft/named-modes") => {
-                        self.send_line(&RawMessage::new("PROP", [channel.clone()]));
-                    }
-                    Command::SetNick { .. } => self.keep_this_nick(),
-                    Command::SetAway { message } => self.away.clone_from(message),
-                    _ => {}
-                }
-                if let Some(line) = self.run_request(other).and_then(Self::wire) {
-                    self.send_line(&line);
-                }
+            other => self.send_one_line(other),
+        }
+    }
+
+    fn send_one_line(&mut self, command: Command) {
+        match &command {
+            Command::RequestModes { channel } if self.caps.has("draft/named-modes") => {
+                self.send_line(&RawMessage::new("PROP", [channel.clone()]));
             }
+            Command::SetNick { .. } => self.keep_this_nick(),
+            Command::SetAway { message } => self.away.clone_from(message),
+            _ => {}
+        }
+        let id = checks::wanted_id(&command);
+        if let Some(line) = self.run_request(command).and_then(Self::wire) {
+            self.send_wanted(id, line);
         }
     }
 
@@ -257,7 +261,7 @@ impl Client {
                 None => RawMessage::new("PART", [channel]),
             },
             Command::SetNick { nick } => RawMessage::new("NICK", [nick]),
-            Command::SetTopic { channel, topic } => match topic {
+            Command::SetTopic { channel, topic, .. } => match topic {
                 Some(topic) => {
                     let lines = topic.split(['\r', '\n']).filter(|line| !line.is_empty());
                     RawMessage::new("TOPIC", [channel, lines.collect::<Vec<_>>().join(" ")])
@@ -321,17 +325,19 @@ impl Client {
                 channel,
                 nick,
                 reason,
+                ..
             } => RawMessage::new("KICK", [channel, nick].into_iter().chain(reason)),
             Command::SetMode {
                 target,
                 modes,
                 args,
+                ..
             } => RawMessage::new("MODE", [target, modes].into_iter().chain(args)),
             Command::RequestModes { channel } => RawMessage::new("MODE", [channel]),
             Command::ListMasks { channel, mode } => {
                 RawMessage::new("MODE", [channel, mode.to_string()])
             }
-            Command::Invite { nick, channel } => RawMessage::new("INVITE", [nick, channel]),
+            Command::Invite { nick, channel, .. } => RawMessage::new("INVITE", [nick, channel]),
             Command::SetRealname { realname } => RawMessage::new("SETNAME", [realname]),
             Command::Quit { reason } => match reason {
                 Some(reason) => RawMessage::new("QUIT", [reason]),

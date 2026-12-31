@@ -29,6 +29,7 @@
 {"type":"part","channel":"<c>","reason":"<t>"}
 {"type":"set_nick","nick":"<n>"}
 {"type":"set_topic","channel":"<c>","topic":"<t>"}
+{"type":"set_topic","id":<id>,"channel":"<c>","topic":"<t>"}
 {"type":"set_away","message":"<t>"}
 {"type":"set_away"}
 {"type":"set_typing","target":"<to>","state":"active"}
@@ -46,12 +47,16 @@
 {"type":"history","id":<id>,"target":"<c>","range":{"type":"around","at":{"time_ms":<now>}},"limit":1}
 {"type":"history","id":<id>,"target":"<c>","range":{"type":"between","from":{"time_ms":<now>},"to":{"time_ms":0}},"limit":9}
 {"type":"kick","channel":"<c>","nick":"<n>","reason":"<t>"}
+{"type":"kick","id":<id>,"channel":"<c>","nick":"<n>","reason":"<t>"}
 {"type":"set_mode","target":"<c>","modes":"<mode>","args":["<n>"]}
+{"type":"set_mode","id":<id>,"target":"<c>","modes":"<mode>","args":["<n>"]}
 {"type":"set_named_mode","channel":"<c>","name":"op","set":true,"value":"<n>"}
+{"type":"set_named_mode","id":<id>,"channel":"<c>","name":"op","set":true,"value":"<n>"}
 {"type":"request_modes","channel":"<c>"}
 {"type":"list_masks","channel":"<c>","mode":"b"}
 {"type":"list_channels","filters":["<t>"]}
 {"type":"invite","nick":"<n>","channel":"<c>"}
+{"type":"invite","id":<id>,"nick":"<n>","channel":"<c>"}
 {"type":"set_realname","realname":"<t>"}
 {"type":"fetch_metadata","targets":["<n>","<c>"]}
 {"type":"set_metadata","key":"<k>","value":"<t>"}

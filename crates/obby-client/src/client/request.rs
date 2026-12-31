@@ -3,7 +3,7 @@
 use alloc::string::{String, ToString};
 use obby_proto::{MAX_LINE_BYTES, RawMessage};
 
-use super::abilities::needed_tags;
+use super::abilities::{LABELS, needed_tags};
 use super::account::two_factor_line;
 use super::bouncer::bouncer_line;
 use super::{Client, ConnectionPhase, Event, checks};
@@ -76,7 +76,11 @@ impl Client {
             .first()
             .filter(|_| !needed.iter().any(|name| self.caps.has(name)))
             .copied()
-            .or_else(|| self.missing_for(needed_tags(command).iter().copied()));
+            .or_else(|| self.missing_for(needed_tags(command).iter().copied()))
+            .or_else(|| {
+                let is_wanted = checks::wanted_id(command).is_some();
+                (is_wanted && !self.caps.has(LABELS)).then_some(LABELS)
+            });
         if let Some(missing) = missing {
             return Some(Refusal::NotOffered {
                 capability: missing.to_string(),

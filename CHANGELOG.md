@@ -33,6 +33,9 @@ This is for Rust, TypeScript, Python and C. The Dart package has
   longer come as raw lines.
 - Many joins, reactions, deletions or raw lines at once no longer make a server disconnect you. The first
   ones go out right away and the rest one after another, and your messages go out between them.
+- Give a `kick`, `invite`, `set_topic`, `set_mode` or `set_named_mode` an `id`, and `send_confirmed` or
+  `send_failed` with that id says how it ended. `confirms_commands` in the state says whether the server
+  can do this. Leave `id` out, or null, to send it as before. Rust has a new field in these commands.
 - Closing a gap, and catching up after a reconnect, no longer misses a message the server took in a few
   milliseconds late. Such a page can hold a message you have.
 

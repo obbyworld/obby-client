@@ -167,6 +167,18 @@ pub(super) fn needed_capabilities(command: &Command) -> &'static [&'static str] 
     }
 }
 
+/// The id a host gave a command that has one only when the host wants to hear how it ends.
+pub(super) fn wanted_id(command: &Command) -> Option<u64> {
+    match command {
+        Command::SetTopic { id, .. }
+        | Command::Kick { id, .. }
+        | Command::SetMode { id, .. }
+        | Command::SetNamedMode { id, .. }
+        | Command::Invite { id, .. } => *id,
+        _ => None,
+    }
+}
+
 /// True for a command that carries a secret, or that the server answers with one.
 pub(super) fn is_secret(command: &Command) -> bool {
     match command {
@@ -314,7 +326,7 @@ fn bad_service_argument(command: &Command) -> Option<&'static str> {
 
 fn bad_moderation_argument(command: &Command) -> Option<&'static str> {
     let checks: &[(&'static str, bool)] = match command {
-        Command::Kick { channel, nick, .. } | Command::Invite { nick, channel } => &[
+        Command::Kick { channel, nick, .. } | Command::Invite { nick, channel, .. } => &[
             ("channel", is_channel_name(channel)),
             ("nick", is_name(nick)),
         ],
@@ -328,6 +340,7 @@ fn bad_moderation_argument(command: &Command) -> Option<&'static str> {
             target,
             modes,
             args,
+            ..
         } => &[
             ("target", is_name(target)),
             ("modes", is_mode_change(modes)),

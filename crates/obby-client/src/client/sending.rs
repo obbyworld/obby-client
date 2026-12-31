@@ -108,6 +108,8 @@ pub(super) enum Proof {
     Echo,
     /// The server answers everything we label.
     Answer,
+    /// The same for a command that is no message. The answer itself changes the model.
+    Reply,
     /// The server does neither, and we go by its answer to the `PING` behind the message.
     Pong,
 }
@@ -126,10 +128,23 @@ struct Part {
     is_done: bool,
 }
 
-/// A message, a reaction or a deletion on its way out.
+impl Part {
+    fn new(label: Option<String>, echo: RawMessage, is_batch: bool) -> Self {
+        Self {
+            label,
+            echo,
+            is_batch,
+            is_sent: false,
+            bytes: 0,
+            is_done: false,
+        }
+    }
+}
+
+/// A message, a reaction, a deletion or a command the host wants to hear about, on its way out.
 #[derive(Debug)]
 struct Outgoing {
-    /// The host's id for a message.
+    /// The host's id for it.
     id: Option<u64>,
     serial: u64,
     target: CaseFolded,
@@ -174,7 +189,12 @@ impl Sending {
             .min()
     }
 
+    /// The first part of a message like this. Only its label says which command an answer is for.
     fn part(&self, matches: impl Fn(&Outgoing, &Part) -> bool) -> Option<(usize, usize)> {
+        self.waiting(|send, part| send.proof != Proof::Reply && matches(send, part))
+    }
+
+    fn waiting(&self, matches: impl Fn(&Outgoing, &Part) -> bool) -> Option<(usize, usize)> {
         self.outgoing.iter().enumerate().find_map(|(at, send)| {
             let part = send
                 .parts
@@ -197,7 +217,7 @@ impl Sending {
 
     /// True while the server has something of ours and has not said what became of it.
     pub(super) fn is_unanswered(&self) -> bool {
-        self.part(|_, _| true).is_some()
+        self.waiting(|_, _| true).is_some()
     }
 
     /// How much the server has of ours that it will answer and did not answer yet.
@@ -218,7 +238,7 @@ impl Sending {
     }
 
     fn labelled(&self, label: &str) -> Option<(usize, usize)> {
-        self.part(|_, part| part.label.as_deref() == Some(label))
+        self.waiting(|_, part| part.label.as_deref() == Some(label))
     }
 
     /// The part an unlabelled echo answers, which is the oldest one that says the same.
@@ -481,14 +501,7 @@ impl Client {
                     is_answered: proof != Proof::Pong,
                 },
             );
-            waiting.push(Part {
-                label,
-                echo,
-                is_batch,
-                is_sent: false,
-                bytes: 0,
-                is_done: false,
-            });
+            waiting.push(Part::new(label, echo, is_batch));
         }
         let send = Outgoing {
             id,
@@ -508,27 +521,64 @@ impl Client {
         self.sending.outgoing.push_back(send);
     }
 
+    /// Send a command, and wait for its answer when the host gave it an id.
+    pub(super) fn send_wanted(&mut self, id: Option<u64>, mut line: RawMessage) {
+        let Some(label) = id.and_then(|_| self.next_label()) else {
+            self.send_line(&line);
+            return;
+        };
+        line.tags.set(MessageTag::new("label", label.clone()));
+        let serial = self.sending.next_serial;
+        self.sending.next_serial += 1;
+        self.sending.outgoing.push_back(Outgoing {
+            id,
+            serial,
+            target: chat_key(line.param(0).unwrap_or_default(), &self.isupport),
+            parts: alloc::vec![Part::new(Some(label), line.clone(), false)],
+            proof: Proof::Reply,
+            #[cfg(feature = "e2ee")]
+            private: None,
+            deadline_ms: None,
+            is_chased: false,
+            is_over: false,
+        });
+        let paced = Paced {
+            ticket: Some(Ticket::Part { serial, index: 0 }),
+            ..line.into()
+        };
+        if self.takes_command() {
+            self.send_paced(&paced);
+        } else {
+            self.pacer.queue(Lane::Command, paced);
+        }
+    }
+
     /// Send as much of what is waiting as the server has room for.
     pub(super) fn release_paced(&mut self) {
         while let Some(paced) = self
             .pacer
             .pop_due(self.sending.unanswered_bytes(), self.monotonic_ms)
         {
-            let before = self.outbox.len();
-            let is_out = self.release(&paced);
-            let bytes = self.outbox.iter().skip(before).map(Vec::len).sum();
-            let deadline_ms = self.monotonic_ms.saturating_add(ANSWER_TIMEOUT_MS);
-            match paced.ticket {
-                Some(Ticket::Part { serial, index }) => {
-                    let is_out = is_out.map(|()| bytes);
-                    self.part_went_out(serial, index, is_out, deadline_ms);
-                }
-                Some(Ticket::History { serial }) => self.history.went_out(serial, deadline_ms),
-                None => paced
-                    .lines
-                    .iter()
-                    .for_each(|line| self.command_went_out(line)),
+            self.send_paced(&paced);
+        }
+    }
+
+    /// Write lines whose turn it is, and give the server its time to answer them.
+    fn send_paced(&mut self, paced: &Paced) {
+        let before = self.outbox.len();
+        let is_out = self.release(paced);
+        let bytes = self.outbox.iter().skip(before).map(Vec::len).sum();
+        let deadline_ms = self.monotonic_ms.saturating_add(ANSWER_TIMEOUT_MS);
+        match paced.ticket {
+            Some(Ticket::Part { serial, index }) => {
+                let is_out = is_out.map(|()| bytes);
+                self.part_went_out(serial, index, is_out, deadline_ms);
             }
+            Some(Ticket::History { serial }) => self.history.went_out(serial, deadline_ms),
+            None => paced
+                .lines
+                .iter()
+                .for_each(|line| self.command_went_out(line)),
         }
     }
 
@@ -647,16 +697,24 @@ impl Client {
         }
     }
 
-    /// The reply to a labelled command is complete, and it held neither an echo nor a refusal.
+    /// The reply to a command with an id is complete, and it held no refusal.
+    pub(super) fn settle_command(&mut self, label: &str) {
+        let proof = |at: usize| self.sending.outgoing.get(at).map(|send| send.proof);
+        let found = self.sending.labelled(label);
+        if let Some(found) = found.filter(|found| proof(found.0) == Some(Proof::Reply)) {
+            self.finish_part(found);
+        }
+    }
+
+    /// The reply to a labelled message is complete, and it held neither an echo nor a refusal.
     pub(super) fn settle_label(&mut self, label: &str) {
         let Some(found) = self.sending.labelled(label) else {
             return;
         };
-        let send = self.sending.outgoing.get(found.0);
-        if send.is_some_and(|send| send.proof == Proof::Echo) {
-            self.fail_send(found.0, SendFailure::Unanswered);
-        } else {
-            self.record_part(found);
+        match self.sending.outgoing.get(found.0).map(|send| send.proof) {
+            Some(Proof::Echo) => self.fail_send(found.0, SendFailure::Unanswered),
+            Some(Proof::Reply) => {}
+            _ => self.record_part(found),
         }
     }
 
