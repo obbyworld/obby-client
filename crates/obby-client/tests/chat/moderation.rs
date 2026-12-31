@@ -1,5 +1,7 @@
 //! Running a channel: who may be in it, what its modes are, and who is invited.
 
+use std::collections::BTreeSet;
+
 use super::{NOW, hear, registered, written};
 use obby_client::{
     Client, Command, Config, Event, ExtendedBans, Invitation, ListedChannel, ListedMask,
@@ -308,6 +310,124 @@ fn the_server_names_the_modes_a_channel_can_have() {
             ]
         }]
     );
+}
+
+/// The modes a server without `draft/named-modes` has, as `kind name letter`.
+fn named_from_letters(tokens: &str) -> Vec<String> {
+    let mut client = registered("");
+    let line = format!(":s 005 me {tokens} :are supported");
+    let events = hear(&mut client, &[&line]);
+    let modes = client.state().offered_modes;
+    let offered = Event::NamedModesOffered {
+        modes: modes.clone(),
+    };
+    assert_eq!(events.last(), Some(&offered));
+    let shown = |mode: NamedMode| {
+        let letter = mode.letter.map_or(String::new(), String::from);
+        format!("{:?} {} {letter}", mode.kind, mode.name)
+    };
+    modes.into_iter().map(shown).collect()
+}
+
+#[test]
+fn a_mode_with_one_meaning_everywhere_has_its_name_without_the_extension() {
+    let named = named_from_letters("PREFIX=(Yqaohv)!~&@%+ CHANMODES=beIg,k,lH,imnpstRz");
+    assert_eq!(
+        named,
+        [
+            "Membership Y Y",
+            "Membership owner q",
+            "Membership admin a",
+            "Membership op o",
+            "Membership halfop h",
+            "Membership voice v",
+            "List ban b",
+            "List banex e",
+            "List invex I",
+            "List g g",
+            "Parameter key k",
+            "ParameterWhenSet limit l",
+            "ParameterWhenSet H H",
+            "Flag inviteonly i",
+            "Flag moderated m",
+            "Flag noextmsg n",
+            "Flag private p",
+            "Flag secret s",
+            "Flag topiclock t",
+            "Flag R R",
+            "Flag z z",
+        ]
+    );
+}
+
+#[test]
+fn what_a_letter_means_comes_from_the_tokens_of_the_server() {
+    for (tokens, mode) in [
+        ("PREFIX=(qo)~@ CHANMODES=b,k,l,n", "Membership owner q"),
+        ("PREFIX=(ov)@+ CHANMODES=bq,k,l,n", "List mute q"),
+        ("PREFIX=(ov)@+ CHANMODES=bqa,k,l,n", "List q q"),
+        ("PREFIX=(ov)@+ CHANMODES=b,k,l,nq", "Flag q q"),
+        ("PREFIX=(ov)@+ CHANMODES=b,k,l,na", "Flag a a"),
+        ("CHANMODES=bdJ,k,l,n EXCEPTS=d INVEX=J", "List banex d"),
+        ("CHANMODES=bdJ,k,l,n EXCEPTS=d INVEX=J", "List invex J"),
+        ("CHANMODES=bde,k,l,n EXCEPTS=d", "List e e"),
+        ("CHANMODES=be,k,l,n EXCEPTS", "List banex e"),
+        ("CHANMODES=b,,k,ln", "ParameterWhenSet k k"),
+        ("PREFIX=(ov)@+ CHANMODES=bbo,k,l,n", "Membership op o"),
+    ] {
+        let named = named_from_letters(tokens);
+        assert!(
+            named.iter().any(|named| named == mode),
+            "{tokens}: {named:?}"
+        );
+        let letters: BTreeSet<_> = named.iter().map(|named| named.chars().last()).collect();
+        assert_eq!(letters.len(), named.len(), "{tokens}: {named:?}");
+    }
+}
+
+#[test]
+fn we_name_the_modes_again_only_when_the_server_changes_them() {
+    let is_offer = |event: &Event| matches!(event, Event::NamedModesOffered { .. });
+    let mut client = registered("");
+    let mut offers = |line: &str| {
+        let events = hear(&mut client, &[line]);
+        events.into_iter().filter(is_offer).count()
+    };
+    assert_eq!(
+        offers(":s 005 me PREFIX=(ov)@+ CHANMODES=b,k,l,n :are supported"),
+        1
+    );
+    assert_eq!(
+        offers(":s 005 me NETWORK=Obby CHANMODES=b,k,l,n :are supported"),
+        0
+    );
+    assert_eq!(offers(":s 005 me CHANMODES=b,k,l,nt :are supported"), 1);
+
+    let mut client = registered("draft/named-modes");
+    let line = ":s 005 me CHANMODES=b,k,l,n :are supported";
+    assert!(!hear(&mut client, &[line]).iter().any(is_offer));
+    assert_eq!(client.state().offered_modes, []);
+}
+
+#[test]
+fn a_mode_we_named_is_set_by_its_letter() {
+    let mut client = registered("");
+    let line = ":s 005 me PREFIX=(ov)@+ CHANMODES=bq,k,l,nR :are supported";
+    hear(&mut client, &[line]);
+    for (command, line) in [
+        (set_named_mode("limit", true, Some("5")), "MODE #obby +l 5"),
+        (
+            set_named_mode("op", false, Some("bob")),
+            "MODE #obby -o bob",
+        ),
+        (
+            set_named_mode("mute", true, Some("a!*@*")),
+            "MODE #obby +q a!*@*",
+        ),
+        (set_named_mode("R", true, None), "MODE #obby +R"),
+    ] {
+        assert_eq!(wire(&mut client, command), [line]);
+    }
 }
 
 #[test]

@@ -585,7 +585,8 @@ pub enum Event {
         /// The links, in the order of the server.
         links: Vec<Invitation>,
     },
-    /// The channel modes this server has, by name. It comes while we connect.
+    /// The channel modes this server has, by name. It comes while we connect, and again when they
+    /// change.
     NamedModesOffered {
         /// The modes.
         modes: Vec<NamedMode>,
@@ -1260,6 +1261,7 @@ impl Client {
                 |event| matches!(event, Event::IsupportToken { token, .. } if *token == name),
             );
         }
+        self.name_modes();
         let casemapping = self.isupport.casemapping();
         if casemapping != before {
             // a host can restore its chats before the server says how it folds their names
@@ -1642,9 +1644,9 @@ mod tests {
         assert_eq!(
             events(&mut client)
                 .into_iter()
-                .map(|event| match event {
-                    Event::IsupportToken { token, value } => (token, value),
-                    other => panic!("expected only ISUPPORT events, got {other:?}"),
+                .filter_map(|event| match event {
+                    Event::IsupportToken { token, value } => Some((token, value)),
+                    _ => None,
                 })
                 .collect::<Vec<_>>(),
             [

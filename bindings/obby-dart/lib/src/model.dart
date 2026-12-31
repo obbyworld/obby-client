@@ -6068,7 +6068,9 @@ class NamedMode {
   @override
   int get hashCode => Object.hashAll([name, kind, letter]);
 
-  /// Its name, such as `limit` or `obsidianirc/nocolor`.
+  /// Its name, such as `limit` or `obsidianirc/nocolor`. A server without `draft/named-modes` tells
+  /// only letters, and we give those with one meaning everywhere the name from there. Any other has
+  /// its letter as its name.
   final String name;
 
   /// What it takes.
@@ -7603,7 +7605,8 @@ class ObbyEventInviteLinks extends ObbyEvent {
   final List<Invitation> links;
 }
 
-/// The channel modes this server has, by name. It comes while we connect.
+/// The channel modes this server has, by name. It comes while we connect, and again when they
+/// change.
 class ObbyEventNamedModesOffered extends ObbyEvent {
   const ObbyEventNamedModesOffered({
     required this.modes,

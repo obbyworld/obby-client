@@ -540,7 +540,7 @@ mod tests {
         client.handle_bytes(b":s 001 me :Welcome\r\n", 0.0, 0.0);
         client.handle_bytes(b":s 005 me CASEMAPPING=ascii :are supported\r\n", 0.0, 0.0);
         let events = client.drain_events();
-        assert_eq!(events.len(), 2, "one call drains everything queued so far");
+        assert_eq!(events.len(), 3, "one call drains everything queued so far");
         assert!(
             client.drain_events().is_empty(),
             "a second call finds nothing left"

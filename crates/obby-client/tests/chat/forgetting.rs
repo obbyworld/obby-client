@@ -113,7 +113,11 @@ fn a_message_on_its_way_ends_as_ever_and_does_not_bring_the_conversation_back() 
         let label = label.map_or("", |(label, _)| label);
         let answer = answer.replace("label=L", &format!("label={label}"));
         forget(&mut client, "bob");
-        assert_eq!(hear(&mut client, &[&answer]).as_slice(), core::slice::from_ref(end), "{caps}");
+        assert_eq!(
+            hear(&mut client, &[&answer]).as_slice(),
+            core::slice::from_ref(end),
+            "{caps}"
+        );
         assert_eq!(chats(&client), [] as [&str; 0], "{caps}");
     }
 }

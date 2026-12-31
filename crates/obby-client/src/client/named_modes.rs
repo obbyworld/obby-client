@@ -5,7 +5,7 @@
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use obby_proto::RawMessage;
+use obby_proto::{Isupport, RawMessage};
 
 use super::{Client, Event};
 
@@ -17,7 +17,9 @@ const MAX_MODES: usize = 256;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, export_to = "obby.ts"))]
 pub struct NamedMode {
-    /// Its name, such as `limit` or `obsidianirc/nocolor`.
+    /// Its name, such as `limit` or `obsidianirc/nocolor`. A server without `draft/named-modes` tells
+    /// only letters, and we give those with one meaning everywhere the name from there. Any other has
+    /// its letter as its name.
     pub name: String,
     /// What it takes.
     pub kind: NamedModeKind,
@@ -75,13 +77,77 @@ pub(super) struct NamedModes {
 }
 
 impl NamedModes {
-    fn letter(&self, name: &str) -> Option<char> {
+    pub(super) fn letter(&self, name: &str) -> Option<char> {
         letter_of(&self.offered, name)
     }
 }
 
 fn letter_of(modes: &[NamedMode], name: &str) -> Option<char> {
     modes.iter().find(|mode| mode.name == name)?.letter
+}
+
+/// The name that `draft/named-modes` has for a letter, when every server means the same by it.
+fn name_of(isupport: &Isupport, kind: NamedModeKind, letter: char) -> Option<&'static str> {
+    use NamedModeKind::{Flag, List, Membership, Parameter, ParameterWhenSet};
+    let letter_in = |token: &str, usual: char| {
+        let letter = isupport
+            .get(token)
+            .flatten()
+            .and_then(|value| value.chars().next());
+        letter.unwrap_or(usual)
+    };
+    let name = match (kind, letter) {
+        (Membership, 'q') => "owner",
+        (Membership, 'a') => "admin",
+        (Membership, 'o') => "op",
+        (Membership, 'h') => "halfop",
+        (Membership, 'v') => "voice",
+        (List, 'b') => "ban",
+        (List, _) if letter == letter_in("EXCEPTS", 'e') => "banex",
+        (List, _) if letter == letter_in("INVEX", 'I') => "invex",
+        // a server that lists owners without a prefix has a list of admins as well
+        (List, 'q') if !isupport.chanmodes().list.contains('a') => "mute",
+        (Parameter, 'k') => "key",
+        (ParameterWhenSet, 'l') => "limit",
+        (Flag, 'i') => "inviteonly",
+        (Flag, 'm') => "moderated",
+        (Flag, 'n') => "noextmsg",
+        (Flag, 'p') => "private",
+        (Flag, 's') => "secret",
+        (Flag, 't') => "topiclock",
+        _ => return None,
+    };
+    Some(name)
+}
+
+/// The modes of channels from `PREFIX` and `CHANMODES`.
+fn from_letters(isupport: &Isupport) -> Vec<NamedMode> {
+    let classes = isupport.chanmodes();
+    let ranks: String = isupport
+        .prefix()
+        .ranks()
+        .map(|(letter, _)| letter)
+        .collect();
+    let mut modes: Vec<NamedMode> = Vec::new();
+    for (kind, letters) in [
+        (NamedModeKind::Membership, &ranks),
+        (NamedModeKind::List, &classes.list),
+        (NamedModeKind::Parameter, &classes.always_arg),
+        (NamedModeKind::ParameterWhenSet, &classes.arg_on_set),
+        (NamedModeKind::Flag, &classes.flag),
+    ] {
+        for letter in letters.chars() {
+            if modes.len() < MAX_MODES && modes.iter().all(|mode| mode.letter != Some(letter)) {
+                let name = name_of(isupport, kind, letter);
+                modes.push(NamedMode {
+                    name: name.map_or_else(|| letter.to_string(), ToString::to_string),
+                    kind,
+                    letter: Some(letter),
+                });
+            }
+        }
+    }
+    modes
 }
 
 /// `<client> [*] <mode>...`
@@ -92,6 +158,20 @@ fn listed(message: &RawMessage) -> impl Iterator<Item = NamedMode> {
 }
 
 impl Client {
+    /// Name the modes of a server that tells only their letters.
+    pub(super) fn name_modes(&mut self) {
+        if self.caps.has("draft/named-modes") {
+            return;
+        }
+        let modes = from_letters(&self.isupport);
+        if modes != self.named_modes.offered {
+            self.named_modes.offered.clone_from(&modes);
+            let is_offer = |event: &Event| matches!(event, Event::NamedModesOffered { .. });
+            self.events
+                .replace(Event::NamedModesOffered { modes }, is_offer);
+        }
+    }
+
     /// `964` for the modes of channels and `965` for those of people, with a star on every line but
     /// the last.
     pub(super) fn handle_offered_modes(&mut self, message: &RawMessage) -> bool {

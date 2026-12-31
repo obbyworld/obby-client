@@ -71,7 +71,10 @@ impl Client {
         if self.phase == ConnectionPhase::Disconnected && !self.outlives_link(command) {
             return Some(Refusal::Disconnected);
         }
-        let needed = checks::needed_capabilities(command);
+        let needed = match command {
+            Command::SetNamedMode { name, .. } if self.named_modes.letter(name).is_some() => &[],
+            _ => checks::needed_capabilities(command),
+        };
         let missing = needed
             .first()
             .filter(|_| !needed.iter().any(|name| self.caps.has(name)))

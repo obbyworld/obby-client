@@ -18,6 +18,9 @@ list that it has none. In Rust a `Bot` literal needs its new fields.
 - `forget_conversation` lets go of a private chat with its messages, and `conversation_forgotten` says that
   it is gone. A new message brings it back, and a change of nick or a message the server repeats does not.
   A message on its way still ends in `send_confirmed` or `send_failed`.
+- `named_modes_offered` comes on every server that lists its modes, and `offered_modes` holds the same. Without
+  `draft/named-modes` we take them from `PREFIX` and `CHANMODES`, with the names that extension has. A mode whose
+  letter means something else on another server has its letter as its name. `set_named_mode` works there too.
 
 ## 0.6.0
 

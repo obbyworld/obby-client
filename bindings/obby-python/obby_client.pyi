@@ -1774,7 +1774,10 @@ ModelChange = Union[ModelChangeMessageAdded, ModelChangeMessageEdited, ModelChan
 class NamedMode(TypedDict):
     """A channel mode this server has, by name."""
     name: str
-    """Its name, such as `limit` or `obsidianirc/nocolor`."""
+    """Its name, such as `limit` or `obsidianirc/nocolor`. A server without `draft/named-modes` tells
+    only letters, and we give those with one meaning everywhere the name from there. Any other has
+    its letter as its name.
+    """
     kind: NamedModeKind
     """What it takes."""
     letter: str | None
@@ -2171,7 +2174,9 @@ class ObbyEventInviteLinks(TypedDict):
     """The links, in the order of the server."""
 
 class ObbyEventNamedModesOffered(TypedDict):
-    """The channel modes this server has, by name. It comes while we connect."""
+    """The channel modes this server has, by name. It comes while we connect, and again when they
+    change.
+    """
     type: Literal["named_modes_offered"]
     modes: list[NamedMode]
     """The modes."""

@@ -2434,7 +2434,9 @@ to: string, };
  */
 export type NamedMode = { 
 /**
- * Its name, such as `limit` or `obsidianirc/nocolor`.
+ * Its name, such as `limit` or `obsidianirc/nocolor`. A server without `draft/named-modes` tells
+ * only letters, and we give those with one meaning everywhere the name from there. Any other has
+ * its letter as its name.
  */
 name: string, 
 /**
@@ -2980,7 +2982,8 @@ text: string | null, } |
  */
 links: Array<Invitation>, } | 
 /**
- * The channel modes this server has, by name. It comes while we connect.
+ * The channel modes this server has, by name. It comes while we connect, and again when they
+ * change.
  */
 { "type": "named_modes_offered", 
 /**

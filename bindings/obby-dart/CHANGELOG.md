@@ -14,6 +14,10 @@ has none.
   `ModelChangeConversationForgotten` says that it is gone. A new message brings it back, and a change of
   nick or a message the server repeats does not. A message on its way still ends in `ObbyEventSendConfirmed`
   or `ObbyEventSendFailed`.
+- `ObbyEventNamedModesOffered` comes on every server that lists its modes, and `ClientState.offeredModes` holds
+  the same. Without `draft/named-modes` we take them from `PREFIX` and `CHANMODES`, with the names that extension
+  has. A mode whose letter means something else on another server has its letter as its name.
+  `CommandSetNamedMode` works there too.
 
 ## 0.6.0
 
