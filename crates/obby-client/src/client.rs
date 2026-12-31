@@ -502,7 +502,9 @@ pub enum Event {
         id: Option<u64>,
         /// The channel or person.
         target: String,
-        /// The messages, oldest first, with every edit the page holds for them applied.
+        /// The messages, oldest first, with every edit the page holds for them applied. The host may
+        /// have some of them, since we ask for the edge of a page twice. Its own copy stays the
+        /// right one.
         messages: Vec<ChatMessage>,
         /// What the page says happened to messages that are not in it.
         edits: Vec<HistoryEdit>,

@@ -1,5 +1,7 @@
 //! Chats, as a host drives them: lines in, lines and events out.
 
+#![cfg(test)]
+
 mod abilities;
 #[cfg(feature = "obby")]
 mod bot_commands;
@@ -10,6 +12,7 @@ mod history;
 mod limits;
 mod messages;
 mod moderation;
+mod paging;
 mod sending;
 mod typing;
 mod unread;

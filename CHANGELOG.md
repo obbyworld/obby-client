@@ -10,6 +10,9 @@ This is for Rust, TypeScript, Python and C. The Dart package has
   server answers. On a server without `echo-message` and `labeled-response` they wait as before.
 - A long text no longer makes `UnrealIRCd` and `ObbyIRCd` disconnect you for sending too much.
 - A long message on a slow server no longer ends with `send_failed` while its last part is still on its way.
+- Paging through history no longer misses messages that several people wrote in the same moment. A page
+  can now hold a message you have, so look it up by its `msgid` before you add it.
+- History before and after a message works on a server that takes only times, such as soju.
 
 ## 0.5.0
 

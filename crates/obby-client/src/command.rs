@@ -90,7 +90,8 @@ pub struct HistoryPoint {
     /// The id of the message, when it has one. Many servers give none.
     pub msgid: Option<String>,
     /// The time of the message, or the moment, in milliseconds since the Unix epoch. We ask the
-    /// server by this when there is no id.
+    /// server by this. Next to an id it may be 0 when you do not know it, but then the server can
+    /// leave out what others said in the same moment.
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub time_ms: u64,
 }
@@ -236,7 +237,8 @@ pub enum Command {
         target: String,
         /// Which messages.
         range: HistoryRange,
-        /// How many to ask for. A server may state a lower limit, and then we ask for that many.
+        /// How many to ask for. A server may state a lower limit, and then we ask for that many. We
+        /// ask for more when that many were said in the moment you ask from.
         limit: u16,
     },
     /// Remove someone from a channel.

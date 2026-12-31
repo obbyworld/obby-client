@@ -133,12 +133,18 @@ fn reconnect(client: &mut Client, caps: &str) {
 
 #[test]
 fn each_range_asks_for_its_side_of_a_message_or_a_moment() {
-    let mut client = connected(CAPS);
     let m1 = || said("m1", "12:30");
     let noon = || moment("12:00");
     let ranges = [
         (HistoryRange::Latest, "LATEST #obby *"),
-        (HistoryRange::Before { at: m1() }, "BEFORE #obby msgid=m1"),
+        (
+            HistoryRange::Before { at: m1() },
+            "BEFORE #obby timestamp=2026-01-01T12:30:00.011Z",
+        ),
+        (
+            HistoryRange::After { at: m1() },
+            "AFTER #obby timestamp=2026-01-01T12:29:59.989Z",
+        ),
         (
             HistoryRange::After { at: noon() },
             "AFTER #obby timestamp=2026-01-01T12:00:00.000Z",
@@ -149,10 +155,18 @@ fn each_range_asks_for_its_side_of_a_message_or_a_moment() {
                 from: noon(),
                 to: m1(),
             },
-            "BETWEEN #obby timestamp=2026-01-01T12:00:00.000Z msgid=m1",
+            "BETWEEN #obby timestamp=2026-01-01T12:00:00.000Z timestamp=2026-01-01T12:30:00.011Z",
+        ),
+        (
+            HistoryRange::Between {
+                from: m1(),
+                to: noon(),
+            },
+            "BETWEEN #obby timestamp=2026-01-01T12:30:00.011Z timestamp=2026-01-01T12:00:00.000Z",
         ),
     ];
     for (range, wire) in ranges {
+        let mut client = connected(CAPS);
         client.send(
             Command::History {
                 id: 1,

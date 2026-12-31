@@ -79,7 +79,7 @@ int main(void) {
     assert(obby_client_send(client,
         "{\"type\":\"history\",\"id\":9,\"target\":\"#obby\",\"limit\":50,"
         "\"range\":{\"type\":\"before\",\"at\":{\"msgid\":\"m1\",\"time_ms\":1}}}", 5000, 5000));
-    expect_sent(client, "CHATHISTORY BEFORE #obby msgid=m1 50");
+    expect_sent(client, "CHATHISTORY BEFORE #obby timestamp=1970-01-01T00:00:00.012Z 50");
 
     const char *logged_in = ":server 900 ctest ctest!u@h ctest :Logged in\r\n";
     obby_client_handle_bytes(client, (const uint8_t *)logged_in, strlen(logged_in), 0, 0);

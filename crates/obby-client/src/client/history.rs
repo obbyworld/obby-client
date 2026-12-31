@@ -4,6 +4,10 @@
 //! server answers a request it has nothing for with an empty batch or a bare `ACK`, and both are an
 //! empty page.
 //!
+//! Servers take the id of a message for its time, and then leave out what others said at that moment.
+//! Some also keep messages in the order they arrived, which is not always the order of their times. So
+//! we ask by time from a little past the message, and by its id only when that brings nothing further.
+//!
 //! Each chat remembers since when we may have missed something, until a page says what that was. The
 //! host hears of the gap right before the first message behind it, so whenever it stops, its store
 //! says what is missing.
@@ -31,6 +35,10 @@ const MAX_CATCHING_UP: usize = 1_000;
 /// The tag on a page of history that holds everything there was to send.
 const END_TAG: &str = "draft/chathistory-end";
 
+/// How far the order in which a server keeps messages can be from the order of their times. Ergo takes
+/// the time before the message waits for its turn, which takes less than a millisecond on an idle one.
+const OUT_OF_ORDER_MS: u64 = 10;
+
 /// Where the server starts to fill a page, so a full one is cut off at the other end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Start {
@@ -44,6 +52,8 @@ enum Start {
 struct Ask {
     selector: &'static str,
     points: Vec<HistoryPoint>,
+    /// The messages the host named, when we ask from a little past them.
+    named: Vec<HistoryPoint>,
     start: Start,
     after_ms: u64,
     /// `u64::MAX` for everything up to now.
@@ -76,6 +86,30 @@ impl Ask {
         self.selector == "LATEST"
     }
 
+    /// True when we have to ask in another way, because all the page holds lies in the stretch we asked
+    /// for only to be sure.
+    fn is_stuck(&self, batch: &ClosedBatch, now_ms: u64) -> bool {
+        let is_past = |line: &RawMessage| {
+            let time_ms = said_ms(line, now_ms);
+            match self.start {
+                Start::Newest => time_ms < self.before_ms,
+                Start::Oldest => self.after_ms < time_ms,
+                Start::Middle => true,
+            }
+        };
+        let is_new = |line: &RawMessage| is_past(line) && !self.names(line);
+        !self.named.is_empty() && !batch.messages.iter().any(is_new)
+    }
+
+    /// True for the message the host asked from, which it has.
+    fn names(&self, line: &RawMessage) -> bool {
+        let msgid = line.tag("msgid");
+        let mut points = self.points.iter().chain(&self.named);
+        self.start != Start::Middle
+            && msgid.is_some()
+            && points.any(|point| point.msgid.as_deref() == msgid)
+    }
+
     /// The stretch a page holds everything of, when it came at `now_ms`.
     fn covered(&self, batch: &ClosedBatch, is_full: bool, now_ms: u64) -> (u64, u64) {
         let (after_ms, before_ms) = (self.after_ms, self.before_ms.min(now_ms.saturating_add(1)));
@@ -100,7 +134,7 @@ impl Ask {
 
 impl From<&HistoryRange> for Ask {
     fn from(range: &HistoryRange) -> Self {
-        let (selector, points, start, after_ms, before_ms) = match range {
+        let (selector, named, start, after_ms, before_ms) = match range {
             HistoryRange::Latest => ("LATEST", Vec::new(), Start::Newest, 0, u64::MAX),
             HistoryRange::Before { at } => {
                 let points = alloc::vec![at.clone()];
@@ -131,13 +165,37 @@ impl From<&HistoryRange> for Ask {
                 )
             }
         };
+        let points: Vec<HistoryPoint> = match (range, named.as_slice()) {
+            (HistoryRange::Before { .. }, [at]) => alloc::vec![later(at)],
+            (HistoryRange::After { .. }, [at]) => alloc::vec![earlier(at)],
+            (_, [from, to]) if start == Start::Oldest => alloc::vec![earlier(from), later(to)],
+            (_, [from, to]) => alloc::vec![later(from), earlier(to)],
+            _ => named.clone(),
+        };
         Self {
             selector,
+            named: if points == named { Vec::new() } else { named },
             points,
             start,
             after_ms,
             before_ms,
         }
+    }
+}
+
+/// A moment before this message, or the moment the host asked from.
+fn earlier(at: &HistoryPoint) -> HistoryPoint {
+    match at.msgid {
+        Some(_) if at.time_ms > 0 => moment(at.time_ms.saturating_sub(OUT_OF_ORDER_MS + 1)),
+        _ => at.clone(),
+    }
+}
+
+/// A moment after this message, or the moment the host asked from.
+fn later(at: &HistoryPoint) -> HistoryPoint {
+    match at.msgid {
+        Some(_) if at.time_ms > 0 => moment(at.time_ms.saturating_add(OUT_OF_ORDER_MS + 1)),
+        _ => at.clone(),
     }
 }
 
@@ -149,22 +207,21 @@ fn moment(time_ms: u64) -> HistoryPoint {
 }
 
 /// A place in history, the way `CHATHISTORY` spells it.
-fn point(at: &HistoryPoint) -> String {
+fn point(at: &HistoryPoint, takes_ids: bool) -> String {
     match &at.msgid {
-        Some(msgid) => alloc::format!("msgid={msgid}"),
-        None => alloc::format!("timestamp={}", obby_proto::format_server_time(at.time_ms)),
+        Some(msgid) if takes_ids => alloc::format!("msgid={msgid}"),
+        _ => alloc::format!("timestamp={}", obby_proto::format_server_time(at.time_ms)),
     }
+}
+
+fn said_ms(line: &RawMessage, now_ms: u64) -> u64 {
+    let time = line.tag("time").and_then(parse_server_time);
+    time.unwrap_or(now_ms)
 }
 
 /// When the first and the last line of a page were said.
 fn times(batch: &ClosedBatch, now_ms: u64) -> Option<(u64, u64)> {
-    let time = |line: &RawMessage| line.tag("time").and_then(parse_server_time);
-    let times = || {
-        batch
-            .messages
-            .iter()
-            .map(|line| time(line).unwrap_or(now_ms))
-    };
+    let times = || batch.messages.iter().map(|line| said_ms(line, now_ms));
     times().min().zip(times().max())
 }
 
@@ -178,12 +235,32 @@ struct Request {
     target: Option<String>,
     label: Option<String>,
     ask: Ask,
+    /// What an earlier answer to the same question held.
+    held: Vec<RawMessage>,
     limit: u16,
     /// Set once the request went out.
     deadline_ms: Option<u64>,
     /// The deadline passed. A server answers in order, so without labels the next answer about this
     /// chat is still for this request.
     is_given_up: bool,
+}
+
+impl Request {
+    /// All the answers to this question held, without what the host has for sure.
+    fn join(&mut self, lines: Vec<RawMessage>) -> Vec<RawMessage> {
+        let mut held = core::mem::take(&mut self.held);
+        let msgid = |line: &RawMessage| line.tag("msgid").map(ToString::to_string);
+        let again: BTreeSet<String> = lines.iter().filter_map(msgid).collect();
+        held.retain(|line| msgid(line).is_none_or(|msgid| !again.contains(&msgid)));
+        let (first, last) = match self.ask.start {
+            Start::Newest => (lines, held),
+            Start::Oldest | Start::Middle => (held, lines),
+        };
+        let mut lines = first;
+        lines.extend(last);
+        lines.retain(|line| !self.ask.names(line));
+        lines
+    }
 }
 
 /// Every request the server has not answered. The ones that went out are in that order.
@@ -247,7 +324,7 @@ impl Client {
         let reason = if self.phase != ConnectionPhase::Registered {
             SendFailure::Disconnected
         } else if self.caps.has("draft/chathistory") {
-            self.ask_history(Some(id), Some(target), range.into(), limit);
+            self.ask_history(Some(id), Some(target), range.into(), Vec::new(), limit);
             return;
         } else {
             SendFailure::MissingCapability {
@@ -267,11 +344,20 @@ impl Client {
         }
     }
 
-    fn ask_history(&mut self, id: Option<u64>, target: Option<String>, ask: Ask, limit: u16) {
+    fn ask_history(
+        &mut self,
+        id: Option<u64>,
+        target: Option<String>,
+        ask: Ask,
+        held: Vec<RawMessage>,
+        limit: u16,
+    ) {
+        let kinds = self.isupport.get("MSGREFTYPES").flatten();
+        let takes_ids = kinds.is_none_or(|kinds| kinds.split(',').any(|kind| kind == "msgid"));
         let limit = self.page_limit(limit).max(1);
         let mut params = alloc::vec![ask.selector.to_string()];
         params.extend(target.clone());
-        params.extend(ask.points.iter().map(point));
+        params.extend(ask.points.iter().map(|at| point(at, takes_ids)));
         if ask.points.is_empty() {
             params.push("*".to_string());
         }
@@ -289,6 +375,7 @@ impl Client {
             target,
             label,
             ask,
+            held,
             limit,
             deadline_ms: None,
             is_given_up: false,
@@ -346,11 +433,12 @@ impl Client {
 
     fn ask_people(&mut self, since_ms: u64) {
         let ask = Ask::targets(since_ms, self.wall_clock.latest_ms());
-        self.ask_history(None, None, ask, CATCH_UP_LIMIT);
+        self.ask_history(None, None, ask, Vec::new(), CATCH_UP_LIMIT);
     }
 
     fn catch_up_chat(&mut self, name: String, heard_ms: u64) {
-        self.ask_history(None, Some(name), Ask::since(heard_ms), CATCH_UP_LIMIT);
+        let ask = Ask::since(heard_ms);
+        self.ask_history(None, Some(name), ask, Vec::new(), CATCH_UP_LIMIT);
     }
 
     /// Catch up with everyone the server says wrote to us, or whom we wrote to from elsewhere.
@@ -451,40 +539,39 @@ impl Client {
     }
 
     /// Take in a page, the answer to a request or something a server replays unasked.
-    pub(super) fn finish_page(&mut self, target: &str, batch: &ClosedBatch) {
+    pub(super) fn finish_page(&mut self, target: &str, batch: ClosedBatch) {
         let label = batch.tags.get("label");
-        let request = match label {
+        let mut request = match label {
             Some(label) => self.history.take_labelled(label),
             None => self.history.take_for(target, &self.isupport),
         };
+        let latest_ms = self.wall_clock.latest_ms();
+        let is_stuck =
+            |request: &mut Request| !request.is_given_up && request.ask.is_stuck(&batch, latest_ms);
+        if let Some(request) = request.take_if(is_stuck) {
+            self.ask_further(request, batch);
+            return;
+        }
         // a label we do not know is one we stopped waiting for
         let is_latest = request
             .as_ref()
             .map_or(label.is_none(), |request| request.ask.is_latest());
 
-        let key = self.isupport.fold(target);
-        let mut page = Page::new(target, key.clone());
-        let mut rest = batch.messages.as_slice();
-        while let Some((line, later)) = rest.split_first() {
-            rest = later;
-            #[cfg(feature = "e2ee")]
-            let Some(line) = &self.open_replayed(target, line, later) else {
-                continue;
-            };
-            #[cfg(feature = "e2ee")]
-            let is_private = self.is_reading_private();
-            #[cfg(not(feature = "e2ee"))]
-            let is_private = false;
-            let Some(changes) = session::apply(&mut self.context(Some(&mut page)), line) else {
-                if !is_private {
-                    self.surface_unmodelled(line, Some(&mut page));
-                }
-                continue;
-            };
-            for change in changes {
-                self.events.push_back(Event::ModelChanged { change });
+        let (after_ms, before_ms) = match &request {
+            Some(request) => {
+                let is_full = self.is_full(&batch, request.limit);
+                request.ask.covered(&batch, is_full, latest_ms)
             }
-        }
+            None => times(&batch, latest_ms).unwrap_or_default(),
+        };
+        let is_empty = batch.messages.is_empty();
+        let lines = match &mut request {
+            Some(request) => request.join(batch.messages),
+            None => batch.messages,
+        };
+
+        let key = self.isupport.fold(target);
+        let page = self.read_page(target, &key, &lines);
         if is_latest && !page.messages.is_empty() && !self.isupport.is_channel(target) {
             let query = self.model.conversation_or_insert(key.clone(), target);
             if let Some(request) = request.as_ref().filter(|request| request.id.is_none()) {
@@ -493,15 +580,6 @@ impl Client {
             self.ask_marker(target);
         }
         let name = session::name_of(&self.context(None), target);
-        let (after_ms, before_ms) = match &request {
-            Some(request) => {
-                let is_full = self.is_full(batch, request.limit);
-                request
-                    .ask
-                    .covered(batch, is_full, self.wall_clock.latest_ms())
-            }
-            None => times(batch, self.wall_clock.latest_ms()).unwrap_or_default(),
-        };
         if is_latest && request.is_some() {
             self.tell_gap(&name, after_ms, true);
             if let Some(log) = self.model.log_mut(&key) {
@@ -527,12 +605,57 @@ impl Client {
             target: name,
             messages: page.messages,
             edits: page.edits,
-            is_empty: batch.messages.is_empty(),
+            is_empty,
             after_ms,
             before_ms,
         });
         if let Some(change) = changed {
             self.events.push_back(Event::ModelChanged { change });
+        }
+    }
+
+    fn read_page(&mut self, target: &str, key: &CaseFolded, lines: &[RawMessage]) -> Page {
+        let mut page = Page::new(target, key.clone());
+        let mut rest = lines;
+        while let Some((line, later)) = rest.split_first() {
+            rest = later;
+            #[cfg(feature = "e2ee")]
+            let Some(line) = &self.open_replayed(target, line, later) else {
+                continue;
+            };
+            #[cfg(feature = "e2ee")]
+            let is_private = self.is_reading_private();
+            #[cfg(not(feature = "e2ee"))]
+            let is_private = false;
+            let Some(changes) = session::apply(&mut self.context(Some(&mut page)), line) else {
+                if !is_private {
+                    self.surface_unmodelled(line, Some(&mut page));
+                }
+                continue;
+            };
+            for change in changes {
+                self.events.push_back(Event::ModelChanged { change });
+            }
+        }
+        page
+    }
+
+    /// Ask the same again for more, and once that is no use for what lies past the message itself.
+    fn ask_further(&mut self, request: Request, batch: ClosedBatch) {
+        let is_full = self.is_full(&batch, request.limit);
+        let Request {
+            id,
+            target,
+            mut ask,
+            limit,
+            ..
+        } = request;
+        let more = self.page_limit(limit.saturating_mul(2));
+        if is_full && limit < more {
+            self.ask_history(id, target, ask, Vec::new(), more);
+        } else {
+            ask.points = core::mem::take(&mut ask.named);
+            self.ask_history(id, target, ask, batch.messages, limit);
         }
     }
 
@@ -560,7 +683,7 @@ impl Client {
                 ..
             }) => {
                 let target = target.clone();
-                self.finish_page(&target, &nothing);
+                self.finish_page(&target, nothing);
             }
             Some(_) => self.catch_up_people(&nothing),
             None => {}

@@ -1416,7 +1416,8 @@ class CommandHistory extends Command {
   /// Which messages.
   final HistoryRange range;
 
-  /// How many to ask for. A server may state a lower limit, and then we ask for that many.
+  /// How many to ask for. A server may state a lower limit, and then we ask for that many. We
+  /// ask for more when that many were said in the moment you ask from.
   final int limit;
 }
 
@@ -2855,7 +2856,8 @@ class HistoryPoint {
   final String? msgid;
 
   /// The time of the message, or the moment, in milliseconds since the Unix epoch. We ask the
-  /// server by this when there is no id.
+  /// server by this. Next to an id it may be 0 when you do not know it, but then the server can
+  /// leave out what others said in the same moment.
   final int timeMs;
 }
 
@@ -5240,7 +5242,9 @@ class ObbyEventHistoryPage extends ObbyEvent {
   /// The channel or person.
   final String target;
 
-  /// The messages, oldest first, with every edit the page holds for them applied.
+  /// The messages, oldest first, with every edit the page holds for them applied. The host may
+  /// have some of them, since we ask for the edge of a page twice. Its own copy stays the
+  /// right one.
   final List<ChatMessage> messages;
 
   /// What the page says happened to messages that are not in it.

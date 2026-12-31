@@ -82,9 +82,9 @@ impl Client {
             return;
         }
         if is_history(&closed.kind)
-            && let Some(target) = closed.params.first()
+            && let Some(target) = closed.params.first().cloned()
         {
-            self.finish_page(target, &closed);
+            self.finish_page(&target, closed);
             return;
         }
         if closed.kind.eq_ignore_ascii_case(TARGETS_BATCH) {

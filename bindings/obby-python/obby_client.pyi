@@ -544,7 +544,9 @@ class CommandHistory(TypedDict):
     range: HistoryRange
     """Which messages."""
     limit: int
-    """How many to ask for. A server may state a lower limit, and then we ask for that many."""
+    """How many to ask for. A server may state a lower limit, and then we ask for that many. We
+    ask for more when that many were said in the moment you ask from.
+    """
 
 class CommandKick(TypedDict):
     """Remove someone from a channel."""
@@ -1113,7 +1115,8 @@ class HistoryPoint(TypedDict):
     """The id of the message, when it has one. Many servers give none."""
     time_ms: int
     """The time of the message, or the moment, in milliseconds since the Unix epoch. We ask the
-    server by this when there is no id.
+    server by this. Next to an id it may be 0 when you do not know it, but then the server can
+    leave out what others said in the same moment.
     """
 
 
@@ -1889,7 +1892,10 @@ class ObbyEventHistoryPage(TypedDict):
     target: str
     """The channel or person."""
     messages: list[ChatMessage]
-    """The messages, oldest first, with every edit the page holds for them applied."""
+    """The messages, oldest first, with every edit the page holds for them applied. The host may
+    have some of them, since we ask for the edge of a page twice. Its own copy stays the
+    right one.
+    """
     edits: list[HistoryEdit]
     """What the page says happened to messages that are not in it."""
     is_empty: bool
