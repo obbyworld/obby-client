@@ -7,6 +7,7 @@ mod abilities;
 mod bot_commands;
 mod channels;
 mod clocks;
+mod coming_back;
 mod edits;
 mod forgetting;
 mod history;
@@ -47,7 +48,11 @@ fn register(client: &mut Client, caps: &str) {
         ],
     );
     written(client);
-    hear(client, &[":s 001 me :Welcome"]);
+    // the server answers what we ask before we join our channels
+    hear(
+        client,
+        &[":s 001 me :Welcome", ":s PONG s :obby-caught-up-0"],
+    );
 }
 
 fn hear(client: &mut Client, lines: &[&str]) -> Vec<Event> {

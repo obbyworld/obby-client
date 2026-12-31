@@ -116,15 +116,32 @@ impl Client {
         }
     }
 
-    /// Go back to where we were, and join what the host asked for in the meantime.
+    /// Go back to where we were. With more than one channel to join we first wait for how many the
+    /// server takes on a line, and for the ones it puts us in itself.
     pub(super) fn enter_channels(&mut self) {
-        self.catching_up = CatchingUp::START;
         self.resume();
-        for (channel, key) in core::mem::take(&mut self.held_joins) {
-            self.send(Command::Join { channel, key }, self.clock());
+        if self.config.bouncer_network.is_none() && self.model.channels().nth(1).is_some() {
+            self.wait_to_enter();
+        } else {
+            self.join_channels();
         }
         #[cfg(feature = "e2ee")]
         self.encryption_connected();
+    }
+
+    /// Join our channels and what the host asked for in the meantime, and ask for what we missed.
+    pub(super) fn join_channels(&mut self) {
+        self.catching_up = CatchingUp::START;
+        // a bouncer keeps us in our channels, and joining one that another of our clients left would
+        // put them all back in it
+        if self.config.bouncer_network.is_none() {
+            self.rejoin_all();
+        }
+        self.catch_up();
+        self.sync_markers();
+        for (channel, key) in core::mem::take(&mut self.held_joins) {
+            self.send(Command::Join { channel, key }, self.clock());
+        }
     }
 
     /// Tell the host what an `sts` policy asks for. True when it asks for an encrypted link and this

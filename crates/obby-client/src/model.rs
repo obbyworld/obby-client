@@ -462,6 +462,9 @@ pub struct MessageLog {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Missed {
     pub(crate) after_ms: u64,
+    /// We heard something later elsewhere before the link dropped, so we have all that was said here
+    /// up to `after_ms`.
+    pub(crate) is_sure: bool,
     /// The host knows that something is missing here.
     is_told: bool,
     /// The host heard of a gap here, on this connection or an earlier one, and none of its pages
@@ -522,6 +525,7 @@ impl MessageLog {
         let after_ms = self.missed.map_or(self.heard_ms, |missed| missed.after_ms);
         self.missed = Some(Missed {
             after_ms,
+            is_sure: self.missed.is_some_and(|missed| missed.is_sure),
             is_told: false,
             is_open: self.missed.is_some_and(|missed| missed.is_open),
         });

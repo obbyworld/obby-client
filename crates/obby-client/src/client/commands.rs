@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use obby_proto::{CaseFolded, RawMessage};
 
 use super::abilities::TYPING;
+use super::caught_up::CatchingUp;
 use super::link::AfterLoss;
 use super::pacing::Lane;
 #[cfg(feature = "obby")]
@@ -65,6 +66,7 @@ impl Client {
             self.events.push_back(why);
             return;
         }
+        self.enter_before(&command);
         // the ones that land in a conversation need the model, the rest are pure translation
         match command {
             Command::Send {
@@ -177,6 +179,19 @@ impl Client {
     /// Somebody stopped typing before a server with no room for the line would read it.
     fn takes_typing(&self) -> bool {
         self.missing_for(TYPING.iter().copied()).is_none() && self.takes_command()
+    }
+
+    /// Join our channels now when we still wait to, so that what the host does there comes behind it.
+    fn enter_before(&mut self, command: &Command) {
+        let needs_no_channel = matches!(
+            command,
+            Command::FetchMetadata { .. }
+                | Command::SubscribeMetadata { .. }
+                | Command::Quit { .. }
+        );
+        if self.catching_up == CatchingUp::Entering && !needs_no_channel {
+            self.join_channels();
+        }
     }
 
     fn subscribe_metadata(&mut self, keys: Vec<String>) {

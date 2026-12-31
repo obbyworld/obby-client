@@ -30,6 +30,23 @@ fn asked(client: &mut Client) -> Vec<String> {
     lines
 }
 
+/// The same on a server that refuses to list the chats, so that we ask about each.
+fn asked_of_each(client: &mut Client, now: Now) -> Vec<String> {
+    let mut lines = asked(client);
+    lines.retain(|line| {
+        let is_list = line.contains("TARGETS");
+        if is_list {
+            hear_at(
+                client,
+                now,
+                &[":s FAIL CHATHISTORY INVALID_PARAMS TARGETS :No"],
+            );
+        }
+        !is_list
+    });
+    lines
+}
+
 fn at(monotonic_ms: u64) -> Now {
     Now {
         monotonic_ms,
@@ -784,11 +801,11 @@ fn a_chat_the_host_asks_about_goes_before_the_ones_we_catch_up() {
     for second in 1..120 {
         let now = at(second * 1_000);
         client.tick(now);
-        later.extend(asked(&mut client));
+        later.extend(asked_of_each(&mut client, now));
         hear_at(&mut client, now, &[":s PONG s :still here"]);
     }
     assert_eq!(later[0], "CHATHISTORY LATEST #c29 * 50");
-    assert_eq!(at_once + later.len(), 33, "each channel, bob, and the host");
+    assert_eq!(at_once + later.len(), 32, "each channel and the host");
 }
 
 #[test]
@@ -1059,7 +1076,7 @@ fn an_answer_goes_to_the_request_it_is_for() {
         NOW,
     );
     let mut second = 0;
-    while !asked(&mut client)
+    while !asked_of_each(&mut client, at(second * 1_000))
         .iter()
         .any(|line| line.contains("#c29 timestamp"))
     {
@@ -1079,17 +1096,26 @@ fn a_channel_that_gets_another_name_is_still_caught_up_with() {
     let mut asked_next = |client: &mut Client| loop {
         second += 1;
         client.tick(at(second * 1_000));
-        if let Some(line) = asked(client).first() {
-            return line.split(' ').nth(2).map(ToString::to_string);
+        let lines = asked_of_each(client, at(second * 1_000));
+        let names = lines.iter().filter_map(|line| line.split(' ').nth(2));
+        let names: Vec<String> = names.map(ToString::to_string).collect();
+        if !names.is_empty() {
+            return names;
         }
     };
-    assert_eq!(asked_next(&mut client).as_deref(), Some("#c0"));
+    let first = asked_next(&mut client);
+    assert_eq!(first[0], "#c0");
+    assert!(!first.contains(&"#c9".to_string()), "it still waits");
     hear(
         &mut client,
-        &[":s RENAME #c0 #first", ":s RENAME #c1 #next"],
+        &[":s RENAME #c0 #first", ":s RENAME #c9 #last"],
     );
-    assert_eq!(asked_next(&mut client).as_deref(), Some("#next"));
-    for name in ["#first", "#next"] {
+    let mut later = Vec::new();
+    while !later.contains(&"#last".to_string()) {
+        later.extend(asked_next(&mut client));
+        assert!(!later.contains(&"#c9".to_string()));
+    }
+    for name in ["#first", "#last"] {
         let page = hear_page(&mut client, name, 0, 1);
         let (after_ms, _) = covered(&page)[0];
         assert!(after_ms > 0, "{name} is the answer to what we asked");
@@ -1187,10 +1213,9 @@ fn a_restored_client_shows_its_chats_and_catches_up_from_them() {
     register(&mut client, CAPS);
     let lines = written(&mut client);
     assert!(
-        lines.contains(&"JOIN #a[1] secret".to_string()),
+        lines.contains(&"JOIN #a[1],^room secret".to_string()),
         "{lines:?}"
     );
-    assert!(lines.contains(&"JOIN ^room".to_string()), "{lines:?}");
     assert!(
         lines.contains(
             &"CHATHISTORY LATEST #a[1] timestamp=2026-01-01T12:00:59.989Z 100".to_string()

@@ -295,14 +295,18 @@ impl Isupport {
         self.statusmsg.contains(c) && !starts_a_nick(c)
     }
 
-    /// The most messages of one command that may share a line, from `TARGMAX`.
+    /// How many targets one line of this command takes, from `TARGMAX`. `u32::MAX` is as many as fit,
+    /// and nothing means that the server does not say.
     pub fn targmax(&self, command: &str) -> Option<u32> {
         let value = self.get("TARGMAX")??;
         value
             .split(',')
             .filter_map(|pair| pair.split_once(':'))
             .find(|(name, _)| name.eq_ignore_ascii_case(command))
-            .and_then(|(_, limit)| limit.parse().ok())
+            .and_then(|(_, limit)| match limit {
+                "" => Some(u32::MAX),
+                limit => limit.parse().ok(),
+            })
     }
 }
 
@@ -452,11 +456,7 @@ mod tests {
         let isupport = isupport(&["TARGMAX=PRIVMSG:4,WHOIS:1,JOIN:"]);
         assert_eq!(isupport.targmax("PRIVMSG"), Some(4));
         assert_eq!(isupport.targmax("privmsg"), Some(4));
-        assert_eq!(
-            isupport.targmax("JOIN"),
-            None,
-            "an empty limit means unlimited"
-        );
+        assert_eq!(isupport.targmax("JOIN"), Some(u32::MAX));
         assert_eq!(isupport.targmax("KICK"), None);
     }
 

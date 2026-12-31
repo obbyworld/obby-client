@@ -5,10 +5,13 @@ use alloc::vec::Vec;
 use obby_proto::{CaseFolded, RawMessage};
 
 use super::Client;
-use super::commands::join_line;
 use crate::model::{Chat, ChatMessage, ReadMarker};
 use crate::monitor;
 use crate::secret::Secret;
+
+/// How many channels we join on a line where the server does not say how many it takes. Servers read a
+/// list there all the same, and this is the lowest limit one has unless an admin changes it.
+const UNSTATED_JOINS: u32 = 4;
 
 /// A chat a host stored and hands back to a new client.
 #[derive(Debug, Clone, Default)]
@@ -77,10 +80,7 @@ impl Client {
         self.show_bots();
     }
 
-    /// Put the connection back where it was.
-    ///
-    /// The model outlived the link, so the channels we were in are still here and we rejoin every
-    /// one. On a first connection there are none and this does nothing.
+    /// Ask again for everything a server forgets when a connection ends, but for our channels.
     pub(super) fn resume(&mut self) {
         let watched = self.monitor.nicks();
         if !watched.is_empty() {
@@ -100,24 +100,52 @@ impl Client {
             self.send_line(&RawMessage::new("AWAY", [message.clone()]));
         }
 
-        // a bouncer keeps us in our channels, and joining one that another of our clients left would
-        // put them all back in it
-        if self.config.bouncer_network.is_none() {
-            let channels: Vec<_> = self.model.channels().map(|(key, _)| key.clone()).collect();
-            for channel in channels {
-                self.rejoin(channel);
-            }
-        }
-        self.catch_up();
-        self.sync_markers();
+        self.note_missed();
     }
 
-    /// Join a channel we hold, with the key we have for it.
-    pub(super) fn rejoin(&mut self, channel: CaseFolded) {
-        if let Some(held) = self.model.channel(&channel) {
-            let join = join_line(&held.name, self.channel_keys.get(&channel));
-            (self.pending_joins).start(channel, self.goes_out_ms(&join));
-            self.send_line(&join);
+    /// Join every channel we hold and are not in, on as few lines as the server takes.
+    pub(super) fn rejoin_all(&mut self) {
+        let most = self.isupport.targmax("JOIN").unwrap_or(UNSTATED_JOINS) as usize;
+        let channels = self.model.channels().map(|(channel, _)| channel.clone());
+        let mut channels: Vec<_> = channels.filter(|it| !self.is_member(it)).collect();
+        // a server gives the first key to the first channel
+        channels.sort_by_key(|channel| self.key_of(channel).is_none());
+        let mut line = Vec::new();
+        for channel in channels {
+            line.push(channel.clone());
+            if line.len() > most || !self.fits(&self.rejoin_line(&line)) {
+                line.pop();
+                self.rejoin(&line);
+                line = alloc::vec![channel];
+            }
         }
+        self.rejoin(&line);
+    }
+
+    /// Join channels we hold on one line, with the keys we have for them.
+    pub(super) fn rejoin(&mut self, channels: &[CaseFolded]) {
+        if channels.iter().all(|it| self.model.channel(it).is_none()) {
+            return;
+        }
+        let line = self.rejoin_line(channels);
+        self.pending_joins
+            .start_line(channels, self.goes_out_ms(&line));
+        self.send_line(&line);
+    }
+
+    fn rejoin_line(&self, channels: &[CaseFolded]) -> RawMessage {
+        let held = channels.iter().filter_map(|it| self.model.channel(it));
+        let names: Vec<_> = held.map(|channel| channel.name.as_str()).collect();
+        let keys = channels.iter().filter_map(|it| self.key_of(it));
+        let keys: Vec<_> = keys.map(Secret::expose).collect();
+        let keys = Some(keys.join(",")).filter(|keys| !keys.is_empty());
+        RawMessage::new("JOIN", [names.join(",")].into_iter().chain(keys))
+    }
+
+    /// The key of a channel, when it cannot be taken for the keys of several.
+    fn key_of(&self, channel: &CaseFolded) -> Option<&Secret> {
+        let key = self.channel_keys.get(channel)?;
+        let is_one = !key.expose().is_empty() && !key.expose().contains(',');
+        is_one.then_some(key)
     }
 }

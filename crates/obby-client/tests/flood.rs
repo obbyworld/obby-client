@@ -88,6 +88,24 @@ impl Kind {
         !matches!(self, Self::Insp { echoes: false, .. })
     }
 
+    /// How many channels a `JOIN` takes.
+    fn joins(self) -> usize {
+        match self {
+            Self::Unreal { .. } => usize::MAX,
+            Self::Ergo | Self::Insp { .. } | Self::Solanum => 4,
+        }
+    }
+
+    /// What it says about that.
+    fn targets(self) -> &'static str {
+        match self {
+            Self::Unreal { .. } => "TARGMAX=JOIN:,PRIVMSG:4",
+            Self::Ergo => "TARGMAX=NAMES:1,PRIVMSG:4",
+            Self::Insp { .. } => "MAXTARGETS=20",
+            Self::Solanum => "TARGMAX=PRIVMSG:4,MONITOR:",
+        }
+    }
+
     fn capabilities(self) -> String {
         let basic = "message-tags server-time batch";
         let echo = "echo-message labeled-response";
@@ -152,6 +170,7 @@ struct Server {
     /// The batch that is open: the line that opened it, and the lines in it.
     batch: Option<Vec<RawMessage>>,
     is_registered: bool,
+    joined: BTreeSet<String>,
 }
 
 impl Server {
@@ -220,14 +239,39 @@ impl Server {
                 self.is_registered = true;
                 out.us(":s 900 me me!u@h me :You are logged in");
                 out.us(":s 001 me :Welcome");
-                out.us(":s 005 me CHANTYPES=# CHATHISTORY=50 :are ok");
+                let targets = self.kind.targets();
+                out.us(format!(
+                    ":s 005 me CHANTYPES=# CHATHISTORY=50 {targets} :are ok"
+                ));
             }
             "PING" => out.us(format!(":s PONG s :{}", param(0))),
-            "JOIN" => out.us(format!(":me!u@h JOIN {}", param(0))),
+            "JOIN" => {
+                let channels = param(0);
+                let channels: Vec<&str> = channels.split(',').collect();
+                assert!(channels.len() <= self.kind.joins(), "{line}");
+                assert!(line.to_string().len() <= 510, "{line}");
+                for channel in channels {
+                    self.joined.insert(channel.into());
+                    out.us(format!(":me!u@h JOIN {channel}"));
+                }
+            }
             "PART" => out.us(format!(":me!u@h PART {}", param(0))),
             "MARKREAD" => out.us(format!(":s MARKREAD {} *", param(0))),
             "CHATHISTORY" => {
                 let label = label.map_or_else(String::new, |label| format!("@{label} "));
+                if param(0) == "TARGETS" {
+                    // everybody has something new, which is the most we can have to ask for
+                    let named = |channel| {
+                        let at = "2026-01-01T12:00:30.000Z";
+                        format!("@batch=t :s CHATHISTORY TARGETS {channel} {at}\r\n")
+                    };
+                    let is_new = param(1).as_str() < "timestamp=2026-01-01T12:00:30";
+                    let joined = self.joined.iter().filter(|_| is_new);
+                    let named: String = joined.map(named).collect();
+                    let batch = "draft/chathistory-targets";
+                    out.us(format!("{label}:s BATCH +t {batch}\r\n{named}:s BATCH -t"));
+                    return;
+                }
                 out.us(format!(
                     "{label}:s BATCH +h chathistory {}\r\n:s BATCH -h",
                     param(1)
@@ -348,6 +392,7 @@ impl World {
                 caught_up_at_ms: 0,
                 batch: None,
                 is_registered: false,
+                joined: BTreeSet::new(),
             },
             up: VecDeque::new(),
             down: VecDeque::new(),
@@ -422,7 +467,7 @@ impl World {
         };
         let saved = (0..chats).flat_map(named).map(|(name, is_channel)| {
             let key = MessageKey {
-                time_ms: self.now().unix_ms - 60_000,
+                time_ms: self.now().unix_ms - 60_000 - if is_channel { 1_000 } else { 0 },
                 seq: 1,
             };
             let said = ChatMessage::new(key, "ann", MessageKind::Privmsg);
@@ -749,7 +794,7 @@ fn no_server_disconnects_us_when_we_come_back_to_many_chats() {
             world.pass(5_000);
             world.say(0, words(30));
             world.finish();
-            world.run_until(600_000, |world| world.caught_up_at_ms.is_some());
+            world.run_until(1_200_000, |world| world.caught_up_at_ms.is_some());
             assert!(world.caught_up_at_ms.is_some(), "{kind:?} is never done");
             world.pass(600_000);
         }

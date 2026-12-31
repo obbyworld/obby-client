@@ -13,7 +13,7 @@
 //! host hears of the gap right before the first message behind it, so whenever it stops, its store
 //! says what is missing.
 
-use alloc::collections::{BTreeSet, VecDeque};
+use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use obby_proto::{CaseFolded, Isupport, MessageTag, RawMessage, parse_server_time};
@@ -23,7 +23,7 @@ use super::sending::refusal;
 use super::{Client, ConnectionPhase, Event, SendFailure, checks};
 use crate::batch::ClosedBatch;
 use crate::command::{HistoryPoint, HistoryRange};
-use crate::model::{Chat, ChatMessage};
+use crate::model::{Chat, ChatMessage, MessageLog};
 use crate::session::{self, Page};
 use crate::wall_clock::CLOCK_SKEW_MS;
 
@@ -59,6 +59,8 @@ struct Ask {
     after_ms: u64,
     /// `u64::MAX` for everything up to now.
     before_ms: u64,
+    /// We ask which of our channels have something new.
+    is_about_channels: bool,
 }
 
 impl Ask {
@@ -182,6 +184,7 @@ impl From<&HistoryRange> for Ask {
             start,
             after_ms,
             before_ms,
+            is_about_channels: false,
         }
     }
 }
@@ -222,6 +225,26 @@ fn said_ms(line: &RawMessage, now_ms: u64) -> u64 {
     time.unwrap_or(now_ms)
 }
 
+/// The lines of a list of chats that name one.
+fn targets_in(list: &ClosedBatch) -> impl Iterator<Item = &RawMessage> {
+    let is_target = |line: &&RawMessage| line.is("CHATHISTORY") && line.param(0) == Some("TARGETS");
+    list.messages.iter().filter(is_target).take(MAX_CATCHING_UP)
+}
+
+/// Stop missing anything in a chat, and close the gap the host knows of.
+fn nothing_missed(log: &mut MessageLog, name: &str, before_ms: u64) -> Option<Event> {
+    let missed = log.missed.take().filter(|missed| missed.is_open)?;
+    Some(Event::HistoryPage {
+        id: None,
+        target: name.to_string(),
+        messages: Vec::new(),
+        edits: Vec::new(),
+        is_empty: false,
+        after_ms: missed.after_ms.saturating_sub(1),
+        before_ms,
+    })
+}
+
 /// When the first and the last line of a page were said.
 fn times(batch: &ClosedBatch, now_ms: u64) -> Option<(u64, u64)> {
     let times = || batch.messages.iter().map(|line| said_ms(line, now_ms));
@@ -234,7 +257,7 @@ struct Request {
     serial: u64,
     /// The host's id, or `None` when we ask for ourselves.
     id: Option<u64>,
-    /// The chat, or `None` when we ask who wrote to us.
+    /// The chat, or `None` when we ask which chats have something new.
     target: Option<String>,
     label: Option<String>,
     ask: Ask,
@@ -407,22 +430,26 @@ impl Client {
         self.release_paced();
     }
 
-    /// Ask for what was said in each chat since we last heard from it.
-    ///
-    /// A page starts at the newest message, so when we missed more than one we get the part the
-    /// user sees first and know that something is missing before it.
-    pub(super) fn catch_up(&mut self) {
+    /// Remember since when we may have missed something in each chat, before we hear anything new.
+    pub(super) fn note_missed(&mut self) {
         let horizon_ms = self.wall_clock.horizon_ms();
-        let mut channels = Vec::new();
+        let heard_ms = self.model.heard_ms();
+        let sure_ms = if heard_ms > horizon_ms {
+            0
+        } else {
+            heard_ms.saturating_sub(OUT_OF_ORDER_MS)
+        };
         let mut recounted = Vec::new();
         for (_, channel) in self.model.channels_mut() {
             let name = channel.name.clone();
+            let is_new = channel.log.missed.is_none();
             let mut chat = Chat::from(channel);
-            let (missed_from, is_recounted) = chat.missed_from(horizon_ms);
-            if is_recounted {
-                recounted.push(session::read_marker_moved(name.clone(), &chat));
+            if chat.missed_from(horizon_ms).1 {
+                recounted.push(session::read_marker_moved(name, &chat));
             }
-            channels.extend(missed_from.map(|heard_ms| (name, heard_ms)));
+            if let Some(missed) = chat.log.missed.as_mut().filter(|_| is_new) {
+                missed.is_sure = missed.after_ms < sure_ms;
+            }
         }
         for (_, query) in self.model.conversations_mut() {
             let name = query.nick.clone();
@@ -434,21 +461,49 @@ impl Client {
         let recounted = recounted.into_iter();
         self.events
             .extend(recounted.map(|change| Event::ModelChanged { change }));
+        if self.caps.has("draft/chathistory") {
+            let heard_ms = self.model.heard_ms();
+            self.history.away_since_ms.get_or_insert(heard_ms);
+        }
+    }
+
+    /// Ask for what was said in each chat since we last heard from it.
+    ///
+    /// A page starts at the newest message, so when we missed more than one we get the part the
+    /// user sees first and know that something is missing before it.
+    ///
+    /// A list of the channels saves us most of these questions. It cannot do that for the ones we heard
+    /// from last, because it has only the time of the newest message, and the link can drop between two
+    /// messages of one moment. The host hears of a gap there first, since we are sure of them once we
+    /// start again from what it stored.
+    pub(super) fn catch_up(&mut self) {
         if !self.caps.has("draft/chathistory") {
             return;
         }
-        for (name, heard_ms) in channels {
-            self.catch_up_chat(name, heard_ms);
+        let logs = self.model.channels().map(|(_, channel)| channel);
+        let missed = logs.filter_map(|it| Some((it.name.clone(), it.log.missed?)));
+        let (sure, unsure): (Vec<_>, Vec<_>) = missed.partition(|(_, missed)| missed.is_sure);
+        if let (2.., Some(oldest_ms)) = (sure.len(), sure.iter().map(|it| it.1.after_ms).min()) {
+            let latest_ms = self.wall_clock.latest_ms();
+            for (name, missed) in unsure {
+                self.tell_gap(&name, latest_ms, false);
+                self.catch_up_chat(name, missed.after_ms);
+            }
+            self.ask_targets(oldest_ms, true);
+        } else {
+            self.catch_up_channels(None);
         }
-
         // only the server knows who else wrote to us
-        let heard_ms = self.model.heard_ms();
-        let since_ms = *self.history.away_since_ms.get_or_insert(heard_ms);
-        self.ask_people(since_ms.saturating_sub(OUT_OF_ORDER_MS));
+        if let Some(since_ms) = self.history.away_since_ms {
+            self.ask_targets(since_ms.saturating_sub(OUT_OF_ORDER_MS), false);
+        }
     }
 
-    fn ask_people(&mut self, since_ms: u64) {
-        let ask = Ask::targets(since_ms, self.wall_clock.latest_ms());
+    fn ask_targets(&mut self, since_ms: u64, is_about_channels: bool) {
+        let ask = Ask {
+            is_about_channels,
+            ..Ask::targets(since_ms, self.wall_clock.latest_ms())
+        };
         self.ask_history(None, None, ask, Vec::new(), CATCH_UP_LIMIT);
     }
 
@@ -457,28 +512,74 @@ impl Client {
         self.ask_history(None, Some(name), ask, Vec::new(), CATCH_UP_LIMIT);
     }
 
+    /// Take in which chats have something new.
+    pub(super) fn finish_targets(&mut self, batch: &ClosedBatch) {
+        match self.history.take(|request| request.target.is_none()) {
+            Some(request) if request.ask.is_about_channels => {
+                self.catch_up_channels(Some(batch));
+            }
+            Some(request) => self.catch_up_people(request.ask.after_ms, batch),
+            None => {}
+        }
+    }
+
+    /// Ask for what we missed in our channels, but for the ones this list has nothing new of.
+    ///
+    /// A list that names none of them tells us nothing, unless the server says that it is whole.
+    fn catch_up_channels(&mut self, list: Option<&ClosedBatch>) {
+        let lines = list.into_iter().flat_map(targets_in);
+        let newest: BTreeMap<CaseFolded, Option<u64>> = lines
+            .filter_map(|line| {
+                let name = line
+                    .param(1)
+                    .filter(|name| self.isupport.is_channel(name))?;
+                let at_ms = line.param(2).and_then(parse_server_time);
+                Some((self.isupport.fold(name), at_ms))
+            })
+            .collect();
+        let is_whole = list.is_some_and(|list| {
+            !self.is_cut(list) && (list.tags.contains(END_TAG) || !newest.is_empty())
+        });
+        // a server that refused us shows us no history, but a bouncer leaves out the channels it reads
+        // without us, or answers the list before the join
+        let is_bouncer = self.config.bouncer_network.is_some();
+        let before_ms = self.wall_clock.latest_ms().saturating_add(1);
+        let open = self.history.open(&self.isupport);
+        let us = self.our_key();
+        let mut waiting = Vec::new();
+        for (key, channel) in self.model.channels_mut() {
+            let Some(missed) = channel.log.missed.filter(|_| !open.contains(key)) else {
+                continue;
+            };
+            let is_in = channel.members.contains_key(&us);
+            let is_quiet = match newest.get(key) {
+                Some(at_ms) => at_ms.is_some_and(|at_ms| at_ms <= missed.after_ms),
+                None => is_whole && is_in,
+            };
+            if is_quiet {
+                let closed = nothing_missed(&mut channel.log, &channel.name, before_ms);
+                self.events.extend(closed);
+            } else if list.is_none() || is_in || is_bouncer || self.pending_joins.is_pending(key) {
+                waiting.push((channel.name.clone(), missed.after_ms));
+            }
+        }
+        for (name, after_ms) in waiting {
+            self.catch_up_chat(name, after_ms);
+        }
+    }
+
     /// Catch up with everyone the server says wrote to us, or whom we wrote to from elsewhere.
     ///
     /// Nothing is missing from anyone who is not in the list, so a page without messages closes the
     /// gap the host knows of. A list that is cut off says nothing about who is not in it. Then we
     /// ask about everyone we hold as well, and for the rest of the list.
-    pub(super) fn catch_up_people(&mut self, batch: &ClosedBatch) {
-        let Some(request) = self.history.take(|request| request.target.is_none()) else {
-            return;
-        };
+    fn catch_up_people(&mut self, asked_ms: u64, batch: &ClosedBatch) {
         let Some(since_ms) = self.history.away_since_ms else {
             return;
         };
-        let asked_ms = request.ask.after_ms;
         let is_first = asked_ms <= since_ms.saturating_sub(1);
-        let is_whole = batch.dropped == 0 && !self.is_full(batch, CATCH_UP_LIMIT);
-        let is_listed =
-            |line: &&RawMessage| line.is("CHATHISTORY") && line.param(0) == Some("TARGETS");
-        let listed = || {
-            let lines = batch.messages.iter().filter(is_listed);
-            lines.take(MAX_CATCHING_UP)
-        };
-        let mut people: Vec<String> = listed()
+        let is_whole = !self.is_cut(batch);
+        let mut people: Vec<String> = targets_in(batch)
             .filter_map(|line| line.param(1))
             .filter(|name| checks::is_name(name) && !self.isupport.is_channel(name))
             .map(ToString::to_string)
@@ -494,18 +595,8 @@ impl Client {
                 people.push(query.nick.clone());
                 continue;
             }
-            let missed = query.log.missed.take();
-            if let Some(missed) = missed.filter(|missed| missed.is_open) {
-                self.events.push_back(Event::HistoryPage {
-                    id: None,
-                    target: query.nick.clone(),
-                    messages: Vec::new(),
-                    edits: Vec::new(),
-                    is_empty: false,
-                    after_ms: missed.after_ms.saturating_sub(1),
-                    before_ms,
-                });
-            }
+            let closed = nothing_missed(&mut query.log, &query.nick, before_ms);
+            self.events.extend(closed);
         }
         let mut open = self.history.open(&self.isupport);
         for name in people {
@@ -525,13 +616,15 @@ impl Client {
             self.history.away_since_ms = None;
             return;
         }
-        let times = listed().filter_map(|line| parse_server_time(line.param(2)?));
-        if let Some(newest_ms) = times.max()
+        let times = targets_in(batch).filter_map(|line| parse_server_time(line.param(2)?));
+        // from a time that cannot be true we would get the same list again
+        let horizon_ms = self.wall_clock.horizon_ms();
+        if let Some(newest_ms) = times.filter(|at_ms| *at_ms <= horizon_ms).max()
             && newest_ms > asked_ms
             && self.history.requests.len() < MAX_CATCHING_UP
         {
             // a list can be full of chats of one moment, and then we have to go on behind it
-            self.ask_people(newest_ms.max(asked_ms.saturating_add(2)));
+            self.ask_targets(newest_ms.max(asked_ms.saturating_add(2)), false);
         }
     }
 
@@ -545,6 +638,11 @@ impl Client {
                 self.pacer.rename_history(request.serial, to);
             }
         }
+    }
+
+    /// True when a list of chats does not name all of them.
+    fn is_cut(&self, list: &ClosedBatch) -> bool {
+        list.dropped > 0 || self.is_full(list, CATCH_UP_LIMIT)
     }
 
     /// True when the server may have more than it sent, because the answer reaches the limit.
@@ -711,7 +809,7 @@ impl Client {
                 let target = target.clone();
                 self.finish_page(&target, nothing);
             }
-            Some(_) => self.catch_up_people(&nothing),
+            Some(_) => self.finish_targets(&nothing),
             None => {}
         }
     }
@@ -770,6 +868,10 @@ impl Client {
     }
 
     fn fail_history(&mut self, request: &mut Request, reason: SendFailure) {
+        let is_connected = reason != SendFailure::Disconnected;
+        if request.ask.is_about_channels && is_connected && !request.is_given_up {
+            self.catch_up_channels(None);
+        }
         let Some(target) = request.target.clone().filter(|_| !request.is_given_up) else {
             return;
         };

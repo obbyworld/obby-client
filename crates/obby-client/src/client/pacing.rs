@@ -138,15 +138,19 @@ impl Pacer {
         self.lines_caught_up_at_ms = after(self.lines_caught_up_at_ms, lines);
     }
 
-    /// The next lines the server has room for, when this much of what we said has no answer yet.
-    pub(super) fn pop_due(&mut self, unanswered: usize, now_ms: u64) -> Option<Paced> {
-        let at_ms = self.next_at(unanswered)?;
-        let (&at, _) = (at_ms <= now_ms).then(|| self.head())??;
+    /// Take the next lines, once [`Pacer::next_at`] has come.
+    pub(super) fn pop(&mut self) -> Option<Paced> {
+        let (&at, _) = self.head()?;
         self.is_command_next = at.0 < Lane::Command;
         self.waiting.remove(&at)
     }
 
-    /// When the next waiting lines may go out. `None` while they wait for an answer.
+    pub(super) fn next_lane(&self) -> Option<Lane> {
+        self.head().map(|(at, _)| at.0)
+    }
+
+    /// When the server has room for the next lines, when this much of what we said has no answer
+    /// yet. `None` while they wait for one.
     pub(super) fn next_at(&self, unanswered: usize) -> Option<u64> {
         let (at, paced) = self.head()?;
         let caught_up_at_ms = if at.0 == Lane::Command {
@@ -206,7 +210,8 @@ impl Pacer {
         let is_ours = |paced: &Paced| {
             let line = paced.lines.first();
             let line = line.filter(|line| line.is("JOIN") || line.is("PART"));
-            line.and_then(|line| line.param(0)).is_some_and(&is_it)
+            let channels = line.and_then(|line| line.param(0));
+            channels.is_some_and(|channels| channels.split(',').any(&is_it))
         };
         let commands = self.waiting_in(Lane::Command);
         let ours: Vec<_> = commands
@@ -261,7 +266,9 @@ mod tests {
 
     fn release(pacer: &mut Pacer, now_ms: u64) -> Vec<alloc::string::String> {
         let mut out = Vec::new();
-        while let Some(paced) = pacer.pop_due(0, now_ms) {
+        while pacer.next_at(0).is_some_and(|at| at <= now_ms)
+            && let Some(paced) = pacer.pop()
+        {
             for line in paced.lines {
                 pacer.spend(alloc::format!("{line}").len(), paced.is_answered, now_ms);
                 out.push(line.command);

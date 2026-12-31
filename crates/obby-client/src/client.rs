@@ -865,7 +865,7 @@ impl Client {
         }
 
         for channel in self.pending_joins.expire(now.monotonic_ms) {
-            self.rejoin(channel);
+            self.rejoin(&[channel]);
         }
         #[cfg(feature = "e2ee")]
         self.encryption_tick();
@@ -885,7 +885,7 @@ impl Client {
             self.pending_joins.next_deadline(),
             self.sending.next_deadline(),
             self.history.next_deadline(),
-            self.pacer.next_at(self.sending.unanswered_bytes()),
+            self.paced_at(),
             #[cfg(feature = "e2ee")]
             self.chats.next_deadline(),
         ]
@@ -2465,11 +2465,13 @@ mod resume_tests {
 
         client.handle_bytes(b":s CAP * LS :draft/chathistory\r\n", client.clock());
         client.handle_bytes(b":s CAP * ACK :draft/chathistory\r\n", client.clock());
-        client.handle_bytes(b":s 001 me :Welcome back\r\n", client.clock());
+        client.handle_bytes(
+            b":s 001 me :Welcome back\r\n:s PONG s :obby-caught-up-0\r\n",
+            client.clock(),
+        );
         let replay = sent(&mut client);
 
-        assert!(replay.contains("JOIN #obby"));
-        assert!(replay.contains("JOIN #other"));
+        assert!(replay.contains("JOIN #obby,#other\r\n"), "{replay}");
     }
 
     #[test]
@@ -2478,7 +2480,7 @@ mod resume_tests {
         client.handle_disconnected();
         client.handle_connected(true, client.clock());
         client.handle_bytes(
-            b":s CAP * LS :\r\n:s 001 me :Welcome back\r\n",
+            b":s CAP * LS :\r\n:s 001 me :Welcome back\r\n:s PONG s :obby-caught-up-0\r\n",
             client.clock(),
         );
         sent(&mut client);

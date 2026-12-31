@@ -15,6 +15,10 @@ A `switch` that names every event needs `ObbyEventCaughtUp`.
 - An encrypted message in a push has the `encryption` `MessageEncryptionUnreadable` and no text until that copy
   comes.
 - How far you have read your private chats arrives before the member details of your channels.
+- Coming back to many channels takes fewer lines: the engine joins several with one line, joins none that the server
+  puts you in by itself, and asks for the history of the channels that have something new. A channel with nothing
+  new gets no page, but for the `ObbyEventHistoryPage` that closes a gap you know of. Each channel that is refused
+  still tells you in its own `ModelChangeChannelParted`.
 
 ## 0.7.1
 

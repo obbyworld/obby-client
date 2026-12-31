@@ -18,6 +18,11 @@ A `match` or a `switch` that names every event needs `Event::CaughtUp`, `caught_
   in a second `message_added`. Store it over the one you have, since a push can hold only a part of the text.
 - An encrypted message in a push has the `encryption` `unreadable` and no text until that copy comes.
 - How far you have read your private chats arrives before the member details of your channels.
+- Coming back to many channels takes fewer lines: the engine joins several with one line, joins none that the server
+  puts you in by itself, and asks for the history of the channels that have something new. A channel with nothing
+  new gets no page, but for the `history_page` that closes a gap you know of. Each channel that is refused
+  still tells you in its own `channel_parted`.
+- In `obby-proto`, `Isupport::targmax` returns `u32::MAX` for a command that takes as many targets as fit.
 
 ## 0.7.1
 

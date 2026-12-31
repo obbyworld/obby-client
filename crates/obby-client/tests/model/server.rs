@@ -46,15 +46,17 @@ impl World {
             ("CAP", "END") => self.welcome(seat),
             _ if !self.seats[seat].session.is_registered => {}
             ("PING", token) => self.tell(seat, format!(":s PONG s :{token}")),
-            ("JOIN", name) => {
-                let chat = chat_of(name).expect("a channel we have");
-                self.seats[seat].session.in_channels.insert(chat);
-                let next = self.log.len();
-                self.seats[seat].since.entry(chat).or_insert(next);
-                let time = format_server_time(self.now_ms);
-                self.tell(seat, format!("@time={time} :{nick}!u@h JOIN {name}"));
-                if self.habits.markers {
-                    self.tell_marker(seat, chat);
+            ("JOIN", names) => {
+                for name in names.split(',') {
+                    let chat = chat_of(name).expect("a channel we have");
+                    self.seats[seat].session.in_channels.insert(chat);
+                    let next = self.log.len();
+                    self.seats[seat].since.entry(chat).or_insert(next);
+                    let time = format_server_time(self.now_ms);
+                    self.tell(seat, format!("@time={time} :{nick}!u@h JOIN {name}"));
+                    if self.habits.markers {
+                        self.tell_marker(seat, chat);
+                    }
                 }
             }
             ("PRIVMSG", target) => match &mut self.seats[seat].session.batch {
@@ -106,7 +108,10 @@ impl World {
         }
         let limit = self.habits.limit;
         self.tell(seat, format!(":s 001 {nick} :Welcome"));
-        self.tell(seat, format!(":s 005 {nick} CHATHISTORY={limit} :are ok"));
+        self.tell(
+            seat,
+            format!(":s 005 {nick} TARGMAX=JOIN:2 CHATHISTORY={limit} :are ok"),
+        );
         let next = self.log.len();
         for chat in CHANNELS..NAMES.len() {
             self.seats[seat].since.entry(chat).or_insert(next);

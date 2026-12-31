@@ -89,7 +89,7 @@ impl Client {
             return;
         }
         if closed.kind.eq_ignore_ascii_case(TARGETS_BATCH) {
-            self.catch_up_people(&closed);
+            self.finish_targets(&closed);
             return;
         }
         #[cfg(feature = "obby")]
@@ -397,7 +397,24 @@ impl Client {
         };
         let key = self.isupport.fold(channel);
         // a server lets us join a channel we are in, so this is about something else
-        if self.is_member(&key) || !self.pending_joins.finish(&key) {
+        if self.is_member(&key) {
+            return false;
+        }
+        if self.pending_joins.is_told(&key) {
+            self.pending_joins.finish(&key);
+            return true;
+        }
+        let behind = self.pending_joins.behind(&key);
+        // the server takes fewer channels on a line than we thought, and left out the rest
+        if message.is("407") && self.pending_joins.is_shared(&key) {
+            for channel in core::iter::once(key).chain(behind) {
+                if !self.is_member(&channel) && self.pending_joins.finish(&channel) {
+                    self.rejoin(&[channel]);
+                }
+            }
+            return true;
+        }
+        if !self.pending_joins.finish(&key) {
             return false;
         }
         let held = self.model.channel(&key).map(|channel| channel.name.clone());
@@ -413,16 +430,23 @@ impl Client {
                 self.pending_joins.start(next, self.monotonic_ms);
             }
         }
-        self.events.push_back(Event::ModelChanged {
-            change: ModelChange::ChannelParted {
-                channel: held.unwrap_or_else(|| channel.to_string()),
-                why: Parted::Refused {
-                    code,
-                    text,
-                    forwarded_to: forwarded_to.map(ToString::to_string),
-                },
-            },
-        });
+        let why = Parted::Refused {
+            code,
+            text,
+            forwarded_to: forwarded_to.map(ToString::to_string),
+        };
+        // some servers say once that we are in too many channels, and leave the rest of the line out
+        for channel in behind.into_iter().filter(|_| message.is("405")) {
+            let held = self.model.channel(&channel);
+            if let Some(name) = held.map(|held| held.name.clone())
+                && !self.is_member(&channel)
+                && self.pending_joins.tell(&channel, self.monotonic_ms)
+            {
+                self.events.push_back(kept_out(name, why.clone()));
+            }
+        }
+        let name = held.unwrap_or_else(|| channel.to_string());
+        self.events.push_back(kept_out(name, why));
         true
     }
 
@@ -542,6 +566,17 @@ struct PendingJoin {
     is_leaving: bool,
     /// True when the server refused it for now, so we send it again at the deadline.
     is_retry: bool,
+    /// True when we told the host that it is refused, before the server says so or instead of it.
+    is_told: bool,
+    /// True when it went out on a line with others.
+    is_shared: bool,
+    /// The channels that came after it on that line.
+    behind: Vec<CaseFolded>,
+}
+
+fn kept_out(channel: String, why: Parted) -> Event {
+    let change = ModelChange::ChannelParted { channel, why };
+    Event::ModelChanged { change }
 }
 
 impl PendingJoins {
@@ -550,6 +585,47 @@ impl PendingJoins {
         join.until_ms = now_ms.saturating_add(ANSWER_TIMEOUT_MS);
         join.unanswered = join.unanswered.saturating_add(1);
         join.is_leaving = false;
+    }
+
+    /// The same for all the channels of one line.
+    pub(super) fn start_line(&mut self, channels: &[CaseFolded], now_ms: u64) {
+        let mut rest = channels;
+        while let Some((channel, behind)) = rest.split_first() {
+            self.start(channel.clone(), now_ms);
+            if let Some(join) = self.0.get_mut(channel) {
+                join.behind = behind.to_vec();
+                join.is_shared = channels.len() > 1;
+            }
+            rest = behind;
+        }
+    }
+
+    fn behind(&mut self, channel: &CaseFolded) -> Vec<CaseFolded> {
+        let join = self.0.get_mut(channel);
+        join.map(|join| core::mem::take(&mut join.behind))
+            .unwrap_or_default()
+    }
+
+    /// Take a JOIN for refused. False when it is not open.
+    fn tell(&mut self, channel: &CaseFolded, now_ms: u64) -> bool {
+        let join = self.0.get_mut(channel);
+        let Some(join) = join.filter(|join| join.unanswered > 0) else {
+            return false;
+        };
+        *join = PendingJoin {
+            until_ms: now_ms.saturating_add(ANSWER_TIMEOUT_MS),
+            is_told: true,
+            ..PendingJoin::default()
+        };
+        true
+    }
+
+    fn is_shared(&self, channel: &CaseFolded) -> bool {
+        self.0.get(channel).is_some_and(|join| join.is_shared)
+    }
+
+    fn is_told(&self, channel: &CaseFolded) -> bool {
+        self.0.get(channel).is_some_and(|join| join.is_told)
     }
 
     /// We sent a PART, so the next JOIN is a new one, also before the server takes us out.
@@ -563,7 +639,7 @@ impl PendingJoins {
 
     fn renew(&mut self, channel: CaseFolded) -> &mut PendingJoin {
         let join = self.0.entry(channel).or_default();
-        if join.is_retry {
+        if join.is_retry || join.is_told {
             *join = PendingJoin::default();
         }
         join
@@ -650,9 +726,10 @@ const FORWARDED: &str = "470";
 
 /// The channel a server refused us, when this line can be a refusal of a JOIN.
 pub(super) fn refused_join(message: &RawMessage) -> Option<&str> {
-    const REFUSALS: [&str; 13] = [
+    const REFUSALS: [&str; 14] = [
         "403",
         "405",
+        "407",
         FORWARDED,
         "471",
         "473",

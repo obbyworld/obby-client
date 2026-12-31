@@ -747,11 +747,19 @@ impl Client {
         }
     }
 
+    /// When the next of what is waiting may go out. Who is in a channel waits until we have what we
+    /// missed, because the server may only be about to tell us what there is to ask for.
+    pub(super) fn paced_at(&self) -> Option<u64> {
+        if self.pacer.next_lane()? >= Lane::Who && self.catching_up.is_asking() {
+            return None;
+        }
+        self.pacer.next_at(self.sending.unanswered_bytes())
+    }
+
     /// Send as much of what is waiting as the server has room for.
     pub(super) fn release_paced(&mut self) {
-        while let Some(paced) = self
-            .pacer
-            .pop_due(self.sending.unanswered_bytes(), self.monotonic_ms)
+        while self.paced_at().is_some_and(|at| at <= self.monotonic_ms)
+            && let Some(paced) = self.pacer.pop()
         {
             self.send_paced(&paced);
         }
@@ -795,11 +803,14 @@ impl Client {
             .join_first(|channel| self.isupport.fold(channel) == key);
     }
 
-    /// True while something we say in a chat waits its turn.
-    pub(super) fn has_more_to_say(&self, target: &str) -> bool {
-        let key = chat_key(target, &self.isupport);
+    /// True while something we say in one of these chats waits its turn.
+    pub(super) fn has_more_to_say(&self, targets: &str) -> bool {
+        let keys = targets
+            .split(',')
+            .map(|name| chat_key(name, &self.isupport));
+        let keys: Vec<_> = keys.collect();
         self.pacer
-            .is_sending(|target| chat_key(target, &self.isupport) == key)
+            .is_sending(|said| keys.contains(&chat_key(said, &self.isupport)))
     }
 
     /// Write lines that waited their turn, up to the first one that cannot go.

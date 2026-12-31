@@ -18,6 +18,9 @@ pub(super) enum CatchingUp {
     /// The server did not let us in yet, or we told the host that we are done.
     #[default]
     Idle,
+    /// We wait for what the server says about itself, and for the channels it puts us in, before we
+    /// join the others. The answer to the `PING` of round 0 comes behind all of that.
+    Entering,
     /// Something waits or is open.
     Asking { round: u32 },
     /// Nothing was open, so we sent the `PING` of this round.
@@ -26,6 +29,11 @@ pub(super) enum CatchingUp {
 
 impl CatchingUp {
     pub(super) const START: Self = Self::Asking { round: 1 };
+
+    /// We may still have something to ask for.
+    pub(super) const fn is_asking(self) -> bool {
+        matches!(self, Self::Entering | Self::Asking { .. })
+    }
 
     /// We ask for something more, which the answer to an earlier `PING` says nothing about.
     pub(super) fn ask_more(&mut self) {
@@ -56,12 +64,24 @@ impl Client {
         self.release_paced();
     }
 
+    /// Learn where we are before we join our channels.
+    pub(super) fn wait_to_enter(&mut self) {
+        self.catching_up = CatchingUp::Entering;
+        self.send_line(&RawMessage::new("PING", [format!("{PING_PREFIX}0")]));
+    }
+
     /// The server answered a `PING`, and with it everything before it when it is the one of this round.
     pub(super) fn settle_catch_up(&mut self, token: &str) {
-        let CatchingUp::Pinged { round } = self.catching_up else {
-            return;
+        let round = match self.catching_up {
+            CatchingUp::Entering => 0,
+            CatchingUp::Pinged { round } => round,
+            CatchingUp::Idle | CatchingUp::Asking { .. } => return,
         };
         if token.strip_prefix(PING_PREFIX) != Some(format!("{round}").as_str()) {
+            return;
+        }
+        if self.catching_up == CatchingUp::Entering {
+            self.join_channels();
             return;
         }
         if self.is_catching_up() {
@@ -111,11 +131,16 @@ mod tests {
         client
     }
 
-    /// Answer the `PING`s among these lines, and say how many times the client then caught up.
-    fn pong(client: &mut Client, sent: &str) -> usize {
+    /// Answer the `PING`s among these lines.
+    fn answer(client: &mut Client, sent: &str) {
         for token in sent.lines().filter_map(|line| line.strip_prefix("PING ")) {
             hears(client, &format!(":s PONG s :{token}"));
         }
+    }
+
+    /// Answer them, and say how many times the client then caught up.
+    fn pong(client: &mut Client, sent: &str) -> usize {
+        answer(client, sent);
         caught_up(&events(client))
     }
 
@@ -158,14 +183,14 @@ mod tests {
     #[test]
     fn a_channel_that_refuses_us_is_answered() {
         let mut client = back_in(&["#in", "#out"], "");
+        assert_eq!(sent(&mut client), "PING obby-caught-up-0\r\n");
+        hears(&mut client, ":s PONG s :obby-caught-up-0");
         hears(&mut client, ":me!u@h JOIN #in");
         assert!(!sent(&mut client).contains("PING"));
         hears(&mut client, ":s 474 me #out :Cannot join channel (+b)");
         let lines = sent(&mut client);
-        hears(
-            &mut client,
-            &format!(":s PONG s :{}", lines[5..].trim_end()),
-        );
+        assert!(lines.starts_with("PING"), "before the member list: {lines}");
+        answer(&mut client, &lines);
         let events = events(&mut client);
         let refused = |event: &Event| {
             let Event::ModelChanged { change } = event else {
@@ -226,13 +251,7 @@ mod tests {
         tick(&mut client, 5_000);
         let lines = sent(&mut client);
         assert!(lines.contains("MARKREAD ann\r\nPING"), "{lines}");
-        hears(
-            &mut client,
-            &format!(
-                ":s PONG s :{}",
-                lines.rsplit(' ').next().unwrap_or_default().trim_end()
-            ),
-        );
+        answer(&mut client, &lines);
         let events = events(&mut client);
         let gap =
             |event: &Event| matches!(event, Event::HistoryGap { target, .. } if target == "#room");
