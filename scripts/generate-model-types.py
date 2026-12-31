@@ -708,8 +708,9 @@ def dart_encode_expr(ref, value_expr: str, nullable: bool = False) -> str:
     raise GeneratorError(f"no Dart encode expression for {ref!r}")
 
 
-def _required(field: NamedField) -> str:
-    return "" if isinstance(field.type, OptionalType) else "required "
+def _required(field: NamedField, host_builds_it: bool = False) -> str:
+    may_be_left_out = field.optional if host_builds_it else isinstance(field.type, OptionalType)
+    return "" if may_be_left_out else "required "
 
 
 def dart_doc(doc: str | None, indent: str = "") -> list[str]:
@@ -868,7 +869,7 @@ def dart_union_decl(decl: UnionDecl) -> list[str]:
             continue
         lines.append(f"  const {cls}({{")
         for field in variant.fields:
-            lines.append(f"    {_required(field)}this.{camel(field.name)},")
+            lines.append(f"    {_required(field, decl.name == 'Command')}this.{camel(field.name)},")
         lines.append("  });")
         lines.append("")
         lines.append(f"  factory {cls}.fromJson(Map<String, dynamic> json) => {cls}(")

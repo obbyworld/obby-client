@@ -333,8 +333,7 @@ fn a_whisper_stays_where_the_push_put_it() {
 #[test]
 fn a_push_brings_back_no_conversation_that_we_let_go_of() {
     let mut client = restored(stored());
-    let nick = "bob".to_string();
-    client.send(Command::ForgetConversation { nick }, AFTERNOON);
+    client.send(super::letting_go(&client, "bob"), AFTERNOON);
     push(&mut client, "");
     let old = "@time=2026-01-01T12:00:00.000Z;msgid=d1 :bob!u@h PRIVMSG me :before";
     assert_eq!(push(&mut client, old), []);

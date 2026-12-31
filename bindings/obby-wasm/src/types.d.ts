@@ -1219,6 +1219,8 @@ nicks: Array<string>, } |
  * after this. A change of their nick, or old messages the server repeats, do not. This holds as
  * long as this client lives, and what you store says nothing about it.
  *
+ * While a message is there that the reader did not see, this does nothing.
+ *
  * A message to them that has no answer yet still goes out and ends in its
  * `"send_confirmed"` or
  * `"send_failed"`, and leaves no message in the model.
@@ -1230,7 +1232,12 @@ nicks: Array<string>, } |
 /**
  * The other person.
  */
-nick: string, } | 
+nick: string, 
+/**
+ * The newest message the reader saw, as in `TargetSummary.newest`,
+ * or nothing for a conversation that has none.
+ */
+newest: MessageKey | null, } | 
 /**
  * Take in one line that a web push brought, before we connect or at any other time. It sends
  * nothing and changes nothing we send later, except that we also ask how far a person new to us

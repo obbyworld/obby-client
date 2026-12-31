@@ -23,7 +23,7 @@ mod typing;
 mod unread;
 mod watching;
 
-use obby_client::{Client, Config, Event, Now};
+use obby_client::{Client, Command, Config, Event, Now};
 
 const NOW: Now = Now {
     monotonic_ms: 0,
@@ -70,4 +70,14 @@ fn written(client: &mut Client) -> Vec<String> {
     core::iter::from_fn(|| client.poll_transmit())
         .map(|line| String::from_utf8_lossy(&line).trim_end().to_string())
         .collect()
+}
+
+/// Let go of a conversation whose reader saw all of it.
+fn letting_go(client: &Client, nick: &str) -> Command {
+    let targets = client.targets().into_iter();
+    let mut held = targets.filter(|target| target.name.eq_ignore_ascii_case(nick));
+    Command::ForgetConversation {
+        nick: nick.into(),
+        newest: held.next().and_then(|target| target.newest),
+    }
 }

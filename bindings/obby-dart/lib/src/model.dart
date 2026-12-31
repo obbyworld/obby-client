@@ -2862,6 +2862,8 @@ class CommandUnwatchNicks extends Command {
 /// after this. A change of their nick, or old messages the server repeats, do not. This holds as
 /// long as this client lives, and what you store says nothing about it.
 ///
+/// While a message is there that the reader did not see, this does nothing.
+///
 /// A message to them that has no answer yet still goes out and ends in its
 /// `ObbyEventSendConfirmed` or
 /// `ObbyEventSendFailed`, and leaves no message in the model.
@@ -2871,29 +2873,37 @@ class CommandUnwatchNicks extends Command {
 class CommandForgetConversation extends Command {
   const CommandForgetConversation({
     required this.nick,
+    required this.newest,
   });
 
   factory CommandForgetConversation.fromJson(Map<String, dynamic> json) => CommandForgetConversation(
     nick: json['nick'] as String,
+    newest: json['newest'] == null ? null : MessageKey.fromJson(json['newest'] as Map<String, dynamic>),
   );
 
   @override
   Map<String, dynamic> toJson() => {
     'type': 'forget_conversation',
     'nick': nick,
+    'newest': newest?.toJson(),
   };
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is CommandForgetConversation &&
-      nick == other.nick;
+      nick == other.nick &&
+      newest == other.newest;
 
   @override
-  int get hashCode => Object.hashAll([nick]);
+  int get hashCode => Object.hashAll([nick, newest]);
 
   /// The other person.
   final String nick;
+
+  /// The newest message the reader saw, as in `TargetSummary.newest`,
+  /// or nothing for a conversation that has none.
+  final MessageKey? newest;
 }
 
 /// Take in one line that a web push brought, before we connect or at any other time. It sends

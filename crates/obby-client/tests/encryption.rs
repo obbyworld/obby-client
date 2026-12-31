@@ -2087,7 +2087,11 @@ fn a_text_we_hold_back_makes_no_line_at_all() {
 }
 
 fn forget(person: &mut Person, nick: &str) {
-    let forget = Command::ForgetConversation { nick: nick.into() };
+    let newest = person.messages(nick).last().map(|message| message.key);
+    let forget = Command::ForgetConversation {
+        nick: nick.into(),
+        newest,
+    };
     person.client.send(forget, person.now());
     person.collect();
 }

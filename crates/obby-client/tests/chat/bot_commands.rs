@@ -521,7 +521,7 @@ fn the_host_hears_of_every_bot_that_comes_and_goes() {
     announced(&mut client, &elsewhere);
     hear(&mut client, &[private]);
     let nick = "local".to_string();
-    client.send(Command::ForgetConversation { nick: nick.clone() }, NOW);
+    client.send(super::letting_go(&client, &nick), NOW);
     assert!(hear(&mut client, &[]).contains(&Event::BotsChanged { nick }));
     assert_eq!(nicks(&client), [] as [&str; 0]);
 }

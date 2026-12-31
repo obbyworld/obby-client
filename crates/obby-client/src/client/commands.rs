@@ -14,6 +14,7 @@ use super::{Client, ConnectionPhase, Event, SendFailure, checks};
 use crate::command::Command;
 #[cfg(feature = "obby")]
 use crate::extensions::BotChange;
+use crate::model::{MessageKey, MessageLog};
 use crate::monitor;
 use crate::secret::Secret;
 use crate::session::{ModelChange, Parted, read_marker_moved};
@@ -106,7 +107,9 @@ impl Client {
             Command::MarkRead { target, at_ms } => self.set_marker(&target, at_ms),
             Command::WatchNicks { nicks } => self.set_watching(&nicks, true),
             Command::UnwatchNicks { nicks } => self.set_watching(&nicks, false),
-            Command::ForgetConversation { nick } => self.forget_conversation(&nick),
+            Command::ForgetConversation { nick, newest } => {
+                self.forget_conversation(&nick, newest);
+            }
             Command::ReadPushed { line } => self.read_pushed(line.expose()),
             Command::SetHighlights { words } => self.model.attention.highlights = words,
             Command::SetIgnored { masks } => self.ignore(masks),
@@ -266,8 +269,12 @@ impl Client {
     }
 
     /// Drop a private conversation, and leave what we said there and have no answer for out of it.
-    fn forget_conversation(&mut self, nick: &str) {
+    fn forget_conversation(&mut self, nick: &str, newest: Option<MessageKey>) {
         let key = self.isupport.fold(nick);
+        let held = self.model.log(&key).and_then(MessageLog::last);
+        if held.is_some_and(|held| Some(held.key) > newest) {
+            return;
+        }
         if self.sending.forget(&key) {
             // the server can have a message that the connection ends before we hear about
             (self.model).forget_until(key.clone(), nick, self.wall_clock.latest_ms());

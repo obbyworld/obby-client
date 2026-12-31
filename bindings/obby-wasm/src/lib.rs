@@ -569,6 +569,15 @@ mod tests {
     }
 
     #[test]
+    fn a_host_that_leaves_out_what_the_reader_saw_hears_of_it() {
+        let forget = r#"{"type":"forget_conversation","nick":"bob""#;
+        let parse = |rest: &str| serde_json::from_str::<Command>(&format!("{forget}{rest}}}"));
+        assert!(parse(r#","newest":null"#).is_ok());
+        let refused = parse("").map_err(|error| error.to_string());
+        assert_eq!(refused, Err("missing field `newest`".to_string()));
+    }
+
+    #[test]
     fn config_json_matches_the_shape_a_js_host_sends() {
         let config: Config = serde_json::from_str(
             r#"{"nick":"me","username":"me","realname":"me","password":null,"sasl":null,"retention":200,"alt_nicks":[]}"#,

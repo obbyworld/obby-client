@@ -73,7 +73,8 @@
 {"type":"run_bot_command","target":"#a","bot":"bob","name":"weather","options":{},"private":false}
 {"type":"generate_token","service":"filehost"}
 {"type":"register_push","endpoint":"https://push.example/a","p256dh":"k","auth":"HUSH"}
-{"type":"forget_conversation","nick":"<to>"}
+{"type":"forget_conversation","nick":"<to>","newest":null}
+{"type":"forget_conversation","nick":"<to>","newest":{"time_ms":9007199254740991,"seq":0}}
 {"type":"watch_nicks","nicks":["<n>","<n>"]}
 {"type":"unwatch_nicks","nicks":["<n>"]}
 {"type":"send_voice_signal","channel":"^v","signal":{"type":"join"}}

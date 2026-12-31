@@ -11,6 +11,8 @@ What an app has to change:
 - Stop waiting for a `history_page` of every channel after a login: one with nothing new gets none. Wait for
   `caught_up` to know that nothing more is on its way.
 - Expect a `history_gap` at each reconnect in the channels you heard from last. Their page closes it.
+- Give `forget_conversation` the `newest` message the reader saw, as `targets` tells it. When something newer came
+  in the meantime, the conversation stays and no `conversation_forgotten` comes.
 - Answer our `PING` in a test server of your own, or neither the channels nor `caught_up` come.
 
 What is new:

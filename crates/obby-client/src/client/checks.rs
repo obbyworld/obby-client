@@ -281,7 +281,7 @@ pub(super) fn bad_argument(command: &Command) -> Option<&'static str> {
         Command::SubscribeMetadata { keys } => &[("keys", all_names(keys))],
         Command::SetNick { nick }
         | Command::Whois { nick }
-        | Command::ForgetConversation { nick } => &[("nick", is_name(nick))],
+        | Command::ForgetConversation { nick, .. } => &[("nick", is_name(nick))],
         Command::WatchNicks { nicks } | Command::UnwatchNicks { nicks } => {
             &[("nicks", all_names(nicks))]
         }

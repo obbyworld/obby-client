@@ -6,6 +6,8 @@ What an app has to change:
 - Stop waiting for an `ObbyEventHistoryPage` of every channel after a login: one with nothing new gets none. Wait
   for `ObbyEventCaughtUp` to know that nothing more is on its way.
 - Expect an `ObbyEventHistoryGap` at each reconnect in the channels you heard from last. Their page closes it.
+- Give `CommandForgetConversation` the `newest` message the reader saw, as `targets` tells it. When something newer
+  came in the meantime, the conversation stays and no `ModelChangeConversationForgotten` comes.
 - Answer our `PING` in a test server of your own, or neither the channels nor `ObbyEventCaughtUp` come.
 
 What is new:
@@ -32,10 +34,12 @@ What is new:
   behind it.
 - When the connection of both people of an encrypted chat drops at once, the chat is encrypted again within seconds,
   also when one of the two offers got lost.
-- Somebody who takes the free nick of a contact and then changes it no longer shows as `EncryptionStateEstablished`. The new name is
-  `EncryptionStateStopped`, and the next message to it offers to encrypt, which shows a changed key if it is somebody else.
+- Somebody who takes the free nick of a contact and then changes it no longer shows as
+  `EncryptionStateEstablished`. The new name is `EncryptionStateStopped`, and the next message to it offers to
+  encrypt, which shows a changed key if it is somebody else.
 - Of the old names of a person in an encrypted chat we keep the last ten, and every one the user wrote to. An
-  `ObbyEventEncryptionChanged` with `EncryptionStateNone` says when one goes, and a text to that name then leaves as it is.
+  `ObbyEventEncryptionChanged` with `EncryptionStateNone` says when one goes, and a text to that name then leaves as
+  it is.
 
 ## 0.7.1
 

@@ -493,6 +493,8 @@ pub enum Command {
     /// after this. A change of their nick, or old messages the server repeats, do not. This holds as
     /// long as this client lives, and what you store says nothing about it.
     ///
+    /// While a message is there that the reader did not see, this does nothing.
+    ///
     /// A message to them that has no answer yet still goes out and ends in its
     /// [`Event::SendConfirmed`](crate::Event::SendConfirmed) or
     /// [`Event::SendFailed`](crate::Event::SendFailed), and leaves no message in the model.
@@ -502,6 +504,12 @@ pub enum Command {
     ForgetConversation {
         /// The other person.
         nick: String,
+        /// The newest message the reader saw, as in [`TargetSummary::newest`](crate::TargetSummary::newest),
+        /// or nothing for a conversation that has none.
+        // a host that leaves it out hears of it, since nothing would ever go without it
+        #[cfg_attr(feature = "serde", serde(deserialize_with = "Option::deserialize"))]
+        #[cfg_attr(feature = "ts", ts(optional = false))]
+        newest: Option<crate::MessageKey>,
     },
     /// Take in one line that a web push brought, before we connect or at any other time. It sends
     /// nothing and changes nothing we send later, except that we also ask how far a person new to us
